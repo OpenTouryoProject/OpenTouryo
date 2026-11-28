@@ -21,7 +21,7 @@
 
       自動生成（`startup` / `bindingRedirect`）は、そもそも同期の対象ではない。
       **同じにすると壊れる差分**もある（埋め込みリソース名。CS はフォルダ名を含み、
-      VB は含まない）。判断の材料は [`CONFIGURATION.md`](CONFIGURATION.md) 11 節。
+      VB は含まない）。判断の材料は [`13_CONFIGURATION.md`](../../../../programs/13_CONFIGURATION.md) 11 節。
 
       **`packages.config` は対象である。**
       拡張子が `.config` なので元から突き合わせており、`$allowed` にも入れていない。
@@ -58,9 +58,11 @@
       appSettings の SqlTextFilePath           **同じにすると壊れる**（言語で
                                                　埋め込みリソース名の規則が違う）
       appSettings の ClientSettingsProvider.*  VS のテンプレート由来
+      appSettings の FxLog4NetConfFile         **違わないといけない**（ログの出力先を
+                                               　CS と VB で分けている。#722）
 
     **この一覧は「今そうなっている」ではなく「そうであってよい」を表す。**
-    増やすときは、なぜ違ってよいのかを CONFIGURATION.md 11 節にも書くこと。
+    増やすときは、なぜ違ってよいのかを 13_CONFIGURATION.md 11 節にも書くこと。
 
 .EXAMPLE
     .\CompareConfig.ps1
@@ -80,6 +82,7 @@
      2026/08/16  玄人 幸道         -Check を追加（#553）
      2026/08/17  玄人 幸道         説明を訂正（#558）packages.config は対象である。
      2026/11/12  玄人 幸道         root/files/tools/PowerShell/Verify に移した（#687）
+     2026/11/28  玄人 幸道         違ってよい差分に FxLog4NetConfFile を足した（#722）
      　　　　　　　　　　　　　　　 対応づけは相対パスのみで、探しには行かない。
 
     -Check を付けない限り、終了コードは常に 0。
@@ -103,6 +106,8 @@ $allowed = @(
     '^/configuration/system\.web/compilation/assemblies'
     '^/configuration/appSettings/add \[key=SqlTextFilePath'
     '^/configuration/appSettings/add \[key=ClientSettingsProvider\.'
+    # ログの出力先を CS と VB で分けている（#722）。app.config は appSettings が根の形もある
+    '^(/configuration)?/appSettings/add \[key=FxLog4NetConfFile;'
 )
 
 $ErrorActionPreference = "Continue"
@@ -264,7 +269,7 @@ Write-SummaryTable -Rows $rows -Columns @("対象", "結果", "内容")
 
 Write-Host ""
 Write-Host ("  対象 {0} 組 : 同一 {1} / 差分 {2} / 読めない {3}" -f $pairs.Count, $same, $diff, $skipped)
-Write-Host "  違ってよい差分の判断は CONFIGURATION.md 11 節。"
+Write-Host "  違ってよい差分の判断は 13_CONFIGURATION.md 11 節。"
 
 # ------------------------------------------------------------------
 # 合否（-Check）
@@ -307,7 +312,7 @@ if ($Check)
         }
         Write-Host ""
         Write-Host "  意図した差分なら CompareConfig.ps1 の `$allowed に足し、"
-        Write-Host "  **なぜ違ってよいのかを CONFIGURATION.md 11 節にも書くこと。**"
+        Write-Host "  **なぜ違ってよいのかを 13_CONFIGURATION.md 11 節にも書くこと。**"
     }
 }
 

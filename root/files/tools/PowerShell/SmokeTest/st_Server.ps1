@@ -37,6 +37,10 @@ function Start-ApiWeb([string]$kind, [int]$port)
         if (-not (Test-Path $iis)) { return $false }
 
         $site = Join-Path $csRoot "Samples\WS_sample\ASPNETWebService\ASPNETWebService"
+
+        # **未ビルドなら起動しない**（#723）。IIS Express はサイトの DLL が無くても起動し、
+        #   全要求が HTTP 404 になるので、原因が分かりにくい。net10.0 と同じく、DLL の有無で止める。
+        if (-not (Test-Path (Join-Path $site "bin\ASPNETWebService.dll"))) { return $false }
         $script:apiWebProc = Start-Process $iis `
             -ArgumentList "/path:`"$site`"", "/port:$port", "/systray:false" `
             -PassThru -WindowStyle Hidden `
@@ -55,7 +59,7 @@ function Start-ApiWeb([string]$kind, [int]$port)
             -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     }
 
-    # **TCP で繋がるかだけを見る。**（SMOKETEST.md 9 節）
+    # **TCP で繋がるかだけを見る。**（15_SMOKETEST.md 9 節）
     for ($i = 0; $i -lt 40; $i++)
     {
         Start-Sleep -Milliseconds 500

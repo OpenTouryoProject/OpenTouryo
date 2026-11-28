@@ -42,7 +42,7 @@
       **docker が要る。** 無ければ 2 が NG になる（黙って省かない）。fixing では後回しにする。
 
     ＜検証スクリプト自身の変更＞
-      .ps1 は表示だけの変更でも実行する（CODING.md 5 節）。
+      .ps1 は表示だけの変更でも実行する（11_CODING.md 5 節）。
       変えたスクリプトが他の対象で回らないときは、軽い対象を 1 件だけ選んで回す。
 
     ＜段階（-Stage）＞
@@ -95,6 +95,7 @@
      2026/11/07  玄人 幸道         クリーンのバッチ（1_DeleteDir.bat・1_DeleteFile.bat）に触れたら、その言語のビルドを通しにする（#672）
      2026/11/07  玄人 幸道         root/files/tools の PowerShell は手で確かめる、DGenTemplates は DaoGen_Tool のバッチに対応付ける（#674）
      2026/11/12  玄人 幸道         root/files/tools/PowerShell/Verify に移した。移した補助ツール・疎通の部品も、root/programs の .ps1 と同じく分類する（#687）
+     2026/11/29  玄人 幸道         疎通の対象がバッチを複数持つとき、対象の名前を重ねて出さないようにした（#723）
 #>
 [CmdletBinding()]
 param(
@@ -509,13 +510,16 @@ foreach ($key in @($bats.Keys))
 
 function Select-ByBat($list, [switch] $Smoke)
 {
+    # 疎通の対象は、バッチを複数持つことがある（3_SmokeTest.ps1 -List -PassThru がバッチごとに 1 行を返す。#723）。
+    #   両方のバッチに触れても、名前は 1 回だけ返す。
     return @($list | Where-Object { $bats.ContainsKey("$($_.Dir)|$($_.Bat)") -and -not $full.ContainsKey($_.Dir) } |
              Where-Object {
                  # 疎通で、バッチの対象の一部だけを回すとき（#674）
                  $key = "$($_.Dir)|$($_.Bat)"
                  (-not $Smoke) -or (-not $smokeNarrow.ContainsKey($key)) -or ($_.Name -match $smokeNarrow[$key])
              } |
-             ForEach-Object { $_.Name })
+             ForEach-Object { $_.Name } |
+             Select-Object -Unique)
 }
 
 $plan = @{}
@@ -621,7 +625,7 @@ if ($Stage -eq "fixing")
     #   ツール・サンプル・VB は疎通と一緒に fixed で建てる。
     if ($plan.ContainsKey(1) -and $plan[1].Only.Count -eq 0)
     {
-        # **基盤のクリーンも含める。**（CHEATSHEET.md 1 節「-Only ＋ -SkipClean は万能ではない」、#574）
+        # **基盤のクリーンも含める。**（10_CHEATSHEET.md 1 節「-Only ＋ -SkipClean は万能ではない」、#574）
         #   net48 版と core 版のプロジェクトが同じフォルダにあり、前回の通しで最後に建てた
         #   core 版の restore 結果（obj）が残っていると、Business.RichClient (net48) が
         #   「does not reference .NETFramework,Version=v4.8」で落ちる（#610 で実際に踏んだ）。
@@ -677,7 +681,7 @@ function Get-Splat([int]$no)
     if ($p.Only.Count -gt 0) { $s.Only = $p.Only }
     if ($no -eq 2 -and $p.Linux) { $s.Linux = $true }
 
-    # **絞ったビルドは Clean を挟まない。**（CHEATSHEET.md 1 節）
+    # **絞ったビルドは Clean を挟まない。**（10_CHEATSHEET.md 1 節）
     #   Clean は bin を再帰的に消すため、絞った範囲の外の成果物まで失う。
     if ($no -eq 1)
     {

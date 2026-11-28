@@ -212,8 +212,14 @@ $targetsCS = @(
     #
     # ＜判定＞
     #   対象側が項目ごとに OK / NG を出し、末尾に件数を出す。
+    #
+    # ＜相手の WebAPI もビルドする（#723）＞
+    #   Bat の先頭に、相手の WebAPI（ResourceServer）を建てるバッチを置く。
+    #   無いと、-Only で単独に回したとき、net48 は IIS Express が起動しても
+    #   ルートが無く、全項目が HTTP 404 で NG になる。
     @{
-        Name = "TestWebAPIClient (net48)";   Bat = "y_Build_TestWebAPIClient.bat"
+        Name = "TestWebAPIClient (net48)"
+        Bat  = @("6_Build_WSSrv_sample.bat", "y_Build_TestWebAPIClient.bat")
         Exe  = "Frameworks\Tests\Else\TestWebAPIClient\net48\bin\Debug\TestWebAPIClientFx.exe"
         Args = @("http://localhost:51087")
         NeedDb = $true
@@ -222,7 +228,8 @@ $targetsCS = @(
         Verify = { Stop-ApiWeb; return $true }
     }
     @{
-        Name = "TestWebAPIClient (net10.0)"; Bat = "y_Build_TestWebAPIClient.bat"
+        Name = "TestWebAPIClient (net10.0)"
+        Bat  = @("6_Build_WSSrvCore_sample.bat", "y_Build_TestWebAPIClient.bat")
         Exe  = "Frameworks\Tests\Else\TestWebAPIClient\net48\bin\Debug\TestWebAPIClientFx.exe"
         Args = @("http://localhost:51088")
         NeedDb = $true
