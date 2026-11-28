@@ -832,7 +832,7 @@ $smokeTestDir = Join-Path $PSScriptRoot "..\files\tools\PowerShell\SmokeTest"
 | 項目 | 内容 |
 |---|---|
 | `Name` | 表示名 |
-| `Bat` | ビルドに使うバッチ（`root\programs\CS` 配下） |
+| `Bat` | ビルドに使うバッチ（`root\programs\CS` 配下）。**複数なら配列で書き、書いた順に流す**（#723。例：`TestWebAPIClient` は接続先の WebAPI のバッチを先に置く。`-Only` で単独に回しても、相手が建つ） |
 | `Exe` | 実行ファイル。`.dll` なら `dotnet` で実行する |
 | `Args` | コマンドライン引数 |
 | `Pre` | 実行前の準備（スクリプト ブロック） |

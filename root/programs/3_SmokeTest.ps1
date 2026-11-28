@@ -51,7 +51,7 @@
     -Only に指定できる対象名を一覧表示して終わる。**ここが一次情報。**
 .PARAMETER PassThru
     -List と併せて指定すると、名前・バッチ・フォルダの対応をオブジェクトで返す
-    （SelectTargets.ps1 が使う）。
+    （SelectTargets.ps1 が使う）。Bat が複数の対象は、バッチごとに 1 行を返す（#723）。
 .PARAMETER SkipBuild
     ビルドを省略し、既存のバイナリで疎通のみ行う。
 
@@ -86,6 +86,7 @@
                                    しかも前回の出力で OK と判定されていたのを修正
      2026/10/15  玄人 幸道         -Only の複数指定と -List -PassThru を追加（#610）
      2026/10/15  玄人 幸道         -List -PassThru に NeedDb を加えた（#610）
+     2026/11/29  玄人 幸道         対象の Bat に複数のバッチを書けるようにした（#723）
 #>
 [CmdletBinding()]
 param(
@@ -317,7 +318,12 @@ if ($List)
     if ($PassThru)
     {
         # NeedDb は SelectTargets.ps1 -Stage fixing が DB を使う対象を後回しにするのに使う（#610）。
-        foreach ($x in $targets) { [pscustomobject]@{ Name = $x.Name; Bat = $x.Bat; Dir = $x.Dir; NeedDb = [bool]$x.NeedDb } }
+        # Bat が複数の対象は、バッチごとに 1 行を返す（#723）。SelectTargets.ps1 は Dir|Bat で引くので、
+        #   接続先のサーバのバッチ（6_Build_WSSrv_sample.bat など）に触れたときも、その対象を選べる。
+        foreach ($x in $targets)
+        {
+            foreach ($b in @($x.Bat)) { [pscustomobject]@{ Name = $x.Name; Bat = $b; Dir = $x.Dir; NeedDb = [bool]$x.NeedDb } }
+        }
     }
     exit 0
 }
@@ -393,17 +399,21 @@ if (-not $SkipBuild)
     # 前提を先頭に置くと、-Lang Both で VB の準備が C# の対象より先に流れ、
     # 1_BuildAll.ps1（CS → VB の順）と見た目が揃わない。依存関係は
     # 「VB の前提が VB の対象より前」だけなので、この並びで足りる。
+    #
+    # **Bat は複数書ける**（#723）。書いた順に流す。例：TestWebAPIClient は、接続先の
+    # WebAPI（6_Build_WSSrv_sample.bat）→ クライアント（y_Build_TestWebAPIClient.bat）。
+    # 同じバッチを別の対象も持っていれば、下の $done で 1 回だけ流す。
     $builds = @()
 
     $builds += @($selected | Where-Object { $_.Dir -ne "VB" } |
-                 ForEach-Object { @{ Dir = $_.Dir; Bat = $_.Bat; Note = "" } })
+                 ForEach-Object { $d = $_.Dir; @($_.Bat) | ForEach-Object { @{ Dir = $d; Bat = $_; Note = "" } } })
 
     $vb = @($selected | Where-Object { $_.Dir -eq "VB" })
     if ($vb.Count -gt 0)
     {
         $builds += @($prerequisitesVB |
                      ForEach-Object { @{ Dir = $_.Dir; Bat = $_.Bat; Note = "（VB の前提）" } })
-        $builds += @($vb | ForEach-Object { @{ Dir = $_.Dir; Bat = $_.Bat; Note = "" } })
+        $builds += @($vb | ForEach-Object { $d = $_.Dir; @($_.Bat) | ForEach-Object { @{ Dir = $d; Bat = $_; Note = "" } } })
     }
 
     $done = @{}

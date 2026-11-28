@@ -95,6 +95,7 @@
      2026/11/07  玄人 幸道         クリーンのバッチ（1_DeleteDir.bat・1_DeleteFile.bat）に触れたら、その言語のビルドを通しにする（#672）
      2026/11/07  玄人 幸道         root/files/tools の PowerShell は手で確かめる、DGenTemplates は DaoGen_Tool のバッチに対応付ける（#674）
      2026/11/12  玄人 幸道         root/files/tools/PowerShell/Verify に移した。移した補助ツール・疎通の部品も、root/programs の .ps1 と同じく分類する（#687）
+     2026/11/29  玄人 幸道         疎通の対象がバッチを複数持つとき、対象の名前を重ねて出さないようにした（#723）
 #>
 [CmdletBinding()]
 param(
@@ -509,13 +510,16 @@ foreach ($key in @($bats.Keys))
 
 function Select-ByBat($list, [switch] $Smoke)
 {
+    # 疎通の対象は、バッチを複数持つことがある（3_SmokeTest.ps1 -List -PassThru がバッチごとに 1 行を返す。#723）。
+    #   両方のバッチに触れても、名前は 1 回だけ返す。
     return @($list | Where-Object { $bats.ContainsKey("$($_.Dir)|$($_.Bat)") -and -not $full.ContainsKey($_.Dir) } |
              Where-Object {
                  # 疎通で、バッチの対象の一部だけを回すとき（#674）
                  $key = "$($_.Dir)|$($_.Bat)"
                  (-not $Smoke) -or (-not $smokeNarrow.ContainsKey($key)) -or ($_.Name -match $smokeNarrow[$key])
              } |
-             ForEach-Object { $_.Name })
+             ForEach-Object { $_.Name } |
+             Select-Object -Unique)
 }
 
 $plan = @{}
