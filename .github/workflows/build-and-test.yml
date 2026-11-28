@@ -413,6 +413,31 @@ jobs:
           path: ${{ runner.temp }}\SmokeTest
           if-no-files-found: warn
 
+      # Open棟梁 のログ（C:\root はワークスペースへのジャンクションなので、root/files/resource/Log に出る）。
+      # Web 系のサンプルは、ランタイム・言語・ResourceServer ごとに書く先を分けている（#722。13_CONFIGURATION.md 11 節）。
+      # 同じファイルに 2 つのプロセスが書くと <名前>.<日付>.log.<日付>.log ができるので、それを見つけたら警告する（落とさない）。
+      - name: Check framework logs
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = 'root/files/resource/Log'
+          Get-ChildItem $dir -File | Where-Object Name -match '\.log$' | Sort-Object Name |
+              Format-Table Name, Length -AutoSize | Out-String -Width 200 | Write-Host
+          $dup = @(Get-ChildItem $dir -File | Where-Object Name -match '\.log\.\d{4}-\d{2}-\d{2}\.log$')
+          foreach ($f in $dup)
+          {
+              Write-Host "::warning file=$dir/$($f.Name)::名前が二重になったログ（同じファイルに複数のプロセスが書いた。#722）"
+          }
+          Write-Host ("名前が二重になったログ : {0} 件" -f $dup.Count)
+
+      - name: Upload framework logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: framework-logs
+          path: root/files/resource/Log/*.log
+          if-no-files-found: warn
+
       # 週 1 回・手動の実行だけ、脆弱性で落とす（上の「Check vulnerable packages」）。
       # 採取の後に置く（落としても、ログと結果は残す）。
       - name: Fail on vulnerable packages (schedule / manual)

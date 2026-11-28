@@ -261,3 +261,26 @@ jobs:
           name: smoke-logs-vb
           path: ${{ runner.temp }}\SmokeTest
           if-no-files-found: warn
+
+      # Open棟梁 のログ。理由と見方は build-and-test.yml の同じステップ（#722）。
+      - name: Check framework logs
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = 'root/files/resource/Log'
+          Get-ChildItem $dir -File | Where-Object Name -match '\.log$' | Sort-Object Name |
+              Format-Table Name, Length -AutoSize | Out-String -Width 200 | Write-Host
+          $dup = @(Get-ChildItem $dir -File | Where-Object Name -match '\.log\.\d{4}-\d{2}-\d{2}\.log$')
+          foreach ($f in $dup)
+          {
+              Write-Host "::warning file=$dir/$($f.Name)::名前が二重になったログ（同じファイルに複数のプロセスが書いた。#722）"
+          }
+          Write-Host ("名前が二重になったログ : {0} 件" -f $dup.Count)
+
+      - name: Upload framework logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: framework-logs-vb
+          path: root/files/resource/Log/*.log
+          if-no-files-found: warn
