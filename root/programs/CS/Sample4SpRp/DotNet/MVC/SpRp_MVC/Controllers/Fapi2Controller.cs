@@ -27,6 +27,7 @@
 //*  2026/11/10  玄人 幸道         暗号化した id_token は JWE のまま IdToken.Verify に渡す（復号は鍵を引くためだけ）。par_mtls（tls_client_auth）を足した
 //*  2026/11/13  玄人 幸道         id_token の検証のコメントを、今の部品（JWE の中でも RS256・ES256 を受ける。#683）に合わせた（#692）
 //*  2026/11/19  玄人 幸道         client_assertion・Request Object の署名を PS256 にした（MPAS の FAPI の登録は PS256・ES256 に限る。#709）
+//*  2026/11/29  玄人 幸道         par・ros のトークン要求と UserInfo に DPoP の証明を付け、token_type が DPoP でなければ断るようにした（#725）
 //**********************************************************************************
 
 using System;
@@ -58,15 +59,19 @@ namespace SpRp_MVC.Controllers
     ///
     /// | flow | 預け先 | 預けるときのクライアント認証 | トークン要求 |
     /// |---|---|---|---|
-    /// | `par` | **PAR**（RFC 9126。`pushed_authorization_request_endpoint`） | `private_key_jwt` | `private_key_jwt` ＋ PKCE S256 |
+    /// | `par` | **PAR**（RFC 9126。`pushed_authorization_request_endpoint`） | `private_key_jwt` | `private_key_jwt` ＋ PKCE S256 ＋ **DPoP** |
     /// | `ros` | **MPAS 独自の `/ros`**（`request_object_endpoint`。後方互換の口で、RFC の口は PAR） | 無し（Request Object の署名だけ） | 同上 |
-    /// | `par_mtls` | PAR | **`tls_client_auth`**（RFC 8705 §2。クライアント証明書。本文には client_id だけ） | **`tls_client_auth` ＋ PKCE S256** |
+    /// | `par_mtls` | PAR | **`tls_client_auth`**（RFC 8705 §2。クライアント証明書。本文には client_id だけ） | **`tls_client_auth` ＋ PKCE S256**（トークンは証明書に縛られる） |
     ///
     /// - **Request Object には、PKCE の `code_challenge`（S256）と `exp`・`nbf`・`iat` を入れる**
     ///   （`RequestObject.Create` の有効期間・PKCE を受ける版。OpenTouryo#660・#675。FAPI 2.0 Security Profile §5.3.2.2・Message Signing §5.3.1）
     /// - **`aud` は、Request Object も `client_assertion` も、IdP の issuer**（RFC 9101 §4、FAPI 2.0 Security Profile §5.3.2.1）。
     ///   MPAS は、fapi2 の登録の `client_assertion` の `aud` を issuer に限る
-    /// - **トークン要求は、方式を問わない版の `GetAccessTokenByCodeAsync`**（`client_assertion` ＋ `code_verifier`。OpenTouryo#676）
+    /// - **トークン要求は、方式を問わない版の `GetAccessTokenByCodeAsync`**（`client_assertion` ＋ `code_verifier`。OpenTouryo#676）。
+    ///   **`par`・`ros` は、DPoP の証明を付ける版（`TokenRequestWithDPoPAsync`）**で、トークンを DPoP の鍵に縛る（#725）
+    /// - **アクセス トークンは、送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1。DPoP（RFC 9449）か MTLS（RFC 8705））。
+    ///   MPAS は、fapi2 の登録で、縛れないトークン要求を `invalid_request` で断る（MultiPurposeAuthSite#429）。
+    ///   **`par`・`ros` は、`token_type` が `DPoP` でなければ断り**（RFC 9449 §5。縛られていないトークンを受けない）、UserInfo も同じ鍵の証明を付けて呼ぶ（§7.1）
     /// - **response_mode は `query`（既定）か `query.jwt`（JARM）**（Request Object に入れる）。戻りの確かめは `Fapi1Controller` と同じ
     /// - **id_token は、暗号化されて返ることがある**（MPAS は、fapi2 の登録に公開鍵があると Nested JWT（JWE の中に JWS）にする。
     ///   Keycloak は、登録で暗号化を指定したとき。`Sample4SpRp/container/KCK`）。
@@ -94,6 +99,14 @@ namespace SpRp_MVC.Controllers
 
         /// <summary>セッションのキー（認可要求から戻りまでの間だけ置く）</summary>
         private const string SessionKey = "SpRp_MVC.Fapi2";
+
+        /// <summary>DPoP の鍵（プロセスごとに 1 つ。EC の P-256。par・ros で使う。#725）</summary>
+        /// <remarks>
+        /// **DPoP の鍵は、登録が要らない**（その場で作り、トークンはその鍵の指紋（`cnf.jkt`）に縛られる。RFC 9449 §1・§6）。
+        /// **トークン要求と UserInfo は、同じ鍵で証明する**（1 回の戻りの中で使い終わるので、プロセスごとの鍵で足りる）。
+        /// </remarks>
+        private static readonly Lazy<Tuple<JWS, JObject>> DPoPKey =
+            new Lazy<Tuple<JWS, JObject>>(Fapi2Controller.CreateDPoPKey);
 
         #endregion
 
@@ -330,14 +343,36 @@ namespace SpRp_MVC.Controllers
             Discovery discovery = await Discovery.LoadAsync(CmnClientParams.SpRp_DiscoveryUri, issuer);
 
             // **private_key_jwt（aud は issuer。FAPI 2.0 Security Profile §5.3.2.1）か tls_client_auth（RFC 8705 §2）＋ PKCE の code_verifier**（OpenTouryo#676 の版）
+            //   **トークンは送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1）：par_mtls は証明書に（RFC 8705 §3）、par・ros は DPoP の鍵に（RFC 9449。#725）
             bool mtls = s.Flow == FlowParMtls;
-            result.AuthMethod = (mtls ? "tls_client_auth" : "private_key_jwt") + " ＋ PKCE（S256）";
-            string tokenResponse = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                discovery.TokenEndpoint,
-                client_id: clientId, client_secret: null,
-                client_assertion: mtls ? null : Fapi1Controller.CreateClientAssertion(clientId, issuer),
-                redirect_uri: Fapi2Controller.RedirectUri, code: code, code_verifier: s.CodeVerifier,
-                authMethod: mtls ? OAuth2AndOIDCEnum.AuthMethods.tls_client_auth : OAuth2AndOIDCEnum.AuthMethods.private_key_jwt);
+            Tuple<JWS, JObject> dpop = mtls ? null : Fapi2Controller.DPoPKey.Value;
+            string tokenResponse;
+            if (mtls)
+            {
+                result.AuthMethod = "tls_client_auth ＋ PKCE（S256）";
+                tokenResponse = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                    discovery.TokenEndpoint,
+                    client_id: clientId, client_secret: null, client_assertion: null,
+                    redirect_uri: Fapi2Controller.RedirectUri, code: code, code_verifier: s.CodeVerifier,
+                    authMethod: OAuth2AndOIDCEnum.AuthMethods.tls_client_auth);
+            }
+            else
+            {
+                // **本文は GetAccessTokenByCodeAsync と同じ**（grant_type・code・redirect_uri・code_verifier。RFC 6749 §4.1.3、RFC 7636 §4.5）。
+                //   クライアント認証（client_assertion_type・client_assertion）は、部品が付ける
+                result.AuthMethod = "private_key_jwt ＋ PKCE（S256）＋ DPoP（ES256）";
+                tokenResponse = await OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(
+                    discovery.TokenEndpoint,
+                    new Dictionary<string, string>
+                    {
+                        { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.AuthorizationCodeGrantType },
+                        { OAuth2AndOIDCConst.code, code },
+                        { OAuth2AndOIDCConst.redirect_uri, Fapi2Controller.RedirectUri },
+                        { OAuth2AndOIDCConst.code_verifier, s.CodeVerifier },
+                    },
+                    clientId, null, Fapi1Controller.CreateClientAssertion(clientId, issuer),
+                    OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, dpop.Item1, dpop.Item2);
+            }
 
             JObject token = Fapi1Controller.ParseJson(tokenResponse);
             if (token == null)
@@ -358,6 +393,13 @@ namespace SpRp_MVC.Controllers
             }
 
             result.TokenType = (string)token[OAuth2AndOIDCConst.token_type];
+
+            // **DPoP の証明を付けたのに、縛られていないトークンなら断る**（RFC 9449 §5：縛ったなら token_type は DPoP。
+            //   FAPI 2.0 Security Profile §5.3.2.1 は送信者の拘束を求める）。token_type は大文字と小文字を区別しない（RFC 6749 §5.1）
+            if (!mtls && !string.Equals(result.TokenType, OAuth2AndOIDCConst.DPoP, StringComparison.OrdinalIgnoreCase))
+            {
+                return "DPoP の証明を付けたのに、token_type が DPoP ではありません（" + result.TokenType + "）。縛られていないトークンは受けない。";
+            }
 
             #endregion
 
@@ -402,8 +444,10 @@ namespace SpRp_MVC.Controllers
 
             result.IdTokenClaims = claims.ToString(Formatting.Indented);
 
-            JObject userInfo = Fapi1Controller.ParseJson(
-                await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken));
+            // **DPoP に縛られたトークンは、同じ鍵の証明を付けて送る**（Authorization: DPoP と ath。RFC 9449 §7.1。Bearer では断られる）
+            JObject userInfo = Fapi1Controller.ParseJson(mtls
+                ? await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken)
+                : await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken, dpop.Item1, dpop.Item2));
             if (userInfo == null)
             {
                 return "UserInfo の応答を JSON として読めません。";
@@ -465,6 +509,19 @@ namespace SpRp_MVC.Controllers
                 CmnClientParams.RsaPfxFilePath, CmnClientParams.RsaPfxPassword, HashAlgorithmName.SHA256);
 
             return ((RSA)dsX509.AsymmetricAlgorithm).ExportParameters(true);
+        }
+
+        /// <summary>DPoP の鍵を作る（EC の P-256。ES256 で署名する）</summary>
+        /// <returns>署名する JWS と、公開鍵の JWK（DPoP の証明のヘッダに入れる。秘密の d は含まない）</returns>
+        private static Tuple<JWS, JObject> CreateDPoPKey()
+        {
+            JObject privateJwk;
+            using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            {
+                privateJwk = JObject.Parse(new EccPrivateKeyConverter().ParamToJwk(ecdsa.ExportParameters(true)));
+            }
+
+            return Tuple.Create(JwsFactory.CreateFromPrivateJwk(JwtConst.ES256, privateJwk), JwkOperator.ToPublic(privateJwk));
         }
 
         #endregion

@@ -467,14 +467,17 @@ cd root\programs\CS\Sample4SpRp\DotNet\MVC
 
 | flow | 預け先 | 預けるときのクライアント認証 | トークン要求のクライアント認証 |
 |---|---|---|---|
-| `par` | **PAR**（RFC 9126。Discovery の `pushed_authorization_request_endpoint`） | `private_key_jwt` | **`private_key_jwt` ＋ PKCE S256**（方式を問わない版の `GetAccessTokenByCodeAsync`。#676） |
+| `par` | **PAR**（RFC 9126。Discovery の `pushed_authorization_request_endpoint`） | `private_key_jwt` | **`private_key_jwt` ＋ PKCE S256 ＋ DPoP**（DPoP の証明を付ける版の `TokenRequestWithDPoPAsync`。#725） |
 | `ros` | **MPAS 独自の `/ros`**（Discovery の `request_object_endpoint`。**後方互換の口**で、RFC の口は PAR） | 無し（Request Object の署名だけ） | 同上 |
-| `par_mtls` | PAR | **`tls_client_auth`**（RFC 8705 §2。クライアント証明書。本文には `client_id` だけ） | **`tls_client_auth` ＋ PKCE S256** |
+| `par_mtls` | PAR | **`tls_client_auth`**（RFC 8705 §2。クライアント証明書。本文には `client_id` だけ） | **`tls_client_auth` ＋ PKCE S256**（方式を問わない版の `GetAccessTokenByCodeAsync`。#676。トークンは証明書に縛られる） |
 
 - client_id は **`SpRp_Fapi2ClientID`**（`par_mtls` は **`SpRp_Fapi2MtlsClientID`**）、戻り先は **`SpRp_Fapi2RedirectUri`**（`/Fapi2/Callback`）。どれもサンプル独自のキーで、FAPI1 とは別の登録（`SpRp_MVC_FAPI2`・`SpRp_MVC_FAPI2_MTLS`）
 - **クライアント証明書は `SpRp_ClientCertPfxFilePath`**（テスト用の `SHA256RSAClientCert.pfx`。Subject は `CN=MPAS Test Client`）。**起動のときに、部品の `HttpClient` に載せる**（`Program.CreateHttpClient`）。
   **証明書は、サーバが求めたときだけ送られる**ので、既定のスタブにはこれまでどおり届く。**`HttpClient` は静的でプロセス全体に効く**ので、`-Mtls` のスタブでは、ほかの flow の要求にも証明書が付く（FAPI1・FAPI2 の E2E は、どちらのスタブでも通ることを確かめた）
 - **Request Object には、`code_challenge`（S256）と `exp`・`nbf`・`iat` を入れる**（`RequestObject.Create` の有効期間・PKCE を受ける版。#660・#675。FAPI 2.0 Security Profile §5.3.2.2、Message Signing §5.3.1）。署名鍵は `SpRp_RsaPfxFilePath`
+- **アクセス トークンは送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1）。**`par`・`ros` は DPoP**（RFC 9449。鍵はプロセスごとに作る EC の P-256。登録は要らない）、`par_mtls` は証明書（RFC 8705）。
+  **`par`・`ros` は、`token_type` が `DPoP` でなければ NG にし**（RFC 9449 §5）、UserInfo も同じ鍵の証明を付けて呼ぶ（§7.1）。
+  MPAS は、fapi2 の登録で縛れないトークン要求を `invalid_request` で断る（MultiPurposeAuthSite#429。#725 で、それに合わせた）。結果の画面の `token_type` は `DPoP` になる
 - **`aud` は、Request Object も `client_assertion` も IdP の issuer**（RFC 9101 §4、FAPI 2.0 Security Profile §5.3.2.1。MPAS は fapi2 の登録の `client_assertion` の `aud` を issuer に限る）
 - **預けられなければ、リダイレクトせずに結果の画面で NG を出す**（IdP の `error` を見せる）
 - **id_token は、暗号化されて返る**（MPAS は、fapi2 の登録に公開鍵があると Nested JWT にする。外側が JWE（RSA-OAEP・A256GCM。クライアントの公開鍵）、中が IdP の署名した JWS）。
