@@ -215,7 +215,8 @@ cd root\programs\CS\Sample4SpRp\E2E
 ## 2.5 IdP を Keycloak にする（[`container/KCK/`](container/KCK/)）
 
 **MPAS のスタブで通している E2E を、別の IdP（Keycloak）でも通す。** MPAS だけに合わせた作りになっていないかを確かめるためである。
-**ケースと対照は同じスクリプトで、`-Idp KCK` を付けるだけ**（IdP ごとの違いは [`E2E/Idp.ps1`](E2E/Idp.ps1) にまとめた）。
+**スクリプトは同じで、`-Idp KCK` を付けるだけ**（URL・画面・サンプルの設定の違いは [`E2E/Idp.ps1`](E2E/Idp.ps1) にまとめた）。
+**ケースと対照は、IdP によって違うところがある。** 一覧は下の「スタブとの違い」の表と「IdP ごとのケースの数」（#726）。
 
 ```powershell
 cd root\programs\CS\Sample4SpRp\container\KCK
@@ -262,11 +263,26 @@ cd ..\..\E2E
 | FAPI1 の `response_mode=query`（JARM でない認可要求） | **IdP が断ることを見る**（対照 `NonJarm`。MPAS#381 から、fapi1 の登録は JARM の認可要求だけを受ける。FAPI 1.0 Advanced §5.2.2 の 2。state・code_challenge の書き換えは省く） | 正常に通す（Keycloak は query も受ける） |
 | 同意画面の送信先 | **フォームの `action`（`<認可の口>/consent`）**（MPAS#359 から。認可の URL へ送ると `invalid_request`（A parameter is included more than once.）。E2E は `Idp.ps1` の `Get-StubConsentUrl` で読む。#710） | `kc-form-login`・`/login-actions/consent` |
 | FAPI2 の `ros` | 回す | **回さない**（`/ros` は MPAS 独自。Keycloak の Discovery に `request_object_endpoint` が無い） |
+| FAPI2 の DPoP（`par`・`ros`） | **縛れないトークン要求を断る**（fapi2 の登録。`invalid_request`。MultiPurposeAuthSite#429）。`SpRp_MVC` は DPoP の証明を付けるので通る（#725） | **証明が付いていれば縛る**（クライアントに DPoP の設定が無くても。`token_type` は `DPoP`。26.8.1 で、手元で確かめた）。**証明の無い要求を断るかは、確かめていない**（E2E のケースの外。`SpRp_MVC` は常に付ける） |
 | FAPI2 の `par_mtls` | `StubCompose.ps1 -Mtls` で起動したとき | **常に**（`-Mtls` を付けるだけ）。登録は `client-x509`（Subject DN と発行者の DN を照合） |
 | FAPI2 の id_token | 暗号化（JWE。RSA-OAEP・A256GCM） | **同じく暗号化させる**（同じ公開鍵を `use=enc` でも登録した）。PAR は必須にしてある |
 | FAPI2 の IdP の対照（Reuse・ClientId） | スタブのエラー画面 | Keycloak の「Invalid Request」（400）。理由はサーバのログ（`PAR not found, not issued or used multiple times`・`PAR was issued for a different client`） |
 | 外部ログインの SAML2 の Audience | **SP の entityID**（MPAS#389 から。以前は ACS の URL）。サンプルの既定の `SpRp_Saml2SpEntityId`（`http://` ＋ client_id）のままで通る | **SP の entityID**（SAML 2.0 Profiles §4.1.4.2）。E2E が、対象ごとに `SpRp_Saml2SpEntityId` を `http://` ＋ client_id に差し替える（#693。既定値と同じ） |
 | 外部ログインの SAML2 の SP の登録 | — | `http://` ＋ client_id。要求の署名を確かめ、`mail` の属性を出す。**`saml.authnstatement` を `true` にする**（JSON で取り込むと既定で入らず、assertion に `AuthnStatement` が無くなる。Profiles §4.1.4.2 で必須） |
+
+**IdP ごとのケースの数**（CI の run 46185688565。どれも NG は 0 件。数は E2E の結果の表の件数で、前提の確かめを含まない）
+
+| E2E（ジョブ） | スタブ | Keycloak | 差の理由（上の表） |
+|---|---|---|---|
+| `MvcFapi1E2E.ps1`（linux-stub・linux-kck） | 8 件 | 13 件 | FAPI1 の `response_mode=query`（スタブは正常 3 件を対照 `NonJarm` に替え、query の `State`・`Challenge` の対照 5 件を省く） |
+| `MvcFapi2E2E.ps1 -Mtls`（同上） | 15 件 | 10 件 | FAPI2 の `ros`（5 件。Keycloak では回さない） |
+| `CliLoginE2E.ps1`（同上。net10.0） | 14 件 | 12 件 | `jwtbearer`（2 件。Keycloak では回さない） |
+| `ExternalLoginE2E.ps1 -Lang CS`（同上。net10.0） | 2 件 | 2 件 | 無し |
+| `ExternalLoginE2E.ps1 -Only 'net48'`（win-stub・win-kck） | 8 件 | 8 件 | 無し |
+| `CliLoginE2E.ps1 -Only 'net48'`（win-stub だけ） | 10 件 | — | win-kck では回さない（CLI の Keycloak の回は linux-kck の net10.0） |
+
+- **件数が同じでも、対照の理由が違うことがある**（cc の `invalid_client` / `unauthorized_client`。上の表）
+- **ケースの数に出ない違いもある**（FAPI2 の DPoP の扱い。上の表）。E2E が見るのは、サンプルが連携できるかであって、IdP どうしが揃っているかではない
 
 - **要求の `Destination`**（SAML 2.0 Bindings §3.4.5.2）は、サンプルが常に入れる（#693）。Keycloak は、無いと `missing_required_destination` で断る。スタブも、MPAS#392 から、メタデータの口と合わなければ捨てる（署名した要求に無くても捨てる）
 - **MPAS のスタブとは、ポート（44320）もプロジェクト名（`sprp-kck`）も分けてあるが、同時には起動しない**（メモリ。`14_TESTING.md` の冒頭）

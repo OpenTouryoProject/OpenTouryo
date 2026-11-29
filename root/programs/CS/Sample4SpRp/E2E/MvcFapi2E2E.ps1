@@ -37,7 +37,7 @@
       **SQL Server は要らない。**
 
     ＜IdP を Keycloak にする（-Idp KCK）＞
-      **ケースと対照は同じ**（MvcFapi1E2E.ps1 と同じく、SpRp_MVC の issuer・Discovery だけを環境変数で差し替える。Idp.ps1）。
+      **ケースと対照は、下の表の違いを除いて同じ**（IdP ごとの違いの一覧は ..\README.md 2.5 節。MvcFapi1E2E.ps1 と同じく、SpRp_MVC の issuer・Discovery だけを環境変数で差し替える。Idp.ps1）。
       **Keycloak は ..\container\KCK\KckCompose.ps1 で起動する**（クライアント証明書は常に受け付けるので、-Mtls もそのまま回せる）。
       | 違い | Stub | KCK |
       |---|---|---|
@@ -93,6 +93,7 @@
      2026/11/13  玄人 幸道         -Idp KCK（Keycloak）を足した。IdP の違いは Idp.ps1 にまとめた（#690）
      2026/11/18  玄人 幸道         Linux の上でも回せるようにした（窓の指定・TEMP・C:/root のパスの読み替え。#703）
      2026/11/19  玄人 幸道         MPAS のスタブの同意画面の送信を、フォームの action へ送るようにした（MPAS#359 で、送信の口が <認可の口>/consent に移った。#710）
+     2026/11/29  玄人 幸道         -Idp KCK の説明の「ケースと対照は同じ」を、下の表の違いを除くと直した（#726）
 #>
 [CmdletBinding()]
 param(

@@ -46,7 +46,7 @@
       **ropc の前に、スタブのログイン画面を一度開く**（MPAS は、アカウントの画面を初めて開いたときにテスト利用者を作る）。
 
     ＜IdP を Keycloak にする（-Idp KCK）＞
-      **ケースと対照は同じ。** CLI は、出力フォルダを -OutputDir に写し、**SpRp_Issuer・SpRp_DiscoveryUri だけを差し替えて**動かす（Idp.ps1）。
+      **ケースと対照は、下の表の違いを除いて同じ**（IdP ごとの違いの一覧は ..\README.md 2.5 節）。CLI は、出力フォルダを -OutputDir に写し、**SpRp_Issuer・SpRp_DiscoveryUri だけを差し替えて**動かす（Idp.ps1）。
       | 違い | Stub | KCK |
       |---|---|---|
       | 起動 | ..\container\Stub\StubCompose.ps1 | ..\container\KCK\KckCompose.ps1 |
