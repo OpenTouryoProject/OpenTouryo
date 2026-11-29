@@ -136,14 +136,14 @@ cd root\programs\CS\Sample4SpRp\E2E
 | `pkce` | 表示された認可要求の URL を開き、ログイン・同意する。**戻り（`http://localhost:12345/?code=…`）を、E2E が CLI の待ち受けへ届ける** | 同上 | **戻りの `state` を書き換える** → 終了コード 1、state の不一致 |
 | `cc` | （辿らない） | 終了コード 0、access_token の行 | **秘密を書き換えた設定で動かす** → 終了コード 1、`invalid_client` |
 | `jwtbearer` | （辿らない） | 同上 | **別の鍵（`SHA256RSA_Server.pfx`）で署名させる** → 終了コード 1、`invalid_client` |
-| `ropc` | （辿らない） | 終了コード 0、access_token の行、id_token の検証と UserInfo の行 | **違うパスワードを入れる** → 終了コード 1、`access_denied` |
+| `ropc` | （辿らない） | 終了コード 0、access_token の行、id_token の検証と UserInfo の行 | **違うパスワードを入れる** → 終了コード 1、`invalid_grant`（RFC 6749 §5.2。MPAS#443 より前のスタブは `access_denied`） |
 
 - **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**
 - **`cc`・`jwtbearer` の対照は、出力フォルダを `-OutputDir` に写し、設定ファイルだけを書き換えて動かす**（ビルドの成果物は変えない）。
   `jwtbearer` の別の鍵のパスワードは、スタブの土台の `appsettings.json` の `RsaPfxPassword`
 - **対照は正常の後に回す。** MPAS は、クライアント認証と利用者のパスワードの**連続した**失敗を数え、5 回で断る（成功で消える。MPAS#305）
 - **`ropc` の前に、スタブのログイン画面を一度開く。** MPAS は、アカウントの画面を初めて開いたときにテスト利用者を作るので、
-  **スタブを起動した直後は、利用者が居ない**（`access_denied` になる）
+  **スタブを起動した直後は、利用者が居ない**（`invalid_grant` になる。MPAS#443 より前は `access_denied`）
 - **CLI の標準入力に BOM を書かせない**（Windows PowerShell 5.1 は、子プロセスの標準入力に BOM を書くことがある。`[Console]::InputEncoding` を BOM 無しにしている）
 - **ブラウザを開かせない・対話をさせない**ために、サンプルのオプション（`--no-browser`・`--yes`）を使う（4 節）
 - **前提（起動はしない）** : スタブ、ビルド（`CS\11_Build_SpRp_sample.bat`・`CS\5_Build_CLICore_sample.bat`）、
@@ -256,7 +256,7 @@ cd ..\..\E2E
 | 画面 | `LoginForm`・`submit.Grant` | `kc-form-login`・`/login-actions/consent`（`accept` / `cancel`） |
 | Device の承認・拒否 | 確認画面（Allow / Deny） | **ログインの後の同意画面**。**Keycloak は同意を利用者ごとに覚える**ので、拒否（対照）は同意したことの無い `deny_tanaka` で行う |
 | cc の対照の理由 | `invalid_client` | **`unauthorized_client`**（Keycloak の応答） |
-| ropc の対照の理由 | `access_denied` | **`invalid_grant`**（同上） |
+| ropc の対照の理由 | `invalid_grant`（MPAS#443 から。以前は `access_denied`） | `invalid_grant`（**同じ**） |
 | `jwtbearer` | 回す | **回さない**（Keycloak に、JWT Bearer の認可グラント（RFC 7523 §2.1）が無い。クライアント認証の `private_key_jwt` はある） |
 | `Device_Client` の PKCE | — | **強制しない**（Keycloak は、PKCE を強制したクライアントには、Device の要求にも `code_challenge` を求める。`pkce` は S256 を付けて送る） |
 | FAPI1 の `response_mode=query`（JARM でない認可要求） | **IdP が断ることを見る**（対照 `NonJarm`。MPAS#381 から、fapi1 の登録は JARM の認可要求だけを受ける。FAPI 1.0 Advanced §5.2.2 の 2。state・code_challenge の書き換えは省く） | 正常に通す（Keycloak は query も受ける） |
