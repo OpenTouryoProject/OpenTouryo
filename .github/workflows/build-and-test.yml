@@ -17,6 +17,7 @@
 #   Windows ランナー＋WSL2 の Docker のジョブ（win-crossdb・win-kck）が、Windows でしか動かない net48 を回す（#712）。
 #     win-crossdb … TestPublicDb のクロス DB（net48・net10.0）。win-kck … 外部ログインの E2E の net48・WebForms（IdP は Keycloak）
 #     win-stub … 外部ログインの E2E の net48・WebForms と、CLI の net48（IdP は MPAS のスタブ。#713）
+#   IdP の比較のジョブ（linux-idp-compare）が、linux-stub・linux-kck の E2E の結果を比べ、決めていない違いを警告する（#726。ジョブは落とさない）。
 #
 # ＜対象外＞
 #   ・GUI アプリケーション（WinForms / WPF / 各ツールの画面）… 16_RELEASE.md 4 節の手作業
@@ -804,6 +805,45 @@ jobs:
           name: stub-logs-linux
           path: ${{ runner.temp }}/E2E
           if-no-files-found: warn
+
+  # --------------------------------------------------------------------
+  # IdP の比較（linux-idp-compare。#726）
+  # --------------------------------------------------------------------
+  # linux-stub・linux-kck の E2E が書いた結果（e2e_<E2E>.json。artifact の stub-logs-linux・kck-logs-linux の中）を、
+  # Sample4SpRp\E2E\CompareIdpE2E.ps1 で比べる。**回すケースの顔ぶれが、IdpCaseDiff.psd1 に決めた違いから変わったら警告する。**
+  # **ジョブは落とさない**（警告は注釈とジョブのまとめに出る）。E2E の合否は、linux-stub・linux-kck が判定する。
+  # 片方のジョブが落ちて結果が無くても回す（無いことを警告する）。
+  linux-idp-compare:
+    needs: [linux-stub, linux-kck]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # 片方が無くても、比べる側で「結果が無い」と警告する（ここでは落とさない）
+      - name: Download E2E logs (stub)
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: stub-logs-linux
+          path: ${{ runner.temp }}/idp/stub
+
+      - name: Download E2E logs (Keycloak)
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: kck-logs-linux
+          path: ${{ runner.temp }}/idp/kck
+
+      - name: Compare the IdPs
+        shell: pwsh
+        working-directory: root/programs/CS/Sample4SpRp/E2E
+        run: ./CompareIdpE2E.ps1 -StubDir "${{ runner.temp }}/idp/stub" -KckDir "${{ runner.temp }}/idp/kck"
 
   # --------------------------------------------------------------------
   # クロス DB の net48（#712）：Windows ランナー＋WSL2 の Docker

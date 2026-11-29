@@ -94,6 +94,7 @@
      2026/11/18  玄人 幸道         Linux の上でも回せるようにした（窓の指定・TEMP・C:/root のパスの読み替え。#703）
      2026/11/19  玄人 幸道         MPAS のスタブの同意画面の送信を、フォームの action へ送るようにした（MPAS#359 で、送信の口が <認可の口>/consent に移った。#710）
      2026/11/29  玄人 幸道         -Idp KCK の説明の「ケースと対照は同じ」を、下の表の違いを除くと直した（#726）
+     2026/11/29  玄人 幸道         結果を -OutputDir の e2e_MvcFapi2E2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
 #>
 [CmdletBinding()]
 param(
@@ -620,6 +621,10 @@ Write-Output ''
 Write-Output '================ サマリ ================'
 Write-Output ''
 Write-SummaryTable $results
+
+# **結果を JSON で残す**（IdP どうしを CompareIdpE2E.ps1 で比べる。#726）
+Write-Output ''
+Write-E2EResult $results 'MvcFapi2E2E' $Idp $OutputDir $PSBoundParameters
 
 $ngCount = @($results | Where-Object { $_.結果 -ne 'OK' }).Count
 Write-Output ''

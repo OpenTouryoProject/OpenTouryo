@@ -102,6 +102,7 @@
      2026/11/18  玄人 幸道         Linux の上では net10.0 の CLI だけを回す。TEMP・C:/root のパスの読み替え（#703）
      2026/11/19  玄人 幸道         MPAS のスタブの同意画面の送信を、フォームの action へ送るようにした（MPAS#359 で、送信の口が <認可の口>/consent に移った。#710）
      2026/11/29  玄人 幸道         スタブの ropc の対照の理由を invalid_grant にした（MPAS#443 で access_denied から替わった。#726）
+     2026/11/29  玄人 幸道         結果を -OutputDir の e2e_CliLoginE2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
 #>
 [CmdletBinding()]
 param(
@@ -858,6 +859,10 @@ Write-Output ''
 Write-Output '================ サマリ ================'
 Write-Output ''
 Write-SummaryTable $results
+
+# **結果を JSON で残す**（IdP どうしを CompareIdpE2E.ps1 で比べる。#726）
+Write-Output ''
+Write-E2EResult $results 'CliLoginE2E' $Idp $OutputDir $PSBoundParameters
 
 $ngCount = @($results | Where-Object { $_.結果 -ne 'OK' }).Count
 Write-Output ''

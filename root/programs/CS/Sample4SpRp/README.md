@@ -284,6 +284,19 @@ cd ..\..\E2E
 - **件数が同じでも、対照の理由が違うことがある**（cc の `invalid_client` / `unauthorized_client`。上の表）
 - **ケースの数に出ない違いもある**（FAPI2 の DPoP の扱い。上の表）。E2E が見るのは、サンプルが連携できるかであって、IdP どうしが揃っているかではない
 
+**IdP どうしの結果を比べる**（[`E2E/CompareIdpE2E.ps1`](E2E/CompareIdpE2E.ps1)。#726）
+
+```powershell
+cd root\programs\CS\Sample4SpRp\E2E
+.\MvcFapi2E2E.ps1 -Mtls -OutputDir $env:TEMP\e2e_stub            # スタブで回す（結果は e2e_MvcFapi2E2E.json にも残る）
+.\MvcFapi2E2E.ps1 -Mtls -Idp KCK -OutputDir $env:TEMP\e2e_kck    # Keycloak で回す（コンテナは 1 つずつ起動する）
+.\CompareIdpE2E.ps1 -StubDir $env:TEMP\e2e_stub -KckDir $env:TEMP\e2e_kck
+```
+
+- **E2E の 4 本は、結果を `-OutputDir` の `e2e_<E2E>.json` にも書く**（`Idp.ps1` の `Write-E2EResult`。ケースの名前・結果・絞り込み・OS）
+- **片方の回にしか無いケースは、[`E2E/IdpCaseDiff.psd1`](E2E/IdpCaseDiff.psd1) に決めたものなら想定どおり、無ければ警告する。** 決めてあるのに出なかったもの・両方で回したのに結果が違うもの・絞り込み（`-Only` など）が違うものも警告する。**上の 2 つの表と `IdpCaseDiff.psd1` は合わせる**
+- **終了コードは 0**（`-Strict` で、警告があれば 1）。**CI では `linux-idp-compare` が、`linux-stub`・`linux-kck` の結果で回す**（警告は注釈とジョブのまとめに出る。ジョブは落とさない）
+
 - **要求の `Destination`**（SAML 2.0 Bindings §3.4.5.2）は、サンプルが常に入れる（#693）。Keycloak は、無いと `missing_required_destination` で断る。スタブも、MPAS#392 から、メタデータの口と合わなければ捨てる（署名した要求に無くても捨てる）
 - **MPAS のスタブとは、ポート（44320）もプロジェクト名（`sprp-kck`）も分けてあるが、同時には起動しない**（メモリ。`14_TESTING.md` の冒頭）
 - **realm を変えたら、`-Action Down` してから起動し直す**（取り込みは、realm が無いときだけ行われる）
@@ -549,7 +562,7 @@ cd root\programs\CS\Sample4SpRp\DotNet\MVC
   **CI では、Linux のジョブ `linux-kck` が、E2E の 4 本の net10.0 の対象を、IdP を Keycloak（`-Idp KCK`）にして回し、`linux-stub` が、IdP を MPAS のスタブにして回す**（スタブでだけ回る CLI の jwtbearer・FAPI2 の ros を含む。#703。[`12_BUILDING.md`](../../12_BUILDING.md) 9 節）。
   **net48・WebForms のうち、外部ログインの E2E（`ExternalLoginE2E.ps1 -Idp KCK -Only net48`。C#・VB の MVC・WebForms。OIDC・SAML2）は、Windows ランナー＋WSL2 の Docker のジョブ `win-kck` が、Keycloak（`KckCompose.ps1 -Wsl2`）で回す**（#712）。
   **MPAS のスタブでの外部ログイン・CLI の E2E の net48（`ExternalLoginE2E.ps1 -Only net48`・`CliLoginE2E.ps1 -Only net48`）は、ジョブ `win-stub` が、スタブ（`StubCompose.ps1 -Wsl2`）で回す**（#713）。
-  FAPI の E2E は、SpRp_MVC が net10.0 だけなので `linux-stub` が回す。
+  FAPI の E2E は、SpRp_MVC が net10.0 だけなので `linux-stub` が回す。`linux-idp-compare` が、`linux-stub`・`linux-kck` の結果を比べる（2.5 節。#726）。
   **E2E は Linux の上でも動く**（`E2E/Idp.ps1`）。net10.0 の対象だけに絞り、サンプルの設定の `C:/root/...` を、ソースを変えずにこのリポジトリの `root/...` へ読み替えて渡す。**WebApp のサンプルの外部ログインは `E2E/ExternalLoginE2E.ps1` で確かめる**（2.1 節。
   スタブの起動が要るので、**施主に確かめてから回す**）。**CLI は `E2E/CliLoginE2E.ps1` で確かめる**（2.2 節。スタブだけが要る。`cc`・`jwtbearer`・`ropc` は `Sample4SpRp.stub.json` を渡したスタブ）。
   **MVC（FAPI 1.0）は `E2E/MvcFapi1E2E.ps1` で確かめる**（2.3 節。スタブには `Sample4SpRp.stub.json` が要る）。
