@@ -18,7 +18,7 @@ Issue: [#607](https://github.com/OpenTouryoProject/OpenTouryo/issues/607) / 最�
 | ph1 | `Framework/Authentication` | 本書の 2 節 |
 | ph2 | `Public/Security`（`Jwt` を含む） | 本書の 3 節 |
 | ph3 | Infrastructure の残り（`Public/Dto`・`Public/IO`・`Framework/Transmission` ほか）と Tools | 本書の 4 節 |
-| ph4 | テストの根拠（`[Basis]` を増やす候補、`[Observation]` から SPEC.md にする候補） | 未着手 |
+| ph4 | テストの根拠（`[Basis]` を増やす候補、`[Observation]` から SPEC.md にする候補） | 本書の 5 節 |
 | ph5 | 汎用認証サイト（MPAS）の見直し（#634 の後で、部品にした方がよいもの） | 未着手 |
 
 ---
@@ -355,6 +355,66 @@ JWS は **alg（RS・PS・ES・HS × 256・384・512）× 鍵の持ち方（パ�
 
 ---
 
-## 5. 以降の段
+## 5. テストの根拠（ph4）
 
-ph4・ph5 の結果を、この後に足す。
+### 5.1 いまの値
+
+[`CountBasis.ps1`](../../../files/tools/PowerShell/Verify/CountBasis.ps1)（2026-11-30、`da6db6a8`）による NUnit の集計。
+
+| フォルダ | テスト | 検証（`[Basis]`） | 観測（`[Observation]`） | 未分類 |
+|---|---:|---:|---:|---:|
+| `TestFramework/Authentication`（高） | 273 | 222（81%） | 12（4%） | 39（14%） |
+| `TestPublic/Security`（高） | 109 | 37（34%） | 9（8%） | 63（58%） |
+| `TestPublic/Security/Jwt`（高） | 54 | 26（48%） | 1（2%） | 27（50%） |
+| `TestPublic/Security/Pwd`（高） | 18 | 2（11%） | 0 | 16（89%） |
+| `TestPublic/Security/KeyExg`（高） | 8 | 2（25%） | 0 | 6（75%） |
+| `TestPublic/Security/Xml`（高） | 6 | 4（67%） | 0 | 2（33%） |
+| **計（リスク「高」）** | 468 | 293（63%） | 22（5%） | 153（33%） |
+| 計（全体） | 784 | 293（37%） | 22（3%） | 469（60%） |
+
+**リスク「高」の残りは `Public.Security` に偏っている**（未分類 153 のうち 114）。`Framework.Authentication` は 81% まで来ている。
+リスク「中〜高」の `TestPublic/Db`（45）・`TestPublicDb`（22）・`TestPublic/Str`（80。`CustomEncode` を含む）は、まだ 1 件も付いていない。
+
+### 5.2 `[Basis]` を増やす候補（未分類のうち、仕様に照らせるもの）
+
+**原典の節は、付けるときに原典で確かめる**（QUALITY.common.md 7 節。本書の節は候補で、確かめていない）。
+
+| テスト（ファイル） | 照らせる原典の候補 |
+|---|---|
+| `JwkOperatorTests`（`Thumbprint_Ec`・`Thumbprint_OctAndInvalid`・`Thumbprint_HashIsExplicit`） | RFC 7638（必須のメンバー、ハッシュの選び方） |
+| `JwsHmacTests.DifferentAlg_False`・`JwsEcdsaParamTests.DifferentAlg_False` | RFC 8725 3.1（alg の照合。`Framework.Authentication` の同種のテストは既にこれを根拠にしている） |
+| `JwsTypTests`（5）・`JweTypTests`（3） | RFC 7519 5.1（`typ`）、RFC 8725（明示的な型付け） |
+| `EccKeyConverterTests.GetCrvStringFromECCurve`・`RsaKeyConverterTests.ParamToJwk_Alg` | RFC 7518 6（JWK の鍵の型ごとのパラメタ）、RFC 7517 |
+| `SymmetricCryptographyTests`（`Padding_TailAsSpecified`・`Padding_Iso10126_*`） | PKCS#7 のパディング（RFC 5652）、ISO 10126 |
+| `PrivacyEnhancedMailTests`（`GetBytesFromPemString`・`FromPemFile`） | RFC 7468 |
+| `SignedXml2Tests`（`CreateAndVerify`・`Tampered_OrOtherKey_False`） | XML Signature（W3C） |
+| `SAML2EnumTests`（4）・`SAML2BindingsTests.CreateMetadata` | SAML 2.0 Core（NameID の形式・状態コードの URI）、Bindings、Metadata |
+| `AuthenticationHeaderTests`（`Basic_EmptyId_Null`・`WrongScheme_False`） | RFC 7617、RFC 7235 |
+| `GetPasswordHashV2Tests.Hash_SaltIsRandom` | NIST SP 800-132（ソルト） |
+
+**残りの多く**（`RoundTrip`・`Properties`・`Factories`・`*_Throws` など）は、**仕様ではなく Open棟梁 自身の約束**を見ている。
+実装の XML コメント（`<remarks>`）に約束が書かれていれば「設計」の根拠になる（QUALITY.common.md 7 節）。
+書かれていなければ観測であり、5.3 の SPEC.md で約束にするかを人が決める。
+
+### 5.3 `[Observation]` から SPEC.md にする候補
+
+いまの観測 22 件を、**約束にできる（SPEC.md に書けば「設計」の根拠になる）か**で分けた。
+SPEC.md は、各 `ANALYSIS.md` の隣（`Infrastructure/Framework/SPEC.md`・`Infrastructure/Public/Security/SPEC.md`）に置く（#607 の本文）。
+**作るのは後続の Issue である。観測から検証へ上げるのは、人が根拠を確かめてから**（QUALITY.common.md 2 節）。
+
+| 分類 | 件数 | テスト（例） | SPEC.md に書くこと | 決めること |
+|---|---:|---|---|---|
+| (a) 既定値の約束が無い | 7 | `GetHashTests`・`HashAlgorithmCmnFuncTests`（`Default` は SHA256）、`GetKeyedHashTests`（`Default` は HMACSHA1）、`ASymmetricCryptographyTests`（PKCS#1 v1.5）、列挙に無い値の扱い | 列挙の `Default`・省略時の既定・範囲外の値の扱い | **弱い既定（HMACSHA1・PKCS#1 v1.5）を約束にしてよいか**。約束にすると変えにくくなる。4.0 で変えるなら、約束にせず「4.0 で変える」と書く |
+| (b) 互換のための、仕様からの差 | 7 | `AuthenticationHeaderTests`（`:` の無い Basic）、`CmnClientParamsTests`（設定が無いと `aud` を見ない。#655）、`JwtTokenTests`（`exp` と同じ秒を通す・文字列の NumericDate・`CheckClaims` の字面）、`SAML2BindingsTests`（空の `RelayState=`） | 「仕様との差」の表（差・理由・Issue・4.0 の予定） | 4.0 で無くす予定のもの（#643 の Basic・#655 の `aud`）は、約束ではなく「移行中」と書く |
+| (c) 仕様が決めないことの決定 | 7 | `IdPSideTests`（Audience を 1 つに限る）、`JwtAssertionTests`（`sub` を照合しない）、`OAuth2AndOIDCClientRequestsTests`（CIBA の `request_uri`・RFC 9101 の登録の形）、`JwkSetTests`（同じ `kid` を足さない）、`PrivacyEnhancedMailTests`（範囲外のラベル）、`HashAlgorithmCmnFuncTests`（列挙に無い値で例外） | 「仕様が決めないことの、この実装の決め」の表 | 多くは `ANALYSIS.md` 8 節に既に書いてある。SPEC.md に移すか、`ANALYSIS.md` の記述を根拠（設計）として引くか |
+| (d) 実装の写し | 1 | `RemoteJwkSetStoreTests`（`_attempted` の掃除） | 書かない（観測のまま） | — |
+
+- **(b)・(c) は、`ANALYSIS.md` に既に書いてある約束が多い**（8.1・8.2・8.3）。`ANALYSIS.md` は「エージェントの作業の文脈」で、利用者への約束（仕様）とは役割が違う。
+  SPEC.md を作るなら、**利用者への約束を SPEC.md に移し、`ANALYSIS.md` はそれを指す**形にすると二重にならない
+- **(a) は、XML コメントに 1 行書けば「設計」になる**（SPEC.md を待たない）。ただし既定を約束にするかの判断は同じく要る
+
+---
+
+## 6. 以降の段
+
+ph5 の結果を、この後に足す。
