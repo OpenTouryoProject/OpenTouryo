@@ -20,6 +20,55 @@ Issue: [#607](https://github.com/OpenTouryoProject/OpenTouryo/issues/607) / 最�
 | ph3 | Infrastructure の残り（`Public/Dto`・`Public/IO`・`Framework/Transmission` ほか）と Tools | 本書の 4 節 |
 | ph4 | テストの根拠（`[Basis]` を増やす候補、`[Observation]` から SPEC.md にする候補） | 本書の 5 節 |
 | ph5 | 汎用認証サイト（MPAS）の見直し（#634 の後で、部品にした方がよいもの） | 本書の 6 節 |
+| まとめ | 後続の Issue の分け方（優先順） | 本書の 0 節 |
+
+---
+
+## 0. まとめ：後続の Issue の分け方（優先順）
+
+2〜6 節の候補を、**直すときの単位**にまとめた。ID は各節の表を指す。
+**「振る舞い」が変わるものは、観測のテストで今の振る舞いを押さえてから直す**（QUALITY.md 2 節）。
+
+### 0.1 不具合の候補（それぞれ 1 つの Issue。セキュリティの弱点ではない）
+
+| 順 | ID | 内容 | 名前空間（リスク） | Issue |
+|---|---|---|---|---|
+| 1 | A-4 | `GetAccessTokenByCodeAsync` の `ConfigureAwait(false)` の抜け（net48 の同期の呼び出し元でデッドロックしうる） | `Framework.Authentication`（高） | #727 |
+| 2 | A-12 ＋ E-6 | `RemoteJwkSetStore.DiscoveryUrlOf` の OS による違い。OS・TFM によらず絶対 URI を読む `UriOperator` の版を足して、それに寄せる | `Framework.Authentication`（高）・`Public.Str` | #728 |
+| 3 | B-2 | `JWS_ESnnn_Param` の OS の分岐の違い（macOS などで ES384・ES512 が署名できない） | `Public.Security`（高） | #729 |
+| 4 | A-6 | `at_hash`・`c_hash`・`s_hash` のハッシュが、ID トークンの `alg` によらず SHA-256 | `Framework.Authentication`（高） | #730 |
+| 5 | A-5 | 認証スキームの大文字小文字の扱いが、`GetCredentials` と `GetAccessToken` で違う | `Framework.Authentication`（高） | #731 |
+
+### 0.2 部品の追加（MPAS から。それぞれ 1 つの Issue）
+
+| 順 | ID | 内容 |
+|---|---|---|
+| 1 | E-3 | 日付に変えずに JWT のペイロードを読む `JwtReader` の版（Open棟梁 の中の読み方の不整合も直る） |
+| 2 | E-1 ＋ E-2 | 外へ取りに行く URL の判定と `HttpClient`、`HttpClient` の上限。既定で効かせるかを決めてから |
+| — | E-6 | 0.1 の 2 に含める |
+
+### 0.3 振る舞いを変えない整理（それぞれ 1 つの Issue）
+
+| 順 | ID | 内容 | 先に要るもの |
+|---|---|---|---|
+| 1 | B-1・B-3・B-5・B-6 | JWS の作成・検証の組み立てを基底の `JWS` に上げる（B-5・B-6 は振る舞いが変わるので、同じ Issue の別の段に） | `Public.Security` の JWS のテスト（既に在る） |
+| 2 | A-2・A-3 | トークンを作る側（`JwtAssertion`・`RequestObject`）の重複 | — |
+| 3 | A-1 の前半 | `OAuth2AndOIDCClient` の POST の定型を private に抜く（送る値は変えない） | — |
+| 4 | C-1・C-2 | `DataToPoco`・`DataToDictionary`・`DTTables` の深い分岐 | `DTTablesTests` などで、型の判定の 3 か所が揃っていること |
+| 5 | C-4・A-8・B-4・A-9 | 小物（ビルドされない `#if`、使われない `HashClaimType`、`ArgumentException` の引数の順、例外のメッセージの直書き） | A-9 は、`.resx` に揃えるかを先に決める |
+
+### 0.4 テストの根拠と SPEC.md（5 節）
+
+| 順 | 内容 | 先に要るもの |
+|---|---|---|
+| 1 | `Public.Security` の未分類のテストに `[Basis]` を付ける（5.2 の表から） | 原典で節を確かめる |
+| 2 | `Infrastructure/Framework/SPEC.md`・`Infrastructure/Public/Security/SPEC.md` を作り、観測の (a)〜(c) を約束にする | (a) の弱い既定値を約束にするか、(b) の「移行中」の書き方を人が決める |
+
+### 0.5 4.0 で検討するもの・見送るもの
+
+- **4.0 で検討**：A-1 の後半（旧い版の送る値を揃える）、A-7（`client_secret` を送らない PKCE の版の名前）、`CmnClientParams.Isser`、A-11（`OAuth2AndOIDCClient` の引数をまとめる型）、B-9、B-10（alg ごとの型を `JwsFactory` に寄せる）
+- **当面は見送る**（量が大きく、先にテストか Golden が要る）：C-3（テンプレート）、C-5〜C-9、B-7・B-8、A-10、E-4
+- **保留**：E-5（ログアウトの部品化そのものが保留）
 
 ---
 
