@@ -36,6 +36,7 @@
 //*                                Verify で typ を照合しないことを明示（照合は JWS.Verify(jwt, typ)。#611）
 //*  2026/10/16  玄人 幸道         JWSHeader を基底（JWS）へ移し、Init で作るようにした（#615）
 //*  2026/10/30  玄人 幸道         Verify・JWK を受けるコンストラクタで、alg・kty・use の大文字小文字を区別するようにした（RFC 7515 4.1.1・RFC 7517 4.1・4.2・4.4。#643）
+//*  2026/11/30  玄人 幸道         Verify の署名の比較を、定数時間（FixedTimeComparer）にした（#735）
 //**********************************************************************************
 
 using System;
@@ -178,8 +179,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
                 HMAC sa = this.CreateHMACSHA(this.Key);
 
-                return (CustomEncode.ToBase64UrlString(sign) 
-                    == CustomEncode.ToBase64UrlString(sa.ComputeHash(data)));
+                // 定数時間で比べる（#735。以前は Base64url の文字列にして == で比べていた）
+                return FixedTimeComparer.AreEqual(sign, sa.ComputeHash(data));
             }
             else
             {

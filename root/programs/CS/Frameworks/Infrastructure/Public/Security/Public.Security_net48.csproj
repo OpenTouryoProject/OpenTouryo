@@ -105,6 +105,7 @@
     <Compile Include="DigitalSignECDsaCng.cs" />
     <Compile Include="DigitalSignECDsaX509.cs" />
     <Compile Include="MsgAuthCode.cs" />
+    <Compile Include="FixedTimeComparer.cs" />
     <Compile Include="IdentityImpersonation.cs" />
     <Compile Include="Aead\AeadResult.cs" />
     <Compile Include="Aead\AuthEncrypt.cs" />

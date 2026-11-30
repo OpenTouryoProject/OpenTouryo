@@ -24,6 +24,7 @@
 | 直下（暗号） | `SymmetricCryptography` `ASymmetricCryptography` `AsymmetricAlgorithmCmnFunc` | 共通鍵（パスワードから鍵を導出）・公開鍵の暗号化 |
 | 直下（署名） | `DigitalSign`（抽象）→ `DigitalSignParam` / `DigitalSignX509` / `DigitalSignXML` / `DigitalSignECDsaCng` / `DigitalSignECDsaX509` / `DigitalSignECDsaOpenSsl` | 鍵の持ち方（パラメタ・証明書・XML 形式の鍵・CNG）ごとの実装 |
 | 直下（その他） | `PrivacyEnhancedMail` `IdentityImpersonation` `MyDebug` | PEM の読み書き、なりすまし（net48 のみ）、`Diagnostics.MyDebug` の派生 |
+| 直下（比較） | `FixedTimeComparer` | **MAC・署名の値・パスワードのハッシュを、定数時間で比べる**（#735。9 節の 9） |
 | `Aead/` | `AuthEncrypt` → `AeadAesCbc` / `AeadAesGcm` → `AeadA128CbcHS256` … `AeadA256Gcm` | 認証付き暗号（JWE の内容暗号化に使う） |
 | `Jwt/` | `JWS` / `JWE` / `JwkSet`、鍵コンバータ（`RsaPublicKeyConverter` など）、`JwtConst` | 4 節 |
 | `KeyExg/` | `BaseKeyExchange` → `RsaKeyExchange`（`RsaOaep*` / `RsaPkcs1*`）/ `EcdhKeyExchange`（`EcdhCng*`） | 鍵交換（Alice / Bob の対） |
@@ -185,6 +186,10 @@ net48 はこのパッケージを参照しない（BCL を使う）。
    `EnumASymmetricAlgorithm.RsaCng` は `new RSACng()` で作る（Windows のみ。Windows 以外は既定の実装）。
    **`RsaCsp` は `RSA.Create()` のまま**：net48 では RSACryptoServiceProvider になり、.NET ではその環境の既定の実装（Windows は CNG、Linux は OpenSSL）に読み替える。
    .NET の `RSACryptoServiceProvider` は OAEP-SHA256 などを持たないので、寄せると動いている呼び出しが例外になる（#628）。
+9. **MAC・署名の値・パスワードのハッシュは、`FixedTimeComparer.AreEqual` で比べる**（#735）。`==`・`SequenceEqual` は一致しない位置で打ち切るので、
+   比べる時間から正しい値を 1 バイトずつ当てる手がかりになりうる。`JWS_HMACSHA.Verify`・`MsgAuthCode.VerifyMAC`・`AeadAesCbc` の認証タグ・
+   `GetPasswordHashV1` / `V2` の `EqualSaltedPassword` は、#735 からこれを使う。**null は false**（以前の `VerifyMAC`（バイト配列の版）・`AeadAesCbc` は、null の MAC・タグで例外だった）。
+   net10.0 は `CryptographicOperations.FixedTimeEquals`、net48 は同じことをする自前の実装（net48 に `FixedTimeEquals` は無い）
 
 ---
 
@@ -195,4 +200,5 @@ net48 はこのパッケージを参照しない（BCL を使う）。
 - [ ] Windows と Linux で振る舞いが分かれる箇所（CNG / OpenSSL）を両方考える
 - [ ] `EncAndDecUtilCUI` の結果ファイル 3 つの差分を見る。`False` の期待値は仕様か確かめる
 - [ ] パッケージの版を変えたら 4 箇所（7 節）と nuspec を揃える
+- [ ] 秘密に由来する値（MAC・署名の値・ハッシュ）を `==`・`SequenceEqual` で比べていないか（`FixedTimeComparer`。9 節の 9）
 - [ ] 未修正の弱点を見つけたら、**文書に書かず先に報告する**（`AGENTS.md`「セキュリティの指摘」）

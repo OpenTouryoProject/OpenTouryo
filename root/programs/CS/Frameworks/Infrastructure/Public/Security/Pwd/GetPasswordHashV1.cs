@@ -38,6 +38,7 @@
 //*  2018/03/28  西野 大介         .NET Standard対応で、HMACRIPEMD160, MACTripleDESのサポート無し。
 //*  2018/10/31  西野 大介         クラスの再編（GetKeyedHash -> GetKeyedHash, GetPasswordHashVn, MsgAuthCode）
 //*  2026/10/19  玄人 幸道         キー付き版の GetSaltedPassword に、ストレッチのかかり方を remarks で書いた
+//*  2026/11/30  玄人 幸道         EqualSaltedPassword のハッシュの比較を、定数時間（FixedTimeComparer）にした（#735）
 //**********************************************************************************
 
 using System;
@@ -134,7 +135,8 @@ namespace Touryo.Infrastructure.Public.Security.Pwd
             string hashedPassword = CustomEncode.ByteToString(CustomEncode.FromBase64String(temp[2]), CustomEncode.UTF_8);
 
             // 引数のsaltedPasswordと、rawPasswordから自作したsaltedPasswordを比較
-            if (hashedPassword == GetHash.GetHashString(salt + rawPassword, eha, stretchCount))
+            // 定数時間で比べる（#735）
+            if (FixedTimeComparer.AreEqual(hashedPassword, GetHash.GetHashString(salt + rawPassword, eha, stretchCount)))
             {
                 // 一致した。
                 return true;
@@ -223,7 +225,8 @@ namespace Touryo.Infrastructure.Public.Security.Pwd
             string hashedPassword = CustomEncode.ByteToString(CustomEncode.FromBase64String(temp[3]), CustomEncode.UTF_8);
 
             // 引数のsaltedPasswordと、rawPasswordから自作したsaltedPasswordを比較
-            if (hashedPassword == GetPasswordHashV1.GetKeyedHashString(salt + rawPassword, ekha, key, saltByte, stretchCount, han))
+            // 定数時間で比べる（#735）
+            if (FixedTimeComparer.AreEqual(hashedPassword, GetPasswordHashV1.GetKeyedHashString(salt + rawPassword, ekha, key, saltByte, stretchCount, han)))
             {
                 // 一致した。
                 return true;
