@@ -17,7 +17,7 @@ Issue: [#607](https://github.com/OpenTouryoProject/OpenTouryo/issues/607) / 最�
 |---|---|---|
 | ph1 | `Framework/Authentication` | 本書の 2 節 |
 | ph2 | `Public/Security`（`Jwt` を含む） | 本書の 3 節 |
-| ph3 | Infrastructure の残り（`Public/Dto`・`Public/IO`・`Framework/Transmission` ほか）と Tools | 未着手 |
+| ph3 | Infrastructure の残り（`Public/Dto`・`Public/IO`・`Framework/Transmission` ほか）と Tools | 本書の 4 節 |
 | ph4 | テストの根拠（`[Basis]` を増やす候補、`[Observation]` から SPEC.md にする候補） | 未着手 |
 | ph5 | 汎用認証サイト（MPAS）の見直し（#634 の後で、部品にした方がよいもの） | 未着手 |
 
@@ -268,6 +268,93 @@ JWS は **alg（RS・PS・ES・HS × 256・384・512）× 鍵の持ち方（パ�
 
 ---
 
-## 4. 以降の段
+## 4. Infrastructure の残りと Tools（ph3）
 
-ph3〜ph5 の結果を、この後に足す。
+### 4.1 範囲
+
+変更量の多い順に、`Public/Dto`（12 ファイル・1,438 行）・`Public/IO`（6・1,154。うち `ZipperV2` 系の新規 4 つが 1,035）・
+`Framework/Transmission/CallController.cs`（812。**701 行の削除**＝#544 以後の整理）・`Public/Db`（`SQLUtility`・`SQLSanitizer`）・
+`Business/Presentation`（4）と、Tools（`DeployZipPackWithHTTP`・`DaoGen_Tool`）。
+**`Business/*` は利用者が改変する前提のテンプレート**（[`Infrastructure/ANALYSIS.md`](Infrastructure/ANALYSIS.md)「部品とテンプレートの区別」）なので、
+整理しても利用者の写しには届かない。部品（`Public`・`Framework`）を優先する。
+
+### 4.2 一覧（優先順）
+
+| ID | 種類 | 内容 | 振る舞い | 優先 |
+|---|---|---|---|---|
+| C-1 | 分岐 | `DataToPoco.DataReaderToList`・`DataReaderToPOCO` が深さ 7、`DataToDictionary` の 2 つが深さ 6 で、互いに重複（4.3） | 変わらない | 高 |
+| C-2 | 分岐 | `DTTables.Load`・`FromJsonObject` が深さ 6、`DTTable.ToDataTable` が 100 行（4.3） | 変わらない | 中 |
+| C-3 | 重複 | `MyBaseAsyncApiController`（net48）と `...Core`（net10.0）の `GetUserInfoAsync` が深さ 7 で、同じ組み立て（4.4） | 変わらない | 中 |
+| C-4 | 死んだコード | `Zipper.cs`・`ZipBase.cs`・`UnZipper.cs` は net10.0 のビルドから外れている（`Compile Remove`）のに、`#if (NETSTD \|\| NETCOREAPP)` の分岐を 10 持つ（4.5） | 変わらない | 中 |
+| C-5 | 重複 | `ZipBase` と `ZipBaseV2`、`DeflateCompression` の圧縮と展開（4.5） | 変わらない | 低 |
+| C-6 | 長さ | `CallController.Invoke` 238 行、`ProtocolNameService.NameResolutionProtocolUrl` 216 行・深さ 7、`CreateProxy` 深さ 6（4.6） | 変わらない | 中 |
+| C-7 | 重複 | `SQLUtility.ConvertParameterToSQL` の、DBMS ごとの文字列リテラルの組み立て（4.7） | 変わらない | 低 |
+| C-8 | 長さ（既存） | `BaseDam` の動的 SQL の解析（`ProcessIFTag` 282 行・深さ 9、`Scan` 335 行）。03-20 からはほぼ変わっていない（4.7） | 変わらない | 低 |
+| C-9 | 長さ（Tools） | `DeployZipPackWithHTTP/Program.cs` の `ExecUpdate` 554 行・深さ 8、`DaoGen_Tool` の `DaoAndSqlGen` 1,201 行・`LoadColumn` 563 行・深さ 11（4.8） | 変わらない | 低 |
+
+### 4.3 C-1・C-2：`Public/Dto`
+
+- **C-1** `DataToPoco.DataReaderToList<T>` と `DataReaderToPOCO<T>` は、**列とプロパティの対応づけ（`map` の有無で 2 通り）→ 型の変換 → 代入**が同じで、
+  違うのは 1 行を読むか全行を読むかだけ（どちらも 130 行前後・深さ 7）。`DataToDictionary.DataReaderToDictionaryList`・`DataReaderToDictionary` も同じ関係（8 行の窓で 6 か所一致）。
+  **1 行を変換する private（`ReadRow`）を抜けば、全行の版はその繰り返しになり、深さが 3〜4 段浅くなる**
+- **C-2** `DTTables.Load(TextReader)`（129 行・深さ 6）は、行の種類（表・列・行の区切り）ごとの `if` の入れ子。
+  `FromJsonObject` も、表 → 列 → 行 → 値の 4 重の繰り返しの中で型を判定している。型の判定（`DTColumn` の型ごとの変換）を `DTColumn` 側の 1 か所に寄せられる。
+  `DTTable.ToDataTable`（100 行）も同じ型の判定を持つ。**3 か所の型の判定が揃っていることを確かめるテスト（`DTTablesTests` など）を先に見る**
+- `DTColumn.cs`・`DTColumns.cs`・`DTRows.cs`・`DTTables.cs` には、例外のメッセージの直書きが計 6（A-9 の続き）
+
+### 4.4 C-3：`Business/Presentation`
+
+- `MyBaseAsyncApiController.GetUserInfoAsync`（106 行）と `MyBaseAsyncApiControllerCore.GetUserInfoAsync`（103 行）は、
+  **ヘッダからトークンを取り出す → `AccessToken.Verify` → クレームから `MyUserInfo` を組み立てる**が同じで、受ける文脈の型だけが違う（8 行の窓で 32 か所一致）。
+  文脈によらない部分（トークンの検証とクレームの読み出し）は、`Framework` 側に部品として置ける。
+  **テンプレートなので、直すと利用者の写しとの差が広がる。** 部品に抜いて、テンプレートからはそれを呼ぶ形にするのがよい
+- `MyBaseController`・`MyBaseMVController`・`MyBaseMVControllerCore` のエラー画面への遷移（`TransferErrorScreen*`・`UOC_ABEND`）も 3 つで同じ形（各 80〜100 行）
+
+### 4.5 C-4・C-5：`Public/IO`
+
+- **C-4** `Zipper`・`UnZipper`・`ZipBase`（旧版。net48 だけ）は `Public_netcore100.csproj` で `Compile Remove` されているのに、
+  `#if (NETSTD || NETCOREAPP)` の分岐を `Zipper.cs` に 8、`ZipBase.cs` に 2 持つ。**どのビルドでも通らない分岐**なので消せる。
+  net10.0 では `ZipperV2` 系（SharpZipLib）を使う（`Public/ANALYSIS.md` 2 節）
+- **C-5** `ZipBase` と `ZipBaseV2` の「選択処理」（圧縮・展開するファイルを選ぶデリゲートと、その既定の実装）が重複している（5 か所）。旧版は net48 の互換で残すので、直すなら V2 の側だけ。
+  `DeflateCompression` の `Compress`・`Decompress`（ファイル版と `byte[]` 版の 4 つ、どれも深さ 5）は、ストリームの組み立てを 1 つの private に寄せられる
+
+### 4.6 C-6：`Framework/Transmission`
+
+- `CallController.Invoke`（238 行）は、**プロトコル（インプロセス / WCF / Web API）ごとの分岐**と、**戻り値の判定（業務例外・システム例外・その他）**を 1 つに持つ。
+  #544 以後で 701 行を消して整理が進んだが、`Invoke` は残っている。プロトコルごとに private の `InvokeInProcess`・`InvokeRemote` に分けられる
+- `ProtocolNameService.NameResolutionProtocolUrl`（216 行・深さ 7）は、定義ファイル（`TMProtocolDefinition`）の XML の読み出しの入れ子。
+  同じファイルの別のメソッドと 4 か所重複している
+- `CallController` の HTTP の送信は、同期の口（`Invoke`）から `.Result` で待っている（`ANALYSIS.md` 3.4 の `~Async` が非同期の口）。設計どおりだが、A-4 と同じく、同期コンテキストの中で呼ぶとデッドロックしうる
+
+### 4.7 C-7・C-8：`Public/Db`
+
+- **C-7** `SQLUtility.ConvertParameterToSQL` は、文字列の値を DBMS ごとの関数（`Convert`・`Cast`・`TO_CHAR`・`CHAR`）で包む組み立てを、文字列の型（固定長・可変長・空）ごとに書き分けている。
+  **文字列リテラルは `SQLSanitizer.ToStringLiteral`、識別子は `SQLSanitizer.QuoteIdentifier` を通すことは守られている**（`Public/ANALYSIS.md` 4 節）。
+  包む関数を DBMS → 書式の表にすれば、型ごとの分岐が半分になる
+- **C-8** `BaseDam` の動的 SQL の解析（`ProcessIFTag` 282 行・深さ 9、`Scan` 335 行、`ProcessLISTTag` 深さ 7 ほか）は、03-20 より前からの形である。
+  Dam の派生（`DamSqlSvr`・`DamOraClient` ほか 10）も、接続・コマンドの組み立てがほぼ同じ（8 行の窓で 67 か所一致）。
+  **クロス DB の検証が要る**ので、整理するならテスト（`TestPublicDb`・Golden の `TestDataAccessDpq`）を揃えてから、別の Issue で行う
+
+### 4.8 C-9：Tools
+
+**ツールは依存の末端で、リスクは低い**（QUALITY.md 1 節）。CLI 化（#508 など）で行が増えた。
+
+| ツール | メソッド | 行・深さ |
+|---|---|---|
+| `DeployZipPackWithHTTP` | `Program.ExecUpdate` | 554 行・深さ 8 |
+| `DeployZipPackWithHTTP` | `Program.LastModifiedCheck_ByHead` | 109 行・深さ 6 |
+| `DaoGen_Tool` | `Form2.DaoAndSqlGen` | 1,201 行・深さ 7 |
+| `DaoGen_Tool` | `Form2.LoadSettingsFromConfig` | 709 行 |
+| `DaoGen_Tool` | `Form1.LoadColumn` | 563 行・深さ 11 |
+| `DaoGen_Tool` | `Form1.btnGetSchemaInfo_Click`・`ListTable` | 453 行・406 行 |
+
+- `DeployZipPackWithHTTP/Program.cs`（2,506 行）は 1 つの `static class Program` に、引数の解釈・更新の判定・HTTP・ZIP の展開・プロセスの監視が入っている。
+  `Entry.cs` のように、役割ごとのファイル（`partial` か別の型）に分けられる
+- `DaoGen_Tool` は、CLI（`Program.cs`）が画面のクラス（`Form1`・`Form2`）の中の処理を呼んでいる（隠れた UI の参照。#508 の経緯）。
+  生成の処理を画面から切り離すのが本筋だが、量が大きいので、**生成物の Golden（同じ入力で同じ Dao が出ること）を先に用意してから**にする
+
+---
+
+## 5. 以降の段
+
+ph4・ph5 の結果を、この後に足す。
