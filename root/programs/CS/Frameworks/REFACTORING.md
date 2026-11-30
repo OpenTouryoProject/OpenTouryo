@@ -19,7 +19,7 @@ Issue: [#607](https://github.com/OpenTouryoProject/OpenTouryo/issues/607) / 最�
 | ph2 | `Public/Security`（`Jwt` を含む） | 本書の 3 節 |
 | ph3 | Infrastructure の残り（`Public/Dto`・`Public/IO`・`Framework/Transmission` ほか）と Tools | 本書の 4 節 |
 | ph4 | テストの根拠（`[Basis]` を増やす候補、`[Observation]` から SPEC.md にする候補） | 本書の 5 節 |
-| ph5 | 汎用認証サイト（MPAS）の見直し（#634 の後で、部品にした方がよいもの） | 未着手 |
+| ph5 | 汎用認証サイト（MPAS）の見直し（#634 の後で、部品にした方がよいもの） | 本書の 6 節 |
 
 ---
 
@@ -90,6 +90,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | A-9 | 規約 | 例外のメッセージを英語の直書きにしている箇所（2.7） | 変わらない（`.resx` に移す） | 低 |
 | A-10 | 分岐 | 深さ 5 のメソッドが 3 つ（2.8） | 変わらない | 低 |
 | A-11 | API の形 | `HttpClient` を受ける版の倍化（2.9）。4.0 で引数をまとめる型を検討 | 変わる（4.0） | 低（4.0 の検討） |
+| A-12 | 不具合の候補 | `RemoteJwkSetStore.DiscoveryUrlOf` が、Linux ではパスを `file:` の URL として受けると推測される（6.2 の E-6） | 変わる（Linux で空文字になる） | 中 |
 
 ### 2.3 A-1：旧い版の要求の組み立てを、`PostWithClientAuthenticationAsync` に寄せる
 
@@ -415,6 +416,55 @@ SPEC.md は、各 `ANALYSIS.md` の隣（`Infrastructure/Framework/SPEC.md`・`I
 
 ---
 
-## 6. 以降の段
+## 6. 汎用認証サイト（MPAS）の見直し（ph5）
 
-ph5 の結果を、この後に足す。
+### 6.1 範囲と方針
+
+MPAS の `6th_agent`（`6d097518`、2026-11-30）の `CommonLibrary`（`Extensions/Sts`・`TokenProviders`・`Util`・`SamlProviders`・`Network`）と、
+E2E の `Infrastructure` を、#634 の棚卸しの後に増えたものを中心に見た。
+**移す範囲は #634 と同じ**（[`Framework/ANALYSIS.md`](Infrastructure/Framework/ANALYSIS.md) 8.1）：
+SP・RP（クライアント）側が基本で、**SP・RP 側と対になる IdP 側の処理**と、**どちらの側も使う汎用の処理**は例外として含める。配備の決めは持ち込まない。
+
+### 6.2 移す候補
+
+| ID | MPAS の実物 | 何をするか | 移す先の案 | 優先 |
+|---|---|---|---|---|
+| E-1 | `Extensions/Sts/OutboundUrlPolicy.cs`（417 行。MPAS #376） | **外へ取りに行く URL の判定と、そのための `HttpClient`**。スキーム（`https`、許せばループバックの `http`）と、**名前解決した行き先が内部のアドレス（ループバック・プライベート・リンクローカルほか）なら断る**。net10.0 は接続の時点のアドレスでも判定し、リダイレクトを追わない | `Public`（`UriOperator` の隣か、`Public.Util`） | 高 |
+| E-2 | `Network/OutboundHttpLimits.cs`（106 行。MPAS #375） | `HttpClient` に、時間と応答の大きさの上限を掛ける（`Apply(client, timeoutSeconds, maxResponseBytes)`） | `OAuth2AndOIDCClient` の共有の `HttpClient` の既定、または `Public` の小物 | 中 |
+| E-3 | `Util/Sts/JwtUtil.cs` の `TryReadPayloadAsIs`・`TryParseObjectAsIs`・`StringClaimOf`（MPAS #337・#294） | **JWT のペイロードを、日付の形の文字列を日付に変えずに読む** | `Public.Security.Jwt.JwtReader` | 高（Open棟梁 の中の不整合を直す） |
+| E-6 | `Extensions/Sts/ClientRegistrationProvider.Metadata.cs` の `IsValidRedirectUri`（private。MPAS #437） | **OS と TFM によらず、書かれたとおりの絶対 URI かを判定する**（`IsWellFormedUriString` と `Uri.TryCreate` を重ね、`file` を断り、ASCII の印字できる文字だけを受ける） | `Public.Str.UriOperator` | 高 |
+| E-4 | `Network/CreateProxy.cs`（212 行） | 設定（インターネット・イントラネット・デバッグ・使わない）からプロキシを作る | `CallController.CreateProxy`（private。C-6）と合わせて `Public` に | 低 |
+| E-5 | `Extensions/Sts/CmnLogoutToken.cs`・`BackChannelLogout.cs`・`FrontChannelLogout.cs` | logout_token を作る（IdP）。RP 側の受け取り・検証と対になる | — | **保留**（ログアウトの部品化は保留中。`Framework/ANALYSIS.md` 8.1） |
+
+- **E-1 は、#718・#719（呼び出しごとに `HttpClient` を渡せる版）と組で効く。** MPAS は、この `HttpClient` を `RemoteJwkSetStore` に渡している（MPAS #405）。
+  RP 側でも、discovery が返す `jwks_uri`・SAML2 のメタデータの URL は相手が決める値なので、同じ判定が要る配備がある。
+  **既定で効かせるかは別に決める**（内部のアドレスに IdP が居る配備がある。MPAS も、運用者が設定する上流には掛けていない）。
+  **net48 の `HttpClientHandler` には接続の時点で判定する口が無い**（MPAS の remarks）ので、net48 と net10.0 で守れる範囲が違うことを文書に書く
+- **E-3 は、Open棟梁 の中で読み方が揃っていない**ことの解消でもある。`CmnJwtToken` は `ReadPayloadObject`（internal）で `DateParseHandling.None` で読む（#653）が、
+  公開の `JwtReader.TryReadPayload`（#634）は既定（`DateTime`）で読む。そのため **`JwtReader.TryReadPayload` で読んだペイロードは、`CmnJwtToken.TryGetStringClaim` で読めないことがある**（`Framework/ANALYSIS.md` 8.2 の「日付の形の文字列に注意する」）。
+  MPAS は、それを避けるために自前の `TryReadPayloadAsIs` を持っている。`JwtReader` に `DateParseHandling.None` の版を足せば、MPAS の写しが不要になる
+  （既存の `TryReadPayload` の振る舞いは変えない）
+- **E-6 は、Windows と Linux で結果が変わる URI の読み方を、1 か所で吸収する部品である。**
+  `Uri.TryCreate(value, UriKind.Absolute, …)` は、**Unix では `/` で始まる値（相対パス）を `file:///…` の絶対 URI として受け**、
+  `//host`・`C:/x` は Windows でも `file` として受ける。さらに `IsWellFormedUriString` は、**符号化していない非 ASCII を net48 では断り、net10.0 では受ける**。
+  MPAS は #437 でこれを `redirect_uri` の判定（private）にまとめたが、汎用の部品は無い。
+  **Open棟梁 は、この差を箇所ごとに避けている**：`UriOperator.GetUrlWithoutQueryAndFragment` は http / https に限ることで避け（remarks に理由がある）、
+  `IsHttpsOrLoopback` はスキームの判定で結果的に避けている。**`RemoteJwkSetStore.DiscoveryUrlOf` は避けていない**（下の A-12）。
+  `UriOperator` に「スキームを指定して、OS・TFM によらず絶対 URI として読む」版（例：`TryCreateAbsoluteUri(value, schemes, out uri)`）を置き、
+  これらをそれに寄せる。MPAS 側にも、同じ形の `Uri.TryCreate(…, UriKind.Absolute, …)` が 5 か所ほど残っている（MPAS 側の作業）
+- **A-12（不具合の候補。`Framework/Authentication`）**：`RemoteJwkSetStore.DiscoveryUrlOf` は `Uri.TryCreate(…, UriKind.Absolute, …)` だけで読むので、
+  **Linux では `/authorize` のようなパスを受け、`file:` の URL を返すと推測される**（Windows では空文字。Linux で動かしてはいない）。
+  返った URL の取得は `HttpClient` が断るので通す側には倒れないが、**OS で結果が違う**。MPAS の `IdFederationJwks` が、上流の認可の口の設定値から呼んでいる。
+  E-6 の部品に寄せれば、http / https 以外は空文字に揃う
+
+### 6.3 移さないもの（確かめた理由）
+
+| MPAS の実物 | 理由 |
+|---|---|
+| `TokenProviders/IdFederationJwks.cs`・`SamlProviders/IdFederationSaml2Metadata.cs`・`IdFederationSaml2Request.cs` | **既に Open棟梁 の部品（`RemoteJwkSetStore`・`SAML2Metadata`・`SAML2Client`）の上の、設定の読み方だけ**の層（remarks にそう書いてある）。配備の決め |
+| `Extensions/Sts/CmnDPoP.cs` | `DPoPProof`（#634）を呼び、MPAS の設定から `htu` などを決める層 |
+| `Extensions/Sts/DPoPProofProvider.cs`（`jti` の台帳）・`PollingThrottle.cs`・`ExternalRequestUri.cs`・`ClientRegistrationProvider.*`・`Util/Sts/SecretProtector.cs` ほか | IdP 側だけの処理か、利用者ストアに結び付いた配備の決め（#634 で移さないと決めたものと同じ） |
+| `Util/Sts/IdTokenAudience.cs` | `IdToken.Verify` の `aud` を受ける版（#601）と同じ照合を、**上流のクライアント ID で保つために MPAS が意図して重ねている**（remarks に「人と決めた」） |
+| E2E の `JwsSigner`・`Jwe`・`Jwks`・`Base64Url`・`JwtBearerAssertion` | **Open棟梁 の実装を使わないことが目的**（「同じコードで作って同じコードで読まない」と remarks にある）。別実装としての突き合わせ（QUALITY.common.md 7 節の「別実装」）なので、寄せてはいけない |
+
+**逆向き（MPAS が、Open棟梁 に既に在るものを写して持っている）**は、MPAS 側の作業になる。E-3 を足せば `JwtUtil` の 3 つがこれに当たる。
