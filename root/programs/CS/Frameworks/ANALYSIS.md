@@ -39,6 +39,7 @@
 | `Infrastructure/CustomControl/RichClient/` | [`CustomControl/RichClient/ANALYSIS.md`](Infrastructure/CustomControl/RichClient/ANALYSIS.md) | WinForms のカスタム コントロール |
 | `Tools/` | [`Tools/ANALYSIS.md`](Tools/ANALYSIS.md) | 開発支援ツール（墨壺・DPQuery・ZIP の HTTP 配布） |
 | `Tests/` | [`Tests/README.md`](Tests/README.md) | テストの区分（`Golden` / `NUnit` / `Else`）と置き場の決め方 |
+| （横断） | [`REFACTORING.md`](REFACTORING.md) | **リファクタリングの候補**（03-20 からの差分の分析。#607）。事情の一次情報ではなく、直し終えた項目は消す |
 
 ---
 
