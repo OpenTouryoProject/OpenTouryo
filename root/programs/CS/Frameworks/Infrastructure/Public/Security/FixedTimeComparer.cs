@@ -43,7 +43,8 @@ namespace Touryo.Infrastructure.Public.Security
     /// - **長さが違えば、すぐ false**（長さは秘密にしない。MAC・ハッシュは長さが決まっている）
     /// - **null は、どちらか一方でも false**（両方 null でも false）
     /// - net10.0 は `CryptographicOperations.FixedTimeEquals`、net48 は同じことをする自前の実装（全バイトの差を畳み込み、途中で打ち切らない）
-    /// - 名前を `Equals` にしないのは、`object.Equals(object, object)` と並んで、null のリテラルで呼ぶと区別できなくなるため
+    /// - 名前を `Equals` にしないのは、継承した `object.Equals(object, object)` が同じ名前で並ぶため。
+    ///   引数の型が byte[] でも string でもない（object の変数など）と、黙ってそちらに結び付き、**定数時間でない、別の意味の比較**になる
     /// </remarks>
     public static class FixedTimeComparer
     {
