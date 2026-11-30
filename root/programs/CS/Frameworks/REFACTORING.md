@@ -16,7 +16,7 @@ Issue: [#607](https://github.com/OpenTouryoProject/OpenTouryo/issues/607) / 最�
 | 段 | 範囲 | 状態 |
 |---|---|---|
 | ph1 | `Framework/Authentication` | 本書の 2 節 |
-| ph2 | `Public/Security`（`Jwt` を含む） | 未着手 |
+| ph2 | `Public/Security`（`Jwt` を含む） | 本書の 3 節 |
 | ph3 | Infrastructure の残り（`Public/Dto`・`Public/IO`・`Framework/Transmission` ほか）と Tools | 未着手 |
 | ph4 | テストの根拠（`[Basis]` を増やす候補、`[Observation]` から SPEC.md にする候補） | 未着手 |
 | ph5 | 汎用認証サイト（MPAS）の見直し（#634 の後で、部品にした方がよいもの） | 未着手 |
@@ -186,6 +186,88 @@ Infrastructure の内訳（変更量の多い順。上位）:
 
 ---
 
-## 3. 以降の段
+## 3. `Public/Security`（ph2）
 
-ph2〜ph5 の結果を、この後に足す。
+### 3.1 規模
+
+108 ファイル。03-20 からの増減は約 2,300 行で、**多くは #596（PS256〜PS512 の追加。9 ファイル）と #634（`JwsFactory`・`JwkOperator`・`JwtReader`）の新規**である。
+既存のファイルの変更は小さい（`DigitalSignParam.cs` の 104 行が最大）。
+**alg ごとの型が 4 系統**（基底・`_Param`・`_X509`・`_XML`）× alg に分かれていて、`JWS_*` の型だけで 36 ある。
+
+### 3.2 一覧（優先順）
+
+| ID | 種類 | 内容 | 振る舞い | 優先 |
+|---|---|---|---|---|
+| B-1 | 重複 | `JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` の `Create`・`Verify` が同じ組み立て（3.3） | 変わらない | 高 |
+| B-2 | 不具合の候補 | `JWS_ES256_Param` と `JWS_ES384_Param`・`JWS_ES512_Param` で、OS の分岐が違う（3.4） | 変わる（macOS など） | 高 |
+| B-3 | 重複 | `JWS_ES256_Param`〜`ES512_Param` の 3 つが、ハッシュの型と alg 以外同じ（3.3） | 変わらない | 中 |
+| B-4 | 規約 | `JWS_HMACSHA` の `ArgumentException` の第 2 引数（`paramName`）に文を渡している（3.5） | 変わる（例外の `ParamName`） | 中 |
+| B-5 | 重複 | `JWS.GetHeaderTyp`（internal）が `JwtReader.TryReadTyp`（#634）と同じことをする（3.3） | 変わる（読めないヘッダで例外 → null） | 中 |
+| B-6 | 不具合の候補 | 各 `Verify(string)` が、`.` で 3 つに分かれない入力で `IndexOutOfRangeException` などを投げる（3.4） | 変わる | 中 |
+| B-7 | 重複 | `GetPasswordHashV1`（`[Obsolete]`）と `V2`、`EcdhCngAlice` と `EcdhCngBob`（3.3） | 変わらない | 低 |
+| B-8 | 分岐・長さ | 100 行を超える・深さ 5 のメソッド（3.6） | 変わらない | 低 |
+| B-9 | 名称 | `JWS_RSA.JwtConstRSnnn` は PS* にも使う（3.5） | 変わる（protected のフィールド名） | 低 |
+| B-10 | API の形 | alg × 鍵の持ち方の型の組み合わせ（3.7）。4.0 で `JwsFactory` に寄せることを検討 | 変わる（4.0） | 低（4.0 の検討） |
+
+### 3.3 B-1・B-3・B-5・B-7：重複
+
+- **B-1** `Create` は、ヘッダの直列化（`NullValueHandling.Ignore`）→ Base64url → ペイロード → 署名の入力の組み立てまでが 3 つとも同じで、署名の 1 行だけが違う。
+  `Verify` も、ヘッダの読み出し → `alg` の照合（#643）→ 署名の入力の組み立てまでが同じ。
+  **`JWS_RSA` と `JWS_ECDSA` は既に `Create2`・`Verify2`（abstract）に分けてある**ので、組み立てを基底の `JWS` に上げ、
+  `JWS_HMACSHA` も `Create2`・`Verify2` の形にすれば、3 つの基底から組み立てが消える。
+  **alg の照合（#643）・typ を照合しない約束（#611）が 1 か所になる**ので、次に検証の決まりを足すとき（RFC 8725 など）に直し漏れが無くなる
+- **B-3** `JWS_ES256_Param`・`ES384_Param`・`ES512_Param` は、`SHAnnn.Create()` と `JWS_ESnnn.DigitalSignAlgorithm` を除けば同じ（8 行の窓で 19 か所一致）。
+  OS の分岐（B-2）を直すときに、ハッシュを受ける共通の基底か private の工場に寄せる。`_X509`・`_XML`、`JWS_PSnnn_*`・`JWS_RSnnn_*` も同じ形の小さな重複がある
+- **B-5** `JWS.Verify(jwt, typ)` が使う `JWS.GetHeaderTyp` は、`JObject.Parse` が投げる例外をそのまま出す。
+  `JwtReader.TryReadTyp`（#634）は、読めなければ null を返す。後者に寄せれば、`Verify(jwt, typ)` は形の壊れた入力で `false` になる（B-6 と同じ向き）
+- **B-7** `GetPasswordHashV1`（`[Obsolete]`）と `GetPasswordHashV2` は、ソルトと反復回数の読み書きが重複している（8 行の窓で 15 か所）。
+  V1 は互換のために残すので、**直すなら V2 の側だけ**。`EcdhCngAlice`・`EcdhCngBob` も、鍵の交換の手順が同じ（15 か所）
+
+### 3.4 B-2・B-6：不具合の候補（セキュリティの弱点ではない）
+
+- **B-2 OS の分岐の違い**：`JWS_ESnnn_Param` の構築子と署名・検証（`Create2`・`Verify2`）で、Windows 以外の扱いが揃っていない。
+
+  | | 引数なしの構築子 | 鍵を受ける構築子 | `Create2`・`Verify2` |
+  |---|---|---|---|
+  | `JWS_ES256_Param` | それ以外は OpenSSL | Linux だけ OpenSSL、それ以外は例外 | それ以外は OpenSSL |
+  | `JWS_ES384_Param`・`ES512_Param` | それ以外は OpenSSL | Linux だけ OpenSSL、それ以外は例外 | **Linux だけ** OpenSSL、それ以外は例外 |
+
+  **macOS などで、引数なしの構築子で作った ES256 は署名できるが、ES384・ES512 は構築できても署名で `NotImplementedException` になる。**
+  OS の判定も、`#if NETSTD` の `OperatingSystem.IsWindows()` と `os.Platform` が混ざっている。どちらに揃えるかは `ANALYSIS.md` 3.1（ECDSA は OS で実装が分かれる）と合わせて決める。
+  `JWS_ES512_Param.cs` には、使われない `using System.Diagnostics.Eventing.Reader;` もある
+- **B-6 形の壊れた入力**：`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` の `Verify(string)` は、`Split('.')` の要素の数を見ずに `temp[2]` を読み、
+  ヘッダが JSON でなければ `JsonConvert` の例外を出す。**`Framework.Authentication` は `CmnJwtToken.TryVerifySignature` で包んで `false` にしている**（#654）が、
+  `Public.Security` を直接使う呼び出し元には例外が届く。B-1 で組み立てを基底に上げるときに、「3 つに分かれなければ `false`」を 1 か所で入れられる
+
+### 3.5 B-4・B-9：規約と名称
+
+- **B-4** `JWS_HMACSHA`（JWK から鍵を読むところ）が
+  `throw new ArgumentException(PublicExceptionMessage.ARGUMENT_INCORRECT, "The JWK of " + this.JwtConstHSnnn + " is incorrect.")` と書いている。
+  第 2 引数は `paramName` なので、**文が `ParamName` に入り、`Message` の末尾にも引数名として付く**（net10.0 は `(Parameter '…')`、net48 は `Parameter name: …`）。
+  [`11_CODING.md`](../../11_CODING.md) 3 節（`ArgumentException` だけ引数の順が違う）の例である。`paramName` は `"jwkString"` などにする
+- **A-9 の続き**：例外のメッセージの直書きは、`Public/Security` に `Pwd/GetPassword.cs`（2）・`Jwt/EccKeyConverter.cs`・`Aead/AeadAesCbc.cs`・`Aead/AeadAesGcm.cs`（各 1）
+- **B-9** `JWS_RSA` の protected のフィールド `JwtConstRSnnn` は、#596 で PS256〜PS512 にも使うようになった。`JwtConstAlg` などに替える（派生を作る利用者に見えるので、4.0 の候補）。
+  `JWS_HMACSHA.JwtConstHSnnn` と揃えるなら、基底（B-1）に `alg` を 1 つ持たせる
+
+### 3.6 B-8：長さと深さ
+
+| メソッド | 行・深さ | 整理の案 |
+|---|---|---|
+| `Pwd/GetPassword.Generate` | 112 行・深さ 5 | 文字の種類ごとの数え上げを private に抜く |
+| `HashAlgorithmCmnFunc.CreateHashAlgorithmSP` | 130 行 | 列挙ごとの `if` の羅列。表（列挙 → 工場）にできる。net48 と net10.0 の `#if` が混ざるので、表の側で分ける |
+| `SymmetricCryptography.CreateSymmetricAlgorithm` | 87 行 | 同上 |
+| `PrivacyEnhancedMail.EnumToString` | 94 行 | 列挙 → 文字列の `switch`。表にできる |
+| `DigitalSignParam.MyDispose`・`DigitalSignXML.MyDispose` | 36 行・深さ 5 | 同じ形（3 か所一致）。破棄する鍵の型ごとの `if` を、共通の private に抜く |
+
+### 3.7 B-10：型の組み合わせ（4.0 の検討）
+
+JWS は **alg（RS・PS・ES・HS × 256・384・512）× 鍵の持ち方（パラメタ・X.509・XML・JWK）**で型が分かれ、
+`JWS_RS256_X509`・`JWS_PS384_Param` のような型が 36 ある。
+**#634 の `JwsFactory`（alg と鍵から `JWS` を作る）が入ったので、利用者が具体の型を選ぶ必要は無くなっている。**
+4.0 で、具体の型を `JwsFactory` の内側（internal）に寄せるかを検討する（公開の型を消すことになるので、3.x ではしない）。
+
+---
+
+## 4. 以降の段
+
+ph3〜ph5 の結果を、この後に足す。
