@@ -38,6 +38,7 @@
 //*                                素の JWS・JWE の中の、扱う非対称の alg が通ること、alg と鍵の不一致、壊れた入力のテストを足した（#683）
 //*  2026/11/14  玄人 幸道         AccessToken.Verify・IdToken.Verify（鍵を受ける版）で、暗号化しない ES・PS・RS384 が通ることの回帰テストを足した（#695）
 //*  2026/11/20  玄人 幸道         時計のずれの許容幅（ClockSkewSeconds・VerifyNbfClaimWithClockSkew・VerifyIatClaim）のテストを追加（#689）
+//*  2026/12/01  玄人 幸道         CmnJwtToken.Verify が、ASCII 以外の文字を含むペイロードを UTF-8 で読むことのテストを足した（#732）
 //**********************************************************************************
 
 using System;
@@ -285,6 +286,28 @@ namespace TestFramework.Authentication
 
             Assert.That(CmnJwtToken.Verify(jwt, this._otherPublic, out payload), Is.False);
             Assert.That(payload, Is.Empty);
+        }
+
+        /// <summary>
+        /// Verify：署名を確かめたペイロードを UTF-8 で読む。ASCII 以外の文字（名前・iss など）が、そのまま返る（#732）。
+        /// 2026/12/01 まで us_ascii で読み、"東京" と "大阪" はどちらも "??????" になっていた。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7519 7.2 の 10（メッセージは、UTF-8 で符号化した JSON として読む）")]
+        [Basis("#732")]
+        public void CmnJwtToken_Verify_Utf8Payload()
+        {
+            string payload;
+
+            string jwt1 = this.Sign(new JObject { [OAuth2AndOIDCConst.iss] = "東京", ["name"] = "日本語の名前" });
+            Assert.That(CmnJwtToken.Verify(jwt1, this._opPublic, out payload), Is.True);
+            Assert.That((string)JObject.Parse(payload)[OAuth2AndOIDCConst.iss], Is.EqualTo("東京"));
+            Assert.That((string)JObject.Parse(payload)["name"], Is.EqualTo("日本語の名前"));
+
+            // バイト数が同じで中身の違う値は、違う値のまま
+            string jwt2 = this.Sign(new JObject { [OAuth2AndOIDCConst.iss] = "大阪" });
+            Assert.That(CmnJwtToken.Verify(jwt2, this._opPublic, out payload), Is.True);
+            Assert.That((string)JObject.Parse(payload)[OAuth2AndOIDCConst.iss], Is.EqualTo("大阪"));
         }
 
         /// <summary>

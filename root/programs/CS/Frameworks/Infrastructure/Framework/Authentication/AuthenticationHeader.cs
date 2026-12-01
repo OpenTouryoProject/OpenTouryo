@@ -38,11 +38,14 @@
 //*  2026/10/30  玄人 幸道         Basicの照合する版に、復号前の値で通ったかを返す版を追加（4.0 で復号前の照合をやめる前の段階。#643）
 //*  2026/12/01  玄人 幸道         GetCredentials が、スキームを大文字小文字を区別せずに比べるようにした（RFC 7235 2.1。#731）。
 //*                                早期 return で分岐を浅くした
+//*  2026/12/01  玄人 幸道         Basic の資格情報を、us_ascii ではなく UTF-8 で読むようにした。
+//*                                正しくない UTF-8 は、資格情報が無いものとして扱う（RFC 7617 2.1。#732）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Net.Http.Headers;
+using System.Text;
 using Touryo.Infrastructure.Public.Str;
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -50,6 +53,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
     /// <summary>AuthenticationHeader</summary>
     public class AuthenticationHeader
     {
+        /// <summary>正しくない UTF-8 で例外にする UTF-8（Basic の資格情報を読む。#732）</summary>
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
         #region OAuth2.0
 
         /// <summary>
@@ -64,6 +70,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// ":" が無ければ 1 つ。2026/10/30 まで、すべての ":" で分けていた（#643）。
         /// スキームは大文字小文字を区別しない（RFC 7235 2.1。GetAccessToken と同じ）。
         /// 返すスキームは、来た綴りによらず OAuth2AndOIDCConst.Basic / .Bearer である。2026/12/01 まで、区別して比べていた（#731）。
+        /// Basic の資格情報は **UTF-8 で読み、正しくない UTF-8 なら取り出せないものとする**（RFC 7617 2.1。#732）。
+        /// 2026/12/01 まで us_ascii で読み、ASCII 以外のバイトは "?" に潰れていた（バイト数が同じで中身の違う値が、同じ値になった）。
         /// </remarks>
         public static string GetCredentials(string authHeader, out string[] credentials)
         {
@@ -87,15 +95,22 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 try
                 {
+                    // UTF-8 で読む（RFC 7617 2.1 の charset。#732）。**正しくない UTF-8 は、資格情報が無いものとして扱う**
+                    // （置き換え文字 U+FFFD に潰して照合しない）。2026/12/01 まで us_ascii で読み、ASCII 以外のバイトが "?" に潰れていた。
                     // 最初の ":" で分ける（password は ":" を含みうる。RFC 7617 2。#643）
-                    credentials = CustomEncode.ByteToString(
-                        CustomEncode.FromBase64String(temp[1]), CustomEncode.us_ascii).Split(new char[] { ':' }, 2);
+                    credentials = AuthenticationHeader.StrictUtf8.GetString(
+                        CustomEncode.FromBase64String(temp[1])).Split(new char[] { ':' }, 2);
 
                     return OAuth2AndOIDCConst.Basic;
                 }
                 catch (FormatException)
                 {
                     // Base64 として読めない。資格情報が無いものとして扱う。
+                    return "";
+                }
+                catch (DecoderFallbackException)
+                {
+                    // UTF-8 として正しくない。資格情報が無いものとして扱う（#732）。
                     return "";
                 }
             }

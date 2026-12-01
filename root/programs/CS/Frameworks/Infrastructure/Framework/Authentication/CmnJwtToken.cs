@@ -55,6 +55,7 @@
 //*                                渡さなければ RS256・ES256 だけ。受けない alg・復号できない JWE は、例外ではなく false にした。
 //*                                復号の鍵（JWE）を受ける版を追加し、それを渡したときは素の JWS を受けない（#683）
 //*  2026/11/20  玄人 幸道         未来の nbf・iat を受ける時計のずれの許容幅（ClockSkewSeconds。既定 10 秒）と、VerifyNbfClaimWithClockSkew・VerifyIatClaim を追加（#689）
+//*  2026/12/01  玄人 幸道         Verify：署名を確かめたペイロードを、us_ascii ではなく UTF-8 で読むようにした（RFC 7519 7.2。#732）
 //**********************************************************************************
 
 using System;
@@ -259,8 +260,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return false;
             }
 
+            // **ペイロードは UTF-8 で読む**（RFC 7519 7.2 の 10。ReadPayloadObject・JwtAssertion と同じ読み方。#732）。
+            // 2026/12/01 まで us_ascii で読み、ASCII 以外の文字（名前などのクレーム）が "?" に潰れ、iss・aud も潰れた値で照合していた
             jwtPayload = CustomEncode.ByteToString(
-                CustomEncode.FromBase64UrlString(jwtToken.Split('.')[1]), CustomEncode.us_ascii);
+                CustomEncode.FromBase64UrlString(jwtToken.Split('.')[1]), CustomEncode.UTF_8);
 
             return true;
 

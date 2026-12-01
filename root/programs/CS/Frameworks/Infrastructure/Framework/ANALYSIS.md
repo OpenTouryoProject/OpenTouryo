@@ -373,6 +373,12 @@ DCR の口の認可、クライアント登録の持ち方。
   **JWT のペイロード（JToken）を持つ呼び出し側は、公開した `TryReadNumericDate`・`VerifyExpClaim`・`VerifyNbfClaim` を使う**（#661）。
   文字列に直して `VerifyExp`・`VerifyNbf` に渡さない。`ToString()` はカルチャに依存し、たとえば de-DE では小数が `1000,5` になって読めない。
   `VerifyNbfClaim` は**無い `nbf` も `false`** なので、`nbf` を任意とするなら、先に null を見る。
+- **JWT のペイロードと Basic の資格情報は UTF-8 で読む**（#732）。2026/12/01 まで、`CmnJwtToken.Verify`（JWS / JWE を受ける版）のペイロードと
+  `AuthenticationHeader.GetCredentials` の Basic の資格情報を us_ascii で読み、ASCII 以外の文字は 1 バイトごとに `?` に潰れていた
+  （**バイト数が同じで中身の違う値が、同じ値として照合された**。名前などのクレームも化けた）。
+  JWT は RFC 7519 7.2 の 10、`ReadPayloadObject`・`JwtAssertion` と同じ読み方。**Basic は、正しくない UTF-8 を資格情報の無い要求にする**
+  （置き換え文字 U+FFFD に潰して照合しない。RFC 7617 2.1 の charset に許される値は UTF-8 だけ）。
+  **UTF-8 でない文字コード（Latin-1・Shift_JIS など）で ASCII 以外の値を送るクライアントは、以前は `?` に潰れた値で通りえたが、断られるようになった**。JWT は、署名を確かめた後の値なので、置き換える読み方のまま
 - **外から来た要求のクレームを取り出すなら `CmnJwtToken.TryGetStringClaim` を使う**（#662）。無い・読めないクレームは
   `invalid_request`（CIBA Core 13）で返し、例外にしない。文字列・数値・真偽値は文字列で返し（数値はカルチャに依らない字面。
   CIBA の `requested_expiry` は文字列でも数値でも来る）、オブジェクト・配列・日付は読めないもの、**明示的な `null` は無いのと同じ**。

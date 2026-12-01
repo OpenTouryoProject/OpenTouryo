@@ -30,6 +30,7 @@
 //*  2026/10/30  玄人 幸道         Basic：最初の ":" で分けることにした（Basic_TooManyParts_False を Basic_ColonInSecret にした。#643）
 //*  2026/10/30  玄人 幸道         Basic：復号前の値で通ったかを返す版のテストを足し、Basic_WithVerifier に根拠を付けた（#643）
 //*  2026/12/01  玄人 幸道         Basic・Bearer のスキームの大文字小文字を区別しないことのテストを足した（#731）
+//*  2026/12/01  玄人 幸道         Basic の資格情報を UTF-8 で読むこと、正しくない UTF-8 を資格情報なしとすることのテストを足した（#732）
 //**********************************************************************************
 
 using System;
@@ -162,6 +163,48 @@ namespace TestFramework.Authentication
             Assert.That(AuthenticationHeader.GetCredentials(header, out token), Is.True);
             Assert.That(token, Is.EqualTo("token01"));
             Assert.That(AuthenticationHeader.GetCredentials(header, out id, out secret), Is.False, "Basic としては読まない");
+        }
+
+        /// <summary>
+        /// Basic：URL 符号化せずに UTF-8 のまま送られた資格情報も、UTF-8 で読む（#732）。
+        /// 2026/12/01 まで us_ascii で読み、"東京" と "大阪" はどちらも "??????" になっていた。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7617 2.1（charset に許される値は UTF-8 だけ）")]
+        [Basis("#732")]
+        public void Basic_Utf8Credentials()
+        {
+            string id, secret;
+
+            string header1 = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("東京:秘密の値"));
+            Assert.That(AuthenticationHeader.GetCredentials(header1, out id, out secret), Is.True);
+            Assert.That(id, Is.EqualTo("東京"));
+            Assert.That(secret, Is.EqualTo("秘密の値"));
+
+            // バイト数が同じで中身の違う値は、違う値のまま
+            string header2 = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("大阪:秘密の値"));
+            Assert.That(AuthenticationHeader.GetCredentials(header2, out id, out secret), Is.True);
+            Assert.That(id, Is.EqualTo("大阪"));
+        }
+
+        /// <summary>
+        /// Basic：UTF-8 として正しくないバイト列は、置き換え文字に潰さず、資格情報が無いものとして扱う（#732）。
+        /// </summary>
+        [Test]
+        [Basis("設計：AuthenticationHeader.GetCredentials(authHeader, out credentials) の remarks（正しくない UTF-8 なら取り出せないものとする）")]
+        [Basis("#732")]
+        public void Basic_InvalidUtf8_NoCredentials()
+        {
+            // 0xFF は UTF-8 に現れないバイト。0x83 0x65 は Shift_JIS の「テ」（UTF-8 としては正しくない）
+            string header = "Basic " + Convert.ToBase64String(new byte[] { 0x69, 0x64, 0xFF, 0x3A, 0x83, 0x65 });
+
+            string[] credentials;
+            Assert.That(AuthenticationHeader.GetCredentials(header, out credentials), Is.EqualTo(""));
+            Assert.That(credentials, Is.Empty);
+
+            string id, secret;
+            Assert.That(AuthenticationHeader.GetCredentials(header, out id, out secret), Is.False);
+            Assert.That(id, Is.EqualTo(""));
         }
 
         /// <summary>
