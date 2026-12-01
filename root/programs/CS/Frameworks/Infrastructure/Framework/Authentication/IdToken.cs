@@ -36,6 +36,8 @@
 //*  2026/11/05  玄人 幸道         Verifyで、exp を小数の NumericDate でも読み、無い・読めない値を例外にせず false にした（#647）
 //*  2026/12/01  玄人 幸道         Verifyに、必須のハッシュ・クレーム（HashClaimType）を受けるオーバーロードを追加し、
 //*                                無ければ false にした。HashClaimType に [Flags] を付けた（#734）
+//*  2026/12/01  玄人 幸道         Verifyで、at_hash・c_hash・s_hash を ID トークンの alg のハッシュで照合するようにした。
+//*                                alg を受ける CreateHash・VerifyHash を追加した（既存の版は SHA-256 のまま）（#730）
 //**********************************************************************************
 
 using System;
@@ -266,6 +268,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - c_hash：response_type が code id_token・code id_token token（3.3.2.11）
         /// - s_hash：ID トークンを detached signature に使う FAPI 1.0 Advanced（5.2.2.1 の 5・5.2.3.1 の 4）
         /// 照合のしかたは、必須かどうかによらず同じ（3.2.2.9・3.3.2.10）。
+        ///
+        /// **ハッシュは、署名を確かめた JWS の alg のハッシュで求める**（3.2.2.9：JWA で alg に対応するハッシュ。#730）。
+        /// JWE なら中の JWS の alg である。2026/12/01 まで SHA-256 で固定していたため、
+        /// jws を受ける版で RS384・ES512 などの ID トークンは、正しいハッシュでも一致しなかった。
+        /// 逆に、alg が 256 以外なのに SHA-256 で求めたハッシュ（仕様に合わない）は、通らなくなった。
         /// </remarks>
         private static bool VerifyCore(string id_token,
             string access_token, string code, string state, HashClaimType requiredHashes,
@@ -276,9 +283,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
             nonce = "";
             jobj = null;
 
-            // JWS検証
+            // JWS検証（ハッシュ・クレームの照合に使うため、署名を確かめた JWS の alg も受け取る。#730）
             string jwtPayload = "";
-            if (CmnJwtToken.Verify(id_token, jws, out jwtPayload))
+            string alg = "";
+            if (CmnJwtToken.Verify(id_token, jws, null, out jwtPayload, out alg))
             {
                 jobj = ((JObject)JsonConvert.DeserializeObject(jwtPayload));
 
@@ -304,7 +312,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 string at_hash = (string)jobj[OAuth2AndOIDCConst.at_hash];
                 if (!string.IsNullOrEmpty(access_token) && !string.IsNullOrEmpty(at_hash))
                 {
-                    if (!IdToken.VerifyHash(access_token, at_hash))
+                    if (!IdToken.VerifyHash(access_token, at_hash, alg))
                     {
                         return false;
                     }
@@ -314,7 +322,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 string c_hash = (string)jobj[OAuth2AndOIDCConst.c_hash];
                 if (!string.IsNullOrEmpty(code) && !string.IsNullOrEmpty(c_hash))
                 {
-                    if (!IdToken.VerifyHash(code, c_hash))
+                    if (!IdToken.VerifyHash(code, c_hash, alg))
                     {
                         return false;
                     }
@@ -324,7 +332,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 string s_hash = (string)jobj[OAuth2AndOIDCConst.s_hash];
                 if (!string.IsNullOrEmpty(state) && !string.IsNullOrEmpty(s_hash))
                 {
-                    if (!IdToken.VerifyHash(state, s_hash))
+                    if (!IdToken.VerifyHash(state, s_hash, alg))
                     {
                         return false;
                     }
@@ -441,6 +449,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// VerifyHash も同じ CreateHash で作り直して比べるため、
         /// 本フレームワーク同士では誤っていても一致し、気付けなかった。
         /// **修正前の版で発行された値は、修正後の VerifyHash では検証に失敗する。**
+        ///
+        /// SHA-256 で固定である（alg が RS256・PS256・ES256・HS256 の ID トークン向け）。
+        /// ほかの alg では、alg を受ける CreateHash(input, alg) を使う（#730）。
         /// </remarks>
         public static string CreateHash(string input)
         {
@@ -464,9 +475,80 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="input">string</param>
         /// <param name="hash">string</param>
         /// <returns>検証結果</returns>
+        /// <remarks>
+        /// SHA-256 で固定である。ID トークンの alg が 256 以外なら、alg を受ける版を使う（#730）。
+        /// </remarks>
         public static bool VerifyHash(string input, string hash)
         {
             return (hash == IdToken.CreateHash(input));
+        }
+
+        /// <summary>at_hash, c_hash, s_hashを、ID トークンの alg のハッシュで作成する（#730）</summary>
+        /// <param name="input">string（access_token・code・state）</param>
+        /// <param name="alg">ID トークンの JOSE ヘッダの alg（RS・PS・ES・HS の 256 / 384 / 512）</param>
+        /// <returns>hash</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// alg のハッシュ（JWA。256 は SHA-256、384 は SHA-384、512 は SHA-512）で input の ASCII のオクテット列のハッシュを求め、
+        /// その**左半分**を base64url にする（OpenID Connect Core 1.0 3.1.3.6・3.3.2.11、FAPI 1.0 Advanced 5.1.1）。
+        /// **扱わない alg（none・EdDSA・null・空など）は ArgumentException**（ハッシュが決まらないのは、呼び出し側の誤り）。
+        /// alg を受けない CreateHash は、SHA-256 で固定である（RS256・PS256・ES256・HS256 なら、この版と同じ値）。
+        /// HS* は、IdToken.Verify（非対称の alg だけを受ける）からは使われない。発行する側・自前で照合する側のために受ける。
+        /// </remarks>
+        public static string CreateHash(string input, string alg)
+        {
+            byte[] bytes = GetHash.GetHashBytes(
+                CustomEncode.StringToByte(input, CustomEncode.us_ascii),
+                IdToken.GetHashAlgorithm(alg));
+
+            // 左半分を base64url エンコードした値（ShortenByteArray は XOR で畳み込むため使わない。#584）
+            return CustomEncode.ToBase64UrlString(
+                ArrayOperator.CopyArray<byte>(bytes, (bytes.Length / 2)));
+        }
+
+        /// <summary>at_hash, c_hash, s_hashを、ID トークンの alg のハッシュで検証する（#730）</summary>
+        /// <param name="input">string（access_token・code・state）</param>
+        /// <param name="hash">string（ID トークンの at_hash・c_hash・s_hash）</param>
+        /// <param name="alg">ID トークンの JOSE ヘッダの alg</param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// 自由に利用できる。求め方は CreateHash(input, alg) と同じ（OpenID Connect Core 1.0 3.2.2.9・3.3.2.10）。
+        /// 扱わない alg は ArgumentException。
+        /// </remarks>
+        public static bool VerifyHash(string input, string hash, string alg)
+        {
+            return (hash == IdToken.CreateHash(input, alg));
+        }
+
+        /// <summary>alg に対応するハッシュ（RFC 7518 3.1 の表。#730）</summary>
+        /// <param name="alg">alg</param>
+        /// <returns>EnumHashAlgorithm</returns>
+        /// <remarks>扱わない alg は ArgumentException。</remarks>
+        private static EnumHashAlgorithm GetHashAlgorithm(string alg)
+        {
+            switch (alg)
+            {
+                case JwtConst.HS256:
+                case JwtConst.RS256:
+                case JwtConst.PS256:
+                case JwtConst.ES256:
+                    return EnumHashAlgorithm.SHA256;
+
+                case JwtConst.HS384:
+                case JwtConst.RS384:
+                case JwtConst.PS384:
+                case JwtConst.ES384:
+                    return EnumHashAlgorithm.SHA384;
+
+                case JwtConst.HS512:
+                case JwtConst.RS512:
+                case JwtConst.PS512:
+                case JwtConst.ES512:
+                    return EnumHashAlgorithm.SHA512;
+
+                default:
+                    throw new ArgumentException("Unsupported alg for at_hash / c_hash / s_hash: " + (alg ?? "null"), nameof(alg));
+            }
         }
 
         #endregion

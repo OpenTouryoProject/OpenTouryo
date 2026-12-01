@@ -40,6 +40,7 @@
 //*  2026/11/20  玄人 幸道         時計のずれの許容幅（ClockSkewSeconds・VerifyNbfClaimWithClockSkew・VerifyIatClaim）のテストを追加（#689）
 //*  2026/12/01  玄人 幸道         CmnJwtToken.Verify が、ASCII 以外の文字を含むペイロードを UTF-8 で読むことのテストを足した（#732）
 //*  2026/12/01  玄人 幸道         IdToken.Verify の、必須のハッシュ・クレーム（HashClaimType）を受ける版のテストを足した（#734）
+//*  2026/12/01  玄人 幸道         IdToken の at_hash・c_hash・s_hash を、ID トークンの alg のハッシュで求めることのテストを足した（#730）
 //**********************************************************************************
 
 using System;
@@ -624,6 +625,146 @@ namespace TestFramework.Authentication
             Assert.That(IdToken.CreateHash("jHkWEdUXMU1BwAsC4vtUsZwnNvTIxEl0z9K3vx5KF0Y"), Is.EqualTo("77QmUPtjPfzWtF2AnpK9RQ"));
             Assert.That(IdToken.VerifyHash("jHkWEdUXMU1BwAsC4vtUsZwnNvTIxEl0z9K3vx5KF0Y", "77QmUPtjPfzWtF2AnpK9RQ"), Is.True);
             Assert.That(IdToken.VerifyHash("other", "77QmUPtjPfzWtF2AnpK9RQ"), Is.False);
+        }
+
+        /// <summary>
+        /// IdToken.CreateHash（alg を受ける版）：alg のハッシュ（256・384・512）の左半分を base64url にした値（#730）。
+        /// .NET の SHA256・SHA384・SHA512 で別に求めた値と一致する。256 の alg は、alg を受けない版（SHA-256）と同じ値。
+        /// </summary>
+        [Test]
+        [Basis("OpenID Connect Core 1.0 3.1.3.6（at_hash：ID トークンの alg のハッシュの左半分）・3.3.2.11（c_hash。HS512 なら SHA-512 の左 256 ビット）")]
+        [Basis("FAPI 1.0 Advanced 5.1.1（s_hash：ID トークンの alg のハッシュの左半分）")]
+        [Basis("RFC 7518 3.1（HS・RS・ES・PS の 256 / 384 / 512 は、SHA-256 / 384 / 512）")]
+        [Basis("別実装：.NET の SHA256・SHA384・SHA512 で求めた値の左半分")]
+        [Basis("#730")]
+        [TestCase(JwtConst.HS256, 256)]
+        [TestCase(JwtConst.RS256, 256)]
+        [TestCase(JwtConst.PS256, 256)]
+        [TestCase(JwtConst.ES256, 256)]
+        [TestCase(JwtConst.HS384, 384)]
+        [TestCase(JwtConst.RS384, 384)]
+        [TestCase(JwtConst.PS384, 384)]
+        [TestCase(JwtConst.ES384, 384)]
+        [TestCase(JwtConst.HS512, 512)]
+        [TestCase(JwtConst.RS512, 512)]
+        [TestCase(JwtConst.PS512, 512)]
+        [TestCase(JwtConst.ES512, 512)]
+        public void IdToken_Hash_Alg(string alg, int bits)
+        {
+            const string input = "jHkWEdUXMU1BwAsC4vtUsZwnNvTIxEl0z9K3vx5KF0Y";
+            string expected = JwtTokenTests.LeftHalfHash(input, bits);
+
+            Assert.That(IdToken.CreateHash(input, alg), Is.EqualTo(expected), alg);
+            Assert.That(IdToken.VerifyHash(input, expected, alg), Is.True, alg);
+            Assert.That(IdToken.VerifyHash("other", expected, alg), Is.False, alg);
+
+            if (bits == 256)
+            {
+                // alg を受けない版（SHA-256）と同じ値（OIDC Core 付録 A.3 の at_hash）
+                Assert.That(IdToken.CreateHash(input, alg), Is.EqualTo("77QmUPtjPfzWtF2AnpK9RQ"), alg);
+            }
+            else
+            {
+                // SHA-256 で求めた値とは違う（長さも違う：384 は 24 バイト、512 は 32 バイト）
+                Assert.That(IdToken.VerifyHash(input, IdToken.CreateHash(input), alg), Is.False, alg);
+            }
+        }
+
+        /// <summary>
+        /// IdToken.CreateHash（alg を受ける版）：CmnJwtToken.Verify が受ける alg（JwsFactory.SupportedAlgs）は、すべてハッシュが決まる（#730）。
+        /// JwsFactory に alg を足したのに、ハッシュの表に足し忘れると、IdToken.Verify が false でなく ArgumentException になる。その足し忘れに気付くためのテスト。
+        /// </summary>
+        [Test]
+        [Basis("設計：IdToken.VerifyCore の remarks（署名を確かめた JWS の alg のハッシュで照合する）・CmnJwtToken.Verify の remarks（受ける alg は JwsFactory.IsSupported）")]
+        [Basis("#730")]
+        public void IdToken_Hash_CoversSupportedAlgs()
+        {
+            foreach (string alg in JwsFactory.SupportedAlgs)
+            {
+                Assert.DoesNotThrow(() => IdToken.CreateHash("at01", alg), alg);
+            }
+        }
+
+        /// <summary>IdToken.CreateHash・VerifyHash（alg を受ける版）：ハッシュの決まらない alg は ArgumentException（#730）。</summary>
+        [Test]
+        [Basis("設計：IdToken.CreateHash（alg を受ける版）の remarks（扱わない alg は ArgumentException）")]
+        [Basis("#730")]
+        [TestCase("none")]
+        [TestCase("EdDSA")]
+        [TestCase("rs256")]
+        [TestCase("")]
+        [TestCase(null)]
+        public void IdToken_Hash_UnsupportedAlg_Throws(string alg)
+        {
+            ArgumentException create = Assert.Throws<ArgumentException>(() => IdToken.CreateHash("at01", alg));
+            Assert.That(create.ParamName, Is.EqualTo("alg"));
+
+            ArgumentException verify = Assert.Throws<ArgumentException>(() => IdToken.VerifyHash("at01", "x", alg));
+            Assert.That(verify.ParamName, Is.EqualTo("alg"));
+        }
+
+        /// <summary>
+        /// IdToken.Verify（jws / iss / aud）：at_hash・c_hash・s_hash を、ID トークンの alg のハッシュで照合する（#730）。
+        /// 2026/12/01 まで SHA-256 で固定しており、RS384・ES512 などでは、alg に合った正しいハッシュでも false だった。
+        /// 256 以外の alg で、SHA-256 で求めたハッシュ（仕様に合わない）は false。
+        /// </summary>
+        [Test]
+        [Basis("OpenID Connect Core 1.0 3.2.2.9（at_hash の照合は、alg に JWA で対応するハッシュで求める）・3.3.2.10（c_hash も同じ）")]
+        [Basis("FAPI 1.0 Advanced 5.1.1（s_hash は alg のハッシュ）・5.2.3.1 の 4（s_hash を確かめる）")]
+        [Basis("#730")]
+        [TestCase(JwtConst.RS256)]
+        [TestCase(JwtConst.ES256)]
+        [TestCase(JwtConst.RS384)]
+        [TestCase(JwtConst.PS512)]
+        [TestCase(JwtConst.ES384)]
+        [TestCase(JwtConst.ES512)]
+        public void IdToken_Verify_HashByAlg(string alg)
+        {
+            (JWS signer, JWS verifier) = CreateKeyPair(alg);
+            JObject p = new JObject
+            {
+                [OAuth2AndOIDCConst.iss] = Iss,
+                [OAuth2AndOIDCConst.aud] = Aud,
+                [OAuth2AndOIDCConst.sub] = "user01",
+                [OAuth2AndOIDCConst.exp] = DateTimeOffset.Now.AddHours(1).ToUnixTimeSeconds().ToString(),
+                [OAuth2AndOIDCConst.at_hash] = IdToken.CreateHash("at01", alg),
+                [OAuth2AndOIDCConst.c_hash] = IdToken.CreateHash("code01", alg),
+                [OAuth2AndOIDCConst.s_hash] = IdToken.CreateHash("state01", alg)
+            };
+            string idToken = signer.Create(p.ToString(Formatting.None));
+            HashClaimType every = HashClaimType.AtHash | HashClaimType.CHash | HashClaimType.SHash;
+
+            string sub, nonce; JObject jobj;
+            Assert.That(IdToken.Verify(idToken, "at01", "code01", "state01", verifier, Iss, Aud, out sub, out nonce, out jobj), Is.True, alg);
+            Assert.That(IdToken.Verify(idToken, "at01", "code01", "state01", verifier, Iss, Aud, every, out sub, out nonce, out jobj), Is.True, alg + "（必須）");
+            Assert.That(IdToken.Verify(idToken, "at02", "code01", "state01", verifier, Iss, Aud, out sub, out nonce, out jobj), Is.False, alg + "：at_hash");
+            Assert.That(IdToken.Verify(idToken, "at01", "code02", "state01", verifier, Iss, Aud, out sub, out nonce, out jobj), Is.False, alg + "：c_hash");
+            Assert.That(IdToken.Verify(idToken, "at01", "code01", "state02", verifier, Iss, Aud, out sub, out nonce, out jobj), Is.False, alg + "：s_hash");
+
+            // SHA-256 で求めたハッシュ：256 の alg なら同じ値で通り、それ以外は断る
+            p[OAuth2AndOIDCConst.at_hash] = IdToken.CreateHash("at01");
+            p[OAuth2AndOIDCConst.c_hash] = IdToken.CreateHash("code01");
+            p[OAuth2AndOIDCConst.s_hash] = IdToken.CreateHash("state01");
+            string sha256Hashes = signer.Create(p.ToString(Formatting.None));
+            bool is256 = alg.EndsWith("256", StringComparison.Ordinal);
+            Assert.That(IdToken.Verify(sha256Hashes, "at01", "", "", verifier, Iss, Aud, out sub, out nonce, out jobj), Is.EqualTo(is256), alg + "：SHA-256 の at_hash");
+            Assert.That(IdToken.Verify(sha256Hashes, "", "code01", "", verifier, Iss, Aud, out sub, out nonce, out jobj), Is.EqualTo(is256), alg + "：SHA-256 の c_hash");
+            Assert.That(IdToken.Verify(sha256Hashes, "", "", "state01", verifier, Iss, Aud, out sub, out nonce, out jobj), Is.EqualTo(is256), alg + "：SHA-256 の s_hash");
+        }
+
+        /// <summary>input の ASCII のオクテット列の SHA-256 / 384 / 512 の左半分を base64url にする（部品とは別の実装）</summary>
+        private static string LeftHalfHash(string input, int bits)
+        {
+            byte[] octets = System.Text.Encoding.ASCII.GetBytes(input);
+            byte[] hash;
+            using (HashAlgorithm ha = bits == 256 ? (HashAlgorithm)SHA256.Create() : bits == 384 ? (HashAlgorithm)SHA384.Create() : SHA512.Create())
+            {
+                hash = ha.ComputeHash(octets);
+            }
+
+            byte[] half = new byte[hash.Length / 2];
+            Array.Copy(hash, half, half.Length);
+            return Convert.ToBase64String(half).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         }
 
         /// <summary>

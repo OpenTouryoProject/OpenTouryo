@@ -133,7 +133,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | A-3 | 重複 | `RequestObject.Create`（有効期間を受ける 2 つ）の PKCE の前処理が 2 重。`JwtAssertion` との RSA の alg の検査も重複（2.4） | 変わらない | 中 |
 | A-4 | 不具合の候補 | `GetAccessTokenByCodeAsync` の 4 つの `await` に `ConfigureAwait(false)` が無い（2.5） | 変わる（同期の文脈で待つ呼び出し元のデッドロックが無くなる） | 高 |
 | A-5 | 不具合の候補 | `AuthenticationHeader.GetCredentials` はスキームを大文字小文字を区別して比べ、`GetAccessToken` は区別しない（2.5。**#731 で直した**） | 変わる | 中 |
-| A-6 | 不具合の候補 | `IdToken.CreateHash` が alg によらず SHA-256（2.5） | 変わる | 中 |
+| A-6 | 不具合の候補 | `IdToken.CreateHash` が alg によらず SHA-256（2.5。**#730 で直した**） | 変わる | 中 |
 | A-7 | 名称 | PKCE の版の `authMethod` の既定が `client_secret_post` だが、`client_secret` を送らない（2.6） | 変わらない（文書・名前） | 中 |
 | A-8 | ファイル位置 | `IdToken.cs` に、どこからも使われない公開の `enum HashClaimType` が在る（2.7。**#734 で使うことにした**） | 変わらない（移す・`[Obsolete]`） | 低 |
 | A-9 | 規約 | 例外のメッセージを英語の直書きにしている箇所（2.7） | 変わらない（`.resx` に移す） | 低 |
@@ -193,7 +193,8 @@ Infrastructure の内訳（変更量の多い順。上位）:
   `basic`・`bearer` と書くクライアントは、`GetCredentials` を通る口（Basic のクライアント認証など）で資格情報の無い要求になる（通す側には倒れない）
 - **A-6 `at_hash`・`c_hash`・`s_hash` のハッシュ**：OIDC Core 3.1.3.6 は「ID トークンの `alg` のハッシュ」で求めるとする。
   `IdToken.CreateHash` は SHA-256 で固定なので、`RS384`・`ES512` などの ID トークンでは、正しいハッシュでも一致しない（断る側に倒れる）。
-  鍵を渡さない版は RS256・ES256 だけを通すが、`jws` を受ける版（#601）は `JwsFactory.IsSupported` の alg をすべて通すので、当たりうる
+  鍵を渡さない版は RS256・ES256 だけを通すが、`jws` を受ける版（#601）は `JwsFactory.IsSupported` の alg をすべて通すので、当たりうる。
+  **#730 で直した**（`IdToken.Verify` は署名を確かめた JWS の alg のハッシュで照合する。alg を受ける `CreateHash`・`VerifyHash` を足し、既存の版は SHA-256 のまま）
 
 ### 2.6 A-7：名称
 
