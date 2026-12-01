@@ -546,6 +546,18 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
   受け手で `SigAlg` が `rsa-sha1` であることを確かめていると、#604 以降の送り手の要求・応答で落ちる
 - `EncodeAndSignRedirect` / `VerifyRedirect` の引数名は、#604 で `dsRSAwithSHA1` から `ds` に変えた（SHA1 に限らないため）。
   **名前付き引数で渡している呼び出し元は、コンパイルが通らなくなる**
+- **SAML の XML は UTF-8 で符号化・復号する**（Redirect・POST の両方。#736）。2026/12/01 までは us_ascii で、
+  **ASCII 以外の文字（`NameID`・属性の値）は `?` に潰れていた**（POST は署名の後に潰れて、受け側の署名の検証で落ちた。
+  Redirect は、署名を確かめた後に潰れた値が使われ、バイト数が同じで中身の違う値が同じ値になった）。
+  雛形は XML 宣言を持たないので、XML の既定の UTF-8（W3C XML 1.0 4.3.3）。**XML 宣言の `encoding`・BOM は見ない**（UTF-8 だけを受ける。
+  2019 年の #338 で XML 宣言を読むのをやめた経緯による）。**正しくない UTF-8 は例外**（`DecoderFallbackException`）で、
+  `VerifyResponseWithReason` は `Unreadable`、`VerifyRequest` は `false`、`[Obsolete]` の `VerifyResponse` は例外のまま上がる
+  （Base64・XML として読めない応答と同じ従来の扱い）。置き換え文字に潰して読まない（#732 の Basic と同じ）。
+  **UTF-8 でない文字コードで ASCII 以外の値を送る相手は、以前は `?` に潰れた値で読めたが、読めない応答・要求になる**。
+  Redirect の署名の対象（クエリの文字列）は URL 符号化した後なので、ASCII のまま。
+  **BOM 付きの UTF-8 は、先頭に U+FEFF が残り、従来どおり読めない**（受けるなら、別に検討する）。
+  送る側（`EncodeAndSignRedirect`・`EncodeAndSignPost`）も、正しくない文字（対になっていないサロゲート）を含む文字列は
+  `EncoderFallbackException` になる（以前は `?` に潰して送っていた）
 
 ---
 

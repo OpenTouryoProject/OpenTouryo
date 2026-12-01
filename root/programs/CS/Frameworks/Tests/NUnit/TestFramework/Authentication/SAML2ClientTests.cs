@@ -31,6 +31,8 @@
 //*  2026/11/14  玄人 幸道         Destination を入れる版（鍵を受けない版）のテストを足した（#693 のレビュー）
 //*  2026/12/01  玄人 幸道         NotBefore（未来・許容幅の内側・遅い方・読めない・無い）のテストを足した（#733）
 //*  2026/12/01  玄人 幸道         SubjectConfirmationData の NotBefore だけが読めない場合のテストを足した（#733）
+//*  2026/12/01  玄人 幸道         ASCII 以外の文字を含む NameID の POST・Redirect の応答を通すこと、
+//*                                正しくない UTF-8 の応答・要求を読めないものとすることのテストを足した（#736）
 //**********************************************************************************
 
 using System;
@@ -199,6 +201,75 @@ namespace TestFramework.Authentication
             edit(res, ns);
             string id = SAML2Bindings.GetIdInResponse(res, ns);
             return SAML2Bindings.EncodeAndSignPost(res.OuterXml, id, TestCertificates.RsaPrivateKey());
+        }
+
+        /// <summary>
+        /// POST：ASCII 以外の文字を含む NameID の応答も、署名を確かめて通し、NameID をそのまま返す（#736）。
+        /// 2026/12/01 まで us_ascii で符号化・復号しており、署名の後に "?" に潰れて、検証で落ちていた。
+        /// </summary>
+        [Test]
+        [Basis("W3C XML 1.0 4.3.3（BOM も符号化の宣言も無い実体は UTF-8）")]
+        [Basis("#736")]
+        public void VerifyResponse_Post_NonAsciiNameId()
+        {
+            const string nameId = "日本語の利用者";
+            string saml = SignedPostWith((res, ns) =>
+                res.SelectSingleNode(SAML2Const.XPathNameIDInAssertion, ns).InnerText = nameId);
+
+            SAML2VerifyResult r = VerifyWithReason(saml);
+            Assert.That(r.IsValid, Is.True, r.ReasonDescription);
+            Assert.That(r.NameId, Is.EqualTo(nameId));
+
+            Result b = Verify(null, saml, TestCertificates.RsaCer);
+            Assert.That(b.Ok, Is.True, "bool 版");
+            Assert.That(b.NameId, Is.EqualTo(nameId), "bool 版");
+        }
+
+        /// <summary>
+        /// Redirect：ASCII 以外の文字を含む NameID の応答も、署名を確かめて通し、NameID をそのまま返す（#736）。
+        /// 2026/12/01 まで、署名（クエリの文字列）は通り、その後に "?" に潰れた NameID が返っていた。
+        /// </summary>
+        [Test]
+        [Basis("W3C XML 1.0 4.3.3（BOM も符号化の宣言も無い実体は UTF-8）")]
+        [Basis("#736")]
+        public void VerifyResponse_Redirect_NonAsciiNameId()
+        {
+            const string nameId = "日本語の利用者";
+            string saml = SAML2BindingsTests.CreateResponse(SAML2Enum.StatusCode.Success, true, nameId).OuterXml;
+            DigitalSignParam ds = new DigitalSignParam(
+                TestCertificates.RsaPrivateKey().ExportParameters(true), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            string query = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, saml, "", ds);
+
+            SAML2VerifyResult r = SAML2Client.VerifyResponseWithReason(query, null, new RSA[] { TestCertificates.RsaPublicKey() },
+                SAML2BindingsTests.Issuer, "", "", null, null);
+            Assert.That(r.IsValid, Is.True, r.ReasonDescription);
+            Assert.That(r.NameId, Is.EqualTo(nameId));
+
+            Result b = Verify(query, null, TestCertificates.RsaCer);
+            Assert.That(b.Ok, Is.True, "bool 版");
+            Assert.That(b.NameId, Is.EqualTo(nameId), "bool 版");
+        }
+
+        /// <summary>
+        /// UTF-8 として正しくない応答・要求は、読めないものとして断る（理由つきの版は Unreadable、VerifyRequest は false。#736）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Client.VerifyRequest の remarks（外から来た値なので、読めなくても例外にせず false を返す）")]
+        [Basis("設計：SAML2Bindings.DecodePost の remarks（正しくない UTF-8 は DecoderFallbackException）")]
+        [Basis("#736")]
+        public void InvalidUtf8_Unreadable()
+        {
+            // 0xFF は UTF-8 に現れないバイト
+            string post = Convert.ToBase64String(new byte[] { 0x3C, 0x61, 0x3E, 0xFF, 0x3C, 0x2F, 0x61, 0x3E });
+
+            SAML2VerifyResult r = VerifyWithReason(post);
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.Unreadable));
+
+            string iss, id;
+            XmlDocument req;
+            Assert.That(SAML2Client.VerifyRequest(null, post, new RSA[] { TestCertificates.RsaPublicKey() },
+                out iss, out id, out req), Is.False);
         }
 
         /// <summary>理由つきの版で検証する（IdP の証明書）</summary>
