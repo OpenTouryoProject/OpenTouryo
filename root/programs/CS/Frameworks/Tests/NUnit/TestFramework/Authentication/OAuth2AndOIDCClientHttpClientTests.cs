@@ -27,6 +27,7 @@
 //*  2026/11/20  玄人 幸道         ph2 の口（ClientRegistration・Grants・TokenManagement）を Cases に追加（#719）
 //*  2026/11/20  玄人 幸道         ph3 の口（AuthZRequest・DPoP・ExtensionGrants）を Cases に追加（#719）
 //*  2026/11/20  玄人 幸道         DPoP の nonce の送り直し・Device AuthZ の scope が null のテストを追加（#719 のレビュー）
+//*  2026/12/02  玄人 幸道         続きを実行しない同期コンテキストの上で同期で待っても、各口が終わることのテストを追加（#727）
 //**********************************************************************************
 
 using System;
@@ -267,6 +268,68 @@ namespace TestFramework.Authentication
                 Assert.That(arg.Count, Is.EqualTo(1), "引数の HttpClient で送ろうとした");
                 Assert.That(shared.Requests.Count, Is.EqualTo(0), "共有には倒さない");
             }
+        }
+
+        /// <summary>
+        /// 続きを実行しない同期コンテキスト（要求のスレッドを .Result・.Wait() で塞いだ、net48 の ASP.NET の見立て）。
+        /// 投げられた続きは捨てる（塞がれたスレッドでは、どのみち実行されない）。
+        /// </summary>
+        private sealed class BlockedContext : SynchronizationContext
+        {
+            public override void Post(SendOrPostCallback d, object state)
+            {
+            }
+
+            public override void Send(SendOrPostCallback d, object state)
+            {
+            }
+        }
+
+        /// <summary>応答を、呼び出し元のコンテキストに戻らずに、非同期に返す HttpMessageHandler</summary>
+        private sealed class AsyncHandler : HttpMessageHandler
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                // 非同期に終わらせる（同期で終わると、await が続きを投げないので、確かめたいことが起きない）
+                await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+                return StubHttp.Json(HttpStatusCode.OK, "{}");
+            }
+        }
+
+        /// <summary>
+        /// 続きを実行しない同期コンテキストの上で、口を呼んで同期で待っても、終わる（#727）。
+        /// ライブラリの中の await が ConfigureAwait(false) を付けていないと、続きが呼び出し元のコンテキストに戻ろうとして、
+        /// 同期で待つ呼び出し元（net48 の Web Forms・MVC から .Result で待つなど）と待ち合い、終わらない（デッドロック）。
+        /// 2026/12/02 まで、GetAccessTokenByCodeAsync（HttpClient を受ける 3 つ）・GetAccessTokenByCodeWithPkceAsync が当たっていた。
+        /// 応答の中身は口ごとに違い、失敗（例外）で終わる口もある。ここでは、終わることだけを見る。
+        /// </summary>
+        [Test, TestCaseSource(nameof(Cases))]
+        [Basis("#727（ライブラリの中の await は ConfigureAwait(false) を付け、同期で待つ呼び出し元と待ち合わない）")]
+        public void DoesNotDeadlockOnBlockedContext(Func<HttpClient, Task> call)
+        {
+            HttpClient client = new HttpClient(new AsyncHandler(), true);
+
+            Thread caller = new Thread(() =>
+            {
+                SynchronizationContext.SetSynchronizationContext(new BlockedContext());
+
+                try
+                {
+                    call(client).Wait();
+                }
+                catch (Exception)
+                {
+                    // 失敗で終わる口もある（終わることだけを見る）。
+                    // AggregateException に限らない：Task を返す前に同期で投げる口が足されても、このスレッドで未処理にしない（テスト ホストを落とさない）
+                }
+            });
+
+            // 終わらなければ、このスレッドは残る（テストの実行を止めないよう、背景のスレッドにする）
+            caller.IsBackground = true;
+            caller.Start();
+
+            Assert.That(caller.Join(TimeSpan.FromSeconds(10)), Is.True,
+                "同期で待つ呼び出し元と待ち合って、終わらない（ConfigureAwait(false) の付け忘れ）");
         }
 
         /// <summary>要求の本文を控え、順に決めた応答を返す HttpMessageHandler</summary>

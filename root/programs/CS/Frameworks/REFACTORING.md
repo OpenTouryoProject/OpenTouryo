@@ -131,7 +131,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | A-1 | 重複 | `OAuth2AndOIDCClient` の、Basic / post だけを受ける旧い版が、要求を自前で組み立てている（2.3） | **変わる**（送る値・例外） | 高 |
 | A-2 | 重複 | `JwtAssertion.CreateByRsa`・`CreateByECDsa`（2 つ）のクレームの組み立てが 3 重（2.4） | 変わらない | 高 |
 | A-3 | 重複 | `RequestObject.Create`（有効期間を受ける 2 つ）の PKCE の前処理が 2 重。`JwtAssertion` との RSA の alg の検査も重複（2.4） | 変わらない | 中 |
-| A-4 | 不具合の候補 | `GetAccessTokenByCodeAsync` の 4 つの `await` に `ConfigureAwait(false)` が無い（2.5） | 変わる（同期の文脈で待つ呼び出し元のデッドロックが無くなる） | 高 |
+| A-4 | 不具合の候補 | `GetAccessTokenByCodeAsync` の 4 つの `await` に `ConfigureAwait(false)` が無い（2.5。**#727 で直した**） | 変わる（同期の文脈で待つ呼び出し元のデッドロックが無くなる） | 高 |
 | A-5 | 不具合の候補 | `AuthenticationHeader.GetCredentials` はスキームを大文字小文字を区別して比べ、`GetAccessToken` は区別しない（2.5。**#731 で直した**） | 変わる | 中 |
 | A-6 | 不具合の候補 | `IdToken.CreateHash` が alg によらず SHA-256（2.5。**#730 で直した**） | 変わる | 中 |
 | A-7 | 名称 | PKCE の版の `authMethod` の既定が `client_secret_post` だが、`client_secret` を送らない（2.6） | 変わらない（文書・名前） | 中 |
@@ -187,7 +187,8 @@ Infrastructure の内訳（変更量の多い順。上位）:
   private の `GetAccessTokenByCodeCoreAsync` を `await` するところに無い（#719 で足した版）。
   `Framework/Authentication` のほかの `await` には、すべて付いている。
   **net48 の ASP.NET（同期コンテキストが在る）で、`.Result` で待つ呼び出し元はデッドロックしうる**（認可コードの引き換えは、Web Forms の画面から呼ばれる口である）。
-  `Business/Presentation` のコントローラの `await` は、文脈を引き継ぐ必要があるので対象外
+  `Business/Presentation` のコントローラの `await` は、文脈を引き継ぐ必要があるので対象外。
+  **#727 で直した**（4 か所に付け、続きを実行しない同期コンテキストの上で同期で待っても、`HttpClient` を受ける各口が終わることのテストを足した）
 - **A-5 認証スキームの大文字小文字**：RFC 7235 2.1 で認証スキームは大文字小文字を区別しない。
   `AuthenticationHeader.GetAccessToken`（#634 で足した）は `OrdinalIgnoreCase` で比べ、`GetCredentials`（従来）は `==` で比べている。
   `basic`・`bearer` と書くクライアントは、`GetCredentials` を通る口（Basic のクライアント認証など）で資格情報の無い要求になる（通す側には倒れない）
