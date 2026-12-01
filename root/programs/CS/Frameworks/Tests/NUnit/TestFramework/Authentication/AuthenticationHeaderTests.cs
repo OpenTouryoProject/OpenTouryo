@@ -29,6 +29,7 @@
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を広げた（#640）
 //*  2026/10/30  玄人 幸道         Basic：最初の ":" で分けることにした（Basic_TooManyParts_False を Basic_ColonInSecret にした。#643）
 //*  2026/10/30  玄人 幸道         Basic：復号前の値で通ったかを返す版のテストを足し、Basic_WithVerifier に根拠を付けた（#643）
+//*  2026/12/01  玄人 幸道         Basic・Bearer のスキームの大文字小文字を区別しないことのテストを足した（#731）
 //**********************************************************************************
 
 using System;
@@ -118,6 +119,49 @@ namespace TestFramework.Authentication
             string token;
             Assert.That(AuthenticationHeader.GetCredentials(header, out token), Is.True);
             Assert.That(token, Is.EqualTo("token01"));
+        }
+
+        /// <summary>
+        /// スキームは大文字小文字を区別しない（GetAccessToken と同じ）。返すスキームは、来た綴りによらず Basic / Bearer（#731）。
+        /// 2026/12/01 まで、"basic"・"bearer" は資格情報の無い要求になっていた。
+        /// </summary>
+        [TestCase("basic")]
+        [TestCase("BASIC")]
+        [TestCase("bAsIc")]
+        [Basis("RFC 7235 2.1（認証のスキームは大文字小文字を区別しない）")]
+        [Basis("#731")]
+        public void Basic_SchemeCaseInsensitive(string scheme)
+        {
+            string header = scheme + " " + Convert.ToBase64String(Encoding.ASCII.GetBytes("client01:secret01"));
+
+            string[] credentials;
+            Assert.That(AuthenticationHeader.GetCredentials(header, out credentials), Is.EqualTo("Basic"));
+            Assert.That(credentials, Is.EqualTo(new string[] { "client01", "secret01" }));
+
+            string id, secret, token;
+            Assert.That(AuthenticationHeader.GetCredentials(header, out id, out secret), Is.True);
+            Assert.That(id, Is.EqualTo("client01"));
+            Assert.That(secret, Is.EqualTo("secret01"));
+            Assert.That(AuthenticationHeader.GetCredentials(header, out token), Is.False, "Bearer としては読まない");
+        }
+
+        /// <summary>Bearer も同じく、スキームの大文字小文字を区別しない（#731）。</summary>
+        [TestCase("bearer")]
+        [TestCase("BEARER")]
+        [Basis("RFC 7235 2.1（認証のスキームは大文字小文字を区別しない）")]
+        [Basis("#731")]
+        public void Bearer_SchemeCaseInsensitive(string scheme)
+        {
+            string header = scheme + " token01";
+
+            string[] credentials;
+            Assert.That(AuthenticationHeader.GetCredentials(header, out credentials), Is.EqualTo("Bearer"));
+            Assert.That(credentials, Is.EqualTo(new string[] { "token01" }));
+
+            string id, secret, token;
+            Assert.That(AuthenticationHeader.GetCredentials(header, out token), Is.True);
+            Assert.That(token, Is.EqualTo("token01"));
+            Assert.That(AuthenticationHeader.GetCredentials(header, out id, out secret), Is.False, "Basic としては読まない");
         }
 
         /// <summary>

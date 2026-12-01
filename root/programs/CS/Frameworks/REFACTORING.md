@@ -132,7 +132,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | A-2 | 重複 | `JwtAssertion.CreateByRsa`・`CreateByECDsa`（2 つ）のクレームの組み立てが 3 重（2.4） | 変わらない | 高 |
 | A-3 | 重複 | `RequestObject.Create`（有効期間を受ける 2 つ）の PKCE の前処理が 2 重。`JwtAssertion` との RSA の alg の検査も重複（2.4） | 変わらない | 中 |
 | A-4 | 不具合の候補 | `GetAccessTokenByCodeAsync` の 4 つの `await` に `ConfigureAwait(false)` が無い（2.5） | 変わる（同期の文脈で待つ呼び出し元のデッドロックが無くなる） | 高 |
-| A-5 | 不具合の候補 | `AuthenticationHeader.GetCredentials` はスキームを大文字小文字を区別して比べ、`GetAccessToken` は区別しない（2.5） | 変わる | 中 |
+| A-5 | 不具合の候補 | `AuthenticationHeader.GetCredentials` はスキームを大文字小文字を区別して比べ、`GetAccessToken` は区別しない（2.5。**#731 で直した**） | 変わる | 中 |
 | A-6 | 不具合の候補 | `IdToken.CreateHash` が alg によらず SHA-256（2.5） | 変わる | 中 |
 | A-7 | 名称 | PKCE の版の `authMethod` の既定が `client_secret_post` だが、`client_secret` を送らない（2.6） | 変わらない（文書・名前） | 中 |
 | A-8 | ファイル位置 | `IdToken.cs` に、どこからも使われない公開の `enum HashClaimType` が在る（2.7） | 変わらない（移す・`[Obsolete]`） | 低 |
@@ -221,7 +221,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 
 | メソッド | 行 | 整理の案 |
 |---|---|---|
-| `AuthenticationHeader.GetCredentials` | 36 | 早期 return（空・値なし）で 2 段浅くできる。スキームの判定は A-5 と一緒に直す |
+| `AuthenticationHeader.GetCredentials` | 36 | 早期 return（空・値なし）で 2 段浅くできる。スキームの判定は A-5 と一緒に直す（**#731 で済んだ**） |
 | `RemoteJwkSetStore.PickJwksFromCache` | 55 | ロックの中の `kid` の有無の分岐を、`PickOne` と同じ形の private に抜く |
 | `RemoteJwkSetStore.Store` | 44 | 同上（`issuer` の照合とキャッシュの更新を分ける） |
 
