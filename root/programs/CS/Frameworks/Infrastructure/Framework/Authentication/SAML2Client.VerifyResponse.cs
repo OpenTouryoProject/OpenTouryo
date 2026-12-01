@@ -28,6 +28,7 @@
 //*  2026/10/22  玄人 幸道         Issuer / InResponseTo の食い違いの判定を、理由つきの版と同じ Pick に寄せた（振る舞いは変えていない）
 //*  2026/11/05  玄人 幸道         VerifyResponse（2 つ）を Obsolete（警告）にした。Issuer・Audience・Recipient・InResponseTo を照合しないため
 //*                                （照合する VerifyResponseWithReason を使う）
+//*  2026/12/01  玄人 幸道         NotBefore を確かめるようにした（理由つきの版と同じ判定。#733）
 //**********************************************************************************
 
 using System;
@@ -313,6 +314,16 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     if (!(DateTime.UtcNow.Ticks <= notOnOrAfter.Value.Ticks))
                     {
                         return false; // Assertionは使用できない。
+                    }
+
+                    // - notBefore（#733。理由つきの版と同じ判定。読めなければ false）
+                    DateTime? notBefore = null;
+                    if (!SAML2Client.TryGetLater(
+                            SAML2Bindings.GetSubjectConfirmationDataNotBeforeInAssertion(samlResponse2, samlNsMgr),
+                            SAML2Bindings.GetConditionsNotBeforeInAssertion(samlResponse2, samlNsMgr), out notBefore)
+                        || !SAML2Client.IsNotBeforeReached(notBefore, DateTime.UtcNow))
+                    {
+                        return false; // Assertionは使用できない（まだ有効でない）。
                     }
 
                     // AuthnContextClassRef

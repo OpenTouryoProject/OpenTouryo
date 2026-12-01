@@ -41,6 +41,7 @@
 //*  2026/10/30  玄人 幸道         RSA-PSS・ECDSA の SigAlg の URI を追加し、RSA の注記を RFC 9231 にした（#643）
 //*  2026/11/14  玄人 幸道         AudienceRestriction の XPath、要素名 Audience、属性名 Destination を追加（#693）
 //*  2026/11/20  玄人 幸道         要素名 Issuer・NameID・SubjectConfirmationData を追加（応答の値を DOM の API で入れるため。#700）
+//*  2026/12/01  玄人 幸道         属性名 NotBefore を追加（#733）
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -326,6 +327,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>属性名：NotOnOrAfter（SubjectConfirmationData / Conditions）</summary>
         public const string AttrNotOnOrAfter = "NotOnOrAfter";
+
+        /// <summary>属性名：NotBefore（SubjectConfirmationData / Conditions。#733）</summary>
+        public const string AttrNotBefore = "NotBefore";
 
         /// <summary>属性名：Recipient（SubjectConfirmationData）</summary>
         public const string AttrRecipient = "Recipient";

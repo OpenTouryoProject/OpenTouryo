@@ -29,6 +29,7 @@
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
 //*  2026/11/05  玄人 幸道         SAML2Client.VerifyResponse の Obsolete の警告（CS0618）を抑えた
 //*  2026/11/14  玄人 幸道         Destination を入れる版（鍵を受けない版）のテストを足した（#693 のレビュー）
+//*  2026/12/01  玄人 幸道         NotBefore（未来・許容幅の内側・遅い方・読めない・無い）のテストを足した（#733）
 //**********************************************************************************
 
 using System;
@@ -308,6 +309,137 @@ namespace TestFramework.Authentication
             SAML2VerifyResult r = VerifyWithReason(saml);
             Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.Expired));
             Assert.That(r.NotExpired, Is.False);
+        }
+
+        /// <summary>W3C 形式の時刻（今から seconds 秒後）</summary>
+        private static string W3cSeconds(int seconds)
+        {
+            return Touryo.Infrastructure.Public.Str.FormatConverter.ToW3cTimestamp(DateTime.UtcNow.AddSeconds(seconds));
+        }
+
+        /// <summary>時計のずれの許容幅を一時的に替えて実行する（プロセス全体に効く static なので、必ず戻す）</summary>
+        private static void WithClockSkew(int seconds, Action action)
+        {
+            int saved = CmnJwtToken.ClockSkewSeconds;
+            try
+            {
+                CmnJwtToken.ClockSkewSeconds = seconds;
+                action();
+            }
+            finally
+            {
+                CmnJwtToken.ClockSkewSeconds = saved;
+            }
+        }
+
+        /// <summary>
+        /// Conditions の NotBefore が未来（許容幅の外）の Assertion：bool 版は false、理由つきの版は NotYetValid（#733）。
+        /// NotBefore の値は、断っても結果に入る（切り分けのため）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 2.5.1.2（NotBefore で、有効な期間が始まる）")]
+        [Basis("SAML 2.0 Core 2.5.1.1（Invalid と判断した条件を持つアサーションは、拒否しなければならない）")]
+        [Basis("#733")]
+        public void NotBefore_Future_Rejected()
+        {
+            string future = W3c(5);
+            string saml = SignedPostWith((res, ns) =>
+                ((XmlElement)res.SelectSingleNode(SAML2Const.XPathConditionsInAssertion, ns)).SetAttribute("NotBefore", future));
+
+            WithClockSkew(10, () =>
+            {
+                Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.False, "bool 版");
+
+                SAML2VerifyResult r = VerifyWithReason(saml);
+                Assert.That(r.IsValid, Is.False);
+                Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.NotYetValid));
+                Assert.That(r.ReasonDescription, Does.Contain("not yet valid"));
+                Assert.That(r.NotBefore,
+                    Is.EqualTo(Touryo.Infrastructure.Public.Str.FormatConverter.FromW3cTimestamp(future)));
+            });
+        }
+
+        /// <summary>
+        /// NotBefore が少し未来でも、時計のずれの許容幅（CmnJwtToken.ClockSkewSeconds）の内側なら通す。
+        /// 許容幅を 0 にすれば、同じ応答を断る（#733）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Profiles 4.1.4.3（プロバイダ間の時計のずれを見込む）")]
+        [Basis("設計：SAML2Client.IsNotBeforeReached の remarks（未来の側だけ、ClockSkewSeconds を許す。#689 の nbf と同じ）")]
+        public void NotBefore_WithinClockSkew()
+        {
+            string soon = W3cSeconds(5);
+            string saml = SignedPostWith((res, ns) =>
+                ((XmlElement)res.SelectSingleNode(SAML2Const.XPathConditionsInAssertion, ns)).SetAttribute("NotBefore", soon));
+
+            WithClockSkew(60, () =>
+            {
+                Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.True, "bool 版");
+                SAML2VerifyResult r = VerifyWithReason(saml);
+                Assert.That(r.IsValid, Is.True, r.ReasonDescription);
+            });
+
+            WithClockSkew(0, () =>
+            {
+                Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.False, "許容幅 0 の bool 版");
+                Assert.That(VerifyWithReason(saml).Reason, Is.EqualTo(SAML2VerifyResult.Reasons.NotYetValid), "許容幅 0");
+            });
+        }
+
+        /// <summary>
+        /// NotBefore が SubjectConfirmationData と Conditions の両方に在れば、遅い方を採る（#733）。
+        /// SubjectConfirmationData の方が未来なら、Conditions が「いま」でも断る。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 2.4.1.2（SubjectConfirmationData の NotBefore より前は、主体を確認できない）")]
+        [Basis("SAML 2.0 Core 2.5.1.2（Conditions の NotBefore で、有効な期間が始まる）")]
+        public void NotBefore_PicksLater()
+        {
+            string future = W3c(5);
+            string saml = SignedPostWith((res, ns) =>
+                ((XmlElement)res.SelectSingleNode(SAML2Const.XPathSubjectConfirmationDataInAssertion, ns)).SetAttribute("NotBefore", future));
+
+            WithClockSkew(10, () =>
+            {
+                Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.False, "bool 版");
+
+                SAML2VerifyResult r = VerifyWithReason(saml);
+                Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.NotYetValid));
+                Assert.That(r.NotBefore,
+                    Is.EqualTo(Touryo.Infrastructure.Public.Str.FormatConverter.FromW3cTimestamp(future)), "遅い方");
+            });
+        }
+
+        /// <summary>
+        /// NotBefore が読めない Assertion：理由つきの版は NotYetValid、bool 版は false（例外にしない。#733）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 2.5.1.1（評価できない条件は Indeterminate で、拒否しなければならない）")]
+        public void NotBefore_Unreadable()
+        {
+            string saml = SignedPostWith((res, ns) =>
+                ((XmlElement)res.SelectSingleNode(SAML2Const.XPathConditionsInAssertion, ns)).SetAttribute("NotBefore", "not-a-date"));
+
+            SAML2VerifyResult r = VerifyWithReason(saml);
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.NotYetValid));
+            Assert.That(r.ReasonDescription, Does.Contain("could not be read"));
+
+            Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.False, "bool 版");
+        }
+
+        /// <summary>NotBefore が無い Assertion は、従来どおり通す（SAML Core 2.5.1.2：無ければ開始の制限は無い。#733）。</summary>
+        [Test]
+        [Basis("SAML 2.0 Core 2.5.1.2（NotBefore を省けば、NotOnOrAfter より前ならいつでも有効）")]
+        public void NotBefore_Absent_Accepted()
+        {
+            string saml = SignedPostWith((res, ns) =>
+                ((XmlElement)res.SelectSingleNode(SAML2Const.XPathConditionsInAssertion, ns)).RemoveAttribute("NotBefore"));
+
+            Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.True, "bool 版");
+            SAML2VerifyResult r = VerifyWithReason(saml);
+            Assert.That(r.IsValid, Is.True, r.ReasonDescription);
+            Assert.That(r.NotBefore, Is.Null);
         }
 
         /// <summary>InResponseTo が SubjectConfirmationData と Response で食い違えば、bool 版は false、理由つきの版は Conflicted。</summary>

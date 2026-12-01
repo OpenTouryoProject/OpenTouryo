@@ -27,6 +27,7 @@
 //*  2026/10/22  玄人 幸道         属性名・XPath・要素名・ID の接頭辞の直書きを SAML2Const に寄せた
 //*  2026/11/14  玄人 幸道         CreateRequest に、Destination（送り先）を入れる版を追加。AudienceRestriction ごとの Audience を読む
 //*                                GetAudiencesInAssertion を追加（#693）
+//*  2026/12/01  玄人 幸道         Conditions と SubjectConfirmationData の NotBefore を読む GetConditionsNotBeforeInAssertion・GetSubjectConfirmationDataNotBeforeInAssertion を追加（#733）
 //**********************************************************************************
 
 using System;
@@ -290,6 +291,38 @@ namespace Touryo.Infrastructure.Framework.Authentication
         {
             return XmlLib.GetAttributeByXPath(
                 xmlDoc, SAML2Const.XPathConditionsInAssertion, SAML2Const.AttrNotOnOrAfter, samlNsMgr);
+        }
+
+        /// <summary>GetConditionsNotBeforeInAssertion</summary>
+        /// <param name="xmlDoc">XmlDocument</param>
+        /// <param name="samlNsMgr">XmlNamespaceManager</param>
+        /// <returns>Conditions - NotBefore（無ければ空文字。#733）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// アサーションが有効になる最も早い時刻（SAML Core 2.5.1・2.5.1.2）。
+        /// </remarks>
+        public static string GetConditionsNotBeforeInAssertion(
+            XmlDocument xmlDoc, XmlNamespaceManager samlNsMgr)
+        {
+            return XmlLib.GetAttributeByXPath(
+                xmlDoc, SAML2Const.XPathConditionsInAssertion, SAML2Const.AttrNotBefore, samlNsMgr);
+        }
+
+        /// <summary>GetSubjectConfirmationDataNotBeforeInAssertion</summary>
+        /// <param name="xmlDoc">XmlDocument</param>
+        /// <param name="samlNsMgr">XmlNamespaceManager</param>
+        /// <returns>SubjectConfirmationData - NotBefore（無ければ空文字。#733）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// 主体を確認できるようになる時刻（SAML Core 2.4.1.2）。
+        /// Web SSO の bearer の SubjectConfirmationData は、NotBefore を持ってはならない（SAML Profiles 4.1.4.2）が、
+        /// 在れば検証で使う（SAML2Client.VerifyResponseWithReason）。
+        /// </remarks>
+        public static string GetSubjectConfirmationDataNotBeforeInAssertion(
+            XmlDocument xmlDoc, XmlNamespaceManager samlNsMgr)
+        {
+            return XmlLib.GetAttributeByXPath(
+                xmlDoc, SAML2Const.XPathSubjectConfirmationDataInAssertion, SAML2Const.AttrNotBefore, samlNsMgr);
         }
 
         /// <summary>GetAudienceInAssertion</summary>

@@ -501,6 +501,19 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
   **広げるなら、entityID との照合も「すべての `AudienceRestriction` に在ること」に替える**（今は 1 つの Audience と比べている。`SAML2Bindings.GetAudiencesInAssertion` で、`AudienceRestriction` ごとに読める）
 - **`Destination` を受ける版と受けない版は、`null` のリテラルで呼ぶと区別できないことがある**（文字列と鍵の位置が重なるため）。鍵は型を付けて渡す
 
+**SP 側は、Assertion の有効期間の両端を確かめる**（#733）。
+
+| 端 | 読む所 | 2 か所に在れば | 時計のずれ | 落ちたときの理由 |
+|---|---|---|---|---|
+| `NotOnOrAfter`（終わり） | `SubjectConfirmationData` と `Conditions` | 早い方 | **許さない**（従来どおり） | `Expired` |
+| `NotBefore`（始まり） | `Conditions`（と、在れば `SubjectConfirmationData`） | 遅い方 | **未来の側を `CmnJwtToken.ClockSkewSeconds`（既定 10 秒）まで許す**（JWT の `nbf` と同じつまみ。#689） | `NotYetValid`（列挙の末尾に足した） |
+
+- **2026/12/01 までは `NotBefore` を読んでいなかった**（未来の Assertion も通していた。SAML Core 2.5.1.2）。`[Obsolete]` の `VerifyResponse` も、同じ判定で `false` にする
+- **IdP 側（`SAML2Bindings.CreateAssertion`）は、`NotBefore` に発行した時刻を入れる**。許容幅を 0 にすると、SP の時計が IdP より少し遅れているだけで、正しい応答を断る
+- 値が在るのに読めなければ断る（読めない方を無視して、もう片方で通さない。`NotOnOrAfter` と同じ）。無ければ、開始の制限は無い
+- bearer の `SubjectConfirmationData` は `NotBefore` を持ってはならない（SAML Profiles 4.1.4.2）が、在れば使う
+- **`NotYetValid` を足したので、`Reasons` を `switch` で文言に写している利用側は、追随が要る**（汎用認証サイトの `CmnSaml2Response` は、`default` の「署名が不正」の文言になる）
+
 **`VerifyRedirect` は 2 つ在る**（#604）。
 
 | 版 | 検証のしかた |
