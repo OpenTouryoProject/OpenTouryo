@@ -34,6 +34,8 @@
 //*                                認可サーバ兼クライアントでは、鍵もissも自分の設定で判定され、相手のid_tokenを検証できなかった。
 //*  2026/10/12  玄人 幸道         設定で判定するVerifyでも、認可サーバを兼ねる配備でaudを確認するようにした（#603）。
 //*  2026/11/05  玄人 幸道         Verifyで、exp を小数の NumericDate でも読み、無い・読めない値を例外にせず false にした（#647）
+//*  2026/12/01  玄人 幸道         Verifyに、必須のハッシュ・クレーム（HashClaimType）を受けるオーバーロードを追加し、
+//*                                無ければ false にした。HashClaimType に [Flags] を付けた（#734）
 //**********************************************************************************
 
 using System;
@@ -54,8 +56,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
     /// ・None
     /// ・at_hash
     /// ・c_hash
-    /// ・Both
+    /// ・s_hash
     /// </summary>
+    /// <remarks>
+    /// 組み合わせて使う（AtHash | CHash など）。IdToken.Verify の requiredHashes で、必須のハッシュを指定する（#734）。
+    /// 2026/12/01 に [Flags] を付けた（値は変えていない。ToString の表示だけが、組み合わせを名前で並べるようになる）。
+    /// </remarks>
+    [Flags]
     public enum HashClaimType
     {
         /// <summary>HashClaim無し</summary>
@@ -114,7 +121,37 @@ namespace Touryo.Infrastructure.Framework.Authentication
             string access_token, string code, string state,
             out string sub, out string nonce, out JObject jobj)
         {
-            return IdToken.VerifyCore(id_token, access_token, code, state,
+            return IdToken.Verify(id_token, access_token, code, state,
+                HashClaimType.None, out sub, out nonce, out jobj);
+        }
+
+        /// <summary>汎用認証サイトの発行したIdTokenを、必須のハッシュ・クレームを指定して検証する。</summary>
+        /// <param name="id_token">string</param>
+        /// <param name="access_token">string（at_hash の照合の元）</param>
+        /// <param name="code">string（c_hash の照合の元）</param>
+        /// <param name="state">string（s_hash の照合の元）</param>
+        /// <param name="requiredHashes">
+        /// 必須のハッシュ・クレーム（組み合わせ可。None なら、在るときだけ照合する既存の版と同じ）。
+        /// 必須にしたものの照合の元（access_token・code・state）が空なら ArgumentException。
+        /// 定義に無いビットは ArgumentOutOfRangeException。
+        /// </param>
+        /// <param name="sub">out string</param>
+        /// <param name="nonce">out string</param>
+        /// <param name="jobj">out JObject</param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// 自由に利用できる。検証鍵・iss・aud は、設定から判定する（既存の版と同じ）。
+        /// **必須にしたハッシュ・クレームが ID トークンに無ければ false**（#734）。在れば、既存の版と同じく照合する。
+        /// 既存の版は、在るときだけ照合し、無ければ照合せずに通す（部品は応答の形を知らないため）。
+        /// 応答の形と必須のハッシュは IdToken.VerifyCore の remarks を参照。
+        /// </remarks>
+        public static bool Verify(string id_token,
+            string access_token, string code, string state, HashClaimType requiredHashes,
+            out string sub, out string nonce, out JObject jobj)
+        {
+            IdToken.CheckRequiredHashInputs(requiredHashes, access_token, code, state);
+
+            return IdToken.VerifyCore(id_token, access_token, code, state, requiredHashes,
                 null, CmnClientParams.Isser,
                 // 認可サーバを兼ねる配備（JwkSetFilePath が在る）でも aud を確認する（#603）
                 CmnJwtToken.VerifyAudByClientIDs,
@@ -148,6 +185,39 @@ namespace Touryo.Infrastructure.Framework.Authentication
             JWS jws, string iss, string aud,
             out string sub, out string nonce, out JObject jobj)
         {
+            return IdToken.Verify(id_token, access_token, code, state,
+                jws, iss, aud, HashClaimType.None, out sub, out nonce, out jobj);
+        }
+
+        /// <summary>相手（OP）の発行したIdTokenを、指定した検証鍵・iss・aud と、必須のハッシュ・クレームで検証する。</summary>
+        /// <param name="id_token">string</param>
+        /// <param name="access_token">string（at_hash の照合の元）</param>
+        /// <param name="code">string（c_hash の照合の元）</param>
+        /// <param name="state">string（s_hash の照合の元）</param>
+        /// <param name="jws">
+        /// 署名の検証に使う、相手（OP）の鍵。null なら、CmnJwtToken.Verify(jwtToken, out jwtPayload) と同じ方法で選ぶ。
+        /// </param>
+        /// <param name="iss">期待する iss（相手の Issuer）</param>
+        /// <param name="aud">期待する aud（相手に登録した、自分の client_id）</param>
+        /// <param name="requiredHashes">
+        /// 必須のハッシュ・クレーム（組み合わせ可。None なら、在るときだけ照合する既存の版と同じ）。
+        /// 必須にしたものの照合の元（access_token・code・state）が空なら ArgumentException。
+        /// 定義に無いビットは ArgumentOutOfRangeException。
+        /// </param>
+        /// <param name="sub">out string</param>
+        /// <param name="nonce">out string</param>
+        /// <param name="jobj">out JObject</param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// 自由に利用できる。jws・iss・aud の扱いは、requiredHashes を受けない版と同じ（#601）。
+        /// **必須にしたハッシュ・クレームが ID トークンに無ければ false**（#734）。在れば、既存の版と同じく照合する。
+        /// 応答の形と必須のハッシュは IdToken.VerifyCore の remarks を参照。
+        /// </remarks>
+        public static bool Verify(string id_token,
+            string access_token, string code, string state,
+            JWS jws, string iss, string aud, HashClaimType requiredHashes,
+            out string sub, out string nonce, out JObject jobj)
+        {
             if (string.IsNullOrEmpty(iss))
             {
                 throw new ArgumentNullException(nameof(iss));
@@ -158,7 +228,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentNullException(nameof(aud));
             }
 
-            return IdToken.VerifyCore(id_token, access_token, code, state,
+            IdToken.CheckRequiredHashInputs(requiredHashes, access_token, code, state);
+
+            return IdToken.VerifyCore(id_token, access_token, code, state, requiredHashes,
                 jws, iss,
                 audToken =>
                 {
@@ -179,6 +251,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="access_token">string</param>
         /// <param name="code">string</param>
         /// <param name="state">string</param>
+        /// <param name="requiredHashes">必須のハッシュ・クレーム（None なら、在るときだけ照合する）</param>
         /// <param name="jws">検証鍵（null なら設定から選ぶ）</param>
         /// <param name="expectedIss">期待する iss</param>
         /// <param name="verifyAud">aud の確認</param>
@@ -186,8 +259,16 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nonce">out string</param>
         /// <param name="jobj">out JObject</param>
         /// <returns>検証結果</returns>
+        /// <remarks>
+        /// ハッシュ・クレームが必須になる応答の形（呼び出し側が requiredHashes を決める目安）：
+        /// - at_hash：response_type が id_token token（OpenID Connect Core 1.0 3.2.2.10）・code id_token token（3.3.2.11）。
+        ///   Code Flow（トークン エンドポイントから受ける）では任意（3.1.3.6）
+        /// - c_hash：response_type が code id_token・code id_token token（3.3.2.11）
+        /// - s_hash：ID トークンを detached signature に使う FAPI 1.0 Advanced（5.2.2.1 の 5・5.2.3.1 の 4）
+        /// 照合のしかたは、必須かどうかによらず同じ（3.2.2.9・3.3.2.10）。
+        /// </remarks>
         private static bool VerifyCore(string id_token,
-            string access_token, string code, string state,
+            string access_token, string code, string state, HashClaimType requiredHashes,
             JWS jws, string expectedIss, Func<JToken, bool> verifyAud,
             out string sub, out string nonce, out JObject jobj)
         {
@@ -212,6 +293,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 //string iat = (string)jobj[OAuth2AndOIDCConst.iat];
 
                 #region ハッシュ・クレーム検証
+
+                // **必須にしたものが無ければ false**（#734）。在れば、必須かどうかによらず照合する（従来どおり）
+                if (!IdToken.HasRequiredHashes(jobj, requiredHashes))
+                {
+                    return false;
+                }
 
                 // at_hash
                 string at_hash = (string)jobj[OAuth2AndOIDCConst.at_hash];
@@ -274,6 +361,62 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             // 認証に失敗
             return false;
+        }
+
+        /// <summary>必須にしたハッシュ・クレームの照合の元が在るかを確かめる（#734）</summary>
+        /// <param name="requiredHashes">HashClaimType</param>
+        /// <param name="access_token">string（at_hash の元）</param>
+        /// <param name="code">string（c_hash の元）</param>
+        /// <param name="state">string（s_hash の元）</param>
+        /// <remarks>
+        /// 必須と言いながら照合できないのは、呼び出し側の誤りなので ArgumentException にする。
+        /// 定義に無いビットは ArgumentOutOfRangeException（ArgumentException の派生）。
+        /// </remarks>
+        private static void CheckRequiredHashInputs(
+            HashClaimType requiredHashes, string access_token, string code, string state)
+        {
+            // 定義に無いビットは、黙って無視すると必須のつもりが効かない（検証を省く側に倒れる）ので、例外にする
+            const HashClaimType defined = HashClaimType.AtHash | HashClaimType.CHash | HashClaimType.SHash;
+            if ((requiredHashes & ~defined) != 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(requiredHashes), requiredHashes, "Undefined HashClaimType.");
+            }
+
+            if (requiredHashes.HasFlag(HashClaimType.AtHash) && string.IsNullOrEmpty(access_token))
+            {
+                throw new ArgumentException("at_hash is required, but access_token is empty.", nameof(access_token));
+            }
+
+            if (requiredHashes.HasFlag(HashClaimType.CHash) && string.IsNullOrEmpty(code))
+            {
+                throw new ArgumentException("c_hash is required, but code is empty.", nameof(code));
+            }
+
+            if (requiredHashes.HasFlag(HashClaimType.SHash) && string.IsNullOrEmpty(state))
+            {
+                throw new ArgumentException("s_hash is required, but state is empty.", nameof(state));
+            }
+        }
+
+        /// <summary>必須にしたハッシュ・クレームが、ID トークンに在るか（#734）</summary>
+        /// <param name="jobj">ID トークンのペイロード</param>
+        /// <param name="requiredHashes">HashClaimType</param>
+        /// <returns>すべて在れば true（文字列で、空でないこと）</returns>
+        private static bool HasRequiredHashes(JObject jobj, HashClaimType requiredHashes)
+        {
+            return (!requiredHashes.HasFlag(HashClaimType.AtHash) || IdToken.HasStringClaim(jobj, OAuth2AndOIDCConst.at_hash))
+                && (!requiredHashes.HasFlag(HashClaimType.CHash) || IdToken.HasStringClaim(jobj, OAuth2AndOIDCConst.c_hash))
+                && (!requiredHashes.HasFlag(HashClaimType.SHash) || IdToken.HasStringClaim(jobj, OAuth2AndOIDCConst.s_hash));
+        }
+
+        /// <summary>空でない文字列のクレームが在るか</summary>
+        /// <param name="jobj">JObject</param>
+        /// <param name="name">クレーム名</param>
+        /// <returns>bool</returns>
+        private static bool HasStringClaim(JObject jobj, string name)
+        {
+            JToken token = jobj[name];
+            return token != null && token.Type == JTokenType.String && !string.IsNullOrEmpty((string)token);
         }
 
         #endregion

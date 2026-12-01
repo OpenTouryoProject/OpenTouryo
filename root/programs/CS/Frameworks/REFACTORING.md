@@ -135,7 +135,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | A-5 | 不具合の候補 | `AuthenticationHeader.GetCredentials` はスキームを大文字小文字を区別して比べ、`GetAccessToken` は区別しない（2.5。**#731 で直した**） | 変わる | 中 |
 | A-6 | 不具合の候補 | `IdToken.CreateHash` が alg によらず SHA-256（2.5） | 変わる | 中 |
 | A-7 | 名称 | PKCE の版の `authMethod` の既定が `client_secret_post` だが、`client_secret` を送らない（2.6） | 変わらない（文書・名前） | 中 |
-| A-8 | ファイル位置 | `IdToken.cs` に、どこからも使われない公開の `enum HashClaimType` が在る（2.7） | 変わらない（移す・`[Obsolete]`） | 低 |
+| A-8 | ファイル位置 | `IdToken.cs` に、どこからも使われない公開の `enum HashClaimType` が在る（2.7。**#734 で使うことにした**） | 変わらない（移す・`[Obsolete]`） | 低 |
 | A-9 | 規約 | 例外のメッセージを英語の直書きにしている箇所（2.7） | 変わらない（`.resx` に移す） | 低 |
 | A-10 | 分岐 | 深さ 5 のメソッドが 3 つ（2.8） | 変わらない | 低 |
 | A-11 | API の形 | `HttpClient` を受ける版の倍化（2.9）。4.0 で引数をまとめる型を検討 | 変わる（4.0） | 低（4.0 の検討） |
@@ -206,7 +206,8 @@ Infrastructure の内訳（変更量の多い順。上位）:
 ### 2.7 A-8・A-9：ファイル位置と規約
 
 - **A-8** `IdToken.cs` の先頭に `public enum HashClaimType`（`AtHash`・`CHash`・`SHash`）が在るが、**Frameworks のどこからも使われていない**。
-  ほかの列挙は `OAuth2AndOIDCEnum`（入れ子の列挙をまとめた型）に集めてあるので、使うなら移し、使わないなら `[Obsolete]` にする（公開の型なので消さない）
+  ほかの列挙は `OAuth2AndOIDCEnum`（入れ子の列挙をまとめた型）に集めてあるので、使うなら移し、使わないなら `[Obsolete]` にする（公開の型なので消さない）。
+  **#734 で、`IdToken.Verify` の必須のハッシュ（`requiredHashes`）に使うことにした**（`[Flags]` を付けた）。移すかどうかは残る
 - **A-9** 例外のメッセージを英語の直書きにしている箇所が、Infrastructure に 20（このうち `Framework/Authentication` は `RequestObject.cs` の 4・`JwtAssertion.cs`・`CmnJwtToken.cs`・`SAML2Bindings.Encoding.cs` の各 1。
   `Public/Dto`・`Public/Security` の分は ph2・ph3 で扱う）。
   [`11_CODING.md`](../../11_CODING.md) 2 節は「利用者に見せる文言は `.resx`」とする。

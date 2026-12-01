@@ -336,6 +336,13 @@ DCR の口の認可、クライアント登録の持ち方。
   （`OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs` のいずれかを含むこと。#603）。
   **認可サーバ兼クライアントの自己テストでは、テスト用クライアントの `client_id` を `OAuth2AndOidcClientIDs` に並べる。**
   鍵の選び方（`JwkSetFilePath` の有無）は変えていない
+- **`IdToken.Verify` は、`at_hash`・`c_hash`・`s_hash` を在るときだけ照合し、無ければ通す**（部品は応答の形を知らないため）。
+  **必須にするなら、`HashClaimType requiredHashes` を受ける版を使う**（#734。設定で判定する版・`jws` / `iss` / `aud` を受ける版の両方にある）。
+  必須にしたものが無ければ `false`、照合の元（`access_token`・`code`・`state`）が空なら `ArgumentException`（呼び出し側の誤り）、
+  定義に無いビットは `ArgumentOutOfRangeException`（黙って無視すると、必須のつもりが効かないため）。
+  目安は、`id_token token` と `code id_token token` の `at_hash`（OIDC Core 3.2.2.10・3.3.2.11）、`code id_token` と `code id_token token` の
+  `c_hash`（3.3.2.11）、FAPI 1.0 Advanced で ID トークンを detached signature に使うときの `s_hash`（5.2.3.1 の 4）。
+  Code Flow（トークン エンドポイントから受ける）の `at_hash` は任意（3.1.3.6）。`HashClaimType` に `[Flags]` を付けた（値は変えていない）
 - **`ResponseObject.Verify` は、`error` の応答も `iss`・`aud`・`exp` を確認する**（JARM 2.1・2.4。#644）。
   2026/10/30 までは、`error` の応答は署名だけを確かめて `true` を返していた。
   **認可サーバ側は、`error` の応答にも `iss`・`aud`・`exp` を入れること**（`ResponseObject.Create` は入れる）。

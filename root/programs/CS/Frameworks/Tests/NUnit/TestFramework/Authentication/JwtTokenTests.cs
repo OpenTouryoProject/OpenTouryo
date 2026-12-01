@@ -39,6 +39,7 @@
 //*  2026/11/14  玄人 幸道         AccessToken.Verify・IdToken.Verify（鍵を受ける版）で、暗号化しない ES・PS・RS384 が通ることの回帰テストを足した（#695）
 //*  2026/11/20  玄人 幸道         時計のずれの許容幅（ClockSkewSeconds・VerifyNbfClaimWithClockSkew・VerifyIatClaim）のテストを追加（#689）
 //*  2026/12/01  玄人 幸道         CmnJwtToken.Verify が、ASCII 以外の文字を含むペイロードを UTF-8 で読むことのテストを足した（#732）
+//*  2026/12/01  玄人 幸道         IdToken.Verify の、必須のハッシュ・クレーム（HashClaimType）を受ける版のテストを足した（#734）
 //**********************************************************************************
 
 using System;
@@ -668,6 +669,85 @@ namespace TestFramework.Authentication
 
             Assert.Throws<ArgumentNullException>(() => IdToken.Verify(idToken, "", "", "", this._opPublic, "", Aud, out sub, out nonce, out jobj));
             Assert.Throws<ArgumentNullException>(() => IdToken.Verify(idToken, "", "", "", this._opPublic, Iss, "", out sub, out nonce, out jobj));
+        }
+
+        /// <summary>
+        /// IdToken.Verify（requiredHashes を受ける版）：必須にしたハッシュ・クレームが無ければ false。在れば照合する（#734）。
+        /// None なら、在るときだけ照合する既存の版と同じ（無ければ通す）。
+        /// </summary>
+        [Test]
+        [Basis("OIDC Core 3.2.2.10（id_token token の at_hash は必須）・3.3.2.11（code id_token の c_hash は必須）")]
+        [Basis("FAPI 1.0 Advanced 5.2.3.1 の 4（detached signature の s_hash を確かめる）")]
+        [Basis("#734")]
+        public void IdToken_Verify_RequiredHashes()
+        {
+            JObject p = new JObject
+            {
+                [OAuth2AndOIDCConst.iss] = Iss,
+                [OAuth2AndOIDCConst.aud] = Aud,
+                [OAuth2AndOIDCConst.sub] = "user01"
+            };
+            string noHash = this.Sign(p);
+
+            string sub, nonce; JObject jobj;
+
+            // ハッシュの無い ID トークン：None（既存の版と同じ）は通し、必須にすると断る
+            Assert.That(IdToken.Verify(noHash, "at01", "code01", "state01", this._opPublic, Iss, Aud, HashClaimType.None, out sub, out nonce, out jobj), Is.True, "None");
+            Assert.That(IdToken.Verify(noHash, "at01", "code01", "state01", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True, "既存の版");
+            Assert.That(IdToken.Verify(noHash, "at01", "", "", this._opPublic, Iss, Aud, HashClaimType.AtHash, out sub, out nonce, out jobj), Is.False, "at_hash が無い");
+            Assert.That(IdToken.Verify(noHash, "", "code01", "", this._opPublic, Iss, Aud, HashClaimType.CHash, out sub, out nonce, out jobj), Is.False, "c_hash が無い");
+            Assert.That(IdToken.Verify(noHash, "", "", "state01", this._opPublic, Iss, Aud, HashClaimType.SHash, out sub, out nonce, out jobj), Is.False, "s_hash が無い");
+
+            // at_hash だけが在る：AtHash は通し、AtHash | CHash は断る
+            p[OAuth2AndOIDCConst.at_hash] = IdToken.CreateHash("at01");
+            string atOnly = this.Sign(p);
+            Assert.That(IdToken.Verify(atOnly, "at01", "", "", this._opPublic, Iss, Aud, HashClaimType.AtHash, out sub, out nonce, out jobj), Is.True, "at_hash が在る");
+            Assert.That(IdToken.Verify(atOnly, "at01", "code01", "", this._opPublic, Iss, Aud, HashClaimType.AtHash | HashClaimType.CHash, out sub, out nonce, out jobj), Is.False, "c_hash が無い（組み合わせ）");
+            Assert.That(IdToken.Verify(atOnly, "at02", "", "", this._opPublic, Iss, Aud, HashClaimType.AtHash, out sub, out nonce, out jobj), Is.False, "必須でも照合する");
+
+            // すべて在る：すべて必須でも通し、どれかが違えば断る
+            p[OAuth2AndOIDCConst.c_hash] = IdToken.CreateHash("code01");
+            p[OAuth2AndOIDCConst.s_hash] = IdToken.CreateHash("state01");
+            string all = this.Sign(p);
+            HashClaimType every = HashClaimType.AtHash | HashClaimType.CHash | HashClaimType.SHash;
+            Assert.That(IdToken.Verify(all, "at01", "code01", "state01", this._opPublic, Iss, Aud, every, out sub, out nonce, out jobj), Is.True, "すべて在る");
+            Assert.That(IdToken.Verify(all, "at01", "code01", "state02", this._opPublic, Iss, Aud, every, out sub, out nonce, out jobj), Is.False, "s_hash が違う");
+
+            // 空文字の at_hash は、無いものとする（None なら照合を飛ばして通し、必須なら断る）
+            p[OAuth2AndOIDCConst.at_hash] = "";
+            string emptyAt = this.Sign(p);
+            Assert.That(IdToken.Verify(emptyAt, "at01", "", "", this._opPublic, Iss, Aud, HashClaimType.None, out sub, out nonce, out jobj), Is.True, "空文字（None）");
+            Assert.That(IdToken.Verify(emptyAt, "at01", "", "", this._opPublic, Iss, Aud, HashClaimType.AtHash, out sub, out nonce, out jobj), Is.False, "空文字（必須）");
+        }
+
+        /// <summary>
+        /// IdToken.Verify（requiredHashes を受ける版）：必須にしたハッシュの照合の元が空なら ArgumentException（呼び出し側の誤り。#734）。
+        /// 設定で判定する版も、設定を読む前に確かめる。
+        /// </summary>
+        [Test]
+        [Basis("設計：IdToken.Verify（requiredHashes を受ける版）の param（必須にしたものの照合の元が空なら ArgumentException）")]
+        [Basis("#734")]
+        public void IdToken_Verify_RequiredHashes_EmptyInput_Throws()
+        {
+            string idToken = this.Sign(new JObject { [OAuth2AndOIDCConst.iss] = Iss, [OAuth2AndOIDCConst.aud] = Aud });
+            string sub, nonce; JObject jobj;
+
+            ArgumentException at = Assert.Throws<ArgumentException>(() => IdToken.Verify(
+                idToken, "", "code01", "state01", this._opPublic, Iss, Aud, HashClaimType.AtHash, out sub, out nonce, out jobj));
+            Assert.That(at.ParamName, Is.EqualTo("access_token"));
+
+            ArgumentException c = Assert.Throws<ArgumentException>(() => IdToken.Verify(
+                idToken, "at01", null, "state01", this._opPublic, Iss, Aud, HashClaimType.CHash, out sub, out nonce, out jobj));
+            Assert.That(c.ParamName, Is.EqualTo("code"));
+
+            ArgumentException s = Assert.Throws<ArgumentException>(() => IdToken.Verify(
+                idToken, "at01", "code01", "", HashClaimType.SHash, out sub, out nonce, out jobj));
+            Assert.That(s.ParamName, Is.EqualTo("state"), "設定で判定する版");
+
+            // 定義に無いビットは、黙って無視せず例外にする（必須のつもりが効かないため）
+            ArgumentOutOfRangeException undefined = Assert.Throws<ArgumentOutOfRangeException>(() => IdToken.Verify(
+                idToken, "at01", "code01", "state01", this._opPublic, Iss, Aud, (HashClaimType)8, out sub, out nonce, out jobj));
+            Assert.That(undefined.ParamName, Is.EqualTo("requiredHashes"));
         }
 
         /// <summary>
