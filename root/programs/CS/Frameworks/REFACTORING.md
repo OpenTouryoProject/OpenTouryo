@@ -139,7 +139,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | A-9 | 規約 | 例外のメッセージを英語の直書きにしている箇所（2.7） | 変わらない（`.resx` に移す） | 低 |
 | A-10 | 分岐 | 深さ 5 のメソッドが 3 つ（2.8） | 変わらない | 低 |
 | A-11 | API の形 | `HttpClient` を受ける版の倍化（2.9）。4.0 で引数をまとめる型を検討 | 変わる（4.0） | 低（4.0 の検討） |
-| A-12 | 不具合の候補 | `RemoteJwkSetStore.DiscoveryUrlOf` が、Linux ではパスを `file:` の URL として受けると推測される（6.2 の E-6） | 変わる（Linux で空文字になる） | 中 |
+| A-12 | 不具合の候補 | `RemoteJwkSetStore.DiscoveryUrlOf` が、Linux ではパスを `file:` の URL として受けると推測される（6.2 の E-6。**#728 で直した**） | 変わる（Linux で空文字になる） | 中 |
 
 ### 2.3 A-1：旧い版の要求の組み立てを、`PostWithClientAuthenticationAsync` に寄せる
 
@@ -484,7 +484,7 @@ SP・RP（クライアント）側が基本で、**SP・RP 側と対になる Id
 | E-1 | `Extensions/Sts/OutboundUrlPolicy.cs`（417 行。MPAS #376） | **外へ取りに行く URL の判定と、そのための `HttpClient`**。スキーム（`https`、許せばループバックの `http`）と、**名前解決した行き先が内部のアドレス（ループバック・プライベート・リンクローカルほか）なら断る**。net10.0 は接続の時点のアドレスでも判定し、リダイレクトを追わない | `Public`（`UriOperator` の隣か、`Public.Util`） | 高 |
 | E-2 | `Network/OutboundHttpLimits.cs`（106 行。MPAS #375） | `HttpClient` に、時間と応答の大きさの上限を掛ける（`Apply(client, timeoutSeconds, maxResponseBytes)`） | `OAuth2AndOIDCClient` の共有の `HttpClient` の既定、または `Public` の小物 | 中 |
 | E-3 | `Util/Sts/JwtUtil.cs` の `TryReadPayloadAsIs`・`TryParseObjectAsIs`・`StringClaimOf`（MPAS #337・#294） | **JWT のペイロードを、日付の形の文字列を日付に変えずに読む** | `Public.Security.Jwt.JwtReader` | 高（Open棟梁 の中の不整合を直す） |
-| E-6 | `Extensions/Sts/ClientRegistrationProvider.Metadata.cs` の `IsValidRedirectUri`（private。MPAS #437） | **OS と TFM によらず、書かれたとおりの絶対 URI かを判定する**（`IsWellFormedUriString` と `Uri.TryCreate` を重ね、`file` を断り、ASCII の印字できる文字だけを受ける） | `Public.Str.UriOperator` | 高 |
+| E-6 | `Extensions/Sts/ClientRegistrationProvider.Metadata.cs` の `IsValidRedirectUri`（private。MPAS #437。**#728 で `UriOperator.TryCreateAbsoluteUri` として置いた**） | **OS と TFM によらず、書かれたとおりの絶対 URI かを判定する**（`IsWellFormedUriString` と `Uri.TryCreate` を重ね、`file` を断り、ASCII の印字できる文字だけを受ける） | `Public.Str.UriOperator` | 高 |
 | E-4 | `Network/CreateProxy.cs`（212 行） | 設定（インターネット・イントラネット・デバッグ・使わない）からプロキシを作る | `CallController.CreateProxy`（private。C-6）と合わせて `Public` に | 低 |
 | E-5 | `Extensions/Sts/CmnLogoutToken.cs`・`BackChannelLogout.cs`・`FrontChannelLogout.cs` | logout_token を作る（IdP）。RP 側の受け取り・検証と対になる | — | **保留**（ログアウトの部品化は保留中。`Framework/ANALYSIS.md` 8.1） |
 
@@ -508,6 +508,8 @@ SP・RP（クライアント）側が基本で、**SP・RP 側と対になる Id
   **Linux では `/authorize` のようなパスを受け、`file:` の URL を返すと推測される**（Windows では空文字。Linux で動かしてはいない）。
   返った URL の取得は `HttpClient` が断るので通す側には倒れないが、**OS で結果が違う**。MPAS の `IdFederationJwks` が、上流の認可の口の設定値から呼んでいる。
   E-6 の部品に寄せれば、http / https 以外は空文字に揃う
+- **#728 で直した。** `UriOperator.TryCreateAbsoluteUri(value, out uri, params schemes)` を足し、`DiscoveryUrlOf`・`IsHttpsOrLoopback`・`GetUrlWithoutQueryAndFragment` を寄せた。
+  寄せた 2 つも、符号化していない空白・非 ASCII・`IsWellFormedUriString` が断る文字を含む URL を断る側に変わった（施主の判断）。MPAS 側の 5 か所は、MPAS 側の作業のまま
 
 ### 6.3 移さないもの（確かめた理由）
 

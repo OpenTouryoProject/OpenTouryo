@@ -31,6 +31,7 @@
 //*  2026/10/30  玄人 幸道         htu の比較を RFC 9449 4.3 どおりにした（末尾の "/"・パスの大文字小文字は別。#642）
 //*  2026/11/05  玄人 幸道         小数の iat を受けることのテストを足した（#647）
 //*  2026/11/08  玄人 幸道         クライアント認証ありの版で、空の値を送らないことのテストを足した（#678）
+//*  2026/12/02  玄人 幸道         符号化していない非 ASCII・空白を含む htu を、Create は ArgumentException、Verify は false にすることのテストを足した（#728）
 //**********************************************************************************
 
 using System;
@@ -293,6 +294,33 @@ namespace TestFramework.Authentication
         public void Verify_Htu_Different(string proofHtu, string expectedHtu)
         {
             Assert.That(VerifyHtu(proofHtu, expectedHtu), Is.False);
+        }
+
+        /// <summary>
+        /// htu の読み方（#728）：符号化していない非 ASCII・空白を含む htu は、Create では ArgumentException、Verify では（どちら側でも）false。
+        /// 符号化した値なら、作れて、比べられる。2026/12/02 まで、符号化していない値も受けていた。
+        /// </summary>
+        [Test]
+        [Basis("RFC 3986 2（URI は ASCII の限られた文字。空白・非 ASCII は符号化する）")]
+        [Basis("設計：DPoPProof.Create・IsSameHtu の remarks（符号化していない空白・非 ASCII などを含む htu は断る）・UriOperator.GetUrlWithoutQueryAndFragment の remarks（捨てるクエリ・素片の中では断らない）")]
+        [Basis("RFC 9449 4.2（htu はクエリと素片を除く）")]
+        [Basis("#728")]
+        public void Htu_UnencodedCharacters()
+        {
+            Key key = CreateKey("ES256");
+            const string encoded = "https://as.example.com/%E6%97%A5%E6%9C%AC";
+
+            Assert.Throws<ArgumentException>(() => DPoPProof.Create(key.Signer, key.Public, "POST", "https://as.example.com/日本"), "非 ASCII");
+            Assert.Throws<ArgumentException>(() => DPoPProof.Create(key.Signer, key.Public, "POST", "https://as.example.com/a b"), "空白");
+            Assert.That(DPoPProof.Create(key.Signer, key.Public, "POST", encoded), Is.Not.Empty, "符号化した値");
+
+            Assert.That(VerifyHtu(encoded, encoded), Is.True, "符号化した値どうし");
+            Assert.That(VerifyHtu("https://as.example.com/日本", encoded), Is.False, "証明の側が符号化していない");
+            Assert.That(VerifyHtu(encoded, "https://as.example.com/日本"), Is.False, "要求の側が符号化していない");
+
+            // 捨てるクエリ・素片の中の文字では断らない（htu はクエリと素片を除く。RFC 9449 4.2）
+            Assert.That(DPoPProof.Create(key.Signer, key.Public, "POST", "https://as.example.com/token?x=a|b&y=日本"), Is.Not.Empty, "クエリだけに符号化していない文字");
+            Assert.That(VerifyHtu("https://as.example.com/token", "https://as.example.com/token?x=a|b#日本"), Is.True, "要求の URL のクエリ・素片だけに符号化していない文字");
         }
 
         /// <summary>証明の htu を差し替えて作り、期待する URL で検証する</summary>
