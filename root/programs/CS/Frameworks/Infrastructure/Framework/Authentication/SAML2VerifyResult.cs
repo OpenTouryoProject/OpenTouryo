@@ -178,6 +178,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         public DateTime? NotOnOrAfter { get; internal set; }
 
         /// <summary>NotBefore（SubjectConfirmationData と Conditions の遅い方。UTC。どちらにも無ければ null。#733）</summary>
+        /// <remarks>
+        /// 読んだままの値で、時計のずれの許容幅（CmnJwtToken.ClockSkewSeconds）は足していない。
+        /// **判定（NotYetValid）は「いま＋許容幅」と比べる**ので、IsValid が true でも、この値がいまより少し未来のことがある。
+        /// </remarks>
         public DateTime? NotBefore { get; internal set; }
 
         /// <summary>AuthnContextClassRef</summary>

@@ -508,7 +508,7 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 | `NotOnOrAfter`（終わり） | `SubjectConfirmationData` と `Conditions` | 早い方 | **許さない**（従来どおり） | `Expired` |
 | `NotBefore`（始まり） | `Conditions`（と、在れば `SubjectConfirmationData`） | 遅い方 | **未来の側を `CmnJwtToken.ClockSkewSeconds`（既定 10 秒）まで許す**（JWT の `nbf` と同じつまみ。#689） | `NotYetValid`（列挙の末尾に足した） |
 
-- **2026/12/01 までは `NotBefore` を読んでいなかった**（未来の Assertion も通していた。SAML Core 2.5.1.2）。`[Obsolete]` の `VerifyResponse` も、同じ判定で `false` にする
+- **2026/12/01 までは `NotBefore` を読んでいなかった**（未来の Assertion も通していた。SAML Core 2.5.1.2）。`[Obsolete]` の `VerifyResponse` も、同じ判定で `false` にする（`NotBefore` が読めなくても `false`。**`NotOnOrAfter` が読めないときは、従来どおり例外になる**。こちらは変えていない）
 - **IdP 側（`SAML2Bindings.CreateAssertion`）は、`NotBefore` に発行した時刻を入れる**。許容幅を 0 にすると、SP の時計が IdP より少し遅れているだけで、正しい応答を断る
 - 値が在るのに読めなければ断る（読めない方を無視して、もう片方で通さない。`NotOnOrAfter` と同じ）。無ければ、開始の制限は無い
 - bearer の `SubjectConfirmationData` は `NotBefore` を持ってはならない（SAML Profiles 4.1.4.2）が、在れば使う

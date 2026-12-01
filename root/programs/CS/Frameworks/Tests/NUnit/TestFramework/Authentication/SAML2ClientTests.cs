@@ -30,6 +30,7 @@
 //*  2026/11/05  玄人 幸道         SAML2Client.VerifyResponse の Obsolete の警告（CS0618）を抑えた
 //*  2026/11/14  玄人 幸道         Destination を入れる版（鍵を受けない版）のテストを足した（#693 のレビュー）
 //*  2026/12/01  玄人 幸道         NotBefore（未来・許容幅の内側・遅い方・読めない・無い）のテストを足した（#733）
+//*  2026/12/01  玄人 幸道         SubjectConfirmationData の NotBefore だけが読めない場合のテストを足した（#733）
 //**********************************************************************************
 
 using System;
@@ -419,6 +420,25 @@ namespace TestFramework.Authentication
         {
             string saml = SignedPostWith((res, ns) =>
                 ((XmlElement)res.SelectSingleNode(SAML2Const.XPathConditionsInAssertion, ns)).SetAttribute("NotBefore", "not-a-date"));
+
+            SAML2VerifyResult r = VerifyWithReason(saml);
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.NotYetValid));
+            Assert.That(r.ReasonDescription, Does.Contain("could not be read"));
+
+            Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.False, "bool 版");
+        }
+
+        /// <summary>
+        /// SubjectConfirmationData の NotBefore だけが読めない Assertion も、同じく断る（#733）。
+        /// Conditions の NotBefore は読めても、読めない方を無視して通さない（SAML2Client.TryGetLater の remarks）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 2.5.1.1（評価できない条件は Indeterminate で、拒否しなければならない）")]
+        public void NotBefore_SubjectConfirmationDataUnreadable()
+        {
+            string saml = SignedPostWith((res, ns) =>
+                ((XmlElement)res.SelectSingleNode(SAML2Const.XPathSubjectConfirmationDataInAssertion, ns)).SetAttribute("NotBefore", "not-a-date"));
 
             SAML2VerifyResult r = VerifyWithReason(saml);
             Assert.That(r.IsValid, Is.False);
