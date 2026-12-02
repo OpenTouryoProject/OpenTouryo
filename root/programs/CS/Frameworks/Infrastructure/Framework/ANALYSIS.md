@@ -514,6 +514,7 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 | IdP：応答の `Audience` | **ACS URL を入れる** | `audience`（SP の entityID）を受ける `CreateRedirectResponse` / `CreatePostResponse`（鍵を受ける版）と `SAML2Bindings.CreateAssertion`。**値は要素の値として入れる**（特殊な文字もエスケープされる） |
 
 - **汎用認証サイト（MPAS）は、MultiPurposeAuthSite#389 から、Audience に SP の entityID（要求の `Issuer`）を入れ、要求の `Destination` も照合する（#392）。** そのため、MPAS と組む SP は、`SpRp_Saml2SpEntityId` に entityID を入れる（空のままだと `AudienceMismatch` で断る）。Sample4SpRp のサンプルは、既定値を入れてある
+- **Web SSO の応答は、HTTP-POST（`CreatePostResponse`）で返す。** SAML Profiles §4.1.2 の手順 5 は、`<Response>` を HTTP-Redirect Binding で返すことを禁じる。`CreateRedirectResponse` は互換のために残している（振る舞いは変えていない。remarks に書いた）。**SP は、要求の `ProtocolBinding` に HTTP-POST を入れ（要求そのものは Redirect で送ってよい）、ACS で POST を受ける。**MPAS は、MultiPurposeAuthSite#445 から、要求の `ProtocolBinding` によらず POST だけで返す。WebApp のサンプルは #737 から、POST を求め、ACS で POST と GET の両方を受ける
 - **要求に `Destination` を足しても、従来の IdP の側（`VerifyRequest`）は断らない**（要素の有無しか見ない）。**IdP の側で `Destination` を確かめることはしていない**（今の SP を断ることになるため。別に扱う）
 - **構造の確かめ（`SAML2Bindings.VerifyByXPath`）は、`Audience` をちょうど 1 つに限っている**（以前から）。仕様は複数を許す（Core 2.5.1.4）が、#693 では広げていない。
   そのため、`AudienceRestriction` や `Audience` が複数の応答は、照合の前に `SignatureInvalid`（構造）で断る。

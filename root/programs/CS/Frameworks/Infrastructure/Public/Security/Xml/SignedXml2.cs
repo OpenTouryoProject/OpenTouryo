@@ -30,6 +30,8 @@
 //*  2019/05/20  西野 大介         新規作成
 //*  2026/10/19  玄人 幸道         Verifyが署名の対象（referenceId）を突き合わせておらず、
 //*                                署名の付け替えが通りえたのを修正。
+//*  2026/12/02  玄人 幸道         Verifyが署名の要素を名前（Signature）だけで探しており、接頭辞の付いた
+//*                                署名（<dsig:Signature> など）を見つけられなかったのを修正（#739）。
 //**********************************************************************************
 
 using System.Xml;
@@ -111,6 +113,10 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// <param name="referenceId">署名対象ノードのID値（「#」は含まない）</param>
         /// <param name="preserveWhitespace">SignedXmlの空白・改行を保持する()・しない(false)</param>
         /// <returns>署名の検証結果</returns>
+        /// <remarks>
+        /// **署名は、対象ノードの直下の、XML 署名の名前空間（http://www.w3.org/2000/09/xmldsig#）の Signature 要素**。
+        /// 接頭辞は問わない（&lt;Signature xmlns="..."&gt; も &lt;dsig:Signature&gt; も読む。2026/12/02 まで、接頭辞の付いた署名は false だった。#739）。
+        /// </remarks>
         public bool Verify(string signedXmlString, string referenceId, bool preserveWhitespace = false)
         {
             // 初期処理
@@ -139,7 +145,9 @@ namespace Touryo.Infrastructure.Public.Security.Xml
                 if (!object.ReferenceEquals(byId[0], targetNode)) return false;
 
                 // 署名ノードの直下のSignatureを取り出して、signedXml.LoadXmlする。
-                XmlElement signatureElement = targetNode["Signature"] as XmlElement;
+                // **名前空間（xmldsig）と局所名で探す**（接頭辞は書き手が決める別名。Keycloak は <dsig:Signature> と書く。#739）。
+                //   名前だけで探すと、接頭辞の付いた署名は見つからず、正しい署名でも false になっていた。
+                XmlElement signatureElement = targetNode["Signature", SignedXml.XmlDsigNamespaceUrl];
                 if (signatureElement == null) return false;
 
                 SignedXml signedXml = new SignedXml(xmlDoc);

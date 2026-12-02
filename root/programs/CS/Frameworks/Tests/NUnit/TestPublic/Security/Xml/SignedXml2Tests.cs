@@ -26,9 +26,13 @@
 //*  2026/10/18  玄人 幸道         新規作成（カバレッジの拡充）
 //*  2026/10/19  玄人 幸道         署名の付け替え（XML Signature Wrapping）を弾くケースを追加
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
+//*  2026/12/02  玄人 幸道         接頭辞の付いた署名（Keycloak の <dsig:Signature>）を検証できるケースを追加（#739）
 //**********************************************************************************
 
+using System;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Xml;
 
 using NUnit.Framework;
@@ -165,7 +169,155 @@ namespace TestPublic.Security.Xml
 
                 // Signature を持たない文書
                 Assert.That(sx.Verify("<xml><b ID=\"b\"><c>value</c></b></xml>", "b"), Is.False);
+
+                // 名前空間の無い Signature だけを持つ文書（XML 署名の要素ではない。#739）
+                Assert.That(sx.Verify("<xml><b ID=\"b\"><c>value</c><Signature /></b></xml>", "b"), Is.False);
             }
         }
+
+        #region 接頭辞の付いた署名（#739）
+
+        /// <summary>
+        /// **Keycloak（26.8.1）が返した SAML2 の応答**（HTTP-POST Binding の SAMLResponse を Base64 のまま）。
+        /// Response（ID="ID_de465c16-..."）に、**接頭辞の付いた署名 &lt;dsig:Signature&gt;**（RSA-SHA256・exc-c14n）がある。
+        /// 署名の鍵は、Sample4SpRp の Keycloak（テスト用の realm「sprp」）が起動時に作ったもので、証明書は応答の KeyInfo にある。
+        /// 値はテスト利用者のもの（秘密は含まない）。
+        /// </summary>
+        private const string KeycloakResponseBase64 =
+            "PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOnNh"
+            + "bWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iIERlc3RpbmF0aW9uPSJodHRwczovL2xvY2FsaG9zdDo0"
+            + "NDMzNC9Ib21lL1NhbWwyQXNzZXJ0aW9uQ29uc3VtZXJTZXJ2aWNlIiBJRD0iSURfZGU0NjVjMTYtNmNmZi00YTU1LTk5N2QtZjMw"
+            + "ZGJmODJjZGU1IiBJblJlc3BvbnNlVG89InMyM2NhOGNkNmQ4ZjQ0NGM5YTgzOTJkYjJhYzkzZTcxNWMiIElzc3VlSW5zdGFudD0i"
+            + "MjAyNi0xMi0wMlQwNTo1Mjo1OC4yMjBaIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3Vlcj5odHRwczovL2xvY2FsaG9zdDo0NDMy"
+            + "MC9yZWFsbXMvc3BycDwvc2FtbDpJc3N1ZXI+PGRzaWc6U2lnbmF0dXJlIHhtbG5zOmRzaWc9Imh0dHA6Ly93d3cudzMub3JnLzIw"
+            + "MDAvMDkveG1sZHNpZyMiPjxkc2lnOlNpZ25lZEluZm8+PGRzaWc6Q2Fub25pY2FsaXphdGlvbk1ldGhvZCBBbGdvcml0aG09Imh0"
+            + "dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyIvPjxkc2lnOlNpZ25hdHVyZU1ldGhvZCBBbGdvcml0aG09Imh0"
+            + "dHA6Ly93d3cudzMub3JnLzIwMDEvMDQveG1sZHNpZy1tb3JlI3JzYS1zaGEyNTYiLz48ZHNpZzpSZWZlcmVuY2UgVVJJPSIjSURf"
+            + "ZGU0NjVjMTYtNmNmZi00YTU1LTk5N2QtZjMwZGJmODJjZGU1Ij48ZHNpZzpUcmFuc2Zvcm1zPjxkc2lnOlRyYW5zZm9ybSBBbGdv"
+            + "cml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyNlbnZlbG9wZWQtc2lnbmF0dXJlIi8+PGRzaWc6VHJhbnNm"
+            + "b3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIi8+PC9kc2lnOlRyYW5zZm9ybXM+"
+            + "PGRzaWc6RGlnZXN0TWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxlbmMjc2hhMjU2Ii8+PGRz"
+            + "aWc6RGlnZXN0VmFsdWU+MEdhMVkxeWh5TmFiNVVjQjEwSHM5V3NZcDRlcm1CZ0xSMzJXait3S0NMZz08L2RzaWc6RGlnZXN0VmFs"
+            + "dWU+PC9kc2lnOlJlZmVyZW5jZT48L2RzaWc6U2lnbmVkSW5mbz48ZHNpZzpTaWduYXR1cmVWYWx1ZT5oYzBYb2VDZWVJWWVqSGlo"
+            + "aTkwR3J2MzZRYzJHSHNoelNPOURaVUorbU9UcWxWQ25RT2lCRHM2KzRQK1hhMkhNa3lRcHB4QU1wNWtEMzNWM1A0SHFoTjRyQTJs"
+            + "TGJHMUtDdUs5RW5VU1hQMVVrZ215aG1tcUlDQlRnczE3a0ZyUmxCUXB2OWF2RFV4UUhrL1BhMXU5MnJFWlRYQzIwc211SVVRWmNS"
+            + "Q0N3NU9FYUQ1WEJBM3ZXMWdIY3BJK3ZhcmJwZnlNbzlpSml2dHR6ZmQzMDhhSzVjMkZ0NU9JaE5IU3B3UGJjQlpCT0NFTkhhNzk0"
+            + "aTdIc2ZES0dSRFFrKzFKK3dtUCtKTHU0ajNEdTNDTG5BNCtoTTFXblY4dGxtQ3czOHZ4ZVRYYy9KUzI3VUZXblJaSHhhbCtaa2ZV"
+            + "YTFybG4zRW9iQnBaYU9jY3RGVFF3cHVhRUE9PTwvZHNpZzpTaWduYXR1cmVWYWx1ZT48ZHNpZzpLZXlJbmZvPjxkc2lnOktleU5h"
+            + "bWU+VTVkTkdtU1NlQmM0bXhGUE1UXzBJQ3NDRUFrZm52eWJnWnR6OEZmb05nYzwvZHNpZzpLZXlOYW1lPjxkc2lnOlg1MDlEYXRh"
+            + "Pjxkc2lnOlg1MDlDZXJ0aWZpY2F0ZT5NSUlDbHpDQ0FYOENCZ0dpTlUwejF6QU5CZ2txaGtpRzl3MEJBUXNGQURBUE1RMHdDd1lE"
+            + "VlFRRERBUnpjSEp3TUI0WERUSTJNVEl3TWpBMU5EZ3dNVm9YRFRNMk1USXdNakExTkRrME1Wb3dEekVOTUFzR0ExVUVBd3dFYzNC"
+            + "eWNEQ0NBU0l3RFFZSktvWklodmNOQVFFQkJRQURnZ0VQQURDQ0FRb0NnZ0VCQVBIV3k1d1VBUFJ1bnBLNkNYYkxSa2pXcFV2eDB5"
+            + "bEhFcWNwamtjODdOM0h0SmNPeFpBN1ZOUENnbkhob1VpaEZJUkh4c1lHVlJJTHoxSEJ6THdESXQrUWJoejk3ejAvVkw3bytNR3By"
+            + "VWtUcTZuUENxL1MzMXkvanVPMXlxak5wVEozUUZRc3o5dHFhTlkzRE5iRElOdWdGZXkybnhJMlNuQUkzRXRScmNVR1pxUHdqNDJj"
+            + "RG5RY3A5T3A4ZTBhOVZDYW02dGNiTVpYenF4UG5VOXRVcUY1Tklac3k1eTR1dHZ0cDJ4UnJoNnVSU24wQm5PMExhN283d0dmbUh0"
+            + "UHRsemJGMU1DSGpqdU5yTzhGS1V1UnRSN3pyZnhZZ1JURUwyajZoZUUyQW1JNit2dmlPWUV3TWRPVEt4ZVFvbjJ5aThXWHJoRTVW"
+            + "OFIwRTdCUUhDOXFCTUNBd0VBQVRBTkJna3Foa2lHOXcwQkFRc0ZBQU9DQVFFQUxtMERtREswS2k4THJqSVJ2VkE1SkRyeERoRW5J"
+            + "ZzA1emliNk5iNXQyUjlXa2ZzNG16YXViSHFHeG96OWxTaThUSzZxM0oyTEhsYURwWUxhVkJxb2pCdkh4TWMwbEFQZnoyUHh6VkU0"
+            + "VU10MWd3WXlOa3F2WDZaOFJ5OWxzU0JxcVpDWXJIL1dyV0V4TGxIQnN2MXJEbE5IRDNuK0t6TnZIZENld1FwbmdrL0NMV2o1MHJp"
+            + "OXlEcFZXUzFwbjVzN1dUVEtvQmppQnZldEhQOTB2TjVIeVNkamR3S2ZaeVhNbUk1YXN5bnZKMFNoYUFZbm1OeXBJK1VJQlF5dXdM"
+            + "eXpCYk1iTHo5VjFsWFluUjhmVGJPUnMzaCtyYXpqUjMrTFU2anRsT1A5OEFiZmRKZUNmcDhOcVMybUZIbVdTTUFBT3BsL1FWMG8r"
+            + "Y0M0ZWlQbU1RV3BWdz09PC9kc2lnOlg1MDlDZXJ0aWZpY2F0ZT48L2RzaWc6WDUwOURhdGE+PC9kc2lnOktleUluZm8+PC9kc2ln"
+            + "OlNpZ25hdHVyZT48c2FtbHA6U3RhdHVzPjxzYW1scDpTdGF0dXNDb2RlIFZhbHVlPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoy"
+            + "LjA6c3RhdHVzOlN1Y2Nlc3MiLz48L3NhbWxwOlN0YXR1cz48c2FtbDpBc3NlcnRpb24gSUQ9IklEXzhhZTljOTk3LTAxNzQtNGJl"
+            + "Ny1iMDZmLTM0YmVjODQwM2RhNyIgSXNzdWVJbnN0YW50PSIyMDI2LTEyLTAyVDA1OjUyOjU4LjIyMFoiIFZlcnNpb249IjIuMCI+"
+            + "PHNhbWw6SXNzdWVyPmh0dHBzOi8vbG9jYWxob3N0OjQ0MzIwL3JlYWxtcy9zcHJwPC9zYW1sOklzc3Vlcj48c2FtbDpTdWJqZWN0"
+            + "PjxzYW1sOk5hbWVJRCBGb3JtYXQ9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpuYW1laWQtZm9ybWF0OnBlcnNpc3RlbnQi"
+            + "PkctYTE2NDE5MjktNzNmMS00ODY4LWJiNDgtN2FkMzU2NDY5MmZlPC9zYW1sOk5hbWVJRD48c2FtbDpTdWJqZWN0Q29uZmlybWF0"
+            + "aW9uIE1ldGhvZD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmNtOmJlYXJlciI+PHNhbWw6U3ViamVjdENvbmZpcm1hdGlv"
+            + "bkRhdGEgSW5SZXNwb25zZVRvPSJzMjNjYThjZDZkOGY0NDRjOWE4MzkyZGIyYWM5M2U3MTVjIiBOb3RPbk9yQWZ0ZXI9IjIwMjYt"
+            + "MTItMDJUMDU6NTc6NTYuMjIwWiIgUmVjaXBpZW50PSJodHRwczovL2xvY2FsaG9zdDo0NDMzNC9Ib21lL1NhbWwyQXNzZXJ0aW9u"
+            + "Q29uc3VtZXJTZXJ2aWNlIi8+PC9zYW1sOlN1YmplY3RDb25maXJtYXRpb24+PC9zYW1sOlN1YmplY3Q+PHNhbWw6Q29uZGl0aW9u"
+            + "cyBOb3RCZWZvcmU9IjIwMjYtMTItMDJUMDU6NTI6NTYuMjIwWiIgTm90T25PckFmdGVyPSIyMDI2LTEyLTAyVDA1OjUzOjU2LjIy"
+            + "MFoiPjxzYW1sOkF1ZGllbmNlUmVzdHJpY3Rpb24+PHNhbWw6QXVkaWVuY2U+aHR0cDovL2Y1MzQ2OWMxN2M1YTQzMmY4NmNlNTYz"
+            + "Yjc4MDVhYjg5PC9zYW1sOkF1ZGllbmNlPjwvc2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjwvc2FtbDpDb25kaXRpb25zPjxzYW1s"
+            + "OkF1dGhuU3RhdGVtZW50IEF1dGhuSW5zdGFudD0iMjAyNi0xMi0wMlQwNTo1Mjo1OC4yMjBaIiBTZXNzaW9uSW5kZXg9Im5HZkpZ"
+            + "VXdoSUx3cGdMOGlBZ1h4a2xzbjo6YjM4NGZkOTItYjVhMi00NzlmLWI4MjEtZDgxMzcxNzVhZmIwIiBTZXNzaW9uTm90T25PckFm"
+            + "dGVyPSIyMDI2LTEyLTAyVDE1OjUyOjU4LjIyMFoiPjxzYW1sOkF1dGhuQ29udGV4dD48c2FtbDpBdXRobkNvbnRleHRDbGFzc1Jl"
+            + "Zj51cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YWM6Y2xhc3Nlczp1bnNwZWNpZmllZDwvc2FtbDpBdXRobkNvbnRleHRDbGFz"
+            + "c1JlZj48L3NhbWw6QXV0aG5Db250ZXh0Pjwvc2FtbDpBdXRoblN0YXRlbWVudD48c2FtbDpBdHRyaWJ1dGVTdGF0ZW1lbnQ+PHNh"
+            + "bWw6QXR0cmlidXRlIE5hbWU9Im1haWwiIE5hbWVGb3JtYXQ9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphdHRybmFtZS1m"
+            + "b3JtYXQ6YmFzaWMiPjxzYW1sOkF0dHJpYnV0ZVZhbHVlIHhtbG5zOnhzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxL1hNTFNjaGVt"
+            + "YSIgeG1sbnM6eHNpPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxL1hNTFNjaGVtYS1pbnN0YW5jZSIgeHNpOnR5cGU9InhzOnN0cmlu"
+            + "ZyI+dGFuYWthQGV4YW1wbGUuY29tPC9zYW1sOkF0dHJpYnV0ZVZhbHVlPjwvc2FtbDpBdHRyaWJ1dGU+PC9zYW1sOkF0dHJpYnV0"
+            + "ZVN0YXRlbWVudD48L3NhbWw6QXNzZXJ0aW9uPjwvc2FtbHA6UmVzcG9uc2U+";
+
+        /// <summary>Keycloak の応答の、署名した要素（Response）の ID</summary>
+        private const string KeycloakResponseId = "ID_de465c16-6cff-4a55-997d-f30dbf82cde5";
+
+        /// <summary>Keycloak の応答を XML の文字列にし、署名の証明書（KeyInfo）の公開鍵を取り出す</summary>
+        /// <param name="rsa">RSA（署名を検証する鍵）</param>
+        /// <returns>XML の文字列</returns>
+        private static string LoadKeycloakResponse(out RSA rsa)
+        {
+            string xml = Encoding.UTF8.GetString(Convert.FromBase64String(SignedXml2Tests.KeycloakResponseBase64));
+
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(xml);
+            XmlNamespaceManager ns = new XmlNamespaceManager(doc.NameTable);
+            ns.AddNamespace("ds", "http://www.w3.org/2000/09/xmldsig#");
+            string cert = doc.SelectSingleNode("//ds:X509Certificate", ns).InnerText;
+
+            rsa = new X509Certificate2(Convert.FromBase64String(cert)).GetRSAPublicKey();
+            return xml;
+        }
+
+        /// <summary>
+        /// **接頭辞の付いた署名（&lt;dsig:Signature&gt;）も検証できる**（#739）。
+        /// 接頭辞は名前空間の別名でしかない。直す前は、署名の要素を名前（Signature）だけで探していたので、見つからずに false だった。
+        /// </summary>
+        [Test]
+        [Basis("別実装：Keycloak 26.8.1 が署名した SAML2 の応答（.NET の SignedXml.CheckSignature でも検証できる）")]
+        [Basis("#739")]
+        public void PrefixedSignature_Keycloak_True()
+        {
+            RSA rsa;
+            string xml = SignedXml2Tests.LoadKeycloakResponse(out rsa);
+            using (rsa)
+            {
+                Assert.That(xml, Does.Contain("<dsig:Signature "));
+                Assert.That(new SignedXml2(rsa).Verify(xml, SignedXml2Tests.KeycloakResponseId), Is.True);
+            }
+        }
+
+        /// <summary>接頭辞の付いた署名でも、署名した後で内容を書き換えれば、検証に失敗する。違う鍵でも失敗する。</summary>
+        [Test]
+        [Basis("#739")]
+        public void PrefixedSignature_Keycloak_TamperedOrOtherKey_False()
+        {
+            RSA rsa;
+            string xml = SignedXml2Tests.LoadKeycloakResponse(out rsa);
+            using (rsa)
+            using (RSA other = RSA.Create())
+            {
+                string tampered = xml.Replace(">tanaka@example.com<", ">evil@example.com<");
+                Assert.That(tampered, Is.Not.EqualTo(xml));
+                Assert.That(new SignedXml2(rsa).Verify(tampered, SignedXml2Tests.KeycloakResponseId), Is.False);
+                Assert.That(new SignedXml2(other).Verify(xml, SignedXml2Tests.KeycloakResponseId), Is.False);
+            }
+        }
+
+        /// <summary>
+        /// **XML 署名の名前空間でない Signature 要素は、署名として読まない**（#739）。
+        /// 対象の要素の中に、別の名前空間の &lt;Signature&gt; を先に置いてから署名する（その後ろに xmldsig の署名が付く）。
+        /// 直す前は、名前だけで探して先頭の別の名前空間の要素を拾い、false だった。直した後は xmldsig の署名を読み、true になる。
+        /// </summary>
+        [Test]
+        [Basis("#739")]
+        public void SignatureInOtherNamespace_Ignored_True()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                string xml = "<xml><a ID=\"a\"><b ID=\"b\"><Signature xmlns=\"urn:example:other\" /><c>value</c></b></a></xml>";
+
+                string signed = sx.Create(xml, "b").OuterXml;
+                Assert.That(signed.IndexOf("urn:example:other"), Is.LessThan(signed.IndexOf("http://www.w3.org/2000/09/xmldsig#\"")));
+                Assert.That(sx.Verify(signed, "b"), Is.True);
+                Assert.That(sx.Verify(signed.Replace(">value<", ">evil<"), "b"), Is.False);
+            }
+        }
+
+        #endregion
     }
 }
