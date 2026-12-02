@@ -105,6 +105,9 @@ cd root\programs\CS\Sample4SpRp\E2E
 - **SAML2 の応答は、HTTP-POST Binding で返ることを確かめる**（#737）。IdP が返す自動送信のフォームを、その `action`（ACS）へ POST する（ブラウザなら onload で送られる）。
   **サンプルは要求で POST を求める**（SAML Profiles §4.1.2 の手順 5 は、応答の HTTP-Redirect を禁じる。MPAS は MultiPurposeAuthSite#445 から、要求によらず POST だけで返す）。
   Redirect で返ったら NG。**ACS に残した GET の経路は、どちらの IdP も通らない**（確かめていない）
+- **IdP が別のサイトにある形を作る**（#738）。ボタンの応答で、途中の状態の Cookie（`exlogin_state`）が `SameSite=None; Secure` で出ることを確かめ、
+  ボタンの後に、アプリのセッションの Cookie（MVC `mvc_session`、WebForms `ASP.NET_SessionId`）を捨てる（別のサイトからの戻りでは送られない）。
+  **途中の状態をセッションに置いていると、戻りに失敗する。** HttpClient は `SameSite` を見ないので、**`SameSite` による振る舞いそのものは確かめていない**
 
 ## 2.2 CLI のログインの E2E（[`E2E/CliLoginE2E.ps1`](E2E/CliLoginE2E.ps1)）
 

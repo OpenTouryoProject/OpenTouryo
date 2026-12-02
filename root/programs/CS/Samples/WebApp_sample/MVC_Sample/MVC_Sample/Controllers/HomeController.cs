@@ -23,6 +23,7 @@
 //*  2026/11/06  玄人 幸道         コメントの設定キーを、改名後の SpRp_Issuer にした（#666）
 //*  2026/11/14  玄人 幸道         SAML2 の要求に送り先（Destination）を入れる版と、Audience を SP の entityID（SpRp_Saml2SpEntityId）と照合する版に替えた（#693）
 //*  2026/12/02  玄人 幸道         SAML2 の応答を HTTP-POST で求め、ACS で POST と GET の両方を受けるようにした（SAML Profiles §4.1.2 の手順 5。MultiPurposeAuthSite#445 への追随。#737）
+//*  2026/12/02  玄人 幸道         外部ログインの途中の状態（state・nonce・RelayState・要求の ID）を、セッションから SameSite=None の Cookie に移した（IdP が別のサイトでも戻りで読める。#738）
 //**********************************************************************************
 
 using MVC_Sample.Models.ViewModels;
@@ -54,8 +55,7 @@ namespace MVC_Sample.Controllers
     /// 並び順（net10.0 版の HomeController と同じ）
     /// | Region | 内容 |
     /// |---|---|
-    /// | 定数 | Session のキー |
-    /// | プロパティ | OIDC の state・nonce |
+    /// | 定数 | 外部ログインの状態のキー（ExternalLoginStateCookie） |
     /// | 画面 | Index・Login（GET / POST）・Scroll・Logout |
     /// | 外部ログイン（OIDC） | 要求 → 応答（リダイレクト先）→ 検証 |
     /// | 外部ログイン（SAML2） | 要求 → 応答（ACS） |
@@ -64,49 +64,22 @@ namespace MVC_Sample.Controllers
     [Authorize]
     public class HomeController : MyBaseMVController
     {
-        #region 定数（Session のキー）
+        #region 定数（外部ログインの状態のキー）
+
+        //  **外部ログインの途中の状態は、セッションではなく ExternalLoginStateCookie に入れる**（#738）。
+        //  IdP が別のサイトにあると、戻りでセッションの Cookie が送られないため。
 
         /// <summary>OIDC の nonce</summary>
-        private const string SessionKeyNonce = "nonce";
+        private const string StateKeyNonce = "nonce";
 
         /// <summary>OIDC の state</summary>
-        private const string SessionKeyState = "state";
+        private const string StateKeyState = "state";
 
         /// <summary>SAML2 の RelayState</summary>
-        private const string SessionKeySaml2RelayState = "saml2_relay_state";
+        private const string StateKeySaml2RelayState = "saml2_relay_state";
 
         /// <summary>SAML2 の AuthnRequest の ID（応答の InResponseTo と照合する）</summary>
-        private const string SessionKeySaml2RequestId = "saml2_request_id";
-
-        #endregion
-
-        #region プロパティ（OIDC の state・nonce）
-
-        /// <summary>Nonce</summary>
-        public string Nonce
-        {
-            get
-            {
-                if (Session[HomeController.SessionKeyNonce] == null)
-                {
-                    Session[HomeController.SessionKeyNonce] = GetPassword.Base64UrlSecret(32);
-                }
-                return (string)Session[HomeController.SessionKeyNonce];
-            }
-        }
-
-        /// <summary>State</summary>
-        public string State
-        {
-            get
-            {
-                if (Session[HomeController.SessionKeyState] == null)
-                {
-                    Session[HomeController.SessionKeyState] = GetPassword.Base64UrlSecret(32);
-                }
-                return (string)Session[HomeController.SessionKeyState];
-            }
-        }
+        private const string StateKeySaml2RequestId = "saml2_request_id";
 
         #endregion
 
@@ -234,12 +207,21 @@ namespace MVC_Sample.Controllers
         /// </remarks>
         private ActionResult StartOidcLogin()
         {
+            // **state・nonce を控え、応答と照合する**（CSRF・リプレイ。IdP が別のサイトでも読めるよう、Cookie に入れる。#738）
+            string state = GetPassword.Base64UrlSecret(32);
+            string nonce = GetPassword.Base64UrlSecret(32);
+            ExternalLoginStateCookie.Save(this.HttpContext, new Dictionary<string, string>()
+            {
+                { HomeController.StateKeyState, state },
+                { HomeController.StateKeyNonce, nonce }
+            });
+
             return Redirect(CmnClientParams.SpRp_AuthRequestUri
                 + "?client_id=" + Uri.EscapeDataString(OAuth2AndOIDCParams.ClientID)
                 + "&response_type=code"
                 + "&scope=" + Uri.EscapeDataString("openid profile email phone address")
-                + "&state=" + Uri.EscapeDataString(this.State)
-                + "&nonce=" + Uri.EscapeDataString(this.Nonce)
+                + "&state=" + Uri.EscapeDataString(state)
+                + "&nonce=" + Uri.EscapeDataString(nonce)
                 + "&redirect_uri=" + Uri.EscapeDataString(CmnClientParams.SpRp_RedirectUri));
         }
 
@@ -256,58 +238,57 @@ namespace MVC_Sample.Controllers
         [AllowAnonymous]
         public async Task<ActionResult> OAuth2AuthorizationCodeGrantClient(string code, string state, string iss)
         {
-            try
+            // 控えた state・nonce を読む（**1 度しか使わない。読んだら Cookie を消す**。#738）
+            Dictionary<string, string> saved = ExternalLoginStateCookie.Load(this.HttpContext);
+            string expectedState, expectedNonce;
+            saved.TryGetValue(HomeController.StateKeyState, out expectedState);
+            saved.TryGetValue(HomeController.StateKeyNonce, out expectedNonce);
+
+            string response = "";
+
+            if (!string.IsNullOrEmpty(code)
+                && !string.IsNullOrEmpty(expectedState) && state == expectedState // CSRF(XSRF)対策のstateの検証は重要（控えが無ければ断る）
+                && (string.IsNullOrEmpty(iss) || iss == CmnClientParams.Isser)) // Mix-Up 対策（RFC 9207）
             {
-                string response = "";
+                // **redirect_uri は、認可要求と同じ値を送る**（RFC 6749 4.1.3）
+                response = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                    new Uri(CmnClientParams.SpRp_TokenRequestUri),
+                    OAuth2AndOIDCParams.ClientID, OAuth2AndOIDCParams.ClientSecret,
+                    CmnClientParams.SpRp_RedirectUri, code);
 
-                if (!string.IsNullOrEmpty(code)
-                    && state == this.State // CSRF(XSRF)対策のstateの検証は重要
-                    && (string.IsNullOrEmpty(iss) || iss == CmnClientParams.Isser)) // Mix-Up 対策（RFC 9207）
+                JObject token = JObject.Parse(response);
+                string id_token = (string)token[OAuth2AndOIDCConst.IDToken];
+                string access_token = (string)token[OAuth2AndOIDCConst.AccessToken];
+
+                // id_tokenの検証コード
+                if (!string.IsNullOrEmpty(id_token))
                 {
-                    // **redirect_uri は、認可要求と同じ値を送る**（RFC 6749 4.1.3）
-                    response = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                        new Uri(CmnClientParams.SpRp_TokenRequestUri),
-                        OAuth2AndOIDCParams.ClientID, OAuth2AndOIDCParams.ClientSecret,
-                        CmnClientParams.SpRp_RedirectUri, code);
+                    string sub = await this.VerifyIdTokenAsync(id_token, access_token, code, expectedNonce);
 
-                    JObject token = JObject.Parse(response);
-                    string id_token = (string)token[OAuth2AndOIDCConst.IDToken];
-                    string access_token = (string)token[OAuth2AndOIDCConst.AccessToken];
-
-                    // id_tokenの検証コード
-                    if (!string.IsNullOrEmpty(id_token))
+                    if (!string.IsNullOrEmpty(sub))
                     {
-                        string sub = await this.VerifyIdTokenAsync(id_token, access_token, code);
+                        // /userinfoエンドポイントにアクセスし、表示名（email）を得る
+                        string displayName = HomeController.GetDisplayName(
+                            await OAuth2AndOIDCClient.GetUserInfoAsync(
+                                new Uri(CmnClientParams.SpRp_UserInfoUri), access_token), sub);
 
-                        if (!string.IsNullOrEmpty(sub))
+                        if (displayName != null) // UserInfo の sub が id_token と同じ（OpenID Connect Core 1.0 5.3.2）
                         {
-                            // /userinfoエンドポイントにアクセスし、表示名（email）を得る
-                            string displayName = HomeController.GetDisplayName(
-                                await OAuth2AndOIDCClient.GetUserInfoAsync(
-                                    new Uri(CmnClientParams.SpRp_UserInfoUri), access_token), sub);
+                            // ログインに成功
+                            //   **利用者の識別子は sub**（iss と組で一意・不変。OpenID Connect Core 1.0 5.7）。
+                            this.SignInExternal(sub, displayName);
 
-                            if (displayName != null) // UserInfo の sub が id_token と同じ（OpenID Connect Core 1.0 5.3.2）
-                            {
-                                // ログインに成功
-                                //   **利用者の識別子は sub**（iss と組で一意・不変。OpenID Connect Core 1.0 5.7）。
-                                this.SignInExternal(sub, displayName);
-
-                                return new EmptyResult();
-                            }
+                            return new EmptyResult();
                         }
-                        else { }
                     }
                     else { }
                 }
                 else { }
+            }
+            else { }
 
-                // ログインに失敗
-                return RedirectToAction("Login");
-            }
-            finally
-            {
-                this.ClearExLoginsParams();
-            }
+            // ログインに失敗
+            return RedirectToAction("Login");
         }
 
         #endregion
@@ -318,13 +299,14 @@ namespace MVC_Sample.Controllers
         /// <param name="id_token">id_token</param>
         /// <param name="access_token">access_token（at_hash の検証）</param>
         /// <param name="code">code（c_hash の検証）</param>
+        /// <param name="expectedNonce">開始で控えた nonce（無ければ断る）</param>
         /// <returns>sub（検証に失敗したら null）</returns>
         /// <remarks>
         /// **鍵は、ヘッダの kid で jwks_uri から引く**（SpRp_DiscoveryUri の Discovery。issuer は SpRp_Issuer と照合する）。
         /// **alg は非対称のもの（JwsFactory.SupportedAlgs）に限る**（none・HS* を受けない）。
         /// **iss・aud を指定する版の IdToken.Verify を使う**（#601。相手の id_token を、設定の自分の鍵で検証しない）。
         /// </remarks>
-        private async Task<string> VerifyIdTokenAsync(string id_token, string access_token, string code)
+        private async Task<string> VerifyIdTokenAsync(string id_token, string access_token, string code, string expectedNonce)
         {
             string alg = JwtReader.TryReadAlg(id_token);
             if (!JwsFactory.IsSupported(alg)) return null;
@@ -340,7 +322,7 @@ namespace MVC_Sample.Controllers
             if (IdToken.Verify(id_token, access_token, code, "",
                 jws, CmnClientParams.Isser, OAuth2AndOIDCParams.ClientID,
                 out sub, out nonce, out claims)
-                && nonce == this.Nonce)
+                && !string.IsNullOrEmpty(expectedNonce) && nonce == expectedNonce)
             {
                 return sub;
             }
@@ -375,13 +357,6 @@ namespace MVC_Sample.Controllers
             return string.IsNullOrEmpty(email) ? sub : email;
         }
 
-        /// <summary>OIDC の state・nonce を消す（1 度しか使わない）</summary>
-        private void ClearExLoginsParams()
-        {
-            Session[HomeController.SessionKeyNonce] = null;
-            Session[HomeController.SessionKeyState] = null;
-        }
-
         #endregion
 
         #endregion
@@ -410,7 +385,7 @@ namespace MVC_Sample.Controllers
                 return RedirectToAction("Login");
             }
 
-            // **RelayState と要求の ID を控え、応答と照合する**（CSRF・応答の差し替え）
+            // **RelayState と要求の ID を控え、応答と照合する**（CSRF・応答の差し替え。IdP が別のサイトでも読めるよう、Cookie に入れる。#738）
             string relayState = GetPassword.Base64UrlSecret(32);
             string id = "";
             // **送り先（Destination）は、メタデータの SSO の口**（署名した要求には要る。SAML Bindings 3.4.5.2。#693）
@@ -422,8 +397,11 @@ namespace MVC_Sample.Controllers
                 "http://" + OAuth2AndOIDCParams.ClientID,
                 CmnClientParams.SpRp_Saml2AcsUri, metadata.SsoRedirectLocation, relayState, out id);
 
-            Session[HomeController.SessionKeySaml2RelayState] = relayState;
-            Session[HomeController.SessionKeySaml2RequestId] = id;
+            ExternalLoginStateCookie.Save(this.HttpContext, new Dictionary<string, string>()
+            {
+                { HomeController.StateKeySaml2RelayState, relayState },
+                { HomeController.StateKeySaml2RequestId, id }
+            });
 
             return Redirect(metadata.SsoRedirectLocation + "?" + queryString);
         }
@@ -461,11 +439,11 @@ namespace MVC_Sample.Controllers
                 relayState = Request.QueryString["RelayState"];
             }
 
-            // 1 度しか使わない
-            string expectedRelayState = (string)Session[HomeController.SessionKeySaml2RelayState];
-            string expectedRequestId = (string)Session[HomeController.SessionKeySaml2RequestId];
-            Session[HomeController.SessionKeySaml2RelayState] = null;
-            Session[HomeController.SessionKeySaml2RequestId] = null;
+            // 控えた RelayState・要求の ID を読む（**1 度しか使わない。読んだら Cookie を消す**。#738）
+            Dictionary<string, string> saved = ExternalLoginStateCookie.Load(this.HttpContext);
+            string expectedRelayState, expectedRequestId;
+            saved.TryGetValue(HomeController.StateKeySaml2RelayState, out expectedRelayState);
+            saved.TryGetValue(HomeController.StateKeySaml2RequestId, out expectedRequestId);
 
             if (string.IsNullOrEmpty(expectedRelayState) || string.IsNullOrEmpty(expectedRequestId))
             {

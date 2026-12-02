@@ -51,6 +51,12 @@ ASP.NET（.NET Framework）の Web アプリのサンプル 2 本。
 
 - **`appSettings` は `Web.config` ではなく `app.config` にある**（`<appSettings file="app.config" />`）。設定を探すときは `app.config` を見る
 - `sessionState` は **`StateServer`**（`127.0.0.1:42424`）。**ASP.NET 状態サービス（`aspnet_state`）が動いていないと、セッションを使う要求がエラーになる**（疎通テストも前提に挙げている）
+- **外部ログイン（OIDC・SAML2）の途中の状態は、セッションではなく、`SameSite=None; Secure` の Cookie（`exlogin_state`）に置く**（`AppCode/sample/Common/ExternalLoginStateCookie.cs`。#738）。
+  - **セッションの Cookie は `SameSite=Lax`（`sessionState` の `cookieSameSite` の既定）で、IdP が別のサイトにあると、戻りの POST（SAML2 の HTTP-POST Binding）で送られない**ので、以前は状態を読めず、ログインに失敗していた
+    （手元・E2E は IdP も localhost で同じサイトになり、表に出なかった）
+  - 中身は `MachineKey.Protect` で包み（用途を分ける）、中に期限（20 分）を書く。**戻りで 1 回だけ読み、消す。** 開けない・期限切れなら状態が無いとして断る
+  - 状態の鍵は `Aspx/Start/login.aspx.cs` の定数（戻りの `OAuth2AuthorizationCodeGrantClient.aspx`・`Saml2AssertionConsumerService.aspx` も使う）
+  - `SameSite=None` には `Secure` が要る（無いとブラウザが捨てる）。サンプルの戻り先は https である
 - 認証は Forms 認証。`<deny users="?" />` で全画面が要認証。ログイン後は `Aspx/Start/menu.aspx` へ
 - `_3TierEngine` の命名規約キー（`MethodNameHeaderS` など）は、自動生成 Dao のメソッド名と連動する（上位 7-2）
 
@@ -68,7 +74,9 @@ ASP.NET（.NET Framework）の Web アプリのサンプル 2 本。
 - B 層・D 層は `Logic/{Business, Common, Dao}`。**`LayerB` は `WS_sample/WSServer_sample` のものとは別のコピー**である
   （`WS_sample/ASPNETWebService` の `JsonController` は `WSServer_sample` 側を使う。[`WS_sample/ANALYSIS.md`](../WS_sample/ANALYSIS.md)）
 - `sessionState` は `StateServer`（Cookie 名 `mvc_session`）。`appSettings` は `app.config`
-- 複数台に配備するなら `machineKey` が要る（`Web.config` のコメント。仕組みは [`13_CONFIGURATION.md`](../../../13_CONFIGURATION.md) 8 節）
+- **外部ログインの途中の状態は、`WebForms_Sample` と同じく Cookie（`exlogin_state`）に置く**（`Controllers/ExternalLoginStateCookie.cs`。2.3 節。#738）
+- 複数台に配備するなら `machineKey` が要る（`Web.config` のコメント。仕組みは [`13_CONFIGURATION.md`](../../../13_CONFIGURATION.md) 8 節）。
+  **外部ログインの状態の Cookie も、同じ鍵で包む**（`MachineKey.Protect`。両方のサンプルで同じ）
 
 ---
 

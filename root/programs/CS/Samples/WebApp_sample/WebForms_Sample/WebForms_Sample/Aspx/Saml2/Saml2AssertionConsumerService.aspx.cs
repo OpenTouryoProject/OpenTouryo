@@ -26,6 +26,7 @@
 //*  2026/11/04  玄人 幸道         新規作成（#649）
 //*  2026/11/14  玄人 幸道         Audience を SP の entityID（SpRp_Saml2SpEntityId）と照合する版に替えた（空なら従来どおり ACS の URL。#693）
 //*  2026/12/02  玄人 幸道         HTTP-POST の応答を受けるようにした（HTTP-Redirect も受ける。SAML Profiles §4.1.2 の手順 5。MultiPurposeAuthSite#445 への追随。#737）
+//*  2026/12/02  玄人 幸道         外部ログインの途中の状態を、セッションから SameSite=None の Cookie（ExternalLoginStateCookie）に移した（IdP が別のサイトでも戻りで読める。#738）
 //**********************************************************************************
 
 using System;
@@ -75,11 +76,12 @@ namespace WebForms_Sample.Aspx.Saml2
                 relayState = Request.QueryString["RelayState"];
             }
 
-            // 1 度しか使わない
-            string expectedRelayState = (string)Session["saml2_relay_state"];
-            string expectedRequestId = (string)Session["saml2_request_id"];
-            Session["saml2_relay_state"] = null;
-            Session["saml2_request_id"] = null;
+            // 控えた RelayState・要求の ID を読む（**1 度しか使わない。読んだら Cookie を消す**。#738）
+            //   鍵は、要求を出す画面（Start/login.aspx）の定数。
+            Dictionary<string, string> saved = ExternalLoginStateCookie.Load(this.Context);
+            string expectedRelayState, expectedRequestId;
+            saved.TryGetValue(Start.login.StateKeySaml2RelayState, out expectedRelayState);
+            saved.TryGetValue(Start.login.StateKeySaml2RequestId, out expectedRequestId);
 
             if (string.IsNullOrEmpty(expectedRelayState) || string.IsNullOrEmpty(expectedRequestId))
             {

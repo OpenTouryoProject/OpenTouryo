@@ -20,9 +20,11 @@
 //*  2026/11/05  玄人 幸道         外部ログインの IdP へは、基盤の画面遷移を通さずに送る（ウィンドウ GUID を付け足さない。#649）
 //*  2026/11/14  玄人 幸道         SAML2 の要求に送り先（Destination）を入れる版に替えた（#693）
 //*  2026/12/02  玄人 幸道         SAML2 の応答を HTTP-POST で求めるようにした（SAML Profiles §4.1.2 の手順 5。MultiPurposeAuthSite#445 への追随。#737）
+//*  2026/12/02  玄人 幸道         外部ログインの途中の状態を、セッションから SameSite=None の Cookie（ExternalLoginStateCookie）に移した（IdP が別のサイトでも戻りで読める。#738）
 //**********************************************************************************
 
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Web.Security;
 
@@ -38,33 +40,23 @@ namespace WebForms_Sample.Aspx.Start
     /// <summary>ログイン画面（Forms認証対応）</summary>
     public partial class login : MyBaseController
     {
-        #region プロパティ（OIDC の state・nonce）
+        #region 定数（外部ログインの状態のキー）
 
-        /// <summary>Nonce</summary>
-        public string Nonce
-        {
-            get
-            {
-                if (Session["nonce"] == null)
-                {
-                    Session["nonce"] = GetPassword.Base64UrlSecret(32);
-                }
-                return (string)Session["nonce"];
-            }
-        }
+        //  **外部ログインの途中の状態は、セッションではなく ExternalLoginStateCookie に入れる**（#738）。
+        //  IdP が別のサイトにあると、戻りでセッションの Cookie が送られないため。
+        //  **鍵は、戻りの画面（OAuth2AuthorizationCodeGrantClient.aspx・Saml2AssertionConsumerService.aspx）と同じ値にする。**
 
-        /// <summary>State</summary>
-        public string State
-        {
-            get
-            {
-                if (Session["state"] == null)
-                {
-                    Session["state"] = GetPassword.Base64UrlSecret(32);
-                }
-                return (string)Session["state"];
-            }
-        }
+        /// <summary>OIDC の nonce</summary>
+        internal const string StateKeyNonce = "nonce";
+
+        /// <summary>OIDC の state</summary>
+        internal const string StateKeyState = "state";
+
+        /// <summary>SAML2 の RelayState</summary>
+        internal const string StateKeySaml2RelayState = "saml2_relay_state";
+
+        /// <summary>SAML2 の AuthnRequest の ID（応答の InResponseTo と照合する）</summary>
+        internal const string StateKeySaml2RequestId = "saml2_request_id";
 
         #endregion
 
@@ -166,12 +158,21 @@ namespace WebForms_Sample.Aspx.Start
         /// </remarks>
         protected string UOC_btnButton2_Click(FxEventArgs fxEventArgs)
         {
+            // **state・nonce を控え、応答と照合する**（CSRF・リプレイ。IdP が別のサイトでも読めるよう、Cookie に入れる。#738）
+            string state = GetPassword.Base64UrlSecret(32);
+            string nonce = GetPassword.Base64UrlSecret(32);
+            ExternalLoginStateCookie.Save(this.Context, new Dictionary<string, string>()
+            {
+                { login.StateKeyState, state },
+                { login.StateKeyNonce, nonce }
+            });
+
             return this.RedirectToIdP(CmnClientParams.SpRp_AuthRequestUri
                 + "?client_id=" + Uri.EscapeDataString(OAuth2AndOIDCParams.ClientID)
                 + "&response_type=code"
                 + "&scope=" + Uri.EscapeDataString("openid profile email phone address roles")
-                + "&state=" + Uri.EscapeDataString(this.State)
-                + "&nonce=" + Uri.EscapeDataString(this.Nonce)
+                + "&state=" + Uri.EscapeDataString(state)
+                + "&nonce=" + Uri.EscapeDataString(nonce)
                 + "&redirect_uri=" + Uri.EscapeDataString(CmnClientParams.SpRp_RedirectUri));
         }
 
@@ -200,7 +201,7 @@ namespace WebForms_Sample.Aspx.Start
                 return string.Empty;
             }
 
-            // **RelayState と要求の ID を控え、応答と照合する**（CSRF・応答の差し替え）
+            // **RelayState と要求の ID を控え、応答と照合する**（CSRF・応答の差し替え。IdP が別のサイトでも読めるよう、Cookie に入れる。#738）
             string relayState = GetPassword.Base64UrlSecret(32);
             string id = "";
             // **送り先（Destination）は、メタデータの SSO の口**（署名した要求には要る。SAML Bindings 3.4.5.2。#693）
@@ -212,8 +213,11 @@ namespace WebForms_Sample.Aspx.Start
                 "http://" + OAuth2AndOIDCParams.ClientID,
                 CmnClientParams.SpRp_Saml2AcsUri, metadata.SsoRedirectLocation, relayState, out id);
 
-            Session["saml2_relay_state"] = relayState;
-            Session["saml2_request_id"] = id;
+            ExternalLoginStateCookie.Save(this.Context, new Dictionary<string, string>()
+            {
+                { login.StateKeySaml2RelayState, relayState },
+                { login.StateKeySaml2RequestId, id }
+            });
 
             return this.RedirectToIdP(metadata.SsoRedirectLocation + "?" + queryString);
         }
