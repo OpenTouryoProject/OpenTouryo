@@ -49,7 +49,8 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
 
 | コントローラ | 内容 |
 |---|---|
-| `HomeController` | `Login`（フォーム ログイン。**ユーザ名が空でなければ認証する**）、`OAuth2AuthorizationCodeGrantClient`（認可コード → トークン → id_token の検証 → UserInfo → `SignInAsync`）、`Saml2AssertionConsumerService`（SAML2 の応答の検証 → `SignInAsync`）、`Logout`、`Scroll` |
+| `HomeController` | `Login`（フォーム ログイン。**ユーザ名が空でなければ認証する**。外部ログイン（OIDC・SAML2）のボタンもここ）、`Logout`、`Scroll` |
+| `ExternalLoginController` | 外部ログインの戻り：`OAuth2AuthorizationCodeGrantClient`（認可コード → トークン → id_token の検証 → UserInfo → `SignInAsync`）、`Saml2AssertionConsumerService`（SAML2 の応答の検証 → `SignInAsync`）。**`MyBaseMVControllerCore` を継承しない。URL は `/Home/...` のまま**（属性ルート。#738） |
 | `Crud1Controller` / `Crud2Controller` | CRUD。**2 つは実質同じ**（どちらも `Html.BeginForm`。違いは遷移先だけ） |
 | `ErrorController` / `PingController` | エラー画面・死活確認 |
 
@@ -86,6 +87,11 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
 - **`Startup` の Cookie ポリシー（`MinimumSameSitePolicy = Strict`）は、すべての Cookie を Strict に引き上げる。** この Cookie だけ `OnAppendCookie`・`OnDeleteCookie` で `None` に戻している（セッション・認証・Antiforgery の Cookie は Strict のまま）
 - `SameSite=None` には `Secure` が要る（無いとブラウザが捨てる）。サンプルの戻り先は https である
 - 汎用認証サイトの ID 連携（MultiPurposeAuthSite#449 の `IdFederationStateCookie`）と同じ考え方
+- **戻りの口は `ExternalLoginController` に置き、画面の基底クラス（`MyBaseMVControllerCore`）を継がない**（`WebForms_Sample` の戻りの画面と同じ形。#738）。
+  基底クラスのセッション タイムアウトの検出（`FxSessionTimeOutCheck`）は、「新しいセッションに、値の入った検出用の Cookie が届いた」ことをタイムアウトとみなすので、
+  戻りでセッションの Cookie だけが届かないと、タイムアウトではないのに例外になる。
+  このサンプルは両方とも Strict に揃い（Cookie ポリシー）、戻りではどちらも届かないが、**net48 版（揃っていない。`WebApp_sample/ANALYSIS.md` 3 節）と同じ形にしてある**。
+  URL は `/Home/OAuth2AuthorizationCodeGrantClient`・`/Home/Saml2AssertionConsumerService` のまま（属性ルート）。失うのは、基底クラスのアクセス ログと、例外のときのエラー画面への振り分けである
 
 ### 3.2 `ASPNETWebService`（ResourceServer）
 

@@ -294,6 +294,7 @@
     <Compile Include="Controllers\Crud1Controller.vb" />
     <Compile Include="Controllers\Crud2Controller.vb" />
     <Compile Include="Controllers\ErrorController.vb" />
+    <Compile Include="Controllers\ExternalLoginController.vb" />
     <Compile Include="Controllers\ExternalLoginStateCookie.vb" />
     <Compile Include="Controllers\PingController.vb" />
     <Compile Include="Global.asax.vb">

@@ -107,7 +107,10 @@ cd root\programs\CS\Sample4SpRp\E2E
   Redirect で返ったら NG。**ACS に残した GET の経路は、どちらの IdP も通らない**（確かめていない）
 - **IdP が別のサイトにある形を作る**（#738）。ボタンの応答で、途中の状態の Cookie（`exlogin_state`）が `SameSite=None; Secure` で出ることを確かめ、
   ボタンの後に、アプリのセッションの Cookie（MVC `mvc_session`、WebForms `ASP.NET_SessionId`）を捨てる（別のサイトからの戻りでは送られない）。
-  **途中の状態をセッションに置いていると、戻りに失敗する。** HttpClient は `SameSite` を見ないので、**`SameSite` による振る舞いそのものは確かめていない**
+  **途中の状態をセッションに置いていると、戻りに失敗する。** HttpClient は `SameSite` を見ないので、**`SameSite` による振る舞いそのものは確かめていない**。
+  **セッション タイムアウトの検出用の Cookie は捨てない**ので、MVC の戻りの口が画面の基底クラスの中にあると、タイムアウトと誤って判定されて NG になる
+  （戻りの口は、基底クラスを継がない `ExternalLoginController` に置いてある。#738）。**これは Keycloak でだけ表に出た。**
+  スタブでは、MPAS（これも Open棟梁 の基盤で作られている）がサインインで同じ名前の検出用の Cookie を空にし、Cookie はポートで分かれないので、隠れていたと見ている
 
 ## 2.2 CLI のログインの E2E（[`E2E/CliLoginE2E.ps1`](E2E/CliLoginE2E.ps1)）
 

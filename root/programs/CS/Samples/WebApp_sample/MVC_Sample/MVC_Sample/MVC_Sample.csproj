@@ -263,6 +263,7 @@
     <Compile Include="Controllers\Crud1Controller.cs" />
     <Compile Include="Controllers\Crud2Controller.cs" />
     <Compile Include="Controllers\ErrorController.cs" />
+    <Compile Include="Controllers\ExternalLoginController.cs" />
     <Compile Include="Controllers\ExternalLoginStateCookie.cs" />
     <Compile Include="Controllers\HomeController.cs" />
     <Compile Include="Controllers\PingController.cs" />
