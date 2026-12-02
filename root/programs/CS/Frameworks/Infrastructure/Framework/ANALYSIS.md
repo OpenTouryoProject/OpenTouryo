@@ -117,6 +117,8 @@ CallController.Invoke(serviceName, parameterValue)
 （[`CustomControl/ANALYSIS.md`](../CustomControl/ANALYSIS.md)）。
 
 画面遷移の制御（`FxScreenTransitionMode` / `SCDefinition.xml`）、二重送信の防止、セッション タイムアウトの検出も `BaseController` が持つ。
+**セッション タイムアウトの検出**（`BaseMVController`・`BaseMVControllerCore` も同じ）は、**別のサイトから始まる要求で、タイムアウトと誤検出しうる**
+（検出用の Cookie `SessionTimeOut` に `SameSite` を付けておらず、セッションの Cookie と揃わないことがある。仕組みと、アプリ側の対処は [`13_CONFIGURATION.md`](../../../../13_CONFIGURATION.md) 8 節。#740）。
 **約 4800 行と巨大**なので、変更は該当の `#region` に閉じる。
 
 ### 4.2 `StdMigration`（net10.0 のみ）
