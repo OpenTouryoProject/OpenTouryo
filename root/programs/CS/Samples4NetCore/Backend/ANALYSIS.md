@@ -92,6 +92,16 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
   戻りでセッションの Cookie だけが届かないと、タイムアウトではないのに例外になる。
   このサンプルは両方とも Strict に揃い（Cookie ポリシー）、戻りではどちらも届かないが、**net48 版（揃っていない。`WebApp_sample/ANALYSIS.md` 3 節）と同じ形にしてある**。
   URL は `/Home/OAuth2AuthorizationCodeGrantClient`・`/Home/Saml2AssertionConsumerService` のまま（属性ルート）。失うのは、基底クラスのアクセス ログと、例外のときのエラー画面への振り分けである
+- **戻りの口は、サイン インの後、302 ではなく中継のページ（meta refresh で `/Home/Index` へ移るだけ）を返す**（#741）。
+  認証・セッションの Cookie は `Strict` なので、IdP のサイトから始まった移動の続き（戻りの口からの 302）では送られず、
+  **次の画面がログインの前に見え、セッションに入れた表示名（email）も失われ、ログイン中ずっと識別子（sub・NameID）のままになっていた**。
+  中継のページからの移動は、このアプリのページから始まるので送られる（`SameSite` は緩めていない）。
+  **中継のページの応答では、セッション タイムアウトの検出用の Cookie を空にする**（`FxCmnFunction.DeleteCookieForSessionTimeoutDetection`）。
+  戻りの口は基底クラスの外なので、そこで作ったセッションには基底クラスの「続いているセッション」の印が無く、
+  空にしないと、次の画面が `SessionTimeOut` になる（[`13_CONFIGURATION.md`](../../../13_CONFIGURATION.md) 8 節。#740）
+  Chrome・Firefox で、アプリを `https://127.0.0.1:44334`（IdP は `localhost` のまま）で開き、別のサイトの形で確かめた。
+  ブラウザで判定が違う（Chrome は IdP のページから始まった移動で送らず、Firefox は IdP を通ったリダイレクトでも送らない）。
+  **HttpClient の E2E は `SameSite` を見ないので、これを確かめられない**
 
 ### 3.2 `ASPNETWebService`（ResourceServer）
 

@@ -15,10 +15,12 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/03  玄人 幸道         新規（#738。HomeController から、戻りの口と検証・サイン インを移した）
+//*  2026/12/03  玄人 幸道         サイン インの後、リダイレクトではなく中継のページを返すようにした（Strict の Cookie を次の画面で送らせる。#741）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -56,6 +58,12 @@ namespace MVC_Sample.Controllers
     ///
     /// **URL は HomeController の頃のまま**（/Home/OAuth2AuthorizationCodeGrantClient・/Home/Saml2AssertionConsumerService）。
     /// 属性ルート（Route）で当てている（設定の SpRp_RedirectUri・SpRp_Saml2AcsUri と、IdP の登録を変えない）。
+    ///
+    /// **サイン インの後は、リダイレクトではなく、中継のページを返す**（RelayToNextPage。#741）。
+    /// 認証・セッションの Cookie は Strict（Startup の Cookie ポリシー）なので、IdP のサイトから始まった移動の続き
+    /// （戻りの口からの 302）では送られず、次の画面がログインの前に見え、セッションに入れた表示名も失われていた
+    /// （Chrome は IdP のページから始まった移動、Firefox は IdP を通ったリダイレクトで送らない。ブラウザで確かめた）。
+    /// 中継のページからの移動は、このアプリのページから始まるので、送られる。
     ///
     /// | Region | 内容 |
     /// |---|---|
@@ -119,7 +127,7 @@ namespace MVC_Sample.Controllers
                             //   **利用者の識別子は sub**（iss と組で一意・不変。OpenID Connect Core 1.0 5.7）。
                             await this.SignInExternalAsync(sub, displayName);
 
-                            return this.Redirect(Url.Action("Index", "Home"));
+                            return this.RelayToNextPage(Url.Action("Index", "Home"));
                         }
                     }
                     else { }
@@ -273,7 +281,7 @@ namespace MVC_Sample.Controllers
             string email = SAML2Attributes.GetEmail(result.Attributes);
             await this.SignInExternalAsync(result.NameId, string.IsNullOrEmpty(email) ? result.NameId : email);
 
-            return this.Redirect(Url.Action("Index", "Home"));
+            return this.RelayToNextPage(Url.Action("Index", "Home"));
         }
 
         #endregion
@@ -309,6 +317,40 @@ namespace MVC_Sample.Controllers
             // 認証情報を保存する（画面・ログに出すユーザ名は、表示名）。
             MyUserInfo ui = new MyUserInfo(displayName, (new GetClientIpAddress()).GetAddress());
             UserInfoHandle.SetUserInformation(ui);
+        }
+
+        /// <summary>次の画面へ移るだけのページ（中継のページ）を返す</summary>
+        /// <param name="url">次の画面の URL（アプリの中のパス。Url.Action で作る）</param>
+        /// <returns>ContentResult</returns>
+        /// <remarks>
+        /// **302 で次の画面へ送らない。** 戻りの口への要求は、IdP のサイトから始まった移動
+        /// （OIDC の認可応答の GET・SAML2 の HTTP-POST Binding の POST）なので、その続きのリダイレクトでは、
+        /// **Strict の認証・セッションの Cookie が送られない**（#741）。
+        /// このページは、このアプリのページとして開いてから、次の画面へ移る（meta refresh。JavaScript に頼らない）。
+        /// その移動はこのアプリから始まるので、Strict の Cookie も送られる。
+        /// 応答の Set-Cookie（認証・セッション）は、このページの応答で保存される。
+        /// </remarks>
+        private ContentResult RelayToNextPage(string url)
+        {
+            // 属性の値に入れるので、HTML として符号化する（値は Url.Action が作るアプリの中のパス）
+            string href = WebUtility.HtmlEncode(url);
+
+            // 戻りの結果を、キャッシュに残さない
+            this.Response.Headers["Cache-Control"] = "no-store";
+
+            // **セッション タイムアウトの検出用の Cookie を空にする**（#741）
+            //   このコントローラは画面の基底クラスの外なので、ここで作ったセッションには、基底クラスの「続いているセッション」の印が無い。
+            //   次の画面（基底クラス）は、新しいセッションに値の入った検出用の Cookie が届いたとみて、タイムアウトの例外にする。
+            //   空にすれば、ログアウト・エラーの後と同じく、新規のアクセスとして扱われる（13_CONFIGURATION.md 8 節。#740）。
+            FxCmnFunction.DeleteCookieForSessionTimeoutDetection();
+
+            return this.Content(
+                "<!DOCTYPE html>"
+                + "<html><head><meta charset=\"utf-8\" />"
+                + "<meta http-equiv=\"refresh\" content=\"0;url=" + href + "\" />"
+                + "<title>ログインしています</title></head>"
+                + "<body><p><a href=\"" + href + "\">次へ進む</a></p></body></html>",
+                "text/html; charset=utf-8");
         }
 
         #endregion
