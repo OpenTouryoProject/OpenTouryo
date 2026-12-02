@@ -21,6 +21,7 @@
 //*  2026/08/16  玄人 幸道         転送ヘッダ（X-Forwarded-Proto）を取り込めるようにした（#549）。
 //*                                リバース プロキシで TLS を終端する構成で、
 //*                                Request.IsHttps が false のままになるのを解消する。
+//*  2026/12/02  玄人 幸道         外部ログインの状態の Cookie だけ、Cookie ポリシーの SameSite=Strict から外した（#738）。
 //**********************************************************************************
 
 // ＜設定で切り替えるもの＞（#541）
@@ -310,6 +311,27 @@ namespace MVC_Sample
                 //   上記のとおり効いていなかった。**有効にすると、同意前は
                 //   必須でない Cookie（セッションを含む）が送られなくなる**ため、
                 //   挙動が変わる。必要な画面を用意したうえで有効にすること。
+
+                // ＜外部ログインの状態の Cookie だけ、SameSite=None に戻す＞（#738）
+                //   上の MinimumSameSitePolicy（Strict）は、すべての Cookie を Strict に引き上げる。
+                //   **外部ログインの状態は、IdP のサイトからの戻りで読む**ので、Strict・Lax では送られない
+                //   （OIDC の認可応答・SAML2 の HTTP-POST Binding）。
+                //   OnAppendCookie・OnDeleteCookie は、ポリシーを当てた後に呼ばれるので、ここで戻せる。
+                //   **戻すのはこの 1 つだけ**（セッション・認証・Antiforgery の Cookie は Strict のまま）。
+                options.OnAppendCookie = context =>
+                {
+                    if (context.CookieName == Controllers.ExternalLoginStateCookie.CookieName)
+                    {
+                        context.CookieOptions.SameSite = SameSiteMode.None;
+                    }
+                };
+                options.OnDeleteCookie = context =>
+                {
+                    if (context.CookieName == Controllers.ExternalLoginStateCookie.CookieName)
+                    {
+                        context.CookieOptions.SameSite = SameSiteMode.None;
+                    }
+                };
             });
 
             // Sessionのモード

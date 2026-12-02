@@ -12,6 +12,11 @@
            **認証が要る画面が 200 を返す**ことを確かめる（MVC : /Crud1/Index、WebForms : Aspx/start/menu.aspx）
            **SAML2 は、応答が HTTP-POST Binding（IdP が返す自動送信のフォーム）で返ること**も確かめ、そのフォームを ACS へ POST する
            （サンプルは要求で POST を求める。SAML Profiles §4.1.2 の手順 5 は、応答の HTTP-Redirect を禁じる。#737）
+      **IdP が別のサイトにある形も作る**（#738）。
+        - ボタンの応答で、途中の状態の Cookie（exlogin_state）が SameSite=None; Secure で出ることを確かめる
+        - ボタンの後に、アプリのセッションの Cookie を捨てる（IdP が別のサイトなら、戻りでは SameSite=Strict・Lax の Cookie は送られない）。
+          **途中の状態をセッションに置いていると、ここで戻りに失敗する**
+        - SameSite そのものは確かめられない（HttpClient は SameSite を見ない）。ブラウザでの確かめは Sample4SpRp/README.md
 
       **疎通テスト（3_SmokeTest.ps1）はフォーム ログインしか見ない。** 外部ログインはここで見る。
 
@@ -92,6 +97,7 @@
      2026/11/19  玄人 幸道         MPAS のスタブの同意画面の送信を、フォームの action へ送るようにした（MPAS#359 で、送信の口が <認可の口>/consent に移った。#710）
      2026/11/29  玄人 幸道         結果を -OutputDir の e2e_ExternalLoginE2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
      2026/12/02  玄人 幸道         SAML2 の応答を、IdP が返す自動送信のフォーム（HTTP-POST Binding）から ACS へ POST する。POST で返らなければ NG（SAML Profiles §4.1.2 の手順 5。#737）
+     2026/12/02  玄人 幸道         途中の状態の Cookie（exlogin_state）の SameSite=None; Secure を確かめ、ボタンの後にアプリのセッションの Cookie を捨てる（IdP が別のサイトの形。#738）
 #>
 [CmdletBinding()]
 param(
@@ -189,6 +195,8 @@ function New-Browser
     $handler.AllowAutoRedirect = $false
     $handler.UseCookies = $true
     $handler.CookieContainer = New-Object System.Net.CookieContainer
+    # **Cookie を捨てるために、入れ物を控える**（#738。Remove-AppCookie）
+    $script:CookieJar = $handler.CookieContainer
 
     $client = New-Object System.Net.Http.HttpClient($handler)
     $client.Timeout = [TimeSpan]::FromSeconds(120)
@@ -212,7 +220,7 @@ function Send-Http($client, [string]$method, [string]$url, [hashtable]$form)
     }
     catch
     {
-        return [pscustomobject]@{ Status = -1; Url = $url; Location = ''; Body = $_.Exception.GetBaseException().Message }
+        return [pscustomobject]@{ Status = -1; Url = $url; Location = ''; SetCookie = @(); Body = $_.Exception.GetBaseException().Message }
     }
 
     $location = ''
@@ -221,11 +229,27 @@ function Send-Http($client, [string]$method, [string]$url, [hashtable]$form)
         $location = (New-Object Uri((New-Object Uri($url)), $res.Headers.Location)).AbsoluteUri
     }
 
+    # Set-Cookie の行（#738。属性を確かめる）
+    $setCookie = @()
+    $values = $null
+    if ($res.Headers.TryGetValues('Set-Cookie', [ref]$values)) { $setCookie = @($values) }
+
     return [pscustomobject]@{
-        Status   = [int]$res.StatusCode
-        Url      = $url
-        Location = $location
-        Body     = $res.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        Status    = [int]$res.StatusCode
+        Url       = $url
+        Location  = $location
+        SetCookie = $setCookie
+        Body      = $res.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+    }
+}
+
+# **アプリの Cookie を捨てる**（#738）。IdP が別のサイトなら、戻りでは SameSite=Strict・Lax の Cookie が送られない。その形を作る。
+#   **スタブ・Keycloak の Cookie は名前が違う**（MultiPurposeAuthSiteCoreSession・KEYCLOAK_* など）ので、捨てない。
+function Remove-AppCookie([string]$base, [string]$name)
+{
+    foreach ($c in $script:CookieJar.GetCookies((New-Object Uri($base))))
+    {
+        if ($c.Name -eq $name) { $c.Expired = $true }
     }
 }
 
@@ -394,6 +418,16 @@ function Invoke-Case($t, [string]$flow, [string]$password)
         {
             return "ボタンの後が $($r.Status)（$expected へのリダイレクトではない。$(($r.Location -split '\?')[0])）"
         }
+
+        # **途中の状態は、SameSite=None; Secure の Cookie に置く**（IdP が別のサイトでも、戻りで送られる。#738）
+        $stateCookie = @($r.SetCookie | Where-Object { $_ -like 'exlogin_state=*' })
+        if ($stateCookie.Count -ne 1 -or $stateCookie[0] -notmatch '(?i);\s*samesite=none' -or $stateCookie[0] -notmatch '(?i);\s*secure(;|$)')
+        {
+            return "途中の状態の Cookie（exlogin_state）が SameSite=None; Secure で出ていない（$(@($r.SetCookie | ForEach-Object { ($_ -split '=')[0] }) -join ', ')）"
+        }
+
+        # **IdP が別のサイトの形を作る：アプリのセッションの Cookie を捨てる**（戻りでは送られない。#738）
+        Remove-AppCookie $base $(if ($t.Kind -eq 'MVC') { 'mvc_session' } else { 'ASP.NET_SessionId' })
 
         # 2. スタブの画面を通し、アプリへ戻る
         $script:SamlPosted = $false
