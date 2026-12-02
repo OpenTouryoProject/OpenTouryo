@@ -118,6 +118,9 @@
 - [ ] SAML2：署名の対象と消費する要素の一致、`InResponseTo`・リプレイ、`Audience`、`NotBefore` / `NotOnOrAfter`、アルゴリズム
 - [ ] OIDC / OAuth2：`state`・`nonce`、`redirect_uri` の完全一致、PKCE、トークンの紐付け（mTLS・DPoP）、`alg` の固定（`none` を受けない）
 - [ ] 署名付きの応答（JARM など）で、**エラーの応答だけ検証を省いていないか**。エラーの応答も `iss`・`aud`・`exp` を確かめる（#644）
+- [ ] 外部ログイン（サンプル・利用者のアプリ）で、**途中の状態（`state`・`nonce`・RelayState・要求の ID）をセッションに置いていないか**。
+      IdP が別のサイトにあると、戻り（認可応答の GET・HTTP-POST Binding の POST）でセッションの Cookie が送られない。
+      **戻りの口が、画面の基底クラスのセッション タイムアウトの検出を通っていないか**（セッションの Cookie だけが届かないと、タイムアウトと誤って判定される）（#738。MultiPurposeAuthSite#449 と同じ形）
 - [ ] 公開 API のパラメタ・既定値を変えていないか
 
 ### Web のセキュリティ（`Framework.Presentation`・`Business.Presentation`）
