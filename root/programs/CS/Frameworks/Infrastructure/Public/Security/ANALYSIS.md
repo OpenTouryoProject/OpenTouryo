@@ -49,13 +49,19 @@
 ### 3.1 ECDSA は OS で実装が分かれる
 
 `DigitalSignECDsaCng` は **Windows の CNG**（`ECDsaCng`）で、Windows 以外では `NotImplementedException` を投げる。
-net10.0 の `JWS_ES*_Param` は、**Windows なら CNG、それ以外なら `DigitalSignECDsaOpenSsl`** を使う。
+net10.0 の `JWS_ES*_Param` は、**Windows なら CNG、Linux なら `DigitalSignECDsaOpenSsl`、それ以外は `NotImplementedException`** である
+（振り分けは internal の `Jwt/EcdsaParamSigner` の 1 か所。#729）。
 
 ```
-JWS_ES256_Param（など）
+JWS_ES256_Param・ES384_Param・ES512_Param（構築子・署名・検証・鍵の取り出しのすべて）
   Windows        → DigitalSignECDsaCng
-  Windows 以外   → DigitalSignECDsaOpenSsl（net10.0 のみ。net48 では NotImplementedException）
+  Linux          → DigitalSignECDsaOpenSsl（net10.0 のみ。net48 では NotImplementedException）
+  それ以外       → NotImplementedException（macOS など）
 ```
+
+- **`ECDsaOpenSsl` は、.NET 10 から macOS では使えない**（Microsoft の「Cross-platform cryptography」の ECDSA の節）。そのため macOS は「それ以外」に入る
+- `AsymmetricAlgorithmCmnFunc.CreateDigitalSignSP` も、`ECDsaOpenSsl_*` を Linux 以外で渡すと `NotImplementedException`（2026/12/02 まで、鍵を作らずに null を返していた。#729）
+- 2026/12/02 まで、alg と口ごとに扱いが違った（ES384・ES512 の署名・検証だけが「Linux だけ」など。macOS では、引数なしの構築子が `NullReferenceException` で、どの alg も作れなかった）
 
 **同じテストの期待値が、Windows と Linux で違っていたことがある**（`ES384` / `ES512` の `Verify`。#595）。
 `DigitalSignECDsaCng` がハッシュを受け取らず SHA-256 に固定されていたためで、修正済み。

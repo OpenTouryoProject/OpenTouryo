@@ -51,7 +51,7 @@ Issue: [#607](https://github.com/OpenTouryoProject/OpenTouryo/issues/607) / 最�
 
 | 順 | ID | 内容 | 先に要るもの |
 |---|---|---|---|
-| 1 | B-1・B-3・B-5・B-6 | JWS の作成・検証の組み立てを基底の `JWS` に上げる（B-5・B-6 は振る舞いが変わるので、同じ Issue の別の段に） | `Public.Security` の JWS のテスト（既に在る） |
+| 1 | B-1・B-3・B-5・B-6 | JWS の作成・検証の組み立てを基底の `JWS` に上げる（B-5・B-6 は振る舞いが変わるので、同じ Issue の別の段に。B-3 は #729 で済んだ） | `Public.Security` の JWS のテスト（既に在る） |
 | 2 | A-2・A-3 | トークンを作る側（`JwtAssertion`・`RequestObject`）の重複 | — |
 | 3 | A-1 の前半 | `OAuth2AndOIDCClient` の POST の定型を private に抜く（送る値は変えない） | — |
 | 4 | C-1・C-2 | `DataToPoco`・`DataToDictionary`・`DTTables` の深い分岐 | `DTTablesTests` などで、型の判定の 3 か所が揃っていること |
@@ -252,8 +252,8 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | ID | 種類 | 内容 | 振る舞い | 優先 |
 |---|---|---|---|---|
 | B-1 | 重複 | `JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` の `Create`・`Verify` が同じ組み立て（3.3） | 変わらない | 高 |
-| B-2 | 不具合の候補 | `JWS_ES256_Param` と `JWS_ES384_Param`・`JWS_ES512_Param` で、OS の分岐が違う（3.4） | 変わる（macOS など） | 高 |
-| B-3 | 重複 | `JWS_ES256_Param`〜`ES512_Param` の 3 つが、ハッシュの型と alg 以外同じ（3.3） | 変わらない | 中 |
+| B-2 | 不具合の候補 | `JWS_ES256_Param` と `JWS_ES384_Param`・`JWS_ES512_Param` で、OS の分岐が違う（3.4。**#729 で直した**） | 変わる（macOS など） | 高 |
+| B-3 | 重複 | `JWS_ES256_Param`〜`ES512_Param` の 3 つが、ハッシュの型と alg 以外同じ（3.3。**#729 で寄せた**） | 変わらない | 中 |
 | B-4 | 規約 | `JWS_HMACSHA` の `ArgumentException` の第 2 引数（`paramName`）に文を渡している（3.5） | 変わる（例外の `ParamName`） | 中 |
 | B-5 | 重複 | `JWS.GetHeaderTyp`（internal）が `JwtReader.TryReadTyp`（#634）と同じことをする（3.3） | 変わる（読めないヘッダで例外 → null） | 中 |
 | B-6 | 不具合の候補 | 各 `Verify(string)` が、`.` で 3 つに分かれない入力で `IndexOutOfRangeException` などを投げる（3.4） | 変わる | 中 |
@@ -270,7 +270,8 @@ Infrastructure の内訳（変更量の多い順。上位）:
   `JWS_HMACSHA` も `Create2`・`Verify2` の形にすれば、3 つの基底から組み立てが消える。
   **alg の照合（#643）・typ を照合しない約束（#611）が 1 か所になる**ので、次に検証の決まりを足すとき（RFC 8725 など）に直し漏れが無くなる
 - **B-3** `JWS_ES256_Param`・`ES384_Param`・`ES512_Param` は、`SHAnnn.Create()` と `JWS_ESnnn.DigitalSignAlgorithm` を除けば同じ（8 行の窓で 19 か所一致）。
-  OS の分岐（B-2）を直すときに、ハッシュを受ける共通の基底か private の工場に寄せる。`_X509`・`_XML`、`JWS_PSnnn_*`・`JWS_RSnnn_*` も同じ形の小さな重複がある
+  OS の分岐（B-2）を直すときに、ハッシュを受ける共通の基底か private の工場に寄せる。`_X509`・`_XML`、`JWS_PSnnn_*`・`JWS_RSnnn_*` も同じ形の小さな重複がある。
+  **#729 で、internal の `Jwt/EcdsaParamSigner` に寄せた**（基底にすると、`JWS_ESnnn` を継承する公開の型の継承が変わるため）
 - **B-5** `JWS.Verify(jwt, typ)` が使う `JWS.GetHeaderTyp` は、`JObject.Parse` が投げる例外をそのまま出す。
   `JwtReader.TryReadTyp`（#634）は、読めなければ null を返す。後者に寄せれば、`Verify(jwt, typ)` は形の壊れた入力で `false` になる（B-6 と同じ向き）
 - **B-7** `GetPasswordHashV1`（`[Obsolete]`）と `GetPasswordHashV2` は、ソルトと反復回数の読み書きが重複している（8 行の窓で 15 か所）。
@@ -287,7 +288,9 @@ Infrastructure の内訳（変更量の多い順。上位）:
 
   **macOS などで、引数なしの構築子で作った ES256 は署名できるが、ES384・ES512 は構築できても署名で `NotImplementedException` になる。**
   OS の判定も、`#if NETSTD` の `OperatingSystem.IsWindows()` と `os.Platform` が混ざっている。どちらに揃えるかは `ANALYSIS.md` 3.1（ECDSA は OS で実装が分かれる）と合わせて決める。
-  `JWS_ES512_Param.cs` には、使われない `using System.Diagnostics.Eventing.Reader;` もある
+  `JWS_ES512_Param.cs` には、使われない `using System.Diagnostics.Eventing.Reader;` もある。
+  **#729 で直した。** 実際には、macOS では引数なしの構築子が 3 つとも `NullReferenceException` だった（`CreateDigitalSignSP` が Linux 以外で鍵を作らずに null を返していた）ので、どの alg も作れなかった。
+  `ECDsaOpenSsl` は .NET 10 から macOS では使えないので、**Windows は CNG、Linux は OpenSSL、それ以外は、どの口も `NotImplementedException`** に揃えた（施主の判断）
 - **B-6 形の壊れた入力**：`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` の `Verify(string)` は、`Split('.')` の要素の数を見ずに `temp[2]` を読み、
   ヘッダが JSON でなければ `JsonConvert` の例外を出す。**`Framework.Authentication` は `CmnJwtToken.TryVerifySignature` で包んで `false` にしている**（#654）が、
   `Public.Security` を直接使う呼び出し元には例外が届く。B-1 で組み立てを基底に上げるときに、「3 つに分かれなければ `false`」を 1 か所で入れられる

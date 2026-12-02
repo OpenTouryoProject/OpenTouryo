@@ -26,6 +26,7 @@
 //*  2026/10/18  玄人 幸道         新規作成（カバレッジの拡充）
 //*  2026/10/18  玄人 幸道         生成した秘密鍵を取り出すケースを追加（#627）
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
+//*  2026/12/02  玄人 幸道         OS の扱い（Windows は CNG、Linux は OpenSSL、それ以外は例外）を、3 つの alg で揃えたことのテストを足した（#729。Linux でも回る）
 //**********************************************************************************
 
 using System;
@@ -179,6 +180,111 @@ namespace TestPublic.Security.Jwt
             string jwt256 = new JWS_ES256_Param().Create(Payload);
 
             Assert.That(new JWS_ES384_Param().Verify(jwt256), Is.False);
+        }
+    }
+
+    /// <summary>
+    /// JWS_ES256 / ES384 / ES512 の _Param の、OS の扱い（#729）。
+    /// Windows・Linux では、3 つの alg とも、どちらの構築子でも作れて、署名・検証・秘密鍵の取り出しができる。
+    /// それ以外の OS（macOS など）では、3 つの alg とも、どちらの構築子も NotImplementedException。
+    /// 上の JwsEcdsaParamTests は Windows に限っているので、こちらは OS を限らない（Linux でも回る）。
+    /// </summary>
+    [TestFixture]
+    public class JwsEcdsaParamOsTests
+    {
+        /// <summary>ペイロード</summary>
+        private const string Payload = "{\"sub\":\"nunit\"}";
+
+        /// <summary>_Param が実装を持つ OS か（Windows・Linux。net48 は Windows だけ）</summary>
+        private static bool IsSupportedOS()
+        {
+#if NETCOREAPP
+            return OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
+#else
+            return Environment.OSVersion.Platform == PlatformID.Win32NT;
+#endif
+        }
+
+        /// <summary>鍵を生成する構築子</summary>
+        private static JWS NewGenerated(string alg, out ECParameters privateParameters, out ECParameters publicParameters)
+        {
+            switch (alg)
+            {
+                case "ES256":
+                    JWS_ES256_Param es256 = new JWS_ES256_Param();
+                    privateParameters = es256.ECDsaPrivateParameters;
+                    publicParameters = es256.ECDsaPublicParameters;
+                    return es256;
+                case "ES384":
+                    JWS_ES384_Param es384 = new JWS_ES384_Param();
+                    privateParameters = es384.ECDsaPrivateParameters;
+                    publicParameters = es384.ECDsaPublicParameters;
+                    return es384;
+                default:
+                    JWS_ES512_Param es512 = new JWS_ES512_Param();
+                    privateParameters = es512.ECDsaPrivateParameters;
+                    publicParameters = es512.ECDsaPublicParameters;
+                    return es512;
+            }
+        }
+
+        /// <summary>鍵を受ける構築子</summary>
+        private static JWS NewImported(string alg, ECParameters param, bool isPrivate)
+        {
+            switch (alg)
+            {
+                case "ES256": return new JWS_ES256_Param(param, isPrivate);
+                case "ES384": return new JWS_ES384_Param(param, isPrivate);
+                default: return new JWS_ES512_Param(param, isPrivate);
+            }
+        }
+
+        /// <summary>alg の曲線</summary>
+        private static ECCurve CurveOf(string alg)
+        {
+            switch (alg)
+            {
+                case "ES256": return ECCurve.NamedCurves.nistP256;
+                case "ES384": return ECCurve.NamedCurves.nistP384;
+                default: return ECCurve.NamedCurves.nistP521;
+            }
+        }
+
+        /// <summary>
+        /// Windows・Linux：生成した鍵で作り、公開鍵だけの側で検証できる。取り出した秘密鍵を渡した側でも作れる。改ざんは false。
+        /// それ以外の OS：どちらの構築子も NotImplementedException（2026/12/02 まで、alg と口ごとに扱いが違った）。
+        /// </summary>
+        [Basis("RFC 7518 3.4（ES256 / ES384 / ES512 は P-256・P-384・P-521 と SHA-256・384・512 の ECDSA）")]
+        [Basis("設計：Public/Security/ANALYSIS.md 3.1（JWS_ES*_Param は、Windows は CNG、Linux は OpenSSL、それ以外は NotImplementedException）")]
+        [Basis("#729")]
+        [TestCase("ES256")]
+        [TestCase("ES384")]
+        [TestCase("ES512")]
+        public void SameOnEveryAlg(string alg)
+        {
+            if (!IsSupportedOS())
+            {
+                ECParameters external;
+                using (ECDsa e = ECDsa.Create(CurveOf(alg))) { external = e.ExportParameters(true); }
+
+                Assert.Throws<NotImplementedException>(() => NewGenerated(alg, out _, out _), "鍵を生成する構築子");
+                Assert.Throws<NotImplementedException>(() => NewImported(alg, external, true), "鍵を受ける構築子");
+                return;
+            }
+
+            JWS generated = NewGenerated(alg, out ECParameters priv, out ECParameters pub);
+            Assert.That(priv.D, Is.Not.Null, "秘密鍵を取り出せる");
+
+            string jwt = generated.Create(Payload);
+            JWS verifier = NewImported(alg, pub, false);
+            Assert.That(verifier.Verify(jwt), Is.True, "公開鍵だけの側で検証");
+
+            string[] parts = jwt.Split('.');
+            parts[1] = CustomEncode.ToBase64UrlString(Encoding.UTF8.GetBytes("{\"sub\":\"evil\"}"));
+            Assert.That(verifier.Verify(string.Join(".", parts)), Is.False, "改ざん");
+
+            string jwt2 = NewImported(alg, priv, true).Create(Payload);
+            Assert.That(generated.Verify(jwt2), Is.True, "取り出した秘密鍵を渡した側で作る");
         }
     }
 }
