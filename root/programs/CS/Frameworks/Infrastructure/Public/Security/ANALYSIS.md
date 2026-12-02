@@ -196,6 +196,9 @@ net48 はこのパッケージを参照しない（BCL を使う）。
    比べる時間から正しい値を 1 バイトずつ当てる手がかりになりうる。`JWS_HMACSHA.Verify`・`MsgAuthCode.VerifyMAC`・`AeadAesCbc` の認証タグ・
    `GetPasswordHashV1` / `V2` の `EqualSaltedPassword` は、#735 からこれを使う。**null は false**（以前の `VerifyMAC`（バイト配列の版）・`AeadAesCbc` は、null の MAC・タグで例外だった）。
    net10.0 は `CryptographicOperations.FixedTimeEquals`、net48 は同じことをする自前の実装（net48 に `FixedTimeEquals` は無い）
+10. **XML の要素は、名前空間と局所名で探す**（`XmlNode` の `["Signature"]` のように名前だけで探すと、接頭辞の付いた要素が見つからない）。
+    `SignedXml2.Verify` は、Keycloak の `<dsig:Signature>` を見つけられず、正しい署名でも false だった。#739 から `["Signature", SignedXml.XmlDsigNamespaceUrl]` で探す。
+    SAML2 の HTTP-POST Binding の検証（`SAML2Bindings.VerifyPost`）はすべてこれを通る（Redirect Binding はクエリの署名なので通らない）
 
 ---
 
