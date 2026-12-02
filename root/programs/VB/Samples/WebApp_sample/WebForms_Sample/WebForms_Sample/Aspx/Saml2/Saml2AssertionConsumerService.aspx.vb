@@ -16,7 +16,7 @@
 
 '**********************************************************************************
 '* クラス名        ：Saml2AssertionConsumerService
-'* クラス日本語名  ：SAML2 の応答を受ける画面（ACS。HTTP-Redirect）
+'* クラス日本語名  ：SAML2 の応答を受ける画面（ACS。HTTP-POST。HTTP-Redirect も受ける）
 '*
 '* 作成者          ：玄人 幸道
 '* 更新履歴        ：
@@ -25,6 +25,7 @@
 '*  ----------  ----------------  -------------------------------------------------
 '*  2026/11/04  玄人 幸道         新規作成（C# 版から移植。#649）
 '*  2026/11/14  玄人 幸道         Audience を SP の entityID（SpRp_Saml2SpEntityId）と照合する版に替えた（空なら従来どおり ACS の URL。#693）
+'*  2026/12/02  玄人 幸道         C# 版に合わせて、HTTP-POST の応答を受けるようにした（HTTP-Redirect も受ける。SAML Profiles §4.1.2 の手順 5。MultiPurposeAuthSite#445 への追随。#737）
 '**********************************************************************************
 
 Imports System.Security.Cryptography
@@ -34,7 +35,7 @@ Imports Touryo.Infrastructure.Framework.Authentication
 Imports Touryo.Infrastructure.Framework.Util
 
 Namespace Aspx.Saml2
-    ''' <summary>SAML2 の応答を受ける画面（ACS。HTTP-Redirect）</summary>
+    ''' <summary>SAML2 の応答を受ける画面（ACS。HTTP-POST。HTTP-Redirect も受ける）</summary>
     ''' <remarks>
     ''' 要求は Start/login.aspx（btnButton3）が出す。
     ''' **検証は SAML2Client.VerifyResponseWithReason**（署名・Issuer・Audience・Recipient・InResponseTo・RelayState・期限）。
@@ -50,10 +51,21 @@ Namespace Aspx.Saml2
         ''' <param name="sender">object</param>
         ''' <param name="e">EventArgs</param>
         Protected Async Sub Page_Load(sender As Object, e As EventArgs)
-            ' **Redirect Binding は、クエリ文字列そのものが署名の対象**。受け取ったままの値（RawUrl）を使う。
-            Dim rawUrl As String = If(Request.RawUrl, "")
-            Dim q As Integer = rawUrl.IndexOf("?"c)
-            Dim queryString As String = If(q < 0, "", rawUrl.Substring(q + 1))
+            '  **POST Binding**（要求で求めた形。#737）：署名は XML の中。本文の SAMLResponse・RelayState を使う。
+            '  **Redirect Binding**（Redirect で返す IdP のために残す。仕様には反する）：クエリ文字列そのものが署名の対象。受け取ったままの値（RawUrl）を使う。
+            '  **CSRF のトークンは確かめない**（IdP からの POST には付かない）。自分が送った要求への応答かは、RelayState と要求の ID で確かめる。
+            Dim queryString As String = ""
+            Dim samlResponse As String = Nothing
+            Dim receivedRelayState As String = Nothing
+            If Request.HttpMethod = "POST" Then
+                samlResponse = Request.Form("SAMLResponse")
+                receivedRelayState = Request.Form("RelayState")
+            Else
+                Dim rawUrl As String = If(Request.RawUrl, "")
+                Dim q As Integer = rawUrl.IndexOf("?"c)
+                queryString = If(q < 0, "", rawUrl.Substring(q + 1))
+                receivedRelayState = Request.QueryString("RelayState")
+            End If
 
             ' 1 度しか使わない
             Dim expectedRelayState As String = DirectCast(Session("saml2_relay_state"), String)
@@ -72,9 +84,9 @@ Namespace Aspx.Saml2
 
             ' **Audience は、自分（SP）の entityID（SpRp_Saml2SpEntityId）と照合する**（SAML Profiles 4.1.4.2。空なら、従来どおり ACS の URL と。#693）
             Dim result As SAML2VerifyResult = SAML2Client.VerifyResponseWithReason(
-                queryString, Nothing, keys,
+                queryString, samlResponse, keys,
                 CmnClientParams.SpRp_Saml2EntityId, CmnClientParams.SpRp_Saml2SpEntityId, CmnClientParams.SpRp_Saml2AcsUri,
-                expectedRequestId, Request.QueryString("RelayState"), expectedRelayState, Nothing)
+                expectedRequestId, receivedRelayState, expectedRelayState, Nothing)
 
             '  **識別子は NameID**（IdP の entityID と組で使う）。**Transient は受けない**（毎回変わる。SAML Core 8.3.8）。
             If Not result.IsValid _

@@ -29,6 +29,7 @@
 //*  2026/11/14  玄人 幸道         CreateRedirectResponse / CreatePostResponse（鍵を受ける版）に、Audience（SP の entityID）を指定する版を追加。
 //*                                受けない版は従来どおり、Audience に ACS URL を入れる（#693）
 //*  2026/11/20  玄人 幸道         inResponseTo が空なら InResponseTo 属性を省くこと、値のエスケープを、説明に書いた（#700）
+//*  2026/12/02  玄人 幸道         Web SSO の応答は HTTP-POST で返すこと（CreateRedirectResponse は使わない。SAML Profiles §4.1.2 の手順 5）を、説明に書いた（#737）
 //**********************************************************************************
 
 using System;
@@ -53,7 +54,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
     /// | 応答を返す先（ACS URL） | **事前登録の値を使う。** 要求に書かれた値は、登録値との照合にだけ使う（SAML Core 3.4.1・Profiles 4.1.4.1） |
     /// | NameID | 要求の NameIDPolicy の Format に合わせて決める（PPID など） |
     /// | 属性 | 何を出すか（SAML2Attributes.AppendStatement の形で渡す） |
-    /// | Binding | 要求の ProtocolBinding に合わせて、どちらの版を呼ぶかを決める |
+    /// | Binding | **Web SSO の応答は、HTTP-POST（CreatePostResponse）で返す。** 要求の ProtocolBinding が HTTP-Redirect でも POST で返す（SAML Profiles §4.1.2 の手順 5 は、応答の HTTP-Redirect を禁じる。#737） |
     /// | 署名の鍵 | IdP 自身の秘密鍵 |
     ///
     /// 応答・アサーションに入れる値（issuer・応答先・要求の ID・NameID など）は、特殊な文字（引用符・&lt;・&amp;）を含んでも、構造を変えずにエスケープされて入る（#700）。
@@ -74,6 +75,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="hashAlgorithmName">HashAlgorithmName（既定は SHA256）</param>
         /// <returns>queryString（SAMLResponse・RelayState・SigAlg・Signature）</returns>
         /// <remarks>
+        /// **Web SSO（AuthnRequest への応答）には使わない。CreatePostResponse を使う。**
+        /// SAML Profiles §4.1.2 の手順 5 は、`&lt;Response&gt;` を HTTP-Redirect Binding で返すことを禁じている（MUST NOT。応答はブラウザの URL の長さの上限を超えやすい）。
+        /// 要求の ProtocolBinding が HTTP-Redirect でも、HTTP-POST で返す（汎用認証サイトの MultiPurposeAuthSite#445 と同じ。#737）。
+        ///
+        /// 振る舞いは変えていない（互換のために残している）。
+        ///
         /// 自由に利用できる。issuer は CmnServerParams.IssuerId、
         /// 有効期間は CmnServerParams.Saml2AssertionExpireTimeSpanFromMinutes、
         /// 鍵は CmnServerParams.RsaPfxFilePath / RsaPfxPassword。どれかが無ければ FrameworkException。
@@ -144,7 +151,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="relayState">string（要求の RelayState をそのまま返す）</param>
         /// <param name="digitalSign">DigitalSign（IdP の秘密鍵。SigAlg もこのアルゴリズムから決まる。null は受けない）</param>
         /// <returns>queryString（SAMLResponse・RelayState・SigAlg・Signature）</returns>
-        /// <remarks>自由に利用できる。</remarks>
+        /// <remarks>
+        /// **Web SSO（AuthnRequest への応答）には使わない。CreatePostResponse を使う。**
+        /// SAML Profiles §4.1.2 の手順 5 は、`&lt;Response&gt;` を HTTP-Redirect Binding で返すことを禁じている（MUST NOT。応答はブラウザの URL の長さの上限を超えやすい）。
+        /// 要求の ProtocolBinding が HTTP-Redirect でも、HTTP-POST で返す（汎用認証サイトの MultiPurposeAuthSite#445 と同じ。#737）。
+        /// 振る舞いは変えていない（互換のために残している）。
+        ///
+        /// 自由に利用できる。
+        /// </remarks>
         public static string CreateRedirectResponse(
             string issuer, string acsUrl, string inResponseTo, SAML2Enum.StatusCode statusCode,
             string nameId, SAML2Enum.NameIDFormat nameIDFormat, SAML2Enum.AuthnContextClassRef authnContextClassRef,
@@ -170,6 +184,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="digitalSign">DigitalSign（IdP の秘密鍵。SigAlg もこのアルゴリズムから決まる。null は受けない）</param>
         /// <returns>queryString（SAMLResponse・RelayState・SigAlg・Signature）</returns>
         /// <remarks>
+        /// **Web SSO（AuthnRequest への応答）には使わない。CreatePostResponse を使う。**
+        /// SAML Profiles §4.1.2 の手順 5 は、`&lt;Response&gt;` を HTTP-Redirect Binding で返すことを禁じている（MUST NOT。応答はブラウザの URL の長さの上限を超えやすい）。
+        /// 要求の ProtocolBinding が HTTP-Redirect でも、HTTP-POST で返す（汎用認証サイトの MultiPurposeAuthSite#445 と同じ。#737）。
+        /// 振る舞いは変えていない（互換のために残している）。
+        ///
         /// 自由に利用できる（#693）。
         /// **Audience には、SP の一意の識別子（entityID）を入れる**（SAML Profiles 4.1.4.2）。
         /// audience を受けない版は、Audience に acsUrl を入れる（従来の振る舞い）。

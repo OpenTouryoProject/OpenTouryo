@@ -69,7 +69,10 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
 [`Framework/ANALYSIS.md`](../../Frameworks/Infrastructure/Framework/ANALYSIS.md) 8.1 節。
 
 **SAML2 の外部ログインも同じスタブを使う**（`SpRp_Saml2*`・`SpRp_RsaPfx*`）。
-- **要求も応答も HTTP-Redirect。** NameID は Persistent を求め、**識別子は NameID、表示名は属性の `mail`**（OIDC の `sub` / `email` と同じ分け方）
+- **要求は HTTP-Redirect で送り、応答は HTTP-POST で求める**（要求の `ProtocolBinding`。#737）。SAML Profiles §4.1.2 の手順 5 は、応答を HTTP-Redirect で返すことを禁じている（汎用認証サイトも、MultiPurposeAuthSite#445 から POST だけで返す）。
+  **ACS は POST と GET の両方を受ける**（GET は、Redirect で返す IdP のために残している。仕様には反する）。IdP からの POST なので、CSRF のトークンは確かめない（RelayState と要求の ID で、自分が送った要求への応答かを確かめる）。net48 版・WebForms・VB も同じ。
+  **RelayState と要求の ID はセッションに置いているので、IdP が別のサイトにあると、戻りの POST にセッションの Cookie（`SameSite=Strict`）が付かず、読めない**（手元・E2E は IdP も localhost なので通る。#738）
+- NameID は Persistent を求め、**識別子は NameID、表示名は属性の `mail`**（OIDC の `sub` / `email` と同じ分け方）
 - **IdP の SSO の口と署名鍵は、メタデータ（`SpRp_Saml2MetadataUri`）から引く**（entityID は `SpRp_Saml2EntityId` と照合する）
 - **AuthnRequest の Issuer は `http://` ＋ client_id**（汎用認証サイトは、Issuer から client_id を引く）。要求には `SpRp_RsaPfxFilePath` の鍵で署名する
 - **ACS は `https://localhost:44334/Home/Saml2AssertionConsumerService`。MPAS の雛形の `MVC_Sample` に `redirect_uri_saml` として登録が要る**

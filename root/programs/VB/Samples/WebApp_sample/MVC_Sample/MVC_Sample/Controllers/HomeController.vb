@@ -20,6 +20,7 @@
 '*                                  表示名を UserInfo の email に・SAML2 の外部ログインを追加・並びを Region でまとめた）
 '*  2026/11/06  玄人 幸道         コメントの設定キーを、改名後の SpRp_Issuer にした（#666）
 '*  2026/11/14  玄人 幸道         SAML2 の要求に送り先（Destination）を入れる版と、Audience を SP の entityID（SpRp_Saml2SpEntityId）と照合する版に替えた（#693）
+'*  2026/12/02  玄人 幸道         C# 版に合わせて、SAML2 の応答を HTTP-POST で求め、ACS で POST と GET の両方を受けるようにした（SAML Profiles §4.1.2 の手順 5。MultiPurposeAuthSite#445 への追随。#737）
 '**********************************************************************************
 
 Imports MVC_Sample.Models.ViewModels
@@ -350,7 +351,8 @@ Namespace Controllers
         ''' <remarks>
         ''' 応答は Saml2AssertionConsumerService が受ける。
         ''' **IdP の SSO の口と署名鍵は、メタデータ（SpRp_Saml2MetadataUri）から引く**（entityID は SpRp_Saml2EntityId と照合する）。
-        ''' **要求は HTTP-Redirect で送り、応答も HTTP-Redirect で受ける**（ProtocolBinding）。
+        ''' **要求は HTTP-Redirect で送り、応答は HTTP-POST で求める**（要求の ProtocolBinding。#737）。
+        ''' SAML Profiles §4.1.2 の手順 5 は、応答を HTTP-Redirect で返すことを禁じている（汎用認証サイトも、MultiPurposeAuthSite#445 から POST だけで返す）。
         ''' **NameID は Persistent を求める**（SP ごとに固定の値。識別子にする。SAML Core 8.3.7）。
         ''' 要求には SpRp_RsaPfxFilePath の鍵で署名する（IdP が WantAuthnRequestsSigned）。
         ''' **Issuer は "http://" ＋ client_id**（汎用認証サイトは、Issuer から client_id を引く）。
@@ -366,9 +368,10 @@ Namespace Controllers
             Dim relayState As String = GetPassword.Base64UrlSecret(32)
             Dim id As String = ""
             ' **送り先（Destination）は、メタデータの SSO の口**（署名した要求には要る。SAML Bindings 3.4.5.2。#693）
+            ' **応答の Binding（ProtocolBinding）は HTTP-POST を求める**（要求そのものは Redirect で送る。#737）
             Dim queryString As String = SAML2Client.CreateRedirectRequest(
                 SAML2Enum.RequestOrResponse.Request,
-                SAML2Enum.ProtocolBinding.HttpRedirect,
+                SAML2Enum.ProtocolBinding.HttpPost,
                 SAML2Enum.NameIDFormat.Persistent,
                 "http://" & OAuth2AndOIDCParams.ClientID,
                 CmnClientParams.SpRp_Saml2AcsUri, metadata.SsoRedirectLocation, relayState, id)
@@ -383,19 +386,30 @@ Namespace Controllers
 
 #Region "応答（ACS）"
 
-        ''' <summary>Saml2AssertionConsumerService（SAML2 の応答を受ける口。SpRp_Saml2AcsUri。HTTP-Redirect）</summary>
+        ''' <summary>Saml2AssertionConsumerService（SAML2 の応答を受ける口。SpRp_Saml2AcsUri。HTTP-POST。HTTP-Redirect も受ける）</summary>
         ''' <returns>ActionResultを非同期的に返す</returns>
         ''' <remarks>
         ''' **検証は SAML2Client.VerifyResponseWithReason**（署名・Issuer・Audience・Recipient・InResponseTo・RelayState・期限）。
         ''' **使ってよいかの判断は IsValid だけで行う。**
         ''' </remarks>
-        <HttpGet>
+        <AcceptVerbs(HttpVerbs.Get Or HttpVerbs.Post)>
         <AllowAnonymous>
         Public Async Function Saml2AssertionConsumerService() As Task(Of ActionResult)
-            ' **Redirect Binding は、クエリ文字列そのものが署名の対象**。受け取ったままの値（RawUrl）を使う。
-            Dim rawUrl As String = If(Request.RawUrl, "")
-            Dim q As Integer = rawUrl.IndexOf("?"c)
-            Dim queryString As String = If(q < 0, "", rawUrl.Substring(q + 1))
+            '  **POST Binding**（要求で求めた形。#737）：署名は XML の中。本文の SAMLResponse・RelayState を使う。
+            '  **Redirect Binding**（Redirect で返す IdP のために残す。仕様には反する）：クエリ文字列そのものが署名の対象。受け取ったままの値（RawUrl）を使う。
+            '  **CSRF のトークンは確かめない**（IdP からの POST には付かない）。自分が送った要求への応答かは、RelayState と要求の ID で確かめる。
+            Dim queryString As String = ""
+            Dim samlResponse As String = Nothing
+            Dim receivedRelayState As String = Nothing
+            If Request.HttpMethod = "POST" Then
+                samlResponse = Request.Form("SAMLResponse")
+                receivedRelayState = Request.Form("RelayState")
+            Else
+                Dim rawUrl As String = If(Request.RawUrl, "")
+                Dim q As Integer = rawUrl.IndexOf("?"c)
+                queryString = If(q < 0, "", rawUrl.Substring(q + 1))
+                receivedRelayState = Request.QueryString("RelayState")
+            End If
 
             ' 1 度しか使わない
             Dim expectedRelayState As String = DirectCast(Session(HomeController.SessionKeySaml2RelayState), String)
@@ -414,9 +428,9 @@ Namespace Controllers
 
             ' **Audience は、自分（SP）の entityID（SpRp_Saml2SpEntityId）と照合する**（SAML Profiles 4.1.4.2。空なら、従来どおり ACS の URL と。#693）
             Dim result As SAML2VerifyResult = SAML2Client.VerifyResponseWithReason(
-                queryString, Nothing, keys,
+                queryString, samlResponse, keys,
                 CmnClientParams.SpRp_Saml2EntityId, CmnClientParams.SpRp_Saml2SpEntityId, CmnClientParams.SpRp_Saml2AcsUri,
-                expectedRequestId, Request.QueryString("RelayState"), expectedRelayState, Nothing)
+                expectedRequestId, receivedRelayState, expectedRelayState, Nothing)
 
             '  **識別子は NameID**（IdP の entityID と組で使う）。**Transient は受けない**（毎回変わる。SAML Core 8.3.8）。
             If Not result.IsValid _

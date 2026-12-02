@@ -10,6 +10,8 @@
         3. スタブのログイン画面・同意画面を、テスト利用者で通す
         4. アプリの戻り先（OIDC : OAuth2AuthorizationCodeGrantClient、SAML2 : Saml2AssertionConsumerService）へ戻り、
            **認証が要る画面が 200 を返す**ことを確かめる（MVC : /Crud1/Index、WebForms : Aspx/start/menu.aspx）
+           **SAML2 は、応答が HTTP-POST Binding（IdP が返す自動送信のフォーム）で返ること**も確かめ、そのフォームを ACS へ POST する
+           （サンプルは要求で POST を求める。SAML Profiles §4.1.2 の手順 5 は、応答の HTTP-Redirect を禁じる。#737）
 
       **疎通テスト（3_SmokeTest.ps1）はフォーム ログインしか見ない。** 外部ログインはここで見る。
 
@@ -89,6 +91,7 @@
      2026/11/19  玄人 幸道         スタブの SAML2 の Audience が entityID になった（MPAS#389）ので、サンプルの既定値を entityID にし、スタブでは差し替えない旨を直した
      2026/11/19  玄人 幸道         MPAS のスタブの同意画面の送信を、フォームの action へ送るようにした（MPAS#359 で、送信の口が <認可の口>/consent に移った。#710）
      2026/11/29  玄人 幸道         結果を -OutputDir の e2e_ExternalLoginE2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
+     2026/12/02  玄人 幸道         SAML2 の応答を、IdP が返す自動送信のフォーム（HTTP-POST Binding）から ACS へ POST する。POST で返らなければ NG（SAML Profiles §4.1.2 の手順 5。#737）
 #>
 [CmdletBinding()]
 param(
@@ -236,6 +239,31 @@ function Invoke-Follow($client, $res)
     return $res
 }
 
+# **SAML2 の HTTP-POST Binding の応答**（IdP が返す、自動で送信するフォーム）を読む（#737）。
+#   **ブラウザなら onload で送られる**ので、フォームの action へ、hidden の値（SAMLResponse・RelayState）を POST する。
+#   **MPAS は小文字、Keycloak は大文字**（<FORM METHOD="POST" ACTION=...>）でタグを書くので、大文字小文字を区別しない。
+#   SAMLResponse を含むフォームでなければ $null。
+function Get-SamlPostForm($res)
+{
+    if ($res.Body -notmatch '(?i)name="SAMLResponse"') { return $null }
+
+    $m = [regex]::Match($res.Body, '(?is)<form[^>]*action="([^"]*)"[^>]*>(.*?)</form>')
+    if (-not $m.Success) { return $null }
+
+    $form = @{}
+    foreach ($tag in [regex]::Matches($m.Groups[2].Value, '(?is)<input[^>]*>'))
+    {
+        $n = [regex]::Match($tag.Value, '(?i)name="([^"]*)"')
+        $v = [regex]::Match($tag.Value, '(?i)value="([^"]*)"')
+        if ($n.Success) { $form[$n.Groups[1].Value] = $(if ($v.Success) { [System.Net.WebUtility]::HtmlDecode($v.Groups[1].Value) } else { '' }) }
+    }
+
+    return @{
+        Url  = (New-Object Uri((New-Object Uri($res.Url)), [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value))).AbsoluteUri
+        Form = $form
+    }
+}
+
 function Get-Field([string]$html, [string]$name)
 {
     $m = [regex]::Match($html, 'name="' + [regex]::Escape($name) + '"[^>]*value="([^"]*)"')
@@ -252,6 +280,7 @@ function Get-Field([string]$html, [string]$name)
 # スタブ（IdP）の画面を通す
 # ------------------------------------------------------------------
 # **ログイン画面 → 同意画面**の順に出る（同意は、覚えていれば出ない）。出たものだけを通す。
+# **SAML2 の応答が HTTP-POST Binding で返ったら、ACS へ POST し、$script:SamlPosted を立てる**（#737）。
 function Invoke-IdpScreens($client, $res, [string]$password)
 {
     for ($i = 0; $i -lt 6; $i++)
@@ -259,6 +288,15 @@ function Invoke-IdpScreens($client, $res, [string]$password)
         $res = Invoke-Follow $client $res
 
         if ($res.Status -ne 200 -or -not $res.Url.StartsWith($stubBase)) { return $res }
+
+        $samlPost = Get-SamlPostForm $res
+        if ($samlPost)
+        {
+            # **IdP の画面ではなく、応答を ACS へ送るフォーム**（ブラウザなら onload で送られる）
+            $script:SamlPosted = $true
+            $res = Send-Http $client 'POST' $samlPost.Url $samlPost.Form
+            continue
+        }
 
         if ($Idp -eq 'KCK')
         {
@@ -358,12 +396,19 @@ function Invoke-Case($t, [string]$flow, [string]$password)
         }
 
         # 2. スタブの画面を通し、アプリへ戻る
+        $script:SamlPosted = $false
         $r = Invoke-IdpScreens $client $r $password
         if ($r.Url.StartsWith($stubBase))
         {
             $hint = if ($flow -eq 'SAML2') { '。MPAS の雛形の redirect_uri_saml は在るか' } else { '' }
             # クエリ（SAMLRequest など）は長いので、パスまでを出す
             return "$($idpInfo.Name) から戻らない（$($r.Status) $(($r.Url -split '\?')[0])$hint）"
+        }
+
+        # **SAML2 の応答は、HTTP-POST Binding で返る**（サンプルは要求で POST を求める。SAML Profiles §4.1.2 の手順 5 は、応答の HTTP-Redirect を禁じる。#737）
+        if ($flow -eq 'SAML2' -and -not $script:SamlPosted)
+        {
+            return "SAML2 の応答が HTTP-POST Binding で返らない（戻った先 $($r.Status) $(($r.Url -split '\?')[0])）"
         }
 
         # 3. 認証が要る画面に届くか（未認証ならログイン画面へ 302 される）

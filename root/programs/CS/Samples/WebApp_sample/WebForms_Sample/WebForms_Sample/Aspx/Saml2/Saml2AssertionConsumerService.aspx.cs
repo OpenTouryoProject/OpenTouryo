@@ -16,7 +16,7 @@
 
 //**********************************************************************************
 //* クラス名        ：Saml2AssertionConsumerService
-//* クラス日本語名  ：SAML2 の応答を受ける画面（ACS。HTTP-Redirect）
+//* クラス日本語名  ：SAML2 の応答を受ける画面（ACS。HTTP-POST。HTTP-Redirect も受ける）
 //*
 //* 作成者          ：玄人 幸道
 //* 更新履歴        ：
@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/04  玄人 幸道         新規作成（#649）
 //*  2026/11/14  玄人 幸道         Audience を SP の entityID（SpRp_Saml2SpEntityId）と照合する版に替えた（空なら従来どおり ACS の URL。#693）
+//*  2026/12/02  玄人 幸道         HTTP-POST の応答を受けるようにした（HTTP-Redirect も受ける。SAML Profiles §4.1.2 の手順 5。MultiPurposeAuthSite#445 への追随。#737）
 //**********************************************************************************
 
 using System;
@@ -39,7 +40,7 @@ using Touryo.Infrastructure.Framework.Util;
 
 namespace WebForms_Sample.Aspx.Saml2
 {
-    /// <summary>SAML2 の応答を受ける画面（ACS。HTTP-Redirect）</summary>
+    /// <summary>SAML2 の応答を受ける画面（ACS。HTTP-POST。HTTP-Redirect も受ける）</summary>
     /// <remarks>
     /// 要求は Start/login.aspx（btnButton3）が出す。
     /// **検証は SAML2Client.VerifyResponseWithReason**（署名・Issuer・Audience・Recipient・InResponseTo・RelayState・期限）。
@@ -55,10 +56,24 @@ namespace WebForms_Sample.Aspx.Saml2
         /// <param name="e">EventArgs</param>
         protected async void Page_Load(object sender, EventArgs e)
         {
-            // **Redirect Binding は、クエリ文字列そのものが署名の対象**。受け取ったままの値（RawUrl）を使う。
-            string rawUrl = Request.RawUrl ?? "";
-            int q = rawUrl.IndexOf('?');
-            string queryString = (q < 0) ? "" : rawUrl.Substring(q + 1);
+            //  **POST Binding**（要求で求めた形。#737）：署名は XML の中。本文の SAMLResponse・RelayState を使う。
+            //  **Redirect Binding**（Redirect で返す IdP のために残す。仕様には反する）：クエリ文字列そのものが署名の対象。受け取ったままの値（RawUrl）を使う。
+            //  **CSRF のトークンは確かめない**（IdP からの POST には付かない）。自分が送った要求への応答かは、RelayState と要求の ID で確かめる。
+            string queryString = "";
+            string samlResponse = null;
+            string relayState = null;
+            if (Request.HttpMethod == "POST")
+            {
+                samlResponse = Request.Form["SAMLResponse"];
+                relayState = Request.Form["RelayState"];
+            }
+            else
+            {
+                string rawUrl = Request.RawUrl ?? "";
+                int q = rawUrl.IndexOf('?');
+                queryString = (q < 0) ? "" : rawUrl.Substring(q + 1);
+                relayState = Request.QueryString["RelayState"];
+            }
 
             // 1 度しか使わない
             string expectedRelayState = (string)Session["saml2_relay_state"];
@@ -78,9 +93,9 @@ namespace WebForms_Sample.Aspx.Saml2
 
             // **Audience は、自分（SP）の entityID（SpRp_Saml2SpEntityId）と照合する**（SAML Profiles 4.1.4.2。空なら、従来どおり ACS の URL と。#693）
             SAML2VerifyResult result = SAML2Client.VerifyResponseWithReason(
-                queryString, null, keys,
+                queryString, samlResponse, keys,
                 CmnClientParams.SpRp_Saml2EntityId, CmnClientParams.SpRp_Saml2SpEntityId, CmnClientParams.SpRp_Saml2AcsUri,
-                expectedRequestId, Request.QueryString["RelayState"], expectedRelayState, null);
+                expectedRequestId, relayState, expectedRelayState, null);
 
             //  **識別子は NameID**（IdP の entityID と組で使う）。**Transient は受けない**（毎回変わる。SAML Core 8.3.8）。
             if (!result.IsValid
