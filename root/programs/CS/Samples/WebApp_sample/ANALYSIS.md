@@ -101,7 +101,7 @@ ASP.NET（.NET Framework）の Web アプリのサンプル 2 本。
 | 版 | 場所 | 違い |
 |---|---|---|
 | .NET 10 | `Samples4NetCore/Backend/MVC_Sample`（ASP.NET Core MVC。Cookie 認証） | **Web Forms 版は無い**（.NET に Web Forms が無い）。違いは [`Samples4NetCore/ANALYSIS.md`](../../Samples4NetCore/ANALYSIS.md) |
-| VB | `root/programs/VB/Samples/WebApp_sample/`（2 本。疎通テストの対象） | — |
+| VB | `root/programs/VB/Samples/WebApp_sample/`（2 本。疎通テストの対象） | 外部ログインの状態の Cookie（`ExternalLoginStateCookie.vb`）も同じ形で、置き場所も同じ（#738） |
 
 ---
 

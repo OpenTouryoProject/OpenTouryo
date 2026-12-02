@@ -21,6 +21,7 @@
 '*  2026/11/06  玄人 幸道         コメントの設定キーを、改名後の SpRp_Issuer にした（#666）
 '*  2026/11/14  玄人 幸道         SAML2 の要求に送り先（Destination）を入れる版と、Audience を SP の entityID（SpRp_Saml2SpEntityId）と照合する版に替えた（#693）
 '*  2026/12/02  玄人 幸道         C# 版に合わせて、SAML2 の応答を HTTP-POST で求め、ACS で POST と GET の両方を受けるようにした（SAML Profiles §4.1.2 の手順 5。MultiPurposeAuthSite#445 への追随。#737）
+'*  2026/12/02  玄人 幸道         外部ログインの途中の状態（state・nonce・RelayState・要求の ID）を、セッションから SameSite=None の Cookie に移した（C# 版に合わせた。IdP が別のサイトでも戻りで読める。#738）
 '**********************************************************************************
 
 Imports MVC_Sample.Models.ViewModels
@@ -44,8 +45,7 @@ Namespace Controllers
     ''' 並び順（C# 版の HomeController と同じ）
     ''' | Region | 内容 |
     ''' |---|---|
-    ''' | 定数 | Session のキー |
-    ''' | プロパティ | OIDC の state・nonce |
+    ''' | 定数 | 外部ログインの状態のキー（ExternalLoginStateCookie） |
     ''' | 画面 | Index・Login（GET / POST）・Scroll・Logout |
     ''' | 外部ログイン（OIDC） | 要求 → 応答（リダイレクト先）→ 検証 |
     ''' | 外部ログイン（SAML2） | 要求 → 応答（ACS） |
@@ -55,43 +55,22 @@ Namespace Controllers
     Public Class HomeController
         Inherits MyBaseMVController
 
-#Region "定数（Session のキー）"
+#Region "定数（外部ログインの状態のキー）"
+
+        '  **外部ログインの途中の状態は、セッションではなく ExternalLoginStateCookie に入れる**（#738）。
+        '  IdP が別のサイトにあると、戻りでセッションの Cookie が送られないため。
 
         ''' <summary>OIDC の nonce</summary>
-        Private Const SessionKeyNonce As String = "nonce"
+        Private Const StateKeyNonce As String = "nonce"
 
         ''' <summary>OIDC の state</summary>
-        Private Const SessionKeyState As String = "state"
+        Private Const StateKeyState As String = "state"
 
         ''' <summary>SAML2 の RelayState</summary>
-        Private Const SessionKeySaml2RelayState As String = "saml2_relay_state"
+        Private Const StateKeySaml2RelayState As String = "saml2_relay_state"
 
         ''' <summary>SAML2 の AuthnRequest の ID（応答の InResponseTo と照合する）</summary>
-        Private Const SessionKeySaml2RequestId As String = "saml2_request_id"
-
-#End Region
-
-#Region "プロパティ（OIDC の state・nonce）"
-
-        ''' <summary>Nonce</summary>
-        Public ReadOnly Property Nonce() As String
-            Get
-                If Session(HomeController.SessionKeyNonce) Is Nothing Then
-                    Session(HomeController.SessionKeyNonce) = GetPassword.Base64UrlSecret(32)
-                End If
-                Return DirectCast(Session(HomeController.SessionKeyNonce), String)
-            End Get
-        End Property
-
-        ''' <summary>State</summary>
-        Public ReadOnly Property State() As String
-            Get
-                If Session(HomeController.SessionKeyState) Is Nothing Then
-                    Session(HomeController.SessionKeyState) = GetPassword.Base64UrlSecret(32)
-                End If
-                Return DirectCast(Session(HomeController.SessionKeyState), String)
-            End Get
-        End Property
+        Private Const StateKeySaml2RequestId As String = "saml2_request_id"
 
 #End Region
 
@@ -205,12 +184,20 @@ Namespace Controllers
         ''' ログイン画面を出さずに login_required で戻ってしまう（OpenID Connect Core 1.0 3.1.2.1）。
         ''' </remarks>
         Private Function StartOidcLogin() As ActionResult
+            ' **state・nonce を控え、応答と照合する**（CSRF・リプレイ。IdP が別のサイトでも読めるよう、Cookie に入れる。#738）
+            Dim newState As String = GetPassword.Base64UrlSecret(32)
+            Dim newNonce As String = GetPassword.Base64UrlSecret(32)
+            ExternalLoginStateCookie.Save(Me.HttpContext, New Dictionary(Of String, String)() From {
+                {HomeController.StateKeyState, newState},
+                {HomeController.StateKeyNonce, newNonce}
+            })
+
             Return Redirect(CmnClientParams.SpRp_AuthRequestUri _
                 & "?client_id=" & Uri.EscapeDataString(OAuth2AndOIDCParams.ClientID) _
                 & "&response_type=code" _
                 & "&scope=" & Uri.EscapeDataString("openid profile email phone address") _
-                & "&state=" & Uri.EscapeDataString(Me.State) _
-                & "&nonce=" & Uri.EscapeDataString(Me.Nonce) _
+                & "&state=" & Uri.EscapeDataString(newState) _
+                & "&nonce=" & Uri.EscapeDataString(newNonce) _
                 & "&redirect_uri=" & Uri.EscapeDataString(CmnClientParams.SpRp_RedirectUri))
         End Function
 
@@ -226,50 +213,53 @@ Namespace Controllers
         <HttpGet>
         <AllowAnonymous>
         Public Async Function OAuth2AuthorizationCodeGrantClient(code As String, state As String, iss As String) As Task(Of ActionResult)
-            Try
-                Dim response As String = ""
+            ' 控えた state・nonce を読む（**1 度しか使わない。読んだら Cookie を消す**。#738）
+            Dim saved As Dictionary(Of String, String) = ExternalLoginStateCookie.Load(Me.HttpContext)
+            Dim expectedState As String = Nothing
+            Dim expectedNonce As String = Nothing
+            saved.TryGetValue(HomeController.StateKeyState, expectedState)
+            saved.TryGetValue(HomeController.StateKeyNonce, expectedNonce)
 
-                ' CSRF(XSRF)対策のstateの検証は重要。iss は Mix-Up 対策（RFC 9207）
-                If Not String.IsNullOrEmpty(code) _
-                    AndAlso state = Me.State _
-                    AndAlso (String.IsNullOrEmpty(iss) OrElse iss = CmnClientParams.Isser) Then
+            Dim response As String = ""
 
-                    ' **redirect_uri は、認可要求と同じ値を送る**（RFC 6749 4.1.3）
-                    response = Await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                        New Uri(CmnClientParams.SpRp_TokenRequestUri),
-                        OAuth2AndOIDCParams.ClientID, OAuth2AndOIDCParams.ClientSecret,
-                        CmnClientParams.SpRp_RedirectUri, code)
+            ' CSRF(XSRF)対策のstateの検証は重要（控えが無ければ断る）。iss は Mix-Up 対策（RFC 9207）
+            If Not String.IsNullOrEmpty(code) _
+                AndAlso Not String.IsNullOrEmpty(expectedState) AndAlso state = expectedState _
+                AndAlso (String.IsNullOrEmpty(iss) OrElse iss = CmnClientParams.Isser) Then
 
-                    Dim token As JObject = JObject.Parse(response)
-                    Dim id_token As String = CStr(token(OAuth2AndOIDCConst.IDToken))
-                    Dim access_token As String = CStr(token(OAuth2AndOIDCConst.AccessToken))
+                ' **redirect_uri は、認可要求と同じ値を送る**（RFC 6749 4.1.3）
+                response = Await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                    New Uri(CmnClientParams.SpRp_TokenRequestUri),
+                    OAuth2AndOIDCParams.ClientID, OAuth2AndOIDCParams.ClientSecret,
+                    CmnClientParams.SpRp_RedirectUri, code)
 
-                    ' id_tokenの検証コード
-                    If Not String.IsNullOrEmpty(id_token) Then
-                        Dim [sub] As String = Await Me.VerifyIdTokenAsync(id_token, access_token, code)
+                Dim token As JObject = JObject.Parse(response)
+                Dim id_token As String = CStr(token(OAuth2AndOIDCConst.IDToken))
+                Dim access_token As String = CStr(token(OAuth2AndOIDCConst.AccessToken))
 
-                        If Not String.IsNullOrEmpty([sub]) Then
-                            ' /userinfoエンドポイントにアクセスし、表示名（email）を得る
-                            Dim displayName As String = HomeController.GetDisplayName(
-                                Await OAuth2AndOIDCClient.GetUserInfoAsync(
-                                    New Uri(CmnClientParams.SpRp_UserInfoUri), access_token), [sub])
+                ' id_tokenの検証コード
+                If Not String.IsNullOrEmpty(id_token) Then
+                    Dim [sub] As String = Await Me.VerifyIdTokenAsync(id_token, access_token, code, expectedNonce)
 
-                            If displayName IsNot Nothing Then ' UserInfo の sub が id_token と同じ（OpenID Connect Core 1.0 5.3.2）
-                                ' ログインに成功
-                                '   **利用者の識別子は sub**（iss と組で一意・不変。OpenID Connect Core 1.0 5.7）。
-                                Me.SignInExternal([sub], displayName)
+                    If Not String.IsNullOrEmpty([sub]) Then
+                        ' /userinfoエンドポイントにアクセスし、表示名（email）を得る
+                        Dim displayName As String = HomeController.GetDisplayName(
+                            Await OAuth2AndOIDCClient.GetUserInfoAsync(
+                                New Uri(CmnClientParams.SpRp_UserInfoUri), access_token), [sub])
 
-                                Return New EmptyResult()
-                            End If
+                        If displayName IsNot Nothing Then ' UserInfo の sub が id_token と同じ（OpenID Connect Core 1.0 5.3.2）
+                            ' ログインに成功
+                            '   **利用者の識別子は sub**（iss と組で一意・不変。OpenID Connect Core 1.0 5.7）。
+                            Me.SignInExternal([sub], displayName)
+
+                            Return New EmptyResult()
                         End If
                     End If
                 End If
+            End If
 
-                ' ログインに失敗
-                Return RedirectToAction("Login")
-            Finally
-                Me.ClearExLoginsParams()
-            End Try
+            ' ログインに失敗
+            Return RedirectToAction("Login")
         End Function
 
 #End Region
@@ -280,13 +270,14 @@ Namespace Controllers
         ''' <param name="id_token">id_token</param>
         ''' <param name="access_token">access_token（at_hash の検証）</param>
         ''' <param name="code">code（c_hash の検証）</param>
+        ''' <param name="expectedNonce">開始で控えた nonce（無ければ断る）</param>
         ''' <returns>sub（検証に失敗したら Nothing）</returns>
         ''' <remarks>
         ''' **鍵は、ヘッダの kid で jwks_uri から引く**（SpRp_DiscoveryUri の Discovery。issuer は SpRp_Issuer と照合する）。
         ''' **alg は非対称のもの（JwsFactory.SupportedAlgs）に限る**（none・HS* を受けない）。
         ''' **iss・aud を指定する版の IdToken.Verify を使う**（#601。相手の id_token を、設定の自分の鍵で検証しない）。
         ''' </remarks>
-        Private Async Function VerifyIdTokenAsync(id_token As String, access_token As String, code As String) As Task(Of String)
+        Private Async Function VerifyIdTokenAsync(id_token As String, access_token As String, code As String, expectedNonce As String) As Task(Of String)
             Dim alg As String = JwtReader.TryReadAlg(id_token)
             If Not JwsFactory.IsSupported(alg) Then Return Nothing
 
@@ -302,7 +293,7 @@ Namespace Controllers
             If IdToken.Verify(id_token, access_token, code, "",
                 jws, CmnClientParams.Isser, OAuth2AndOIDCParams.ClientID,
                 [sub], nonce, claims) _
-                AndAlso nonce = Me.Nonce Then
+                AndAlso Not String.IsNullOrEmpty(expectedNonce) AndAlso nonce = expectedNonce Then
                 Return [sub]
             End If
 
@@ -332,12 +323,6 @@ Namespace Controllers
             Return If(String.IsNullOrEmpty(email), [sub], email)
         End Function
 
-        ''' <summary>OIDC の state・nonce を消す（1 度しか使わない）</summary>
-        Private Sub ClearExLoginsParams()
-            Session(HomeController.SessionKeyNonce) = Nothing
-            Session(HomeController.SessionKeyState) = Nothing
-        End Sub
-
 #End Region
 
 #End Region
@@ -364,7 +349,7 @@ Namespace Controllers
                 Return RedirectToAction("Login")
             End If
 
-            ' **RelayState と要求の ID を控え、応答と照合する**（CSRF・応答の差し替え）
+            ' **RelayState と要求の ID を控え、応答と照合する**（CSRF・応答の差し替え。IdP が別のサイトでも読めるよう、Cookie に入れる。#738）
             Dim relayState As String = GetPassword.Base64UrlSecret(32)
             Dim id As String = ""
             ' **送り先（Destination）は、メタデータの SSO の口**（署名した要求には要る。SAML Bindings 3.4.5.2。#693）
@@ -376,8 +361,10 @@ Namespace Controllers
                 "http://" & OAuth2AndOIDCParams.ClientID,
                 CmnClientParams.SpRp_Saml2AcsUri, metadata.SsoRedirectLocation, relayState, id)
 
-            Session(HomeController.SessionKeySaml2RelayState) = relayState
-            Session(HomeController.SessionKeySaml2RequestId) = id
+            ExternalLoginStateCookie.Save(Me.HttpContext, New Dictionary(Of String, String)() From {
+                {HomeController.StateKeySaml2RelayState, relayState},
+                {HomeController.StateKeySaml2RequestId, id}
+            })
 
             Return Redirect(metadata.SsoRedirectLocation & "?" & queryString)
         End Function
@@ -411,11 +398,12 @@ Namespace Controllers
                 receivedRelayState = Request.QueryString("RelayState")
             End If
 
-            ' 1 度しか使わない
-            Dim expectedRelayState As String = DirectCast(Session(HomeController.SessionKeySaml2RelayState), String)
-            Dim expectedRequestId As String = DirectCast(Session(HomeController.SessionKeySaml2RequestId), String)
-            Session(HomeController.SessionKeySaml2RelayState) = Nothing
-            Session(HomeController.SessionKeySaml2RequestId) = Nothing
+            ' 控えた RelayState・要求の ID を読む（**1 度しか使わない。読んだら Cookie を消す**。#738）
+            Dim saved As Dictionary(Of String, String) = ExternalLoginStateCookie.Load(Me.HttpContext)
+            Dim expectedRelayState As String = Nothing
+            Dim expectedRequestId As String = Nothing
+            saved.TryGetValue(HomeController.StateKeySaml2RelayState, expectedRelayState)
+            saved.TryGetValue(HomeController.StateKeySaml2RequestId, expectedRequestId)
 
             If String.IsNullOrEmpty(expectedRelayState) OrElse String.IsNullOrEmpty(expectedRequestId) Then
                 ' 自分が送った要求への応答ではない

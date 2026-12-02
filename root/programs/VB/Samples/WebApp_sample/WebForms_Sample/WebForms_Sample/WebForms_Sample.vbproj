@@ -424,6 +424,7 @@
     <Compile Include="AppCode\sample\3TierTableAdapter\ProductsTableAdapter.vb" />
     <Compile Include="AppCode\sample\Business\GetMasterData.vb" />
     <Compile Include="AppCode\sample\Business\LayerB.vb" />
+    <Compile Include="AppCode\sample\Common\ExternalLoginStateCookie.vb" />
     <Compile Include="AppCode\sample\Common\TestParameterValue.vb" />
     <Compile Include="AppCode\sample\Common\TestReturnValue.vb" />
     <Compile Include="AppCode\sample\Dao\DaoCategories.vb" />

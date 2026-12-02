@@ -26,6 +26,7 @@
 '*  2026/11/04  玄人 幸道         新規作成（C# 版から移植。#649）
 '*  2026/11/14  玄人 幸道         Audience を SP の entityID（SpRp_Saml2SpEntityId）と照合する版に替えた（空なら従来どおり ACS の URL。#693）
 '*  2026/12/02  玄人 幸道         C# 版に合わせて、HTTP-POST の応答を受けるようにした（HTTP-Redirect も受ける。SAML Profiles §4.1.2 の手順 5。MultiPurposeAuthSite#445 への追随。#737）
+'*  2026/12/02  玄人 幸道         外部ログインの途中の状態（state・nonce・RelayState・要求の ID）を、セッションから SameSite=None の Cookie に移した（C# 版に合わせた。IdP が別のサイトでも戻りで読める。#738）
 '**********************************************************************************
 
 Imports System.Security.Cryptography
@@ -67,11 +68,13 @@ Namespace Aspx.Saml2
                 receivedRelayState = Request.QueryString("RelayState")
             End If
 
-            ' 1 度しか使わない
-            Dim expectedRelayState As String = DirectCast(Session("saml2_relay_state"), String)
-            Dim expectedRequestId As String = DirectCast(Session("saml2_request_id"), String)
-            Session("saml2_relay_state") = Nothing
-            Session("saml2_request_id") = Nothing
+            ' 控えた RelayState・要求の ID を読む（**1 度しか使わない。読んだら Cookie を消す**。#738）
+            '   鍵は、要求を出す画面（Start/login.aspx）の定数。
+            Dim saved As Dictionary(Of String, String) = ExternalLoginStateCookie.Load(Me.Context)
+            Dim expectedRelayState As String = Nothing
+            Dim expectedRequestId As String = Nothing
+            saved.TryGetValue(Start.login.StateKeySaml2RelayState, expectedRelayState)
+            saved.TryGetValue(Start.login.StateKeySaml2RequestId, expectedRequestId)
 
             If String.IsNullOrEmpty(expectedRelayState) OrElse String.IsNullOrEmpty(expectedRequestId) Then
                 ' 自分が送った要求への応答ではない
