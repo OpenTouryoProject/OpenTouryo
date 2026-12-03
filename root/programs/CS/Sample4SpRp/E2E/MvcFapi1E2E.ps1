@@ -35,7 +35,8 @@
       **SQL Server は要らない。**
 
     ＜IdP を Keycloak にする（-Idp KCK）＞
-      **ケースと対照は同じ。** SpRp_MVC は、**環境変数（appSettings__SpRp_Issuer・appSettings__SpRp_DiscoveryUri）で issuer・Discovery だけを差し替えて**動かす
+      **ケースと対照は、response_mode=query のものを除いて同じ**（スタブは JARM でない認可要求を断るので、正常を対照 NonJarm に替える。下の「ケース」。
+      IdP ごとの違いの一覧は ..\README.md 2.5 節）。SpRp_MVC は、**環境変数（appSettings__SpRp_Issuer・appSettings__SpRp_DiscoveryUri）で issuer・Discovery だけを差し替えて**動かす
       （ASP.NET Core の構成は、環境変数が appsettings.json より優先する。差し替える値は Idp.ps1）。
       **Keycloak は ..\container\KCK\KckCompose.ps1 で起動する**（SpRp_MVC・SpRp_MVC_PKCE を、スタブと同じ client_id・鍵・戻り先で登録してある）。
 
@@ -88,6 +89,8 @@
      2026/11/18  玄人 幸道         Linux の上でも回せるようにした（窓の指定・TEMP・C:/root のパスの読み替え。#703）
      2026/11/19  玄人 幸道         MPAS のスタブの同意画面の送信を、フォームの action へ送るようにした（MPAS#359 で、送信の口が <認可の口>/consent に移った。#710）
      2026/11/19  玄人 幸道         スタブでは、response_mode=query の正常を、JARM でない認可要求を IdP が断る対照（NonJarm）に替えた（MPAS#381。#710）
+     2026/11/29  玄人 幸道         -Idp KCK の説明の「ケースと対照は同じ」を、response_mode=query の違いが分かるように直した（#726）
+     2026/11/29  玄人 幸道         結果を -OutputDir の e2e_MvcFapi1E2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
 #>
 [CmdletBinding()]
 param(
@@ -573,6 +576,10 @@ Write-Output ''
 Write-Output '================ サマリ ================'
 Write-Output ''
 Write-SummaryTable $results
+
+# **結果を JSON で残す**（IdP どうしを CompareIdpE2E.ps1 で比べる。#726）
+Write-Output ''
+Write-E2EResult $results 'MvcFapi1E2E' $Idp $OutputDir $PSBoundParameters
 
 $ngCount = @($results | Where-Object { $_.結果 -ne 'OK' }).Count
 Write-Output ''

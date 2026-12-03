@@ -30,11 +30,14 @@
 //*                                （SAML 2.0 Bindings 3.4.4.1）。ほかのパラメタが付いていても検証できるようにした（#649）。
 //*                                DecodeRedirect も同じ読み方（TryReadRedirectParameters）で SAML を取り出す（名前は完全一致。重複・曖昧な名前は読めないものとする）。
 //*                                空の RelayState= は、含めない版（仕様どおり）と含める版（互換）の両方で照合する
+//*  2026/12/01  玄人 幸道         Redirect・POST の XML を、us_ascii ではなく UTF-8 で符号化・復号するようにした。
+//*                                正しくない UTF-8 は例外（読めない応答・要求）にする（#736）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using System.Text;
 
 using Touryo.Infrastructure.Public.IO;
 using Touryo.Infrastructure.Public.Str;
@@ -64,6 +67,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// （RFC 9231 2.3.2〜2.3.4・2.3.10・2.3.6）。
         /// **それ以外のアルゴリズムは ArgumentException**（誤った SigAlg を出さない）。
         /// 2026/10/30 まで、それ以外（RSA-PSS・ECDSA を含む）は rsa-sha1 と書いていた（#643）。
+        /// **XML は UTF-8 で符号化する。正しくない文字（対になっていないサロゲート）は EncoderFallbackException**（#736）。
+        /// 2026/12/01 まで us_ascii で、ASCII 以外の文字は "?" に潰して送っていた。
+        /// 署名の対象（クエリの文字列）は URL 符号化した後なので ASCII のまま。
         /// </remarks>
         public static string EncodeAndSignRedirect(
             SAML2Enum.RequestOrResponse type,
@@ -71,7 +77,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             DigitalSign ds = null)
         {
             // --------------------------------------------------
-            // - XML → XML宣言のエンコーディング → DEFLATE圧縮
+            // - XML → UTF-8（#736） → DEFLATE圧縮
             // -   → Base64エンコード → URLエンコード →  クエリ文字列テンプレへ組込
             // -      → コレをASCIIエンコード → 署名 → Base64エンコード
             // -         → URLエンコード →  Signatureパラメタ追加。
@@ -140,13 +146,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             #region エンコーディング
 
-            //// エンコーディング オブジェクトの取得
-            //Encoding enc = XmlLib.GetEncodingFromXmlDeclaration(saml);
-
-            // XML (→ XML宣言のエンコーディングではなく、asciiエンコーディングに変更)
-            // → DEFLATE圧縮 → Base64エンコード → URLエンコード
+            // XML → UTF-8（#736） → DEFLATE圧縮 → Base64エンコード → URLエンコード
             saml = CustomEncode.UrlEncode(CustomEncode.ToBase64String(
-                DeflateCompression.Compress(CustomEncode.StringToByte(saml, CustomEncode.us_ascii))));
+                DeflateCompression.Compress(SAML2Bindings.XmlToBytes(saml))));
             #endregion
 
             #region 組込 & 署名
@@ -189,6 +191,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **SAMLRequest / SAMLResponse は、VerifyRedirect と同じ読み方（TryReadRedirectParameters）で取り出す**（#649）。
         /// 署名を確かめた値と、ここで取り出す値が、必ず同じものになるようにするため。
         /// パラメタ名は完全一致で見る。署名に関わるパラメタの重複、SAMLRequest と SAMLResponse の両方・どちらも無いものは、空文字を返す。
+        /// **XML は UTF-8 で読む。正しくない UTF-8 は DecoderFallbackException**（Base64・DEFLATE として読めないときと同じく例外。#736）。
+        /// 2026/12/01 まで us_ascii で読み、ASCII 以外の文字は "?" に潰れていた。
         /// </remarks>
         public static string DecodeRedirect(string queryString)
         {
@@ -219,13 +223,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
             byte[] tempByte = DeflateCompression.Decompress(
                 CustomEncode.FromBase64String(CustomEncode.UrlDecode(saml)));
 
-            //// XML宣言部分を取得するために、us_asciiでデコード
-            //string tempString = CustomEncode.ByteToString(tempByte, CustomEncode.us_ascii);
-
-            //// エンコーディング オブジェクトの取得
-            //Encoding enc = XmlLib.GetEncodingFromXmlDeclaration(tempString);
-
-            return CustomEncode.ByteToString(tempByte, CustomEncode.us_ascii); // enc.CodePage);
+            // UTF-8 で読む（正しくない UTF-8 は DecoderFallbackException。#736）
+            return SAML2Bindings.BytesToXml(tempByte);
         }
 
         /// <summary>VerifyRedirect</summary>
@@ -531,11 +530,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="referenceId">string</param>
         /// <param name="rsa">RSA</param>
         /// <returns>RedirectPost用SAML文字列</returns>
+        /// <remarks>
+        /// **XML は UTF-8 で符号化する（署名した後）。正しくない文字（対になっていないサロゲート）は EncoderFallbackException**（#736）。
+        /// 2026/12/01 まで us_ascii で、ASCII 以外の文字は署名の後に "?" に潰れ、受け側の署名の検証で落ちていた。
+        /// </remarks>
         public static string EncodeAndSignPost(string saml, string referenceId = "", RSA rsa = null)
         {
-            //// エンコーディング オブジェクトの取得
-            //Encoding enc = XmlLib.GetEncodingFromXmlDeclaration(saml);
-
             if (rsa == null)
             {
                 // 署名しない
@@ -547,28 +547,25 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 saml = signedXml2.Create(saml, referenceId).OuterXml;
             }
 
-            // XML (→ XML宣言のエンコーディングではなく、asciiエンコーディングに変更) → Base64エンコード
-            return CustomEncode.ToBase64String(CustomEncode.StringToByte(
-                saml, CustomEncode.us_ascii)); //enc.CodePage));
+            // XML → UTF-8（#736） → Base64エンコード
+            return CustomEncode.ToBase64String(SAML2Bindings.XmlToBytes(saml));
         }
 
         /// <summary>DecodePost</summary>
         /// <param name="saml">エンコードされたsaml</param>
         /// <returns>デコードされたsaml</returns>
+        /// <remarks>
+        /// **UTF-8 で読む。正しくない UTF-8 は DecoderFallbackException**（置き換え文字に潰さない。#736）。
+        /// 2026/12/01 まで us_ascii で読み、ASCII 以外の文字は "?" に潰れていた。
+        /// </remarks>
         public static string DecodePost(string saml)
         {
             // EncodePostの逆
 
-            // Base64エンコード → XML宣言のエンコーディング → XML
+            // Base64デコード → UTF-8（#736） → XML
             byte[] tempByte = CustomEncode.FromBase64String(saml);
 
-            //// XML宣言部分を取得するために、us_asciiでデコード
-            //string tempString = CustomEncode.ByteToString(tempByte, CustomEncode.us_ascii);
-
-            //// エンコーディング オブジェクトの取得
-            //Encoding enc = XmlLib.GetEncodingFromXmlDeclaration(tempString);
-
-            return CustomEncode.ByteToString(tempByte, CustomEncode.us_ascii); // enc.CodePage);
+            return SAML2Bindings.BytesToXml(tempByte);
         }
 
         /// <summary>DecodePost</summary>
@@ -580,6 +577,38 @@ namespace Touryo.Infrastructure.Framework.Authentication
         {
             SignedXml2 signedXml2 = new SignedXml2(rsa);
             return signedXml2.Verify(saml, referenceId);
+        }
+
+        #endregion
+
+        #region XML の文字コード（#736）
+
+        /// <summary>SAML の XML の文字コード（UTF-8。BOM を付けず、正しくない文字・バイト列は例外）</summary>
+        /// <remarks>
+        /// 2019 年（#338）に XML 宣言の encoding を読むのをやめてから、2026/12/01 まで us_ascii で符号化・復号しており、
+        /// ASCII 以外の文字（NameID・属性の値）は "?" に潰れていた（#736）。
+        /// 雛形（SAML2Const）は XML 宣言を持たないので、XML の既定の UTF-8 にする（BOM も符号化の宣言も無い実体は UTF-8。W3C XML 1.0 4.3.3）。
+        /// XML 宣言・BOM は見ない（UTF-8 だけを受ける。**BOM 付きの UTF-8 は、先頭に U+FEFF が残り、従来どおり読めない**）。
+        /// 送る側でも、正しくない文字（対になっていないサロゲート）を含む文字列は EncoderFallbackException になる（以前は "?"）。
+        /// **置き換え文字（U+FFFD）に潰さない**（違う値が同じ値になるのを避ける。AuthenticationHeader の Basic と同じ。#732）。
+        /// Redirect の署名の対象（クエリの文字列）は、URL 符号化した後なので ASCII のまま。
+        /// </remarks>
+        private static readonly UTF8Encoding XmlEncoding = new UTF8Encoding(false, true);
+
+        /// <summary>XML を UTF-8 のバイト列にする（#736）</summary>
+        /// <param name="saml">string</param>
+        /// <returns>byte[]</returns>
+        private static byte[] XmlToBytes(string saml)
+        {
+            return SAML2Bindings.XmlEncoding.GetBytes(saml);
+        }
+
+        /// <summary>UTF-8 のバイト列を XML にする。正しくない UTF-8 は DecoderFallbackException（#736）</summary>
+        /// <param name="bytes">byte[]</param>
+        /// <returns>string</returns>
+        private static string BytesToXml(byte[] bytes)
+        {
+            return SAML2Bindings.XmlEncoding.GetString(bytes);
         }
 
         #endregion

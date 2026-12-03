@@ -396,6 +396,7 @@
     <Compile Include="AppCode\sample\3TierTableAdapter\ProductsTableAdapter.cs" />
     <Compile Include="AppCode\sample\Business\GetMasterData.cs" />
     <Compile Include="AppCode\sample\Business\LayerB.cs" />
+    <Compile Include="AppCode\sample\Common\ExternalLoginStateCookie.cs" />
     <Compile Include="AppCode\sample\Common\TestParameterValue.cs" />
     <Compile Include="AppCode\sample\Common\TestReturnValue.cs" />
     <Compile Include="AppCode\sample\Dao\DaoCategories.cs" />

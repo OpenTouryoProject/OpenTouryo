@@ -26,6 +26,7 @@
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634 の C-3）
 //*  2026/10/22  玄人 幸道         Expired に「NotOnOrAfter が読めない」を含めた
 //*  2026/11/14  玄人 幸道         AudienceMatched・AudienceMismatch の説明を、SP の entityID との照合（#693）に合わせた
+//*  2026/12/01  玄人 幸道         NotBefore の理由（NotYetValid）と値（NotBefore）を足した（#733）
 //**********************************************************************************
 
 using System;
@@ -88,7 +89,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             InResponseToMismatch,
 
             /// <summary>RelayState が、送った state と違う</summary>
-            RelayStateMismatch
+            RelayStateMismatch,
+
+            /// <summary>
+            /// NotBefore が読めない、または、まだ来ていない（時計のずれの許容幅を超えて未来。SAML Core 2.5.1.2。#733）。
+            /// ReasonDescription で書き分ける。**末尾に足した**（既存の値の数値を変えないため）
+            /// </summary>
+            NotYetValid
         }
 
         #region 判定
@@ -169,6 +176,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>NotOnOrAfter（SubjectConfirmationData と Conditions の早い方。UTC）</summary>
         public DateTime? NotOnOrAfter { get; internal set; }
+
+        /// <summary>NotBefore（SubjectConfirmationData と Conditions の遅い方。UTC。どちらにも無ければ null。#733）</summary>
+        /// <remarks>
+        /// 読んだままの値で、時計のずれの許容幅（CmnJwtToken.ClockSkewSeconds）は足していない。
+        /// **判定（NotYetValid）は「いま＋許容幅」と比べる**ので、IsValid が true でも、この値がいまより少し未来のことがある。
+        /// </remarks>
+        public DateTime? NotBefore { get; internal set; }
 
         /// <summary>AuthnContextClassRef</summary>
         public SAML2Enum.AuthnContextClassRef? AuthnContextClassRef { get; internal set; }

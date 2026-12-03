@@ -33,6 +33,7 @@
 //*                                entityID を与えなければ、従来どおり Audience を ACS URL と照合する（振る舞いは変えていない。#693）
 //*  2026/11/14  玄人 幸道         entityID との照合を、Audience の 1 つとの比較にした（構造の確かめが Audience を 1 つに限るので、
 //*                                すべての AudienceRestriction を見る照合は届かなかった。#693 のレビュー）
+//*  2026/12/01  玄人 幸道         NotBefore（Conditions と SubjectConfirmationData の遅い方）を、時計のずれの許容幅（CmnJwtToken.ClockSkewSeconds）を見て確かめるようにした（理由は NotYetValid。#733）
 //**********************************************************************************
 
 using System;
@@ -323,6 +324,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
             ret.NotExpired = (notOnOrAfter == null)
                 ? (bool?)null : (DateTime.UtcNow.Ticks <= ((DateTime)notOnOrAfter).Ticks);
 
+            // NotBefore も 2 か所に在りうる。遅い方を採る（#733。SAML Core 2.5.1.2・2.4.1.2）。
+            // 値が在るのに読めなければ、使わない（NotOnOrAfter と同じ）。
+            DateTime? notBefore = null;
+            bool notBeforeReadable = SAML2Client.TryGetLater(
+                SAML2Bindings.GetSubjectConfirmationDataNotBeforeInAssertion(samlResponse2, samlNsMgr),
+                SAML2Bindings.GetConditionsNotBeforeInAssertion(samlResponse2, samlNsMgr), out notBefore);
+            ret.NotBefore = notBefore;
+
             SAML2Enum.AuthnContextClassRef? authnContextClassRef = null;
             SAML2Enum.StringToEnum(
                 SAML2Bindings.GetAuthnContextClassRefInAssertion(samlResponse2, samlNsMgr), out authnContextClassRef);
@@ -347,6 +356,18 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 return SAML2Client.SetReason(ret, SAML2VerifyResult.Reasons.Expired,
                     "The assertion has no NotOnOrAfter, or it has expired.");
+            }
+
+            if (!notBeforeReadable)
+            {
+                return SAML2Client.SetReason(ret, SAML2VerifyResult.Reasons.NotYetValid,
+                    "The NotBefore of the assertion could not be read.");
+            }
+
+            if (!SAML2Client.IsNotBeforeReached(notBefore, DateTime.UtcNow))
+            {
+                return SAML2Client.SetReason(ret, SAML2VerifyResult.Reasons.NotYetValid,
+                    "The assertion is not yet valid (NotBefore).");
             }
 
             ret.SignatureVerified = true;
@@ -485,6 +506,43 @@ namespace Touryo.Infrastructure.Framework.Authentication
             else { earlier = (((DateTime)time1).Ticks <= ((DateTime)time2).Ticks) ? time1 : time2; }
 
             return true;
+        }
+
+        /// <summary>2 つの時刻の遅い方を返す（NotBefore 用。#733）</summary>
+        /// <param name="value1">string（W3C 形式。空なら無いもの）</param>
+        /// <param name="value2">string（同上）</param>
+        /// <param name="later">遅い方（どちらも無ければ null）</param>
+        /// <returns>どちらも読めれば true（空は読めるものとして扱う）。在るのに読めない値があれば false</returns>
+        /// <remarks>読めない方を無視して、もう片方で通すことはしない（TryGetEarlier と同じ）。</remarks>
+        private static bool TryGetLater(string value1, string value2, out DateTime? later)
+        {
+            later = null;
+            DateTime? time1;
+            DateTime? time2;
+            if (!SAML2Client.TryToTime(value1, out time1) || !SAML2Client.TryToTime(value2, out time2))
+            {
+                return false;
+            }
+
+            if (time1 == null) { later = time2; }
+            else if (time2 == null) { later = time1; }
+            else { later = (((DateTime)time1).Ticks >= ((DateTime)time2).Ticks) ? time1 : time2; }
+            return true;
+        }
+
+        /// <summary>NotBefore に達しているか（#733）</summary>
+        /// <param name="notBefore">NotBefore（UTC。無ければ null）</param>
+        /// <param name="utcNow">いまの時刻（UTC）</param>
+        /// <returns>無いか、「いま＋時計のずれの許容幅」以前なら true</returns>
+        /// <remarks>
+        /// **未来の側だけ、時計のずれの許容幅（CmnJwtToken.ClockSkewSeconds。既定 10 秒）を許す**（JWT の nbf と同じ。#689）。
+        /// IdP は NotBefore に発行した時刻を入れることが多く、SP の時計が少し遅れているだけで正しい応答を断らないため
+        /// （SAML Profiles 4.1.4.3 も、プロバイダ間の時計のずれを見込む）。NotOnOrAfter（過去の側）は許容幅を取らない（従来どおり）。
+        /// </remarks>
+        private static bool IsNotBeforeReached(DateTime? notBefore, DateTime utcNow)
+        {
+            return notBefore == null
+                || ((DateTime)notBefore).Ticks <= utcNow.AddSeconds(CmnJwtToken.ClockSkewSeconds).Ticks;
         }
 
         /// <summary>W3C タイムスタンプを読む</summary>

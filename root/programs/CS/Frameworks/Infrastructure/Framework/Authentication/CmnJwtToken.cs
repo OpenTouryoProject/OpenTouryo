@@ -55,6 +55,8 @@
 //*                                渡さなければ RS256・ES256 だけ。受けない alg・復号できない JWE は、例外ではなく false にした。
 //*                                復号の鍵（JWE）を受ける版を追加し、それを渡したときは素の JWS を受けない（#683）
 //*  2026/11/20  玄人 幸道         未来の nbf・iat を受ける時計のずれの許容幅（ClockSkewSeconds。既定 10 秒）と、VerifyNbfClaimWithClockSkew・VerifyIatClaim を追加（#689）
+//*  2026/12/01  玄人 幸道         Verify：署名を確かめたペイロードを、us_ascii ではなく UTF-8 で読むようにした（RFC 7519 7.2。#732）
+//*  2026/12/01  玄人 幸道         署名を確かめた JWS の alg も返す internal の Verify を追加（IdToken の at_hash 等のハッシュの選択に使う。#730）
 //**********************************************************************************
 
 using System;
@@ -167,7 +169,25 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// </remarks>
         public static bool Verify(string jwtToken, JWS jws, JWE jwe, out string jwtPayload)
         {
+            string alg;
+            return CmnJwtToken.Verify(jwtToken, jws, jwe, out jwtPayload, out alg);
+        }
+
+        /// <summary>JWT形式のTokenを検証し、署名を確かめた JWS の alg も返す（#730）。</summary>
+        /// <param name="jwtToken">JWT形式のToken（JWS か、JWS を入れた JWE（Nested JWT））</param>
+        /// <param name="jws">署名の検証鍵（null なら設定から選ぶ）</param>
+        /// <param name="jwe">復号の鍵（null なら設定から選ぶ）</param>
+        /// <param name="jwtPayload">ペイロード（JWE なら、復号した中の JWS のペイロード）。失敗なら空</param>
+        /// <param name="alg">
+        /// 署名を確かめた JWS のヘッダの alg（JWE なら、中の JWS の alg）。失敗なら空。
+        /// IdToken が at_hash・c_hash・s_hash のハッシュを選ぶのに使う（OpenID Connect Core 1.0 3.2.2.9）。
+        /// </param>
+        /// <returns>検証結果</returns>
+        /// <remarks>受ける alg・失敗の扱いは、alg を返さない版と同じ。</remarks>
+        internal static bool Verify(string jwtToken, JWS jws, JWE jwe, out string jwtPayload, out string alg)
+        {
             jwtPayload = "";
+            alg = "";
 
             if (string.IsNullOrEmpty(jwtToken))
             {
@@ -232,8 +252,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
             #region 検証
 
             // **受ける alg は、扱う非対称の alg だけ**（none・HS*・実装していない alg を受けない。RFC 8725 §3.1）
-            string alg = JwtReader.TryReadAlg(jwtToken);
-            if (!JwsFactory.IsSupported(alg))
+            string jwsAlg = JwtReader.TryReadAlg(jwtToken);
+            if (!JwsFactory.IsSupported(jwsAlg))
             {
                 return false;
             }
@@ -241,12 +261,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
             if (jws == null)
             {
                 // **鍵を渡されないときは、RS256・ES256 だけ**（jwks から kid で引いた 1 本の鍵を、RS*・PS* のどれでも通さない。RFC 8725 §3.1）
-                if (alg != JwtConst.RS256 && alg != JwtConst.ES256)
+                if (jwsAlg != JwtConst.RS256 && jwsAlg != JwtConst.ES256)
                 {
                     return false;
                 }
 
-                jws = CmnJwtToken.SelectVerificationKey(jwtToken, alg);
+                jws = CmnJwtToken.SelectVerificationKey(jwtToken, jwsAlg);
                 if (jws == null)
                 {
                     return false;
@@ -259,9 +279,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return false;
             }
 
+            // **ペイロードは UTF-8 で読む**（RFC 7519 7.2 の 10。ReadPayloadObject・JwtAssertion と同じ読み方。#732）。
+            // 2026/12/01 まで us_ascii で読み、ASCII 以外の文字（名前などのクレーム）が "?" に潰れ、iss・aud も潰れた値で照合していた
             jwtPayload = CustomEncode.ByteToString(
-                CustomEncode.FromBase64UrlString(jwtToken.Split('.')[1]), CustomEncode.us_ascii);
+                CustomEncode.FromBase64UrlString(jwtToken.Split('.')[1]), CustomEncode.UTF_8);
 
+            // TryVerifySignature が、ヘッダの alg と検証鍵の alg が同じことを確かめている（#730）
+            alg = jwsAlg;
             return true;
 
             #endregion

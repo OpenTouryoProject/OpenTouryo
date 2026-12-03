@@ -29,8 +29,10 @@
 //*  2026/10/19  玄人 幸道         DsaOpenSsl_SHA256 が SHA256 になるケースを追加（#631。Linux のみ）
 //*  2026/10/19  玄人 幸道         Factories：1024 の鍵長リテラルをやめた（CodeQL cs/insufficient-key-size）
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
+//*  2026/12/02  玄人 幸道         ECDsaOpenSsl_* が、Linux では鍵を作り、それ以外では NotImplementedException になるケースを追加（#729）
 //**********************************************************************************
 
+using System;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -183,6 +185,34 @@ namespace TestPublic.Security
             Assert.That(aa, Is.InstanceOf<DSAOpenSsl>());
 #pragma warning restore CA1416
             Assert.That(ha, Is.InstanceOf<SHA256>());
+        }
+
+        /// <summary>
+        /// CreateDigitalSignSP：ECDsaOpenSsl_* は、Linux では指定の曲線の鍵を作り、ハッシュは無し（null）。
+        /// それ以外の OS では NotImplementedException（ECDsaOpenSsl は Linux だけ。.NET 10 から macOS では使えない）。
+        /// 2026/12/02 まで、Linux 以外では鍵を作らずに null を返していた（#729）。
+        /// </summary>
+        [Basis("設計：Public/Security/ANALYSIS.md 3.1（ECDsaOpenSsl_* は Linux だけ。それ以外の OS では NotImplementedException）")]
+        [Basis("#729")]
+        [TestCase(EnumDigitalSignAlgorithm.ECDsaOpenSsl_P256, 256)]
+        [TestCase(EnumDigitalSignAlgorithm.ECDsaOpenSsl_P384, 384)]
+        [TestCase(EnumDigitalSignAlgorithm.ECDsaOpenSsl_P521, 521)]
+        public void CreateDigitalSignSP_EcdsaOpenSsl(EnumDigitalSignAlgorithm eaa, int keySize)
+        {
+            AsymmetricAlgorithm aa;
+            HashAlgorithm ha;
+
+            if (OperatingSystem.IsLinux())
+            {
+                AsymmetricAlgorithmCmnFunc.CreateDigitalSignSP(eaa, out aa, out ha);
+                Assert.That(aa, Is.InstanceOf<ECDsa>());
+                Assert.That(aa.KeySize, Is.EqualTo(keySize));
+                Assert.That(ha, Is.Null);
+            }
+            else
+            {
+                Assert.Throws<NotImplementedException>(() => AsymmetricAlgorithmCmnFunc.CreateDigitalSignSP(eaa, out aa, out ha));
+            }
         }
 #endif
     }

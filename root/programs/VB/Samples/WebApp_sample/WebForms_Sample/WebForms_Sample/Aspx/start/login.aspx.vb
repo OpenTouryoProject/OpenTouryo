@@ -19,6 +19,8 @@
 '*                                （prompt=none を外す・値をエンコード・SAML2 の外部ログイン（btnButton3）を追加）
 '*  2026/11/05  玄人 幸道         外部ログインの IdP へは、基盤の画面遷移を通さずに送る（ウィンドウ GUID を付け足さない。#649）
 '*  2026/11/14  玄人 幸道         SAML2 の要求に送り先（Destination）を入れる版に替えた（#693）
+'*  2026/12/02  玄人 幸道         C# 版に合わせて、SAML2 の応答を HTTP-POST で求めるようにした（SAML Profiles §4.1.2 の手順 5。MultiPurposeAuthSite#445 への追随。#737）
+'*  2026/12/02  玄人 幸道         外部ログインの途中の状態（state・nonce・RelayState・要求の ID）を、セッションから SameSite=None の Cookie に移した（C# 版に合わせた。IdP が別のサイトでも戻りで読める。#738）
 '**********************************************************************************
 
 Imports System.Threading.Tasks
@@ -35,27 +37,23 @@ Namespace Aspx.Start
     Partial Public Class login
         Inherits MyBaseController
 
-#Region "プロパティ（OIDC の state・nonce）"
+#Region "定数（外部ログインの状態のキー）"
 
-        ''' <summary>Nonce</summary>
-        Public ReadOnly Property Nonce() As String
-            Get
-                If Session("nonce") Is Nothing Then
-                    Session("nonce") = GetPassword.Base64UrlSecret(32)
-                End If
-                Return DirectCast(Session("nonce"), String)
-            End Get
-        End Property
+        '  **外部ログインの途中の状態は、セッションではなく ExternalLoginStateCookie に入れる**（#738）。
+        '  IdP が別のサイトにあると、戻りでセッションの Cookie が送られないため。
+        '  **鍵は、戻りの画面（OAuth2AuthorizationCodeGrantClient.aspx・Saml2AssertionConsumerService.aspx）と同じ値にする。**
 
-        ''' <summary>State</summary>
-        Public ReadOnly Property State() As String
-            Get
-                If Session("state") Is Nothing Then
-                    Session("state") = GetPassword.Base64UrlSecret(32)
-                End If
-                Return DirectCast(Session("state"), String)
-            End Get
-        End Property
+        ''' <summary>OIDC の nonce</summary>
+        Friend Const StateKeyNonce As String = "nonce"
+
+        ''' <summary>OIDC の state</summary>
+        Friend Const StateKeyState As String = "state"
+
+        ''' <summary>SAML2 の RelayState</summary>
+        Friend Const StateKeySaml2RelayState As String = "saml2_relay_state"
+
+        ''' <summary>SAML2 の AuthnRequest の ID（応答の InResponseTo と照合する）</summary>
+        Friend Const StateKeySaml2RequestId As String = "saml2_request_id"
 
 #End Region
 
@@ -149,12 +147,20 @@ Namespace Aspx.Start
         ''' **IdP へは Response.Redirect で直接送る**（RedirectToIdP。基盤の画面遷移はウィンドウ GUID を付け足すため）。
         ''' </remarks>
         Protected Function UOC_btnButton2_Click(fxEventArgs As FxEventArgs) As String
+            ' **state・nonce を控え、応答と照合する**（CSRF・リプレイ。IdP が別のサイトでも読めるよう、Cookie に入れる。#738）
+            Dim newState As String = GetPassword.Base64UrlSecret(32)
+            Dim newNonce As String = GetPassword.Base64UrlSecret(32)
+            ExternalLoginStateCookie.Save(Me.Context, New Dictionary(Of String, String)() From {
+                {login.StateKeyState, newState},
+                {login.StateKeyNonce, newNonce}
+            })
+
             Return Me.RedirectToIdP(CmnClientParams.SpRp_AuthRequestUri _
                 & "?client_id=" & Uri.EscapeDataString(OAuth2AndOIDCParams.ClientID) _
                 & "&response_type=code" _
                 & "&scope=" & Uri.EscapeDataString("openid profile email phone address roles") _
-                & "&state=" & Uri.EscapeDataString(Me.State) _
-                & "&nonce=" & Uri.EscapeDataString(Me.Nonce) _
+                & "&state=" & Uri.EscapeDataString(newState) _
+                & "&nonce=" & Uri.EscapeDataString(newNonce) _
                 & "&redirect_uri=" & Uri.EscapeDataString(CmnClientParams.SpRp_RedirectUri))
         End Function
 
@@ -164,7 +170,8 @@ Namespace Aspx.Start
         ''' <remarks>
         ''' 応答は Saml2/Saml2AssertionConsumerService.aspx が受ける。
         ''' **IdP の SSO の口は、メタデータ（SpRp_Saml2MetadataUri）から引く**（entityID は SpRp_Saml2EntityId と照合する）。
-        ''' **要求は HTTP-Redirect で送り、応答も HTTP-Redirect で受ける**（ProtocolBinding）。
+        ''' **要求は HTTP-Redirect で送り、応答は HTTP-POST で求める**（要求の ProtocolBinding。#737）。
+        ''' SAML Profiles §4.1.2 の手順 5 は、応答を HTTP-Redirect で返すことを禁じている（汎用認証サイトも、MultiPurposeAuthSite#445 から POST だけで返す）。
         ''' **NameID は Persistent を求める**（SP ごとに固定の値。識別子にする。SAML Core 8.3.7）。
         ''' 要求には SpRp_RsaPfxFilePath の鍵で署名する（IdP が WantAuthnRequestsSigned）。
         ''' **Issuer は "http://" ＋ client_id**（汎用認証サイトは、Issuer から client_id を引く）。
@@ -180,19 +187,22 @@ Namespace Aspx.Start
                 Return String.Empty
             End If
 
-            ' **RelayState と要求の ID を控え、応答と照合する**（CSRF・応答の差し替え）
+            ' **RelayState と要求の ID を控え、応答と照合する**（CSRF・応答の差し替え。IdP が別のサイトでも読めるよう、Cookie に入れる。#738）
             Dim relayState As String = GetPassword.Base64UrlSecret(32)
             Dim id As String = ""
             ' **送り先（Destination）は、メタデータの SSO の口**（署名した要求には要る。SAML Bindings 3.4.5.2。#693）
+            ' **応答の Binding（ProtocolBinding）は HTTP-POST を求める**（要求そのものは Redirect で送る。#737）
             Dim queryString As String = SAML2Client.CreateRedirectRequest(
                 SAML2Enum.RequestOrResponse.Request,
-                SAML2Enum.ProtocolBinding.HttpRedirect,
+                SAML2Enum.ProtocolBinding.HttpPost,
                 SAML2Enum.NameIDFormat.Persistent,
                 "http://" & OAuth2AndOIDCParams.ClientID,
                 CmnClientParams.SpRp_Saml2AcsUri, metadata.SsoRedirectLocation, relayState, id)
 
-            Session("saml2_relay_state") = relayState
-            Session("saml2_request_id") = id
+            ExternalLoginStateCookie.Save(Me.Context, New Dictionary(Of String, String)() From {
+                {login.StateKeySaml2RelayState, relayState},
+                {login.StateKeySaml2RequestId, id}
+            })
 
             Return Me.RedirectToIdP(metadata.SsoRedirectLocation & "?" & queryString)
         End Function
@@ -202,7 +212,7 @@ Namespace Aspx.Start
         ''' <returns>空文字（基盤の画面遷移はしない）</returns>
         ''' <remarks>
         ''' 基盤の画面遷移（FxRedirect）は、遷移先の URL にウィンドウ GUID（BrowserWindowGUID）を付け足す。
-        ''' 外部の IdP には要らない値で、**SAML2 の Redirect Binding では、署名した URL を変えてしまう**（#649）。
+        ''' 外部の IdP には要らない値で、**SAML2 の Redirect Binding の要求では、署名した URL を変えてしまう**（#649）。
         ''' **例外を使わない形で送る**（Redirect(url, False) と CompleteRequest）。イベント ハンドラはレイトバインドで呼ばれるので、
         ''' Response.Redirect(url) の ThreadAbortException が別の例外に包まれないようにする。
         ''' </remarks>

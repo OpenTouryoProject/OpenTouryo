@@ -434,6 +434,43 @@ appSettings__FxCookieNamePrefix=app1_
 - **接頭辞を変えても、誤ってタイムアウトにはならない。** 古い名前の Cookie は読まれず、
   新規のアクセスとして扱われる
 
+### 別のサイトから来る要求で、タイムアウトと誤検出しうる（#740）
+
+`FxSessionTimeOutCheck` が `on` のとき、画面の基底クラス（`BaseController`・`BaseMVController`・`BaseMVControllerCore`）は、
+**新しいセッションに、値の入った `SessionTimeOut` の Cookie が届いたら、タイムアウトとみなす**（`SessionTimeOut` の例外）。
+
+| 届いたもの | 判定 |
+|---|---|
+| セッションが続いている | 何もしない |
+| 新しいセッション、`SessionTimeOut` の Cookie が無い | 新規のアクセス（Cookie を作る） |
+| 新しいセッション、`SessionTimeOut` の Cookie が空 | ログアウト・エラーの後の新規のアクセス（作り直す） |
+| **新しいセッション、`SessionTimeOut` の Cookie に値がある** | **タイムアウト** |
+
+**フレームワークは、`SessionTimeOut` の Cookie の `SameSite` を指定していない。**
+セッションの Cookie と `SameSite` が揃っていないと、**別のサイトから始まる要求**（外部の IdP からの戻り・決済の戻りなど）で、
+**セッションの Cookie だけが届かず、`SessionTimeOut` の Cookie だけが届く**ことがあり、タイムアウトではないのに例外になる。
+
+| | `SessionTimeOut` の Cookie | セッションの Cookie |
+|---|---|---|
+| net48 | **付かない**（`HttpCookie` の既定。`<httpCookies sameSite>` の既定も同じ） | **`Lax`**（`sessionState` の `cookieSameSite` の既定） |
+| net10.0 | 付かない（`CookieOptions` の既定） | `Lax`（`SessionOptions.Cookie` の既定）。アプリが `UseSession` で決める |
+
+- `SameSite` の付かない Cookie は、Chrome は `Lax` として扱う（付けてから 2 分以内は、別のサイトからの POST にも送る）。
+  **Firefox・Safari は、別のサイトからの要求にも送る**
+- 当たるのは、**別のサイトから POST される画面**（SAML2 の HTTP-POST Binding の ACS など）。
+  別のサイトからのトップ レベルの GET は、`Lax` のセッションの Cookie も送られるので当たらない（セッションの Cookie を `Strict` にしていれば当たる）
+
+**基盤の振る舞いは変えていない**（#740 で、文書で扱うことにした）。外から要求を受ける画面を持つアプリは、次のどれかにする。
+
+| 対処 | 効き方 | 例 |
+|---|---|---|
+| **外から要求を受ける口を、画面の基底クラスの外に置く** | 検出が走らない | サンプルの外部ログインの戻り（WebForms は `System.Web.UI.Page` の派生、MVC は `ExternalLoginController`。#738） |
+| **2 つの Cookie の `SameSite` を揃える** | 一緒に届くか、一緒に届かない | net10.0：Cookie ポリシー（`MinimumSameSitePolicy`）で引き上げる（`Samples4NetCore/Backend/MVC_Sample` は `Strict`）。net48：`<httpCookies sameSite="Lax" />`（`SameSite` を指定しない `HttpCookie` の既定が `Lax` になる。**アプリのほかの Cookie にも効く**） |
+| 検出を切る | `FxSessionTimeOutCheck` を `off` | 汎用認証サイト（「外部ログイン不具合対応」） |
+
+- `<httpCookies sameSite="Lax" />` で既定が `Lax` になることは、net48 の小さなコンソール（`app.config` に書いたものと、書かないもの）で確かめた（2026-12-03）
+- **`SameSite=None` を指定している Cookie は、どの対処でも変わらない**（サンプルの外部ログインの途中の状態の Cookie `exlogin_state` など）
+
 ---
 
 ## 9. 秘密の扱い

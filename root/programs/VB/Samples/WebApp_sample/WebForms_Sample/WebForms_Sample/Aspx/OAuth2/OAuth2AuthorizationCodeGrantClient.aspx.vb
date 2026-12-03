@@ -19,6 +19,7 @@
 '*                                （トークン要求に redirect_uri・id_token を jwks_uri の鍵と iss / aud で検証・
 '*                                  エラー応答で落ちない・表示名を UserInfo の email に）
 '*  2026/11/06  玄人 幸道         コメントの設定キーを、改名後の SpRp_Issuer にした（#666）
+'*  2026/12/02  玄人 幸道         外部ログインの途中の状態（state・nonce・RelayState・要求の ID）を、セッションから SameSite=None の Cookie に移した（C# 版に合わせた。IdP が別のサイトでも戻りで読める。#738）
 '**********************************************************************************
 
 Imports System.Threading.Tasks
@@ -30,36 +31,11 @@ Imports Touryo.Infrastructure.Framework.Authentication
 Imports Touryo.Infrastructure.Business.Util
 Imports Touryo.Infrastructure.Framework.Util
 Imports Touryo.Infrastructure.Public.Security.Jwt
-Imports Touryo.Infrastructure.Public.Security.Pwd
 
 Namespace Aspx.OAuth2
     ''' <summary>認証画面</summary>
     Public Class OAuth2AuthorizationCodeGrantClient
         Inherits System.Web.UI.Page
-
-#Region "プロパティ（OIDC の state・nonce）"
-
-        ''' <summary>Nonce</summary>
-        Public ReadOnly Property Nonce() As String
-            Get
-                If Session("nonce") Is Nothing Then
-                    Session("nonce") = GetPassword.Base64UrlSecret(32)
-                End If
-                Return DirectCast(Session("nonce"), String)
-            End Get
-        End Property
-
-        ''' <summary>State</summary>
-        Public ReadOnly Property State() As String
-            Get
-                If Session("state") Is Nothing Then
-                    Session("state") = GetPassword.Base64UrlSecret(32)
-                End If
-                Return DirectCast(Session("state"), String)
-            End Get
-        End Property
-
-#End Region
 
 #Region "応答（リダイレクト先）"
 
@@ -71,59 +47,63 @@ Namespace Aspx.OAuth2
             Dim state As String = Request.QueryString("state")
             Dim iss As String = Request.QueryString("iss") ' 認可応答の iss（RFC 9207）
 
-            Try
-                Dim response__1 As String = ""
+            ' 控えた state・nonce を読む（**1 度しか使わない。読んだら Cookie を消す**。#738）
+            '   鍵は、要求を出す画面（Start/login.aspx）の定数。
+            Dim saved As Dictionary(Of String, String) = ExternalLoginStateCookie.Load(Me.Context)
+            Dim expectedState As String = Nothing
+            Dim expectedNonce As String = Nothing
+            saved.TryGetValue(Start.login.StateKeyState, expectedState)
+            saved.TryGetValue(Start.login.StateKeyNonce, expectedNonce)
 
-                ' CSRF(XSRF)対策のstateの検証は重要。iss は Mix-Up 対策（RFC 9207）
-                If Not String.IsNullOrEmpty(code) _
-                    AndAlso state = Me.State _
-                    AndAlso (String.IsNullOrEmpty(iss) OrElse iss = CmnClientParams.Isser) Then
+            Dim response__1 As String = ""
 
-                    ' **redirect_uri は、認可要求と同じ値を送る**（RFC 6749 4.1.3）
-                    response__1 = Await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                        New Uri(CmnClientParams.SpRp_TokenRequestUri),
-                        OAuth2AndOIDCParams.ClientID, OAuth2AndOIDCParams.ClientSecret,
-                        CmnClientParams.SpRp_RedirectUri, code)
+            ' CSRF(XSRF)対策のstateの検証は重要（控えが無ければ断る）。iss は Mix-Up 対策（RFC 9207）
+            If Not String.IsNullOrEmpty(code) _
+                AndAlso Not String.IsNullOrEmpty(expectedState) AndAlso state = expectedState _
+                AndAlso (String.IsNullOrEmpty(iss) OrElse iss = CmnClientParams.Isser) Then
 
-                    ' **エラーの応答には id_token が無い**（以前は、ここで KeyNotFoundException になっていた）
-                    Dim token As JObject = JObject.Parse(response__1)
-                    Dim id_token As String = CStr(token(OAuth2AndOIDCConst.IDToken))
-                    Dim access_token As String = CStr(token(OAuth2AndOIDCConst.AccessToken))
+                ' **redirect_uri は、認可要求と同じ値を送る**（RFC 6749 4.1.3）
+                response__1 = Await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                    New Uri(CmnClientParams.SpRp_TokenRequestUri),
+                    OAuth2AndOIDCParams.ClientID, OAuth2AndOIDCParams.ClientSecret,
+                    CmnClientParams.SpRp_RedirectUri, code)
 
-                    ' id_tokenの検証
-                    Dim [sub] As String = Nothing
-                    If Not String.IsNullOrEmpty(id_token) Then
-                        [sub] = Await Me.VerifyIdTokenAsync(id_token, access_token, code)
-                    End If
+                ' **エラーの応答には id_token が無い**（以前は、ここで KeyNotFoundException になっていた）
+                Dim token As JObject = JObject.Parse(response__1)
+                Dim id_token As String = CStr(token(OAuth2AndOIDCConst.IDToken))
+                Dim access_token As String = CStr(token(OAuth2AndOIDCConst.AccessToken))
 
-                    ' /userinfoエンドポイントにアクセスし、表示名（email）を得る
-                    '   UserInfo の sub が id_token と違えば Nothing（OpenID Connect Core 1.0 5.3.2）
-                    Dim displayName As String = Nothing
-                    If Not String.IsNullOrEmpty([sub]) Then
-                        displayName = OAuth2AuthorizationCodeGrantClient.GetDisplayName(
-                            Await OAuth2AndOIDCClient.GetUserInfoAsync(
-                                New Uri(CmnClientParams.SpRp_UserInfoUri), access_token), [sub])
-                    End If
-
-                    If displayName IsNot Nothing Then
-                        ' ログインに成功
-
-                        '   **利用者の識別子は sub**（Forms 認証の名前。iss と組で一意・不変。OpenID Connect Core 1.0 5.7）。
-                        '   **email は表示名**（MyUserInfo。変更・再割り当てがありうるので、識別子にしない）。
-                        FormsAuthentication.RedirectFromLoginPage([sub], False)
-                        Dim ui As New MyUserInfo(displayName, Request.UserHostAddress)
-                        UserInfoHandle.SetUserInformation(ui)
-
-                        Return
-                    End If
+                ' id_tokenの検証
+                Dim [sub] As String = Nothing
+                If Not String.IsNullOrEmpty(id_token) Then
+                    [sub] = Await Me.VerifyIdTokenAsync(id_token, access_token, code, expectedNonce)
                 End If
 
-                'ResolveClientUrlがInvalidOperationExceptionを吐くので...
-                '' ログインに失敗
-                'Response.Redirect("../Start/login.aspx")
-            Finally
-                Me.ClearExLoginsParams()
-            End Try
+                ' /userinfoエンドポイントにアクセスし、表示名（email）を得る
+                '   UserInfo の sub が id_token と違えば Nothing（OpenID Connect Core 1.0 5.3.2）
+                Dim displayName As String = Nothing
+                If Not String.IsNullOrEmpty([sub]) Then
+                    displayName = OAuth2AuthorizationCodeGrantClient.GetDisplayName(
+                        Await OAuth2AndOIDCClient.GetUserInfoAsync(
+                            New Uri(CmnClientParams.SpRp_UserInfoUri), access_token), [sub])
+                End If
+
+                If displayName IsNot Nothing Then
+                    ' ログインに成功
+
+                    '   **利用者の識別子は sub**（Forms 認証の名前。iss と組で一意・不変。OpenID Connect Core 1.0 5.7）。
+                    '   **email は表示名**（MyUserInfo。変更・再割り当てがありうるので、識別子にしない）。
+                    FormsAuthentication.RedirectFromLoginPage([sub], False)
+                    Dim ui As New MyUserInfo(displayName, Request.UserHostAddress)
+                    UserInfoHandle.SetUserInformation(ui)
+
+                    Return
+                End If
+            End If
+
+            'ResolveClientUrlがInvalidOperationExceptionを吐くので...
+            '' ログインに失敗
+            'Response.Redirect("../Start/login.aspx")
         End Sub
 
 #End Region
@@ -134,13 +114,14 @@ Namespace Aspx.OAuth2
         ''' <param name="id_token">id_token</param>
         ''' <param name="access_token">access_token（at_hash の検証）</param>
         ''' <param name="code">code（c_hash の検証）</param>
+        ''' <param name="expectedNonce">開始で控えた nonce（無ければ断る）</param>
         ''' <returns>sub（検証に失敗したら Nothing）</returns>
         ''' <remarks>
         ''' **鍵は、ヘッダの kid で jwks_uri から引く**（SpRp_DiscoveryUri の Discovery。issuer は SpRp_Issuer と照合する）。
         ''' **alg は非対称のもの（JwsFactory.SupportedAlgs）に限る**（none・HS* を受けない）。
         ''' **iss・aud を指定する版の IdToken.Verify を使う**（#601。相手の id_token を、設定の自分の鍵で検証しない）。
         ''' </remarks>
-        Private Async Function VerifyIdTokenAsync(id_token As String, access_token As String, code As String) As Task(Of String)
+        Private Async Function VerifyIdTokenAsync(id_token As String, access_token As String, code As String, expectedNonce As String) As Task(Of String)
             Dim alg As String = JwtReader.TryReadAlg(id_token)
             If Not JwsFactory.IsSupported(alg) Then Return Nothing
 
@@ -156,7 +137,7 @@ Namespace Aspx.OAuth2
             If IdToken.Verify(id_token, access_token, code, "",
                 jws, CmnClientParams.Isser, OAuth2AndOIDCParams.ClientID,
                 [sub], nonce, claims) _
-                AndAlso nonce = Me.Nonce Then
+                AndAlso Not String.IsNullOrEmpty(expectedNonce) AndAlso nonce = expectedNonce Then
                 Return [sub]
             End If
 
@@ -185,12 +166,6 @@ Namespace Aspx.OAuth2
             Dim email As String = CStr(userInfo("email")) ' email クレーム（OpenID Connect Core 1.0 5.1）
             Return If(String.IsNullOrEmpty(email), [sub], email)
         End Function
-
-        ''' <summary>OIDC の state・nonce を消す（1 度しか使わない）</summary>
-        Private Sub ClearExLoginsParams()
-            Session("nonce") = Nothing
-            Session("state") = Nothing
-        End Sub
 
 #End Region
 

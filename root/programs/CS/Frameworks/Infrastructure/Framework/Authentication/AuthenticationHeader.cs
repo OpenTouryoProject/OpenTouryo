@@ -36,11 +36,16 @@
 //*                                Basicの復号前後のどちらでも照合する版を追加（#634）
 //*  2026/10/30  玄人 幸道         Basicの資格情報を、最初の ":" で分けるようにした（password は ":" を含みうる。RFC 7617 2。#643）
 //*  2026/10/30  玄人 幸道         Basicの照合する版に、復号前の値で通ったかを返す版を追加（4.0 で復号前の照合をやめる前の段階。#643）
+//*  2026/12/01  玄人 幸道         GetCredentials が、スキームを大文字小文字を区別せずに比べるようにした（RFC 7235 2.1。#731）。
+//*                                早期 return で分岐を浅くした
+//*  2026/12/01  玄人 幸道         Basic の資格情報を、us_ascii ではなく UTF-8 で読むようにした。
+//*                                正しくない UTF-8 は、資格情報が無いものとして扱う（RFC 7617 2.1。#732）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Net.Http.Headers;
+using System.Text;
 using Touryo.Infrastructure.Public.Str;
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -48,6 +53,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
     /// <summary>AuthenticationHeader</summary>
     public class AuthenticationHeader
     {
+        /// <summary>正しくない UTF-8 で例外にする UTF-8（Basic の資格情報を読む。#732）</summary>
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
         #region OAuth2.0
 
         /// <summary>
@@ -60,42 +68,60 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 資格情報を取り出せない場合は、空の配列と "" を返す。
         /// Basic は、**最初の ":" で 2 つに分ける**（user-id は ":" を含まず、最初の ":" より後ろはすべて password。RFC 7617 2）。
         /// ":" が無ければ 1 つ。2026/10/30 まで、すべての ":" で分けていた（#643）。
+        /// スキームは大文字小文字を区別しない（RFC 7235 2.1。GetAccessToken と同じ）。
+        /// 返すスキームは、来た綴りによらず OAuth2AndOIDCConst.Basic / .Bearer である。2026/12/01 まで、区別して比べていた（#731）。
+        /// Basic の資格情報は **UTF-8 で読み、正しくない UTF-8 なら取り出せないものとする**（RFC 7617 2.1。#732）。
+        /// 2026/12/01 まで us_ascii で読み、ASCII 以外のバイトは "?" に潰れていた（バイト数が同じで中身の違う値が、同じ値になった）。
         /// </remarks>
         public static string GetCredentials(string authHeader, out string[] credentials)
         {
-            if (!string.IsNullOrEmpty(authHeader))
+            credentials = new string[] { };
+
+            if (string.IsNullOrEmpty(authHeader))
             {
-                string[] temp = authHeader.Split(' ');
+                return "";
+            }
 
-                // 方式の後ろに値が無い場合は、資格情報の無い要求として扱う。
-                // 以前は temp[1] を確かめずに読み、IndexOutOfRangeException になっていた。
-                if (temp.Length >= 2 && !string.IsNullOrEmpty(temp[1]))
+            string[] temp = authHeader.Split(' ');
+
+            // 方式の後ろに値が無い場合は、資格情報の無い要求として扱う。
+            // 以前は temp[1] を確かめずに読み、IndexOutOfRangeException になっていた。
+            if (temp.Length < 2 || string.IsNullOrEmpty(temp[1]))
+            {
+                return "";
+            }
+
+            if (string.Equals(temp[0], OAuth2AndOIDCConst.Basic, StringComparison.OrdinalIgnoreCase))
+            {
+                try
                 {
-                    if (temp[0] == OAuth2AndOIDCConst.Basic)
-                    {
-                        try
-                        {
-                            // 最初の ":" で分ける（password は ":" を含みうる。RFC 7617 2。#643）
-                            credentials = CustomEncode.ByteToString(
-                                CustomEncode.FromBase64String(temp[1]), CustomEncode.us_ascii).Split(new char[] { ':' }, 2);
+                    // UTF-8 で読む（RFC 7617 2.1 の charset。#732）。**正しくない UTF-8 は、資格情報が無いものとして扱う**
+                    // （置き換え文字 U+FFFD に潰して照合しない）。2026/12/01 まで us_ascii で読み、ASCII 以外のバイトが "?" に潰れていた。
+                    // 最初の ":" で分ける（password は ":" を含みうる。RFC 7617 2。#643）
+                    credentials = AuthenticationHeader.StrictUtf8.GetString(
+                        CustomEncode.FromBase64String(temp[1])).Split(new char[] { ':' }, 2);
 
-                            return OAuth2AndOIDCConst.Basic;
-                        }
-                        catch (FormatException)
-                        {
-                            // Base64 として読めない。資格情報が無いものとして扱う。
-                        }
-                    }
-                    else if (temp[0] == OAuth2AndOIDCConst.Bearer)
-                    {
-                        credentials = new string[] { temp[1] };
-
-                        return OAuth2AndOIDCConst.Bearer;
-                    }
+                    return OAuth2AndOIDCConst.Basic;
+                }
+                catch (FormatException)
+                {
+                    // Base64 として読めない。資格情報が無いものとして扱う。
+                    return "";
+                }
+                catch (DecoderFallbackException)
+                {
+                    // UTF-8 として正しくない。資格情報が無いものとして扱う（#732）。
+                    return "";
                 }
             }
 
-            credentials = new string[] { };
+            if (string.Equals(temp[0], OAuth2AndOIDCConst.Bearer, StringComparison.OrdinalIgnoreCase))
+            {
+                credentials = new string[] { temp[1] };
+
+                return OAuth2AndOIDCConst.Bearer;
+            }
+
             return "";
         }
 

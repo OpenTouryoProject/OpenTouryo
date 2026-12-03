@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/19  玄人 幸道         新規作成（カバレッジの拡充）
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
+//*  2026/12/01  玄人 幸道         MAC を変えた・null の MAC の VerifyMAC を足した（#735）
 //**********************************************************************************
 
 using System;
@@ -84,6 +85,31 @@ namespace TestPublic.Security
 
             byte[] macBytes = Convert.FromBase64String(mac);
             Assert.That(MsgAuthCode.VerifyMAC(Encoding.UTF8.GetBytes(Msg), ekha, Encoding.UTF8.GetBytes(Key), macBytes), Is.True);
+        }
+
+        /// <summary>
+        /// VerifyMAC（バイト配列版）は、MAC を 1 バイト変えれば（先頭・末尾）false、長さが違えば false、null も false（例外にしない）。
+        /// 比べ方は FixedTimeComparer（#735）。
+        /// </summary>
+        [Test]
+        [Basis("設計：Public/Security/ANALYSIS.md 9 節の 9（FixedTimeComparer で比べる。null は false。#735）")]
+        public void VerifyMAC_TamperedOrNullMac_False()
+        {
+            byte[] msg = Encoding.UTF8.GetBytes(Msg);
+            byte[] key = Encoding.UTF8.GetBytes(Key);
+            byte[] mac = MsgAuthCode.GetMAC(msg, EnumKeyedHashAlgorithm.HMACSHA256, key);
+
+            byte[] head = (byte[])mac.Clone();
+            head[0] ^= 0x01;
+            byte[] tail = (byte[])mac.Clone();
+            tail[tail.Length - 1] ^= 0x01;
+            byte[] shorter = new byte[mac.Length - 1];
+            Array.Copy(mac, shorter, shorter.Length);
+
+            Assert.That(MsgAuthCode.VerifyMAC(msg, EnumKeyedHashAlgorithm.HMACSHA256, key, head), Is.False, "先頭を変えた");
+            Assert.That(MsgAuthCode.VerifyMAC(msg, EnumKeyedHashAlgorithm.HMACSHA256, key, tail), Is.False, "末尾を変えた");
+            Assert.That(MsgAuthCode.VerifyMAC(msg, EnumKeyedHashAlgorithm.HMACSHA256, key, shorter), Is.False, "短い");
+            Assert.That(MsgAuthCode.VerifyMAC(msg, EnumKeyedHashAlgorithm.HMACSHA256, key, (byte[])null), Is.False, "null");
         }
     }
 }

@@ -117,6 +117,8 @@ CallController.Invoke(serviceName, parameterValue)
 （[`CustomControl/ANALYSIS.md`](../CustomControl/ANALYSIS.md)）。
 
 画面遷移の制御（`FxScreenTransitionMode` / `SCDefinition.xml`）、二重送信の防止、セッション タイムアウトの検出も `BaseController` が持つ。
+**セッション タイムアウトの検出**（`BaseMVController`・`BaseMVControllerCore` も同じ）は、**別のサイトから始まる要求で、タイムアウトと誤検出しうる**
+（検出用の Cookie `SessionTimeOut` に `SameSite` を付けておらず、セッションの Cookie と揃わないことがある。仕組みと、アプリ側の対処は [`13_CONFIGURATION.md`](../../../../13_CONFIGURATION.md) 8 節。#740）。
 **約 4800 行と巨大**なので、変更は該当の `#region` に閉じる。
 
 ### 4.2 `StdMigration`（net10.0 のみ）
@@ -336,6 +338,19 @@ DCR の口の認可、クライアント登録の持ち方。
   （`OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs` のいずれかを含むこと。#603）。
   **認可サーバ兼クライアントの自己テストでは、テスト用クライアントの `client_id` を `OAuth2AndOidcClientIDs` に並べる。**
   鍵の選び方（`JwkSetFilePath` の有無）は変えていない
+- **`IdToken.Verify` は、`at_hash`・`c_hash`・`s_hash` を在るときだけ照合し、無ければ通す**（部品は応答の形を知らないため）。
+  **必須にするなら、`HashClaimType requiredHashes` を受ける版を使う**（#734。設定で判定する版・`jws` / `iss` / `aud` を受ける版の両方にある）。
+  必須にしたものが無ければ `false`、照合の元（`access_token`・`code`・`state`）が空なら `ArgumentException`（呼び出し側の誤り）、
+  定義に無いビットは `ArgumentOutOfRangeException`（黙って無視すると、必須のつもりが効かないため）。
+  目安は、`id_token token` と `code id_token token` の `at_hash`（OIDC Core 3.2.2.10・3.3.2.11）、`code id_token` と `code id_token token` の
+  `c_hash`（3.3.2.11）、FAPI 1.0 Advanced で ID トークンを detached signature に使うときの `s_hash`（5.2.3.1 の 4）。
+  Code Flow（トークン エンドポイントから受ける）の `at_hash` は任意（3.1.3.6）。`HashClaimType` に `[Flags]` を付けた（値は変えていない）
+- **`IdToken.Verify` は、`at_hash`・`c_hash`・`s_hash` を、署名を確かめた JWS の `alg` のハッシュで照合する**（OIDC Core 3.2.2.9・3.3.2.10、FAPI 1.0 Advanced 5.1.1。#730）。
+  256 は SHA-256、384 は SHA-384、512 は SHA-512（RFC 7518 3.1）。JWE なら中の JWS の `alg`。
+  2026/12/01 まで SHA-256 で固定で、`jws` を受ける版では RS384・ES512 などの正しいハッシュが一致しなかった。
+  **逆に、`alg` が 256 以外なのに SHA-256 で求めたハッシュ（仕様に合わない OP）は、通らなくなった。** `jws` を渡さない版は RS256・ES256 だけを受けるので、結果は変わらない。
+  発行する側・自前で照合する側は、`alg` を受ける `IdToken.CreateHash(input, alg)`・`VerifyHash(input, hash, alg)` を使う
+  （扱わない `alg`（`none`・`EdDSA` など）は `ArgumentException`）。`alg` を受けない版は SHA-256 のまま
 - **`ResponseObject.Verify` は、`error` の応答も `iss`・`aud`・`exp` を確認する**（JARM 2.1・2.4。#644）。
   2026/10/30 までは、`error` の応答は署名だけを確かめて `true` を返していた。
   **認可サーバ側は、`error` の応答にも `iss`・`aud`・`exp` を入れること**（`ResponseObject.Create` は入れる）。
@@ -373,6 +388,12 @@ DCR の口の認可、クライアント登録の持ち方。
   **JWT のペイロード（JToken）を持つ呼び出し側は、公開した `TryReadNumericDate`・`VerifyExpClaim`・`VerifyNbfClaim` を使う**（#661）。
   文字列に直して `VerifyExp`・`VerifyNbf` に渡さない。`ToString()` はカルチャに依存し、たとえば de-DE では小数が `1000,5` になって読めない。
   `VerifyNbfClaim` は**無い `nbf` も `false`** なので、`nbf` を任意とするなら、先に null を見る。
+- **JWT のペイロードと Basic の資格情報は UTF-8 で読む**（#732）。2026/12/01 まで、`CmnJwtToken.Verify`（JWS / JWE を受ける版）のペイロードと
+  `AuthenticationHeader.GetCredentials` の Basic の資格情報を us_ascii で読み、ASCII 以外の文字は 1 バイトごとに `?` に潰れていた
+  （**バイト数が同じで中身の違う値が、同じ値として照合された**。名前などのクレームも化けた）。
+  JWT は RFC 7519 7.2 の 10、`ReadPayloadObject`・`JwtAssertion` と同じ読み方。**Basic は、正しくない UTF-8 を資格情報の無い要求にする**
+  （置き換え文字 U+FFFD に潰して照合しない。RFC 7617 2.1 の charset に許される値は UTF-8 だけ）。
+  **UTF-8 でない文字コード（Latin-1・Shift_JIS など）で ASCII 以外の値を送るクライアントは、以前は `?` に潰れた値で通りえたが、断られるようになった**。JWT は、署名を確かめた後の値なので、置き換える読み方のまま
 - **外から来た要求のクレームを取り出すなら `CmnJwtToken.TryGetStringClaim` を使う**（#662）。無い・読めないクレームは
   `invalid_request`（CIBA Core 13）で返し、例外にしない。文字列・数値・真偽値は文字列で返し（数値はカルチャに依らない字面。
   CIBA の `requested_expiry` は文字列でも数値でも来る）、オブジェクト・配列・日付は読めないもの、**明示的な `null` は無いのと同じ**。
@@ -495,11 +516,25 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 | IdP：応答の `Audience` | **ACS URL を入れる** | `audience`（SP の entityID）を受ける `CreateRedirectResponse` / `CreatePostResponse`（鍵を受ける版）と `SAML2Bindings.CreateAssertion`。**値は要素の値として入れる**（特殊な文字もエスケープされる） |
 
 - **汎用認証サイト（MPAS）は、MultiPurposeAuthSite#389 から、Audience に SP の entityID（要求の `Issuer`）を入れ、要求の `Destination` も照合する（#392）。** そのため、MPAS と組む SP は、`SpRp_Saml2SpEntityId` に entityID を入れる（空のままだと `AudienceMismatch` で断る）。Sample4SpRp のサンプルは、既定値を入れてある
+- **Web SSO の応答は、HTTP-POST（`CreatePostResponse`）で返す。** SAML Profiles §4.1.2 の手順 5 は、`<Response>` を HTTP-Redirect Binding で返すことを禁じる。`CreateRedirectResponse` は互換のために残している（振る舞いは変えていない。remarks に書いた）。**SP は、要求の `ProtocolBinding` に HTTP-POST を入れ（要求そのものは Redirect で送ってよい）、ACS で POST を受ける。**MPAS は、MultiPurposeAuthSite#445 から、要求の `ProtocolBinding` によらず POST だけで返す。WebApp のサンプルは #737 から、POST を求め、ACS で POST と GET の両方を受ける
 - **要求に `Destination` を足しても、従来の IdP の側（`VerifyRequest`）は断らない**（要素の有無しか見ない）。**IdP の側で `Destination` を確かめることはしていない**（今の SP を断ることになるため。別に扱う）
 - **構造の確かめ（`SAML2Bindings.VerifyByXPath`）は、`Audience` をちょうど 1 つに限っている**（以前から）。仕様は複数を許す（Core 2.5.1.4）が、#693 では広げていない。
   そのため、`AudienceRestriction` や `Audience` が複数の応答は、照合の前に `SignatureInvalid`（構造）で断る。
   **広げるなら、entityID との照合も「すべての `AudienceRestriction` に在ること」に替える**（今は 1 つの Audience と比べている。`SAML2Bindings.GetAudiencesInAssertion` で、`AudienceRestriction` ごとに読める）
 - **`Destination` を受ける版と受けない版は、`null` のリテラルで呼ぶと区別できないことがある**（文字列と鍵の位置が重なるため）。鍵は型を付けて渡す
+
+**SP 側は、Assertion の有効期間の両端を確かめる**（#733）。
+
+| 端 | 読む所 | 2 か所に在れば | 時計のずれ | 落ちたときの理由 |
+|---|---|---|---|---|
+| `NotOnOrAfter`（終わり） | `SubjectConfirmationData` と `Conditions` | 早い方 | **許さない**（従来どおり） | `Expired` |
+| `NotBefore`（始まり） | `Conditions`（と、在れば `SubjectConfirmationData`） | 遅い方 | **未来の側を `CmnJwtToken.ClockSkewSeconds`（既定 10 秒）まで許す**（JWT の `nbf` と同じつまみ。#689） | `NotYetValid`（列挙の末尾に足した） |
+
+- **2026/12/01 までは `NotBefore` を読んでいなかった**（未来の Assertion も通していた。SAML Core 2.5.1.2）。`[Obsolete]` の `VerifyResponse` も、同じ判定で `false` にする（`NotBefore` が読めなくても `false`。**`NotOnOrAfter` が読めないときは、従来どおり例外になる**。こちらは変えていない）
+- **IdP 側（`SAML2Bindings.CreateAssertion`）は、`NotBefore` に発行した時刻を入れる**。許容幅を 0 にすると、SP の時計が IdP より少し遅れているだけで、正しい応答を断る
+- 値が在るのに読めなければ断る（読めない方を無視して、もう片方で通さない。`NotOnOrAfter` と同じ）。無ければ、開始の制限は無い
+- bearer の `SubjectConfirmationData` は `NotBefore` を持ってはならない（SAML Profiles 4.1.4.2）が、在れば使う
+- **`NotYetValid` を足したので、`Reasons` を `switch` で文言に写している利用側は、追随が要る**（汎用認証サイトの `CmnSaml2Response` は、`default` の「署名が不正」の文言になる）
 
 **`VerifyRedirect` は 2 つ在る**（#604）。
 
@@ -527,6 +562,18 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
   受け手で `SigAlg` が `rsa-sha1` であることを確かめていると、#604 以降の送り手の要求・応答で落ちる
 - `EncodeAndSignRedirect` / `VerifyRedirect` の引数名は、#604 で `dsRSAwithSHA1` から `ds` に変えた（SHA1 に限らないため）。
   **名前付き引数で渡している呼び出し元は、コンパイルが通らなくなる**
+- **SAML の XML は UTF-8 で符号化・復号する**（Redirect・POST の両方。#736）。2026/12/01 までは us_ascii で、
+  **ASCII 以外の文字（`NameID`・属性の値）は `?` に潰れていた**（POST は署名の後に潰れて、受け側の署名の検証で落ちた。
+  Redirect は、署名を確かめた後に潰れた値が使われ、バイト数が同じで中身の違う値が同じ値になった）。
+  雛形は XML 宣言を持たないので、XML の既定の UTF-8（W3C XML 1.0 4.3.3）。**XML 宣言の `encoding`・BOM は見ない**（UTF-8 だけを受ける。
+  2019 年の #338 で XML 宣言を読むのをやめた経緯による）。**正しくない UTF-8 は例外**（`DecoderFallbackException`）で、
+  `VerifyResponseWithReason` は `Unreadable`、`VerifyRequest` は `false`、`[Obsolete]` の `VerifyResponse` は例外のまま上がる
+  （Base64・XML として読めない応答と同じ従来の扱い）。置き換え文字に潰して読まない（#732 の Basic と同じ）。
+  **UTF-8 でない文字コードで ASCII 以外の値を送る相手は、以前は `?` に潰れた値で読めたが、読めない応答・要求になる**。
+  Redirect の署名の対象（クエリの文字列）は URL 符号化した後なので、ASCII のまま。
+  **BOM 付きの UTF-8 は、先頭に U+FEFF が残り、従来どおり読めない**（受けるなら、別に検討する）。
+  送る側（`EncodeAndSignRedirect`・`EncodeAndSignPost`）も、正しくない文字（対になっていないサロゲート）を含む文字列は
+  `EncoderFallbackException` になる（以前は `?` に潰して送っていた）
 
 ---
 

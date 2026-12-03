@@ -29,6 +29,8 @@
 //*                                型の並びが同じになるため、private の本体を GetAccessTokenByCodeCoreAsync に改名した
 //*  2026/11/08  玄人 幸道         既存の GetAccessTokenByCodeAsync が redirect_uri を HtmlEncode して送っていたのをやめた（受けた値のまま送る。#677）
 //*  2026/11/20  玄人 幸道         各形に、使う HttpClient を指定できる版を追加した。private の本体 GetAccessTokenByCodeCoreAsync に HttpClient を渡す（#719）
+//*  2026/12/02  玄人 幸道         HttpClient を受ける GetAccessTokenByCodeAsync（3 つ）・GetAccessTokenByCodeWithPkceAsync の await に、
+//*                                ConfigureAwait(false) を付けた（net48 の ASP.NET で同期で待つ呼び出し元と待ち合わないように。#727）
 //**********************************************************************************
 
 using System;
@@ -83,7 +85,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             OAuth2AndOIDCEnum.AuthMethods authMethod, HttpClient httpClient)
         {
             return await OAuth2AndOIDCClient.GetAccessTokenByCodeCoreAsync(
-                tokenEndpointUri, client_id, client_secret, redirect_uri, code, null, null, authMethod, httpClient);
+                tokenEndpointUri, client_id, client_secret, redirect_uri, code, null, null, authMethod, httpClient).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -123,7 +125,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             OAuth2AndOIDCEnum.AuthMethods authMethod, HttpClient httpClient)
         {
             return await OAuth2AndOIDCClient.GetAccessTokenByCodeCoreAsync(
-                tokenEndpointUri, client_id, client_secret, redirect_uri, code, code_verifier, null, authMethod, httpClient);
+                tokenEndpointUri, client_id, client_secret, redirect_uri, code, code_verifier, null, authMethod, httpClient).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -163,7 +165,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             OAuth2AndOIDCEnum.AuthMethods authMethod, HttpClient httpClient)
         {
             return await OAuth2AndOIDCClient.GetAccessTokenByCodeCoreAsync(
-                tokenEndpointUri, null, null, redirect_uri, code, null, assertion, authMethod, httpClient);
+                tokenEndpointUri, null, null, redirect_uri, code, null, assertion, authMethod, httpClient).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -222,7 +224,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             return await OAuth2AndOIDCClient.GetAccessTokenByCodeCoreAsync(
                 tokenEndpointUri, null, null, redirect_uri, code, code_verifier, assertion,
-                OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, httpClient);
+                OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, httpClient).ConfigureAwait(false);
         }
 
         /// <summary>

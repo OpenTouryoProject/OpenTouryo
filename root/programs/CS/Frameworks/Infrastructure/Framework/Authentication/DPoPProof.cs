@@ -30,6 +30,8 @@
 //*  2026/10/30  玄人 幸道         htu の比較を RFC 9449 4.3 どおりにした（末尾の "/"・パスの大文字小文字を区別する。
 //*                                %エンコードを RFC 3986 6.2.2 で正規化し、net48 と net10.0 で結果を揃えた。#642）
 //*  2026/11/05  玄人 幸道         iat を、小数の NumericDate でも受けるようにした（RFC 7519 2。#647。文字列は従来どおり断る）
+//*  2026/12/02  玄人 幸道         htu の読み方が UriOperator.TryCreateAbsoluteUri に寄った（#728）。符号化していない空白・非 ASCII などを含む htu は、
+//*                                Create では ArgumentException、Verify では false になったことを remarks に書いた（コードは変えていない）
 //**********************************************************************************
 
 using System;
@@ -108,6 +110,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// ペイロード : jti、htm、htu、iat（数値）、ath（任意）、nonce（任意）。
         /// signer の JWSHeader の typ / jwk は、作る間だけ書き換え、元に戻す。
         /// 証明は要求ごとに作ること（jti を使い回すと、サーバに断られる）。
+        /// htu は、http / https の絶対 URL を UriOperator.GetUrlWithoutQueryAndFragment（TryCreateAbsoluteUri）で読む。
+        /// **2026/12/02 から、スキーム・ホスト・ポート・パスに、符号化していない空白・非 ASCII・"|" などを含む htu は ArgumentException**
+        /// （#728。RFC 3986 2：符号化して渡す）。捨てるクエリ・素片の中の文字では断らない。
         /// </remarks>
         public static string Create(JWS signer, JObject publicJwk,
             string htm, string htu, string accessToken, string nonce)
@@ -454,6 +459,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - **末尾の "/" と、パスの大文字小文字は区別する**（別の URI である）
         ///
         /// 2026/10/30 まで、末尾の "/" を落とし、パスの大文字小文字も区別せずに比べていた（#642）。
+        ///
+        /// **2026/12/02 から、スキーム・ホスト・ポート・パスに、符号化していない空白・非 ASCII・"|" などを含む URL は、どちら側でも false**
+        /// （UriOperator.TryCreateAbsoluteUri で読む。#728）。要求の URL は、復号していない（符号化したままの）値を渡すこと。
         /// </remarks>
         private static bool IsSameHtu(string actual, string expected)
         {

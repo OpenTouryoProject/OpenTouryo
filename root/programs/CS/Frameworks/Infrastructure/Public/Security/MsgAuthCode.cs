@@ -29,6 +29,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2018/10/31  西野 大介         新規作成
 //*  2018/10/31  西野 大介         クラスの再編（GetKeyedHash -> GetKeyedHash, GetPasswordHashVn, MsgAuthCode）
+//*  2026/11/30  玄人 幸道         VerifyMAC の比較を、定数時間（FixedTimeComparer）にした（#735）
 //**********************************************************************************
 
 using Touryo.Infrastructure.Public.Str;
@@ -82,11 +83,8 @@ namespace Touryo.Infrastructure.Public.Security
         /// <returns>検証結果( true:検証成功, false:検証失敗 )</returns>
         public static bool VerifyMAC(byte[] msg, EnumKeyedHashAlgorithm ekha, byte[] key, byte[] mac)
         {
-            // 文字列にしてから計算
-            string paramMac = CustomEncode.ToBase64String(mac);
-            string calcMac = CustomEncode.ToBase64String(MsgAuthCode.GetMAC(msg, ekha, key));
-
-            return (paramMac == calcMac);
+            // 定数時間で比べる（#735。以前は Base64 の文字列にして == で比べていた）
+            return FixedTimeComparer.AreEqual(mac, MsgAuthCode.GetMAC(msg, ekha, key));
         }
     }
 }

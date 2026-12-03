@@ -4,7 +4,9 @@
 
 .DESCRIPTION
     ＜何をまとめるか＞
-      **E2E のケースと対照は、IdP によらず同じ。** 違うのは、次だけである。
+      **E2E のスクリプトは、IdP によらず同じ**（-Idp で替える）。ここでまとめるのは、URL・画面・サンプルの設定の違いである。
+      **ケースと対照は、IdP によって違うところがある**（回さないケース・対照の理由・IdP が断るかどうか）。
+      その一覧は ..\README.md 2.5 節の「スタブとの違い」の表にある（#726）。
 
       | 違い | Stub（MPAS のスタブ） | KCK（Keycloak） |
       |---|---|---|
@@ -34,6 +36,8 @@
      2026/11/13  玄人 幸道         外部ログインのサンプル用の差し替え（WebConfig）と、SAML2 の口（Saml2Path）を足した（#692）
      2026/11/18  玄人 幸道         Linux の上で動かすときの違い（窓・C:/root のパス）を足した（#703）
      2026/11/19  玄人 幸道         MPAS のスタブの同意画面の送信を、フォームの action へ送るようにした（MPAS#359 で、送信の口が <認可の口>/consent に移った。#710）
+     2026/11/29  玄人 幸道         「ケースと対照は IdP によらず同じ」を直し、ケースの違いは README.md 2.5 節の表を見るようにした（#726）
+     2026/11/29  玄人 幸道         結果を JSON で書き出す Write-E2EResult を足した（IdP どうしを CompareIdpE2E.ps1 で比べる。#726）
 #>
 
 # IdP の値を返す。$e2eDir : E2E フォルダ（container\KCK の場所を決める）
@@ -194,4 +198,44 @@ function Get-KckFormPost($res, [string]$email, [string]$password, [string]$conse
     }
 
     return $null
+}
+
+# ------------------------------------------------------------------
+# 結果を JSON で書き出す（#726）
+# ------------------------------------------------------------------
+#   **IdP（スタブと Keycloak）の回の結果を、CompareIdpE2E.ps1 が比べる**ために、-OutputDir に e2e_<E2E の名前>.json を書く。
+#   **ケースの名前は、結果の表の「結果」「内容」以外の列を ' | ' でつないだもの**（例 'oauth2 / query | 対照（State）'）。
+#   **「内容」は比べない**（URL・時刻・IdP の文言が入る）。
+#   **絞り込み（-Only・-Flow・-SkipControl・-Mtls・-Lang）も書く**（違う絞り込みどうしを比べても、差に意味が無い）。
+#   $rows : 結果の表（Write-SummaryTable に渡すもの）。$e2e : E2E の名前。$boundParameters : 呼び出し側の $PSBoundParameters
+function Write-E2EResult($rows, [string]$e2e, [string]$idp, [string]$outputDir, $boundParameters)
+{
+    $cases = @()
+    foreach ($r in @($rows))
+    {
+        $keys = @($r.PSObject.Properties | Where-Object { $_.Name -ne '結果' -and $_.Name -ne '内容' } | ForEach-Object { [string]$_.Value })
+        $cases += [ordered]@{ Name = ($keys -join ' | '); Result = [string]$r.結果 }
+    }
+
+    # **比べる意味のある引数だけ**（場所・ログの置き場所は、回の中身を変えない）
+    $filter = [ordered]@{}
+    foreach ($k in @($boundParameters.Keys | Sort-Object))
+    {
+        if (@('OutputDir', 'Idp', 'MpasRoot', 'StubAppSettings') -contains $k) { continue }
+        $v = $boundParameters[$k]
+        $filter[$k] = if ($v -is [array]) { (@($v) | ForEach-Object { [string]$_ }) -join ',' } else { [string]$v }
+    }
+
+    $doc = [ordered]@{
+        E2E      = $e2e
+        Idp      = $idp
+        Platform = $(if (Test-E2EOnLinux) { 'Linux' } else { 'Windows' })
+        Filter   = $filter
+        Cases    = $cases
+    }
+
+    # **BOM 無しの UTF-8**（5.1 の Set-Content -Encoding UTF8 は BOM を付ける）。-Depth は既定の 2 では Cases の中身が切れる
+    $path = Join-Path $outputDir ('e2e_' + $e2e + '.json')
+    [IO.File]::WriteAllText($path, (ConvertTo-Json -InputObject $doc -Depth 5), (New-Object Text.UTF8Encoding $false))
+    Write-Output "  結果の JSON : $path"
 }

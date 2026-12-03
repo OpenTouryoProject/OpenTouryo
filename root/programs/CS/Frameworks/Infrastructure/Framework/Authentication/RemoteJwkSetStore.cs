@@ -31,6 +31,7 @@
 //*  2026/11/20  玄人 幸道         同じ URL の取得を同時に 1 本にまとめた（重なった要求は完了を待つ。#686）
 //*  2026/11/20  玄人 幸道         GetJwkByDiscoveryAsync が、キャッシュの鍵を引くときも expectedIssuer を照合するようにした（#715）
 //*  2026/11/20  玄人 幸道         取得の口に、呼び出しごとに HttpClient を渡せる版を追加。取得中のまとめと取り直しの下限を、URL と HttpClient の組ごとにした（#718）
+//*  2026/12/02  玄人 幸道         DiscoveryUrlOf を、OS・TFM によらず http / https の絶対 URL だけを受けるようにした（UriOperator.TryCreateAbsoluteUri。#728）
 //**********************************************************************************
 
 using System;
@@ -601,6 +602,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 自由に利用できる。
         /// 平文の http では鍵そのものを差し替えられる（検証鍵なので、差し替えられれば認証が破れる）。
         /// 登録の検査など、URL を受け付ける所で使うこと（取得そのものは、この判定を見ない）。
+        /// **2026/12/02 から、符号化していない空白・非 ASCII・"|" などを含む URL は false**
+        /// （UriOperator.IsHttpsOrLoopback が TryCreateAbsoluteUri で読むようになった。#728）。
         /// </remarks>
         public static bool IsUsableKeySource(string jwkSetUrl)
         {
@@ -614,10 +617,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 自由に利用できる。
         /// Issuer にパスを含む相手（例 : https://host/tenant）には使えない
         /// （OIDC Discovery 4.1 は Issuer の後ろに付ける）。そのときは URL を設定で与えること。
+        /// **http / https の絶対 URL だけを受け、OS・TFM によらず読む**（UriOperator.TryCreateAbsoluteUri。#728）。
+        /// ASCII の印字できる文字だけを受けるので、符号化していない空白・非 ASCII・"|" などを含む URL も空文字。
+        /// 2026/12/02 まで Uri.TryCreate だけで読み、Linux では "/authorize" のようなパスを file: の URL として組み立て、
+        /// ftp: なども組み立てていた（どちらも、取得は HttpClient が断る）。
         /// </remarks>
         public static string DiscoveryUrlOf(string anyEndpointUrl)
         {
-            if (!Uri.TryCreate(anyEndpointUrl, UriKind.Absolute, out Uri uri))
+            if (!UriOperator.TryCreateAbsoluteUri(anyEndpointUrl, out Uri uri, Uri.UriSchemeHttps, Uri.UriSchemeHttp))
             {
                 return "";
             }

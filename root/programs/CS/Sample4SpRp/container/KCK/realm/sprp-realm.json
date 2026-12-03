@@ -66,12 +66,13 @@
     {
       "clientId": "http://f53469c17c5a432f86ce563b7805ab89",
       "name": "MVC_Sample (SAML2)",
-      "description": "MVC_Sample external login (SAML2 SP). Issuer is http:// + client_id. Run on KCK since #693 (Destination in the request, Audience = SP entityID).",
+      "description": "MVC_Sample external login (SAML2 SP). Issuer is http:// + client_id. Run on KCK since #693 (Destination in the request, Audience = SP entityID). The response comes by HTTP-POST Binding since #737 (the request asks for it; SAML Profiles 4.1.2 step 5).",
       "enabled": true,
       "protocol": "saml",
       "frontchannelLogout": true,
       "redirectUris": [ "https://localhost:44334/Home/Saml2AssertionConsumerService" ],
       "attributes": {
+        "saml_assertion_consumer_url_post": "https://localhost:44334/Home/Saml2AssertionConsumerService",
         "saml_assertion_consumer_url_redirect": "https://localhost:44334/Home/Saml2AssertionConsumerService",
         "saml.force.post.binding": "false",
         "saml.server.signature": "true",
@@ -93,12 +94,13 @@
     {
       "clientId": "http://b6b393fe861b430eb4ee061006826b03",
       "name": "WebForms_Sample (SAML2)",
-      "description": "WebForms_Sample external login (SAML2 SP). Issuer is http:// + client_id. Run on KCK since #693 (Destination in the request, Audience = SP entityID).",
+      "description": "WebForms_Sample external login (SAML2 SP). Issuer is http:// + client_id. Run on KCK since #693 (Destination in the request, Audience = SP entityID). The response comes by HTTP-POST Binding since #737 (the request asks for it; SAML Profiles 4.1.2 step 5).",
       "enabled": true,
       "protocol": "saml",
       "frontchannelLogout": true,
       "redirectUris": [ "https://localhost:44333/Aspx/Saml2/Saml2AssertionConsumerService.aspx" ],
       "attributes": {
+        "saml_assertion_consumer_url_post": "https://localhost:44333/Aspx/Saml2/Saml2AssertionConsumerService.aspx",
         "saml_assertion_consumer_url_redirect": "https://localhost:44333/Aspx/Saml2/Saml2AssertionConsumerService.aspx",
         "saml.force.post.binding": "false",
         "saml.server.signature": "true",

@@ -105,6 +105,7 @@
     <Compile Include="DigitalSignECDsaCng.cs" />
     <Compile Include="DigitalSignECDsaX509.cs" />
     <Compile Include="MsgAuthCode.cs" />
+    <Compile Include="FixedTimeComparer.cs" />
     <Compile Include="IdentityImpersonation.cs" />
     <Compile Include="Aead\AeadResult.cs" />
     <Compile Include="Aead\AuthEncrypt.cs" />
@@ -163,6 +164,7 @@
     <Compile Include="Jwt\JWS_ES512_Param.cs" />
     <Compile Include="Jwt\JWS_ES384_Param.cs" />
     <Compile Include="Jwt\JWS_ES256_Param.cs" />
+    <Compile Include="Jwt\EcdsaParamSigner.cs" />
     <Compile Include="Jwt\JWS_ES512_X509.cs" />
     <Compile Include="Jwt\JWS_ES384_X509.cs" />
     <Compile Include="Jwt\JWS_ES256_X509.cs" />

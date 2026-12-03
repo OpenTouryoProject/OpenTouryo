@@ -24,6 +24,7 @@
 | 直下（暗号） | `SymmetricCryptography` `ASymmetricCryptography` `AsymmetricAlgorithmCmnFunc` | 共通鍵（パスワードから鍵を導出）・公開鍵の暗号化 |
 | 直下（署名） | `DigitalSign`（抽象）→ `DigitalSignParam` / `DigitalSignX509` / `DigitalSignXML` / `DigitalSignECDsaCng` / `DigitalSignECDsaX509` / `DigitalSignECDsaOpenSsl` | 鍵の持ち方（パラメタ・証明書・XML 形式の鍵・CNG）ごとの実装 |
 | 直下（その他） | `PrivacyEnhancedMail` `IdentityImpersonation` `MyDebug` | PEM の読み書き、なりすまし（net48 のみ）、`Diagnostics.MyDebug` の派生 |
+| 直下（比較） | `FixedTimeComparer` | **MAC・署名の値・パスワードのハッシュを、定数時間で比べる**（#735。9 節の 9） |
 | `Aead/` | `AuthEncrypt` → `AeadAesCbc` / `AeadAesGcm` → `AeadA128CbcHS256` … `AeadA256Gcm` | 認証付き暗号（JWE の内容暗号化に使う） |
 | `Jwt/` | `JWS` / `JWE` / `JwkSet`、鍵コンバータ（`RsaPublicKeyConverter` など）、`JwtConst` | 4 節 |
 | `KeyExg/` | `BaseKeyExchange` → `RsaKeyExchange`（`RsaOaep*` / `RsaPkcs1*`）/ `EcdhKeyExchange`（`EcdhCng*`） | 鍵交換（Alice / Bob の対） |
@@ -48,13 +49,19 @@
 ### 3.1 ECDSA は OS で実装が分かれる
 
 `DigitalSignECDsaCng` は **Windows の CNG**（`ECDsaCng`）で、Windows 以外では `NotImplementedException` を投げる。
-net10.0 の `JWS_ES*_Param` は、**Windows なら CNG、それ以外なら `DigitalSignECDsaOpenSsl`** を使う。
+net10.0 の `JWS_ES*_Param` は、**Windows なら CNG、Linux なら `DigitalSignECDsaOpenSsl`、それ以外は `NotImplementedException`** である
+（振り分けは internal の `Jwt/EcdsaParamSigner` の 1 か所。#729）。
 
 ```
-JWS_ES256_Param（など）
+JWS_ES256_Param・ES384_Param・ES512_Param（構築子・署名・検証・鍵の取り出しのすべて）
   Windows        → DigitalSignECDsaCng
-  Windows 以外   → DigitalSignECDsaOpenSsl（net10.0 のみ。net48 では NotImplementedException）
+  Linux          → DigitalSignECDsaOpenSsl（net10.0 のみ。net48 では NotImplementedException）
+  それ以外       → NotImplementedException（macOS など）
 ```
+
+- **`ECDsaOpenSsl` は、.NET 10 から macOS では使えない**（Microsoft の「Cross-platform cryptography」の ECDSA の節）。そのため macOS は「それ以外」に入る
+- `AsymmetricAlgorithmCmnFunc.CreateDigitalSignSP` も、`ECDsaOpenSsl_*` を Linux 以外で渡すと `NotImplementedException`（2026/12/02 まで、鍵を作らずに null を返していた。#729）
+- 2026/12/02 まで、alg と口ごとに扱いが違った（ES384・ES512 の署名・検証だけが「Linux だけ」など。macOS では、引数なしの構築子が `NullReferenceException` で、どの alg も作れなかった）
 
 **同じテストの期待値が、Windows と Linux で違っていたことがある**（`ES384` / `ES512` の `Verify`。#595）。
 `DigitalSignECDsaCng` がハッシュを受け取らず SHA-256 に固定されていたためで、修正済み。
@@ -185,6 +192,13 @@ net48 はこのパッケージを参照しない（BCL を使う）。
    `EnumASymmetricAlgorithm.RsaCng` は `new RSACng()` で作る（Windows のみ。Windows 以外は既定の実装）。
    **`RsaCsp` は `RSA.Create()` のまま**：net48 では RSACryptoServiceProvider になり、.NET ではその環境の既定の実装（Windows は CNG、Linux は OpenSSL）に読み替える。
    .NET の `RSACryptoServiceProvider` は OAEP-SHA256 などを持たないので、寄せると動いている呼び出しが例外になる（#628）。
+9. **MAC・署名の値・パスワードのハッシュは、`FixedTimeComparer.AreEqual` で比べる**（#735）。`==`・`SequenceEqual` は一致しない位置で打ち切るので、
+   比べる時間から正しい値を 1 バイトずつ当てる手がかりになりうる。`JWS_HMACSHA.Verify`・`MsgAuthCode.VerifyMAC`・`AeadAesCbc` の認証タグ・
+   `GetPasswordHashV1` / `V2` の `EqualSaltedPassword` は、#735 からこれを使う。**null は false**（以前の `VerifyMAC`（バイト配列の版）・`AeadAesCbc` は、null の MAC・タグで例外だった）。
+   net10.0 は `CryptographicOperations.FixedTimeEquals`、net48 は同じことをする自前の実装（net48 に `FixedTimeEquals` は無い）
+10. **XML の要素は、名前空間と局所名で探す**（`XmlNode` の `["Signature"]` のように名前だけで探すと、接頭辞の付いた要素が見つからない）。
+    `SignedXml2.Verify` は、Keycloak の `<dsig:Signature>` を見つけられず、正しい署名でも false だった。#739 から `["Signature", SignedXml.XmlDsigNamespaceUrl]` で探す。
+    SAML2 の HTTP-POST Binding の検証（`SAML2Bindings.VerifyPost`）はすべてこれを通る（Redirect Binding はクエリの署名なので通らない）
 
 ---
 
@@ -195,4 +209,5 @@ net48 はこのパッケージを参照しない（BCL を使う）。
 - [ ] Windows と Linux で振る舞いが分かれる箇所（CNG / OpenSSL）を両方考える
 - [ ] `EncAndDecUtilCUI` の結果ファイル 3 つの差分を見る。`False` の期待値は仕様か確かめる
 - [ ] パッケージの版を変えたら 4 箇所（7 節）と nuspec を揃える
+- [ ] 秘密に由来する値（MAC・署名の値・ハッシュ）を `==`・`SequenceEqual` で比べていないか（`FixedTimeComparer`。9 節の 9）
 - [ ] 未修正の弱点を見つけたら、**文書に書かず先に報告する**（`AGENTS.md`「セキュリティの指摘」）

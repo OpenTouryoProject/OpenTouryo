@@ -23,7 +23,7 @@
       | pkce   | 戻りの state を書き換えて届ける | 終了コード 1、state の不一致 |
       | cc     | 秘密を書き換えた設定で動かす | 終了コード 1、invalid_client |
       | jwtbearer | 別の鍵（SHA256RSA_Server.pfx）で署名させる | 終了コード 1、invalid_client |
-      | ropc   | 違うパスワードを入れる | 終了コード 1、access_denied |
+      | ropc   | 違うパスワードを入れる | 終了コード 1、invalid_grant（RFC 6749 §5.2。MPAS#443 より前のスタブは access_denied） |
 
       **cc・jwtbearer の対照は、出力フォルダを -OutputDir に写し、設定ファイルだけを書き換えて動かす**（ビルドの成果物は変えない）。
       **対照は正常の後に回す**（MPAS は、クライアント認証と利用者のパスワードの「連続した」失敗を数え、成功で消す。#305）。
@@ -46,13 +46,13 @@
       **ropc の前に、スタブのログイン画面を一度開く**（MPAS は、アカウントの画面を初めて開いたときにテスト利用者を作る）。
 
     ＜IdP を Keycloak にする（-Idp KCK）＞
-      **ケースと対照は同じ。** CLI は、出力フォルダを -OutputDir に写し、**SpRp_Issuer・SpRp_DiscoveryUri だけを差し替えて**動かす（Idp.ps1）。
+      **ケースと対照は、下の表の違いを除いて同じ**（IdP ごとの違いの一覧は ..\README.md 2.5 節）。CLI は、出力フォルダを -OutputDir に写し、**SpRp_Issuer・SpRp_DiscoveryUri だけを差し替えて**動かす（Idp.ps1）。
       | 違い | Stub | KCK |
       |---|---|---|
       | 起動 | ..\container\Stub\StubCompose.ps1 | ..\container\KCK\KckCompose.ps1 |
       | device の対照 | 確認画面で Deny | **同意画面で拒否**（同意したことの無い利用者 deny_tanaka で。Keycloak は同意を覚える） |
       | cc の対照の理由 | invalid_client | **unauthorized_client**（Keycloak の応答） |
-      | ropc の対照の理由 | access_denied | **invalid_grant**（同上） |
+      | ropc の対照の理由 | invalid_grant（MPAS#443 から） | invalid_grant（**同じ**） |
       | jwtbearer | 回す | **回さない**（Keycloak に RFC 7523 §2.1 の認可グラントが無い） |
 
 .PARAMETER Flow
@@ -101,6 +101,8 @@
      2026/11/13  玄人 幸道         -Idp KCK（Keycloak）を足した。IdP の違いは Idp.ps1 にまとめた（#690）
      2026/11/18  玄人 幸道         Linux の上では net10.0 の CLI だけを回す。TEMP・C:/root のパスの読み替え（#703）
      2026/11/19  玄人 幸道         MPAS のスタブの同意画面の送信を、フォームの action へ送るようにした（MPAS#359 で、送信の口が <認可の口>/consent に移った。#710）
+     2026/11/29  玄人 幸道         スタブの ropc の対照の理由を invalid_grant にした（MPAS#443 で access_denied から替わった。#726）
+     2026/11/29  玄人 幸道         結果を -OutputDir の e2e_CliLoginE2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
 #>
 [CmdletBinding()]
 param(
@@ -153,9 +155,10 @@ $idpInfo = Get-E2EIdp $Idp $here
 $stubBase = $idpInfo.Base   # IdP の画面の URL の頭（KCK でも、この名前のまま使う）
 $testUser = $idpInfo.User
 
-# **対照の理由の文言は、IdP の応答による**（Keycloak は、秘密の誤りを unauthorized_client、パスワードの誤りを invalid_grant で返す）
+# **対照の理由の文言は、IdP の応答による**（Keycloak は、秘密の誤りを unauthorized_client で返す）。
+#   パスワードの誤りは、どちらも invalid_grant（RFC 6749 §5.2。スタブは MPAS#443 で access_denied から替わった。#726）
 $grantControlWord = if ($Idp -eq 'KCK') { @{ cc = 'unauthorized_client'; jwtbearer = 'invalid_client'; ropc = 'invalid_grant' } }
-                    else { @{ cc = 'invalid_client'; jwtbearer = 'invalid_client'; ropc = 'access_denied' } }
+                    else { @{ cc = 'invalid_client'; jwtbearer = 'invalid_client'; ropc = 'invalid_grant' } }
 
 # **pkce の戻り先**（MPAS の雛形の Device_Client の redirect_uri_code。各 CLI の SpRp_RedirectUri と同じ）
 $redirectUri = 'http://localhost:12345/'
@@ -623,7 +626,7 @@ function Invoke-Grant($t, [string]$case, [string]$password, [hashtable]$wrongKey
 }
 
 #   正常 : 終了コード 0、access_token を得た旨の行（ropc は、さらに id_token を検証し UserInfo を得た旨の行）
-#   対照 : 終了コード 1、invalid_client（cc・jwtbearer）/ access_denied（ropc）
+#   対照 : 終了コード 1、invalid_client（cc・jwtbearer）/ invalid_grant（ropc）。Keycloak の cc は unauthorized_client（$grantControlWord）
 function Test-GrantResult($cli, [string]$flow, [string]$case, [int]$seconds)
 {
     $code = Wait-CliExit $cli $seconds
@@ -856,6 +859,10 @@ Write-Output ''
 Write-Output '================ サマリ ================'
 Write-Output ''
 Write-SummaryTable $results
+
+# **結果を JSON で残す**（IdP どうしを CompareIdpE2E.ps1 で比べる。#726）
+Write-Output ''
+Write-E2EResult $results 'CliLoginE2E' $Idp $OutputDir $PSBoundParameters
 
 $ngCount = @($results | Where-Object { $_.結果 -ne 'OK' }).Count
 Write-Output ''

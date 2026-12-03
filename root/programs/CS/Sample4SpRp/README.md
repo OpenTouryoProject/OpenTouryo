@@ -102,6 +102,15 @@ cd root\programs\CS\Sample4SpRp\E2E
 - **戻り先は MPAS に登録された URL なので、アプリをその URL で動かす。** **ポートが使用中なら、その対象は NG**（Visual Studio で動かしていないか）
 - **ブラウザの代わりは HttpClient**（リダイレクトは自分で辿る。**Cookie の入れ物は 1 つ** — スタブとアプリは同じ localhost なので、ブラウザと同じく Cookie を共有する）
 - **SAML2 は、MPAS のクライアント（`MVC_Sample`・`WebForms_Sample`）に `redirect_uri_saml` が要る**（無いと「スタブから戻らない」で NG）
+- **SAML2 の応答は、HTTP-POST Binding で返ることを確かめる**（#737）。IdP が返す自動送信のフォームを、その `action`（ACS）へ POST する（ブラウザなら onload で送られる）。
+  **サンプルは要求で POST を求める**（SAML Profiles §4.1.2 の手順 5 は、応答の HTTP-Redirect を禁じる。MPAS は MultiPurposeAuthSite#445 から、要求によらず POST だけで返す）。
+  Redirect で返ったら NG。**ACS に残した GET の経路は、どちらの IdP も通らない**（確かめていない）
+- **IdP が別のサイトにある形を作る**（#738）。ボタンの応答で、途中の状態の Cookie（`exlogin_state`）が `SameSite=None; Secure` で出ることを確かめ、
+  ボタンの後に、アプリのセッションの Cookie（MVC `mvc_session`、WebForms `ASP.NET_SessionId`）を捨てる（別のサイトからの戻りでは送られない）。
+  **途中の状態をセッションに置いていると、戻りに失敗する。** HttpClient は `SameSite` を見ないので、**`SameSite` による振る舞いそのものは確かめていない**。
+  **セッション タイムアウトの検出用の Cookie は捨てない**ので、MVC の戻りの口が画面の基底クラスの中にあると、タイムアウトと誤って判定されて NG になる
+  （戻りの口は、基底クラスを継がない `ExternalLoginController` に置いてある。#738）。**これは Keycloak でだけ表に出た。**
+  スタブでは、MPAS（これも Open棟梁 の基盤で作られている）がサインインで同じ名前の検出用の Cookie を空にし、Cookie はポートで分かれないので、隠れていたと見ている
 
 ## 2.2 CLI のログインの E2E（[`E2E/CliLoginE2E.ps1`](E2E/CliLoginE2E.ps1)）
 
@@ -136,14 +145,14 @@ cd root\programs\CS\Sample4SpRp\E2E
 | `pkce` | 表示された認可要求の URL を開き、ログイン・同意する。**戻り（`http://localhost:12345/?code=…`）を、E2E が CLI の待ち受けへ届ける** | 同上 | **戻りの `state` を書き換える** → 終了コード 1、state の不一致 |
 | `cc` | （辿らない） | 終了コード 0、access_token の行 | **秘密を書き換えた設定で動かす** → 終了コード 1、`invalid_client` |
 | `jwtbearer` | （辿らない） | 同上 | **別の鍵（`SHA256RSA_Server.pfx`）で署名させる** → 終了コード 1、`invalid_client` |
-| `ropc` | （辿らない） | 終了コード 0、access_token の行、id_token の検証と UserInfo の行 | **違うパスワードを入れる** → 終了コード 1、`access_denied` |
+| `ropc` | （辿らない） | 終了コード 0、access_token の行、id_token の検証と UserInfo の行 | **違うパスワードを入れる** → 終了コード 1、`invalid_grant`（RFC 6749 §5.2。MPAS#443 より前のスタブは `access_denied`） |
 
 - **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**
 - **`cc`・`jwtbearer` の対照は、出力フォルダを `-OutputDir` に写し、設定ファイルだけを書き換えて動かす**（ビルドの成果物は変えない）。
   `jwtbearer` の別の鍵のパスワードは、スタブの土台の `appsettings.json` の `RsaPfxPassword`
 - **対照は正常の後に回す。** MPAS は、クライアント認証と利用者のパスワードの**連続した**失敗を数え、5 回で断る（成功で消える。MPAS#305）
 - **`ropc` の前に、スタブのログイン画面を一度開く。** MPAS は、アカウントの画面を初めて開いたときにテスト利用者を作るので、
-  **スタブを起動した直後は、利用者が居ない**（`access_denied` になる）
+  **スタブを起動した直後は、利用者が居ない**（`invalid_grant` になる。MPAS#443 より前は `access_denied`）
 - **CLI の標準入力に BOM を書かせない**（Windows PowerShell 5.1 は、子プロセスの標準入力に BOM を書くことがある。`[Console]::InputEncoding` を BOM 無しにしている）
 - **ブラウザを開かせない・対話をさせない**ために、サンプルのオプション（`--no-browser`・`--yes`）を使う（4 節）
 - **前提（起動はしない）** : スタブ、ビルド（`CS\11_Build_SpRp_sample.bat`・`CS\5_Build_CLICore_sample.bat`）、
@@ -215,7 +224,8 @@ cd root\programs\CS\Sample4SpRp\E2E
 ## 2.5 IdP を Keycloak にする（[`container/KCK/`](container/KCK/)）
 
 **MPAS のスタブで通している E2E を、別の IdP（Keycloak）でも通す。** MPAS だけに合わせた作りになっていないかを確かめるためである。
-**ケースと対照は同じスクリプトで、`-Idp KCK` を付けるだけ**（IdP ごとの違いは [`E2E/Idp.ps1`](E2E/Idp.ps1) にまとめた）。
+**スクリプトは同じで、`-Idp KCK` を付けるだけ**（URL・画面・サンプルの設定の違いは [`E2E/Idp.ps1`](E2E/Idp.ps1) にまとめた）。
+**ケースと対照は、IdP によって違うところがある。** 一覧は下の「スタブとの違い」の表と「IdP ごとのケースの数」（#726）。
 
 ```powershell
 cd root\programs\CS\Sample4SpRp\container\KCK
@@ -256,17 +266,46 @@ cd ..\..\E2E
 | 画面 | `LoginForm`・`submit.Grant` | `kc-form-login`・`/login-actions/consent`（`accept` / `cancel`） |
 | Device の承認・拒否 | 確認画面（Allow / Deny） | **ログインの後の同意画面**。**Keycloak は同意を利用者ごとに覚える**ので、拒否（対照）は同意したことの無い `deny_tanaka` で行う |
 | cc の対照の理由 | `invalid_client` | **`unauthorized_client`**（Keycloak の応答） |
-| ropc の対照の理由 | `access_denied` | **`invalid_grant`**（同上） |
+| ropc の対照の理由 | `invalid_grant`（MPAS#443 から。以前は `access_denied`） | `invalid_grant`（**同じ**） |
 | `jwtbearer` | 回す | **回さない**（Keycloak に、JWT Bearer の認可グラント（RFC 7523 §2.1）が無い。クライアント認証の `private_key_jwt` はある） |
 | `Device_Client` の PKCE | — | **強制しない**（Keycloak は、PKCE を強制したクライアントには、Device の要求にも `code_challenge` を求める。`pkce` は S256 を付けて送る） |
 | FAPI1 の `response_mode=query`（JARM でない認可要求） | **IdP が断ることを見る**（対照 `NonJarm`。MPAS#381 から、fapi1 の登録は JARM の認可要求だけを受ける。FAPI 1.0 Advanced §5.2.2 の 2。state・code_challenge の書き換えは省く） | 正常に通す（Keycloak は query も受ける） |
 | 同意画面の送信先 | **フォームの `action`（`<認可の口>/consent`）**（MPAS#359 から。認可の URL へ送ると `invalid_request`（A parameter is included more than once.）。E2E は `Idp.ps1` の `Get-StubConsentUrl` で読む。#710） | `kc-form-login`・`/login-actions/consent` |
 | FAPI2 の `ros` | 回す | **回さない**（`/ros` は MPAS 独自。Keycloak の Discovery に `request_object_endpoint` が無い） |
+| FAPI2 の DPoP（`par`・`ros`） | **縛れないトークン要求を断る**（fapi2 の登録。`invalid_request`。MultiPurposeAuthSite#429）。`SpRp_MVC` は DPoP の証明を付けるので通る（#725） | **証明が付いていれば縛る**（クライアントに DPoP の設定が無くても。`token_type` は `DPoP`。26.8.1 で、手元で確かめた）。**証明の無い要求を断るかは、確かめていない**（E2E のケースの外。`SpRp_MVC` は常に付ける） |
 | FAPI2 の `par_mtls` | `StubCompose.ps1 -Mtls` で起動したとき | **常に**（`-Mtls` を付けるだけ）。登録は `client-x509`（Subject DN と発行者の DN を照合） |
 | FAPI2 の id_token | 暗号化（JWE。RSA-OAEP・A256GCM） | **同じく暗号化させる**（同じ公開鍵を `use=enc` でも登録した）。PAR は必須にしてある |
 | FAPI2 の IdP の対照（Reuse・ClientId） | スタブのエラー画面 | Keycloak の「Invalid Request」（400）。理由はサーバのログ（`PAR not found, not issued or used multiple times`・`PAR was issued for a different client`） |
 | 外部ログインの SAML2 の Audience | **SP の entityID**（MPAS#389 から。以前は ACS の URL）。サンプルの既定の `SpRp_Saml2SpEntityId`（`http://` ＋ client_id）のままで通る | **SP の entityID**（SAML 2.0 Profiles §4.1.4.2）。E2E が、対象ごとに `SpRp_Saml2SpEntityId` を `http://` ＋ client_id に差し替える（#693。既定値と同じ） |
 | 外部ログインの SAML2 の SP の登録 | — | `http://` ＋ client_id。要求の署名を確かめ、`mail` の属性を出す。**`saml.authnstatement` を `true` にする**（JSON で取り込むと既定で入らず、assertion に `AuthnStatement` が無くなる。Profiles §4.1.4.2 で必須） |
+| 外部ログインの SAML2 の応答の Binding | **HTTP-POST だけ**（MultiPurposeAuthSite#445 から。要求の `ProtocolBinding` によらない） | **要求の `ProtocolBinding` に従う**（`saml.force.post.binding` は `false`）。サンプルが POST を求めるので POST で返る。ACS は `saml_assertion_consumer_url_post` にも登録した（#737） |
+
+**IdP ごとのケースの数**（CI の run 46185688565。どれも NG は 0 件。数は E2E の結果の表の件数で、前提の確かめを含まない）
+
+| E2E（ジョブ） | スタブ | Keycloak | 差の理由（上の表） |
+|---|---|---|---|
+| `MvcFapi1E2E.ps1`（linux-stub・linux-kck） | 8 件 | 13 件 | FAPI1 の `response_mode=query`（スタブは正常 3 件を対照 `NonJarm` に替え、query の `State`・`Challenge` の対照 5 件を省く） |
+| `MvcFapi2E2E.ps1 -Mtls`（同上） | 15 件 | 10 件 | FAPI2 の `ros`（5 件。Keycloak では回さない） |
+| `CliLoginE2E.ps1`（同上。net10.0） | 14 件 | 12 件 | `jwtbearer`（2 件。Keycloak では回さない） |
+| `ExternalLoginE2E.ps1 -Lang CS`（同上。net10.0） | 2 件 | 2 件 | 無し |
+| `ExternalLoginE2E.ps1 -Only 'net48'`（win-stub・win-kck） | 8 件 | 8 件 | 無し |
+| `CliLoginE2E.ps1 -Only 'net48'`（win-stub だけ） | 10 件 | — | win-kck では回さない（CLI の Keycloak の回は linux-kck の net10.0） |
+
+- **件数が同じでも、対照の理由が違うことがある**（cc の `invalid_client` / `unauthorized_client`。上の表）
+- **ケースの数に出ない違いもある**（FAPI2 の DPoP の扱い。上の表）。E2E が見るのは、サンプルが連携できるかであって、IdP どうしが揃っているかではない
+
+**IdP どうしの結果を比べる**（[`E2E/CompareIdpE2E.ps1`](E2E/CompareIdpE2E.ps1)。#726）
+
+```powershell
+cd root\programs\CS\Sample4SpRp\E2E
+.\MvcFapi2E2E.ps1 -Mtls -OutputDir $env:TEMP\e2e_stub            # スタブで回す（結果は e2e_MvcFapi2E2E.json にも残る）
+.\MvcFapi2E2E.ps1 -Mtls -Idp KCK -OutputDir $env:TEMP\e2e_kck    # Keycloak で回す（コンテナは 1 つずつ起動する）
+.\CompareIdpE2E.ps1 -StubDir $env:TEMP\e2e_stub -KckDir $env:TEMP\e2e_kck
+```
+
+- **E2E の 4 本は、結果を `-OutputDir` の `e2e_<E2E>.json` にも書く**（`Idp.ps1` の `Write-E2EResult`。ケースの名前・結果・絞り込み・OS）
+- **片方の回にしか無いケースは、[`E2E/IdpCaseDiff.psd1`](E2E/IdpCaseDiff.psd1) に決めたものなら想定どおり、無ければ警告する。** 決めてあるのに出なかったもの・両方で回したのに結果が違うもの・絞り込み（`-Only` など）が違うものも警告する。**上の 2 つの表と `IdpCaseDiff.psd1` は合わせる**
+- **終了コードは 0**（`-Strict` で、警告があれば 1）。**CI では `linux-idp-compare` が、`linux-stub`・`linux-kck` の結果で回す**（警告は注釈とジョブのまとめに出る。ジョブは落とさない）
 
 - **要求の `Destination`**（SAML 2.0 Bindings §3.4.5.2）は、サンプルが常に入れる（#693）。Keycloak は、無いと `missing_required_destination` で断る。スタブも、MPAS#392 から、メタデータの口と合わなければ捨てる（署名した要求に無くても捨てる）
 - **MPAS のスタブとは、ポート（44320）もプロジェクト名（`sprp-kck`）も分けてあるが、同時には起動しない**（メモリ。`14_TESTING.md` の冒頭）
@@ -533,7 +572,7 @@ cd root\programs\CS\Sample4SpRp\DotNet\MVC
   **CI では、Linux のジョブ `linux-kck` が、E2E の 4 本の net10.0 の対象を、IdP を Keycloak（`-Idp KCK`）にして回し、`linux-stub` が、IdP を MPAS のスタブにして回す**（スタブでだけ回る CLI の jwtbearer・FAPI2 の ros を含む。#703。[`12_BUILDING.md`](../../12_BUILDING.md) 9 節）。
   **net48・WebForms のうち、外部ログインの E2E（`ExternalLoginE2E.ps1 -Idp KCK -Only net48`。C#・VB の MVC・WebForms。OIDC・SAML2）は、Windows ランナー＋WSL2 の Docker のジョブ `win-kck` が、Keycloak（`KckCompose.ps1 -Wsl2`）で回す**（#712）。
   **MPAS のスタブでの外部ログイン・CLI の E2E の net48（`ExternalLoginE2E.ps1 -Only net48`・`CliLoginE2E.ps1 -Only net48`）は、ジョブ `win-stub` が、スタブ（`StubCompose.ps1 -Wsl2`）で回す**（#713）。
-  FAPI の E2E は、SpRp_MVC が net10.0 だけなので `linux-stub` が回す。
+  FAPI の E2E は、SpRp_MVC が net10.0 だけなので `linux-stub` が回す。`linux-idp-compare` が、`linux-stub`・`linux-kck` の結果を比べる（2.5 節。#726）。
   **E2E は Linux の上でも動く**（`E2E/Idp.ps1`）。net10.0 の対象だけに絞り、サンプルの設定の `C:/root/...` を、ソースを変えずにこのリポジトリの `root/...` へ読み替えて渡す。**WebApp のサンプルの外部ログインは `E2E/ExternalLoginE2E.ps1` で確かめる**（2.1 節。
   スタブの起動が要るので、**施主に確かめてから回す**）。**CLI は `E2E/CliLoginE2E.ps1` で確かめる**（2.2 節。スタブだけが要る。`cc`・`jwtbearer`・`ropc` は `Sample4SpRp.stub.json` を渡したスタブ）。
   **MVC（FAPI 1.0）は `E2E/MvcFapi1E2E.ps1` で確かめる**（2.3 節。スタブには `Sample4SpRp.stub.json` が要る）。

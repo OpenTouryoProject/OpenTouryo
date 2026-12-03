@@ -35,6 +35,7 @@
 //*  2026/10/18  玄人 幸道         CreateDigitalSignSP：生成する ECDSA（CNG）の鍵を、平文でエクスポートできるようにした（#627）
 //*  2026/10/18  玄人 幸道         CreateCryptographySP：RsaCng の指定が効かないのを修正（#628。RsaCsp は .NET では既定の実装に読み替える）
 //*  2026/10/19  玄人 幸道         CreateDigitalSignSP：DsaOpenSsl_SHA256 が SHA1 になっていたのを修正（#631）
+//*  2026/12/02  玄人 幸道         CreateDigitalSignSP：ECDsaOpenSsl_* を Linux 以外で渡すと、鍵を作らずに null を返していたのを、NotImplementedException にした（#729）
 //**********************************************************************************
 
 using System;
@@ -246,6 +247,10 @@ namespace Touryo.Infrastructure.Public.Security
         /// <param name="ha">
         /// HashAlgorithm
         /// </param>
+        /// <remarks>
+        /// ECDsaOpenSsl_* は net10.0 の Linux だけで鍵を作る（ECDsaOpenSsl は、.NET 10 から macOS では使えない）。
+        /// **2026/12/02 から、それ以外の OS（Windows を含む）では NotImplementedException**（#729）。それまでは、鍵を作らずに aa を null で返していた。
+        /// </remarks>
         public static void CreateDigitalSignSP(
             EnumDigitalSignAlgorithm eaa, out AsymmetricAlgorithm aa, out HashAlgorithm ha)
         {
@@ -393,6 +398,12 @@ namespace Touryo.Infrastructure.Public.Security
                     eCParameters = eCDsa.ExportParameters(true);
                     eCDsaOpenSsl = new ECDsaOpenSsl(eCParameters.Curve);
                     eCDsaOpenSsl.ImportParameters(eCParameters);
+                }
+                else
+                {
+                    // ECDsaOpenSsl は Linux だけ（.NET 10 から macOS では使えない）。
+                    // 2026/12/02 まで、鍵を作らずに null を返していた（#729）。
+                    throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
                 }
 
                 aa = eCDsaOpenSsl;

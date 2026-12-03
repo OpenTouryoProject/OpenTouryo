@@ -30,6 +30,7 @@
 //*  2026/11/20  玄人 幸道         取得の重なり（同じ URL の取得を 1 本にまとめる）のテストを追加（#686）
 //*  2026/11/20  玄人 幸道         discovery のキャッシュを引くときの Issuer の照合のテストを追加（#715）
 //*  2026/11/20  玄人 幸道         呼び出しごとの HttpClient（引数）のテストを追加（#718）
+//*  2026/12/02  玄人 幸道         DiscoveryUrlOf が、パス・file・http / https 以外を空文字にすることのテストを追加（#728）
 //**********************************************************************************
 
 using System;
@@ -216,6 +217,28 @@ namespace TestFramework.Authentication
             Assert.That(RemoteJwkSetStore.DiscoveryUrlOf("https://op.example.com:8443/authorize?x=1"),
                 Is.EqualTo("https://op.example.com:8443/.well-known/openid-configuration"));
             Assert.That(RemoteJwkSetStore.DiscoveryUrlOf("not a url"), Is.Empty);
+        }
+
+        /// <summary>
+        /// DiscoveryUrlOf：http / https の絶対 URL だけを受け、OS によらず、パス・file・ほかのスキームは空文字（#728）。
+        /// 2026/12/02 まで、Linux では "/authorize" を file: の URL として組み立てていた。
+        /// </summary>
+        [Test]
+        [Basis("RFC 3986 4.2（\"/\" で始まる値は absolute-path reference、\"//\" は network-path reference。どちらも相対参照）")]
+        [Basis("設計：RemoteJwkSetStore.DiscoveryUrlOf の remarks（http / https の絶対 URL だけを受ける）")]
+        [Basis("#728")]
+        [TestCase("/authorize")]
+        [TestCase("//op.example.com/authorize")]
+        [TestCase("C:/authorize")]
+        [TestCase("file:///authorize")]
+        [TestCase("ftp://op.example.com/authorize")]
+        [TestCase("https://op.example.com/日本")]
+        [TestCase("https://op.example.com/a|b")]
+        [TestCase("")]
+        [TestCase(null)]
+        public void DiscoveryUrlOf_NotHttpAbsolute(string value)
+        {
+            Assert.That(RemoteJwkSetStore.DiscoveryUrlOf(value), Is.Empty);
         }
 
         #region DCR

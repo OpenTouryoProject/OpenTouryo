@@ -31,6 +31,7 @@
 //*  2026/11/05  玄人 幸道         Redirect：署名の対象を 3 つのパラメタだけから組み立てることのテストを足した（ほかのパラメタ・並び・重複。#649）
 //*  2026/11/05  玄人 幸道         Redirect：署名の検証と SAML の取り出しが同じ値を読むこと、SAMLRequest の側、空の RelayState のテストを足した（#649 のレビュー）
 //*  2026/11/05  玄人 幸道         Redirect：空の RelayState を、仕様どおりの照合（Basis）と互換の許容（Observation）に分け、壊れた % の名前のテストを足した（#649 のレビュー）
+//*  2026/12/01  玄人 幸道         ASCII 以外の文字を含む XML の Redirect・POST の往復と、正しくない UTF-8・対になっていないサロゲートのテストを足した（#736）
 //**********************************************************************************
 
 using System;
@@ -62,7 +63,7 @@ namespace TestFramework.Authentication
         internal const string NameID = "user01";
 
         /// <summary>応答（Assertion 付き・無し）を組み立てる</summary>
-        internal static XmlDocument CreateResponse(SAML2Enum.StatusCode statusCode, bool withAssertion)
+        internal static XmlDocument CreateResponse(SAML2Enum.StatusCode statusCode, bool withAssertion, string nameId = NameID)
         {
             string id;
             XmlDocument response = SAML2Bindings.CreateResponse(Issuer, Recipient, InResponseTo, statusCode, out id);
@@ -70,7 +71,7 @@ namespace TestFramework.Authentication
             if (withAssertion)
             {
                 XmlDocument assertion = SAML2Bindings.CreateAssertion(
-                    InResponseTo, Issuer, NameID,
+                    InResponseTo, Issuer, nameId,
                     SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
                     3600, Recipient, out id);
                 response.DocumentElement.AppendChild(response.ImportNode(assertion.DocumentElement, true));
@@ -468,6 +469,87 @@ namespace TestFramework.Authentication
             string decoded = SAML2Bindings.DecodePost(SAML2Bindings.EncodeAndSignPost(saml));
 
             Assert.That(decoded, Is.EqualTo(saml));
+        }
+
+        /// <summary>ASCII 以外の文字を含む NameID（#736）</summary>
+        private const string NonAsciiNameID = "日本語の利用者";
+
+        /// <summary>
+        /// Redirect：ASCII 以外の文字を含む XML も、UTF-8 で符号化・復号して元に戻る（#736）。
+        /// 2026/12/01 まで us_ascii で符号化しており、"???????" になっていた。
+        /// </summary>
+        [Test]
+        [Basis("W3C XML 1.0 4.3.3（BOM も符号化の宣言も無い実体は UTF-8）")]
+        [Basis("#736")]
+        public void Redirect_EncodeAndDecode_NonAscii()
+        {
+            string saml = CreateResponse(SAML2Enum.StatusCode.Success, true, NonAsciiNameID).OuterXml;
+            string query = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, saml, "relay01");
+
+            string decoded = SAML2Bindings.DecodeRedirect(query);
+            Assert.That(decoded, Is.EqualTo(saml));
+
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(decoded);
+            string format, nameId;
+            SAML2Bindings.GetNameIDInAssertion(doc, SAML2Bindings.CreateNamespaceManager(doc), out format, out nameId);
+            Assert.That(nameId, Is.EqualTo(NonAsciiNameID));
+        }
+
+        /// <summary>
+        /// POST：ASCII 以外の文字を含む XML も、UTF-8 で符号化・復号し、XML 署名を検証できる（#736）。
+        /// 2026/12/01 まで us_ascii で符号化しており、署名の後に "?" に潰れて、受け側の検証で落ちていた。
+        /// </summary>
+        [Test]
+        [Basis("W3C XML 1.0 4.3.3（BOM も符号化の宣言も無い実体は UTF-8）")]
+        [Basis("#736")]
+        public void Post_SignAndVerify_NonAscii()
+        {
+            XmlDocument res = CreateResponse(SAML2Enum.StatusCode.Success, true, NonAsciiNameID);
+            string id = SAML2Bindings.GetIdInResponse(res, SAML2Bindings.CreateNamespaceManager(res));
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                string decoded = SAML2Bindings.DecodePost(SAML2Bindings.EncodeAndSignPost(res.OuterXml, id, rsa));
+
+                Assert.That(decoded, Does.Contain(NonAsciiNameID));
+                Assert.That(SAML2Bindings.VerifyPost(decoded, id, rsa), Is.True);
+            }
+        }
+
+        /// <summary>
+        /// UTF-8 として正しくないバイト列は、置き換え文字に潰さず、例外にする（呼び出し側で「読めない」になる。#736）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Bindings.DecodePost・DecodeRedirect の remarks（正しくない UTF-8 は DecoderFallbackException）")]
+        [Basis("#736")]
+        public void Decode_InvalidUtf8_Throws()
+        {
+            // 0xFF は UTF-8 に現れないバイト。0x83 0x65 は Shift_JIS の「テ」（UTF-8 としては正しくない）
+            byte[] invalid = { 0x3C, 0x61, 0x3E, 0xFF, 0x83, 0x65, 0x3C, 0x2F, 0x61, 0x3E };
+
+            Assert.Throws<System.Text.DecoderFallbackException>(
+                () => SAML2Bindings.DecodePost(Convert.ToBase64String(invalid)), "POST");
+
+            string query = "SAMLResponse=" + CustomEncode.UrlEncode(
+                Convert.ToBase64String(Touryo.Infrastructure.Public.IO.DeflateCompression.Compress(invalid)));
+            Assert.Throws<System.Text.DecoderFallbackException>(
+                () => SAML2Bindings.DecodeRedirect(query), "Redirect");
+        }
+
+        /// <summary>
+        /// 送る側も、正しくない文字（対になっていないサロゲート）を含む XML は、"?" に潰して送らず、例外にする（#736）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Bindings.EncodeAndSignPost・EncodeAndSignRedirect の remarks（正しくない文字は EncoderFallbackException）")]
+        [Basis("#736")]
+        public void Encode_LoneSurrogate_Throws()
+        {
+            string saml = "<a>\uD800</a>";
+
+            Assert.Throws<System.Text.EncoderFallbackException>(() => SAML2Bindings.EncodeAndSignPost(saml), "POST");
+            Assert.Throws<System.Text.EncoderFallbackException>(
+                () => SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, saml, ""), "Redirect");
         }
 
         /// <summary>メタデータ：渡した値が入る。</summary>

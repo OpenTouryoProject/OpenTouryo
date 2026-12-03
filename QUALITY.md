@@ -107,8 +107,10 @@
 - [ ] 既定値（アルゴリズム・鍵長・モード）を変えていないか。変えるなら後方互換性と、利用者への影響
 - [ ] ECB を使っていないか。IV・ノンスを使い回していないか
 - [ ] 乱数は暗号論的な生成元か
+- [ ] MAC・署名の値・パスワードのハッシュを、定数時間で比べているか（`FixedTimeComparer`。`==`・`SequenceEqual` は比べる時間から値の手がかりが漏れる。#735）
 - [ ] 鍵の導出（反復回数・ソルト）が弱くなっていないか
 - [ ] 署名の検証が、**署名の対象と、実際に使う要素の一致**まで見ているか（XML 署名の付け替え）
+- [ ] XML の要素（`Signature` など）を、**名前空間と局所名で探しているか**（名前だけでは、接頭辞の付いた `<dsig:Signature>` を見つけられない。#739）
 - [ ] 既存の暗号文・署名を、変更後も読めるか（互換性）
 
 ### SAML2・OAuth2 / OIDC のクライアント（`Framework.Authentication`）
@@ -116,6 +118,9 @@
 - [ ] SAML2：署名の対象と消費する要素の一致、`InResponseTo`・リプレイ、`Audience`、`NotBefore` / `NotOnOrAfter`、アルゴリズム
 - [ ] OIDC / OAuth2：`state`・`nonce`、`redirect_uri` の完全一致、PKCE、トークンの紐付け（mTLS・DPoP）、`alg` の固定（`none` を受けない）
 - [ ] 署名付きの応答（JARM など）で、**エラーの応答だけ検証を省いていないか**。エラーの応答も `iss`・`aud`・`exp` を確かめる（#644）
+- [ ] 外部ログイン（サンプル・利用者のアプリ）で、**途中の状態（`state`・`nonce`・RelayState・要求の ID）をセッションに置いていないか**。
+      IdP が別のサイトにあると、戻り（認可応答の GET・HTTP-POST Binding の POST）でセッションの Cookie が送られない。
+      **戻りの口が、画面の基底クラスのセッション タイムアウトの検出を通っていないか**（セッションの Cookie だけが届かないと、タイムアウトと誤って判定される）（#738。MultiPurposeAuthSite#449 と同じ形）
 - [ ] 公開 API のパラメタ・既定値を変えていないか
 
 ### Web のセキュリティ（`Framework.Presentation`・`Business.Presentation`）
