@@ -237,7 +237,7 @@ cd ..\..\E2E
 .\MvcFapi1E2E.ps1 -Idp KCK         # FAPI 1.0（13 件）
 .\MvcFapi2E2E.ps1 -Idp KCK -Mtls   # FAPI 2.0（par 7 件 ＋ par_mtls 3 件。ros は回さない。下記）
 .\ExternalLoginE2E.ps1 -Idp KCK    # 外部ログイン（OIDC・SAML2 の 10 件）
-.\BrowserLoginE2E.ps1              # 外部ログインの戻りを、ヘッドレス ブラウザで（2.6 節。Keycloak だけ）
+.\BrowserLoginE2E.ps1 -Idp KCK     # 外部ログインの戻りを、ヘッドレス ブラウザで（2.6 節。3 対象 × 3 件）
 ```
 
 | 値 | 内容 |
@@ -319,18 +319,24 @@ cd root\programs\CS\Sample4SpRp\E2E
 2.1 節の E2E（HttpClient）は `SameSite` を見ないので、#738・#740・#741 の不具合は、Keycloak の E2E と手元のブラウザで、遅れて見つかった。
 
 ```powershell
-cd root\programs\CS\Sample4SpRp\container\KCK
-.\KckCompose.ps1                                    # Keycloak を起動する（realm を変えたら -Action Down してから）
+cd root\programs\CS\Sample4SpRp\container\Stub
+.\StubCompose.ps1                                   # MPAS のスタブを起動する（既定の Sample4SpRp.stub.json で。2 節）
 
 cd ..\..\E2E
-.\BrowserLoginE2E.ps1                               # 3 対象 × 3 件（Chromium）
+.\BrowserLoginE2E.ps1                               # スタブで 3 対象 × OIDC の 2 件（Chromium。SAML2 は回さない。下記）
 .\BrowserLoginE2E.ps1 -Browser all -Only "net10.0"  # Firefox も（参考）。対象名の部分一致で絞る
-.\BrowserLoginE2E.ps1 -Headed -Only "net48" -Flow OIDC   # 画面を出して見ながら
+.\BrowserLoginE2E.ps1 -Headed -Only "net48"         # 画面を出して見ながら
+
+cd ..\container\KCK
+.\KckCompose.ps1                                    # Keycloak を起動する（スタブは止めてから。realm を変えたら -Action Down してから）
+cd ..\..\E2E
+.\BrowserLoginE2E.ps1 -Idp KCK                      # Keycloak で 3 対象 × 3 件（SAML2 を含む）
 ```
 
 **IdP が別のサイトにある形で回す。** **`SameSite` の「サイト」はポートを含まない**ので、アプリ（`https://localhost:44334`）と IdP（`https://localhost:44320`）は同じサイトであり、
-**`localhost` どうしでは、ブラウザで確かめても問題が出ない**。そこで、**アプリを `https://127.0.0.1:<ポート>`、Keycloak を `https://localhost:44320` で開く**
-（Keycloak の issuer は `--hostname` で `localhost` に固定され、証明書も `localhost` 用なので、アプリの側の名前を変える。hosts の編集や管理者権限は要らない）。
+**`localhost` どうしでは、ブラウザで確かめても問題が出ない**。そこで、**アプリを `https://127.0.0.1:<ポート>`、IdP を `https://localhost:<ポート>` で開く**
+（スタブ `44310`・Keycloak `44320`。どちらも issuer が `localhost` に固定され、証明書も `localhost` 用なので、アプリの側の名前を変える。hosts の編集や管理者権限は要らない）。
+**アプリとスタブが Cookie を共有しなくなる**ので、2.1 節の「スタブでだけ隠れる」（MPAS が同じ名前の Cookie を空にする）ことも無くなる（#745）。
 
 | 対象 | 待ち受け | ホスト |
 |---|---|---|
@@ -345,14 +351,17 @@ cd ..\..\E2E
 4. 2・3 の画面の要求で、**アプリのアクセス ログの利用者の欄が email**（戻りの口で作ったセッションの表示名が残っている）。
    表示名はセッションの `MyUserInfo` にあり、画面には出ない（MVC のヘッダの「signed-in as」は、認証の Cookie の `Name`＝識別子）
 
-- **前提（起動はしない）** : Keycloak、ASP.NET 状態サービス（WebForms）、ビルド。
-  **MPAS のスタブでは、いまは回さない。** 戻り先はスタブに渡す設定（`container/Stub/Sample4SpRp.stub.json`）で上書きでき、
-  OIDC の `redirect_uri_code` は空白区切りで複数を登録できる（MPAS#306）が、**SAML2 の `redirect_uri_saml` は 1 つで、MPAS は応答を常にその登録値へ返す**（MPAS#276）ため、
-  2.1 節の E2E（`localhost`）と同じスタブでは両立しない。BrowserE2E も、MPAS のログイン画面・同意画面を操作しない
+- **IdP は `-Idp Stub`（MPAS のスタブ。既定）か `-Idp KCK`（Keycloak）**（#745。ほかの E2E と同じ）。
+  **前提（起動はしない）** : IdP、ASP.NET 状態サービス（WebForms）、ビルド、テスト利用者のパスワード（スタブは `TestUserPWD`。2.1 節と同じく `-MpasRoot`・`-StubAppSettings`）。
   **足りなければ終了コード 2**（0 = すべて OK、1 = NG あり）
-- **realm（`container/KCK/realm/sprp-realm.json`）の `MVC_Sample`・`WebForms_Sample` のクライアントに、`127.0.0.1` の戻り先を足してある**（OIDC・SAML2。#743）。
-  SAML2 は、要求に ACS の URL が入るので、戻り先の一覧に在れば、そちらへ返る
-- **アプリの設定は、2.1 節の `-Idp KCK` と同じ作りで差し替える**（IdP を Keycloak に、戻り先（`SpRp_RedirectUri`・`SpRp_Saml2AcsUri`）を `127.0.0.1` に。
+- **戻り先の `127.0.0.1` は、IdP に登録してある。**
+  - スタブ：`container/Stub/Sample4SpRp.stub.json` で、`MVC_Sample`・`WebForms_Sample` の `redirect_uri_code` を、`localhost` と `127.0.0.1` の空白区切りにしてある（MPAS#306。#745）。2.1 節の E2E と同じスタブで回せる
+  - Keycloak：realm（`container/KCK/realm/sprp-realm.json`）の `MVC_Sample`・`WebForms_Sample` のクライアントに足してある（OIDC・SAML2。#743）。
+    SAML2 は、要求に ACS の URL が入るので、戻り先の一覧に在れば、そちらへ返る
+- **スタブでは、SAML2 を回さない**（`-Flow All` なら OIDC だけ、`-Flow SAML2` なら終了コード 2）。
+  **MPAS の `redirect_uri_saml` は 1 つで、MPAS は応答を常にその登録値へ返す**（MPAS#276）。`127.0.0.1` にすると、2.1 節の E2E（`localhost`）の SAML2 が通らなくなる。
+  複数の ACS を MPAS に頼んでいる（MultiPurposeAuthSite#463）。**SAML2 は `-Idp KCK` で回す**
+- **アプリの設定は、2.1 節と同じ作りで差し替える**（戻り先（`SpRp_RedirectUri`・`SpRp_Saml2AcsUri`）を `127.0.0.1` に。`-Idp KCK` なら IdP の口も Keycloak に。
   net10.0 は環境変数、net48 は `-OutputDir` のサイトの写しの `app.config`）
 - **ブラウザの操作は [`E2E/BrowserE2E`](E2E/BrowserE2E)**（net10.0 のコンソール。`Microsoft.Playwright`）。**このスクリプトがビルドし、ブラウザ本体を取得する**
   （`%LOCALAPPDATA%\ms-playwright`。初回は数百 MB。`playwright.ps1` は使わない）。**`1_BuildAll.ps1` には入れていない**
@@ -360,6 +369,9 @@ cd ..\..\E2E
 - **ヘッドレスでも `SameSite` の判定は効く**（#743 で確かめた）。#741 の中継のページを外した版では、Chromium で 2 件（OIDC の初回・SAML2）、Firefox で 3 件が NG になり、
   #741 で手元のブラウザ（Chrome・Firefox）で確かめた結果と一致した（Chromium は、IdP にログイン済みで素通りして戻ると送る）
 - **net48 は、Forms 認証・セッションの Cookie が `Lax` なので、#741 の不具合は出ない**（#743 で確かめた）。**VB は回さない**（Cookie の構成は C# と同じ）
+- **#738 の戻りの口（基底クラスの外）を戻しても、スタブの OIDC では NG にならない**（#745 で確かめた。MVC の net48・net10.0、Chromium・Firefox の 8 件が OK）。
+  OIDC の戻りは GET のトップレベルの移動なので、`Lax`（と指定なし）の Cookie は送られ、セッション タイムアウトの誤検出が起きないと見ている。
+  **#738 が出うるのは SAML2 の HTTP-POST Binding の戻り**（`Lax` のセッションの Cookie が送られない）で、これはスタブでは回せない（上）ので、`-Idp KCK` で拾う
 - **CI では回していない**（Keycloak とブラウザ本体が要る）。外部ログインの戻りの口・Cookie を変えたら、手元で回す（6 節）
 - NG の画面は `-OutputDir` に `browser_<種類>_<ブラウザ>_<ケース>.png` で残る
 
@@ -630,7 +642,7 @@ cd root\programs\CS\Sample4SpRp\DotNet\MVC
   **MVC（FAPI 2.0）は `E2E/MvcFapi2E2E.ps1`**（2.4 節。MultiPurposeAuthSite#352 が直るまで、正常の側は NG）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
-  CI では回していない（Keycloak の起動が要るので、**施主に確かめてから回す**）
+  CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。SAML2 は Keycloak でだけ回る。#745）
 - **`SelectTargets.ps1` は、ここを変えると「バッチ : 11_Build_SpRp_sample.bat ＋ 手で確かめる（SpRp）」に分ける**
   （ビルドだけを回し、通しにはしない）。**手で確かめるものが残るので、検証の記録は進まない**（確かめたら `-Record`）
 - **スタブは MPAS の net10.0 版**である。net48 版の MPAS に固有の振る舞いは再現しない

@@ -8,6 +8,7 @@
       **IdP が別のサイトにある形で回す**：アプリを https://127.0.0.1:<ポート>、IdP を https://localhost:<ポート> で開く
       （-Idp Stub：MPAS のスタブ https://localhost:44310。-Idp KCK：Keycloak https://localhost:44320）。
       SameSite の「サイト」はポートを含まないので、localhost どうしでは、ブラウザでも問題が出ない。
+      **アプリとスタブが Cookie を共有しなくなる**ので、スタブでだけ隠れる（MPAS が同じ名前の Cookie を空にする。#738）ことも無い（#745）。
         1. 対照：ログインの前は、認証が要る画面でログイン済みに見えない
         2. 外部ログインのボタンから IdP を通って戻った**直後の画面で**、ログイン済みに見える（認証の Cookie が届いている。#741）。
            MVC は Sign-out のボタンが出ること、WebForms はログインの画面へ戻されないこと
@@ -39,7 +40,8 @@
       **スタブでは、SAML2 のケースを回さない**（-Flow All なら OIDC だけを回し、-Flow SAML2 なら前提が足りないとして止める）。
       MPAS は SP ごとに ACS（redirect_uri_saml）を 1 つしか持てず、応答を常にその登録値へ返す。127.0.0.1 にすると、
       既存の E2E（ExternalLoginE2E.ps1。localhost）の SAML2 が通らなくなる。複数の ACS を MPAS に頼んでいる（MultiPurposeAuthSite#463）。
-      **SAML2 は -Idp KCK で回す。**
+      **SAML2 は -Idp KCK で回す。** #738（MVC の戻りの口が画面の基底クラスの中にあると、タイムアウトと誤って判定される）は、
+      スタブの OIDC では出ない（戻して確かめた。#745。..\README.md 2.6 節）。
 
     ＜アプリの設定の差し替え＞（ExternalLoginE2E.ps1 -Idp KCK と同じ作り。ソースのフォルダは変えない）
       戻り先（SpRp_RedirectUri・SpRp_Saml2AcsUri）を 127.0.0.1 にする。-Idp KCK なら、IdP（口）も Keycloak にする（スタブはサンプルの既定のまま）。
