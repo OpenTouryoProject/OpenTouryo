@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/03  玄人 幸道         新規作成（#743）
+//*  2026/12/03  玄人 幸道         net48 の MVC_Sample・WebForms_Sample を足した（--kind。画面の違いは AppKind。#743）
 //**********************************************************************************
 
 using System;
@@ -43,24 +44,19 @@ namespace BrowserE2E
     /// <remarks>
     /// **HttpClient の E2E（ExternalLoginE2E.ps1）は、Cookie の SameSite を見ない。** どの Cookie を送るかはブラウザが決めるので、ここで見る。
     /// **IdP が別のサイトにある形で回す**（アプリを 127.0.0.1、IdP を localhost で開く。SameSite の「サイト」はポートを含まない）。
-    /// 確かめること（1 件あたり）：
-    ///   1. 対照：ログインの前は、Sign-out のボタンが出ない
-    ///   2. 外部ログインのボタンから IdP を通って戻った**直後の画面で**、Sign-out のボタンが出る（認証の Cookie が届いている。#741）
-    ///   3. 次の画面（/Crud1/Index）でも同じ
+    /// 確かめること（1 件あたり。画面の違いは AppKind）：
+    ///   1. 対照：ログインの前は、認証が要る画面でログイン済みに見えない
+    ///   2. 外部ログインのボタンから IdP を通って戻った**直後の画面で**、ログイン済みに見える（認証の Cookie が届いている。#741）。
+    ///      MVC は Sign-out のボタンが出ること、WebForms はログインの画面へ戻されないこと
+    ///   3. 次の画面（認証が要る画面）でも同じ
     ///   4. 2・3 の画面の要求で、アクセス ログ（--access-log）の利用者の欄が email である（セッションの表示名が残っている。#741）。
-    ///      表示名はセッションの MyUserInfo にあり、画面のヘッダには出ない（ヘッダは認証の Cookie の Name＝識別子）
+    ///      表示名はセッションの MyUserInfo にあり、画面には出ない（MVC のヘッダは認証の Cookie の Name＝識別子）
     /// アプリの起動・停止と、結果の表は、呼び出し役の BrowserLoginE2E.ps1 が受け持つ。
     /// 標準出力の "RESULT\t..." の行が結果（.ps1 が読む）。終了コード：0 = すべて OK、1 = NG あり、2 = 引数の誤り。
     /// </remarks>
     public static class Program
     {
-        /// <summary>戻りの口（ここに留まっているうちは、まだ戻りの途中）</summary>
-        private static readonly string[] ReturnPaths =
-        {
-            "/Home/OAuth2AuthorizationCodeGrantClient",
-            "/Home/Saml2AssertionConsumerService",
-        };
-
+        private static AppKind Kind;
         private static string App;
         private static string Idp;
         private static string User;
@@ -71,7 +67,7 @@ namespace BrowserE2E
         /// <summary>入口</summary>
         /// <param name="args">
         /// install [--browser chromium|firefox|all]
-        /// run --app URL --idp URL --user USER --password PWD [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]
+        /// run --app URL --idp URL --user USER --password PWD [--kind mvc|webforms] [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]
         /// </param>
         public static async Task<int> Main(string[] args)
         {
@@ -90,6 +86,7 @@ namespace BrowserE2E
 
             if (args[0] != "run") { return Usage(); }
 
+            Kind = AppKind.Create(Get(opt, "kind", "mvc"));
             App = Get(opt, "app", "").TrimEnd('/');
             Idp = Get(opt, "idp", "").TrimEnd('/');
             User = Get(opt, "user", "");
@@ -99,7 +96,7 @@ namespace BrowserE2E
             string flow = Get(opt, "flow", "All");
             bool headed = opt.ContainsKey("headed");
 
-            if (App == "" || Idp == "" || User == "" || Password == "") { return Usage(); }
+            if (Kind == null || App == "" || Idp == "" || User == "" || Password == "") { return Usage(); }
             if (flow != "OIDC" && flow != "SAML2" && flow != "All") { return Usage(); }
             Directory.CreateDirectory(OutputDir);
 
@@ -117,9 +114,11 @@ namespace BrowserE2E
                             await using (IBrowserContext context = await NewContextAsync(browser))
                             {
                                 IPage page = await context.NewPageAsync();
-                                allOk &= await RunCaseAsync(page, name, "OIDC（初回）", "external", true);
-                                await page.GotoAsync(App + "/Home/Logout");
-                                allOk &= await RunCaseAsync(page, name, "OIDC（IdP にログイン済み）", "external", false);
+                                allOk &= await RunCaseAsync(page, name, "OIDC（初回）", Kind.OidcButton, true);
+
+                                // **アプリの Cookie だけを捨てる**（アプリはログアウトし、IdP はログイン済みのまま）
+                                await context.ClearCookiesAsync(new BrowserContextClearCookiesOptions { Domain = new Uri(App).Host });
+                                allOk &= await RunCaseAsync(page, name, "OIDC（IdP にログイン済み）", Kind.OidcButton, false);
                             }
                         }
 
@@ -128,7 +127,7 @@ namespace BrowserE2E
                             await using (IBrowserContext context = await NewContextAsync(browser))
                             {
                                 IPage page = await context.NewPageAsync();
-                                allOk &= await RunCaseAsync(page, name, "SAML2（HTTP-POST Binding）", "saml2", true);
+                                allOk &= await RunCaseAsync(page, name, "SAML2（HTTP-POST Binding）", Kind.Saml2Button, true);
                             }
                         }
                     }
@@ -149,7 +148,7 @@ namespace BrowserE2E
         /// <param name="page">ページ</param>
         /// <param name="browserName">ブラウザの名前</param>
         /// <param name="caseName">ケースの名前</param>
-        /// <param name="button">外部ログインのボタンの name（external / saml2）</param>
+        /// <param name="button">外部ログインのボタン（セレクタ）</param>
         /// <param name="expectIdpLogin">IdP のログイン画面が出るはずか（出なければ、IdP にログイン済み）</param>
         /// <returns>OK なら true</returns>
         private static async Task<bool> RunCaseAsync(IPage page, string browserName, string caseName, string button, bool expectIdpLogin)
@@ -168,7 +167,7 @@ namespace BrowserE2E
             if (!ok)
             {
                 // 見返せるように、NG の画面を残す
-                string file = Path.Combine(OutputDir, "browser_" + browserName + "_" + Safe(caseName) + ".png");
+                string file = Path.Combine(OutputDir, "browser_" + Kind.Name + "_" + browserName + "_" + Safe(caseName) + ".png");
                 try { await page.ScreenshotAsync(new PageScreenshotOptions { Path = file, FullPage = true }); detail += "（画面：" + file + "）"; }
                 catch (PlaywrightException) { }
             }
@@ -184,13 +183,13 @@ namespace BrowserE2E
             // アクセス ログの、このケースで書かれた分だけを読むための位置
             long logStart = LogLength();
 
-            // 0. **対照：ログインの前は、Sign-out のボタンが出ない**（出るなら、この E2E は何も確かめていない）
-            await page.GotoAsync(App + "/Crud1/Index");
-            if (await IsSignedInAsync(page)) { return "ログインの前から Sign-out のボタンが出る（" + PathOf(page.Url) + "）"; }
+            // 0. **対照：ログインの前は、認証が要る画面でログイン済みに見えない**（見えるなら、この E2E は何も確かめていない）
+            await page.GotoAsync(App + Kind.ProtectedPath);
+            if (await Kind.CheckSignedInAsync(page, PathOf(page.Url)) == null) { return "ログインの前からログイン済みに見える（" + PathOf(page.Url) + "）"; }
 
             // 1. 外部ログインのボタン → IdP へ
-            await page.GotoAsync(App + "/Home/Login");
-            ILocator btn = page.Locator("input[name=\"" + button + "\"]");
+            await page.GotoAsync(App + Kind.LoginPath);
+            ILocator btn = page.Locator(button);
             if (await btn.CountAsync() == 0) { return "ログイン画面に外部ログインのボタン（" + button + "）が無い"; }
             await btn.ClickAsync();
 
@@ -226,21 +225,23 @@ namespace BrowserE2E
             if (expectIdpLogin && !sawLogin) { note = "IdP のログイン画面が出なかった"; }
             if (!expectIdpLogin && sawLogin) { note = "IdP がログインを求めた（ログイン済みの形になっていない）"; }
 
-            // 3. **戻りの直後の画面で、ログイン済み・表示名が利用者**（#741：Strict の Cookie が送られないと、ここが未ログインに見える）
+            // 3. **戻りの直後の画面で、ログイン済み**（#741：Strict の Cookie が送られないと、ここが未ログインに見える）
             string landed = PathOf(page.Url);
-            string problem = await CheckSignedInAsync(page, "戻りの直後（" + landed + "）");
-            if (problem != null) { return problem; }
+            string problem = await Kind.CheckSignedInAsync(page, landed);
+            if (problem != null) { return "戻りの直後（" + landed + "）：" + problem; }
 
-            // 4. **次の画面でも同じ**（#741：戻りの口で作ったセッションが置き換わると、表示名が識別子になる）
-            await page.GotoAsync(App + "/Crud1/Index");
-            problem = await CheckSignedInAsync(page, "次の画面（" + PathOf(page.Url) + "）");
-            if (problem != null) { return problem; }
+            // 4. **次の画面でも同じ**（アクセス ログは、ここで読む範囲を区切る。WebForms は、戻りの直後も次の画面も menu.aspx）
+            long logMid = LogLength();
+            await page.GotoAsync(App + Kind.ProtectedPath);
+            string next = PathOf(page.Url);
+            problem = await Kind.CheckSignedInAsync(page, next);
+            if (problem != null) { return "次の画面（" + next + "）：" + problem; }
 
             // 5. **表示名（email）は、セッションの MyUserInfo にある**ので、アクセス ログの利用者の欄で見る
-            //    （ヘッダの "signed-in as" は、認証の Cookie の Name（sub・NameID）を出す。#741：セッションが置き換わると識別子になる）
+            //    （#741：戻りの口で作ったセッションが置き換わると、表示名が識別子になる）
             if (AccessLog == "") { return "OK：戻りの直後 " + landed + "。表示名は見ていない（--access-log が無い）" + (note == "" ? "" : "。" + note); }
-            problem = CheckAccessLogUser(logStart, ControllerAction(landed), "戻りの直後（" + landed + "）");
-            if (problem == null) { problem = CheckAccessLogUser(logStart, "Crud1,Index", "次の画面（/Crud1/Index）"); }
+            problem = CheckAccessLogUser(logStart, logMid, Kind.LogMarker(landed), "戻りの直後（" + landed + "）");
+            if (problem == null) { problem = CheckAccessLogUser(logMid, long.MaxValue, Kind.LogMarker(next), "次の画面（" + next + "）"); }
             if (problem != null) { return problem; }
 
             return "OK：戻りの直後 " + landed + "。表示名 " + User + (note == "" ? "" : "。" + note);
@@ -251,7 +252,7 @@ namespace BrowserE2E
         {
             try
             {
-                await page.WaitForURLAsync(u => u.StartsWith(App) && !ReturnPaths.Contains(PathOf(u)),
+                await page.WaitForURLAsync(u => u.StartsWith(App) && !Kind.IsReturnPath(PathOf(u)),
                     new PageWaitForURLOptions { Timeout = timeout, WaitUntil = WaitUntilState.Load });
                 return true;
             }
@@ -259,19 +260,6 @@ namespace BrowserE2E
             {
                 return false;
             }
-        }
-
-        /// <summary>ログイン済みで、表示名が利用者か（問題があれば理由、無ければ null）</summary>
-        private static async Task<string> CheckSignedInAsync(IPage page, string where)
-        {
-            if (PathOf(page.Url).StartsWith("/Home/Login")) { return where + "：ログイン画面へ戻された（未ログイン）"; }
-            if (!await IsSignedInAsync(page)) { return where + "：Sign-out のボタンが出ない（未ログインに見える）"; }
-
-            // ヘッダは、未認証なら "anonymous"（BaseViewModel.UserName）
-            string header = (await page.Locator("#header-title span").First.InnerTextAsync()).Trim();
-            if (header.Contains("\"anonymous\"")) { return where + "：ヘッダが未認証（" + header + "）"; }
-
-            return null;
         }
 
         /// <summary>アクセス ログの今の長さ（無ければ 0）</summary>
@@ -282,47 +270,40 @@ namespace BrowserE2E
         }
 
         /// <summary>
-        /// このケースで書かれたアクセス ログのうち、画面（"コントローラ,アクション"）の最後の要求の利用者の欄が、利用者（email）か
+        /// このケースで書かれたアクセス ログのうち、その画面の最後の要求の行の利用者の欄が、利用者（email）か
         /// （問題があれば理由、無ければ null）
         /// </summary>
-        private static string CheckAccessLogUser(long start, string controllerAction, string where)
+        /// <param name="start">読み始める位置（ログの長さ）</param>
+        /// <param name="end">読み終える位置（ログの長さ。long.MaxValue なら終わりまで）</param>
+        /// <param name="marker">利用者の欄より後ろの頭（AppKind.LogMarker）</param>
+        /// <param name="where">理由に付ける場所</param>
+        private static string CheckAccessLogUser(long start, long end, string marker, string where)
         {
             string text;
             // アプリが書き込み中なので、共有で開く
             using (FileStream fs = new FileStream(AccessLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
-                if (fs.Length < start) { start = 0; }   // 日付で別のファイルに替わった
+                if (fs.Length < start) { start = 0; end = long.MaxValue; }   // 日付で別のファイルに替わった
+                long length = Math.Min(end, fs.Length) - start;
+                byte[] buf = new byte[Math.Max(0, length)];
                 fs.Seek(start, SeekOrigin.Begin);
-                using (StreamReader sr = new StreamReader(fs, Encoding.UTF8)) { text = sr.ReadToEnd(); }
+                int read = 0;
+                while (read < buf.Length) { int n = fs.Read(buf, read, buf.Length - read); if (n <= 0) { break; } read += n; }
+                text = Encoding.UTF8.GetString(buf, 0, read);
             }
 
-            // [日時],[レベル],[スレッド],<空>,<利用者>,<IP>,----->,<コントローラ>,<アクション>(OnActionExecuting)
+            // [日時],[レベル],[スレッド],<空>,<利用者>,<IP>,<残り（MVC は ----->,<コントローラ>,<アクション>(OnActionExecuting)、WebForms は init,<画面>）>
             string user = null;
             foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text,
-                @"^\[[^\]]*\],\[[^\]]*\],\[[^\]]*\],[^,]*,(?<user>[^,]*),[^,]*,----->,(?<ca>[^,]+,[^,(]+)\(OnActionExecuting\)",
+                @"^\[[^\]]*\],\[[^\]]*\],\[[^\]]*\],[^,]*,(?<user>[^,]*),[^,]*,(?<rest>.*)$",
                 System.Text.RegularExpressions.RegexOptions.Multiline))
             {
-                if (m.Groups["ca"].Value == controllerAction) { user = m.Groups["user"].Value; }
+                if (m.Groups["rest"].Value.StartsWith(marker, StringComparison.OrdinalIgnoreCase)) { user = m.Groups["user"].Value; }
             }
 
-            if (user == null) { return where + "：アクセス ログに " + controllerAction + " の行が無い（" + AccessLog + "）"; }
+            if (user == null) { return where + "：アクセス ログに " + marker + " の行が無い（" + AccessLog + "）"; }
             if (user != User) { return where + "：アクセス ログの利用者が " + User + " でない（" + user + "。セッションの表示名が失われた）"; }
             return null;
-        }
-
-        /// <summary>パスから "コントローラ,アクション"（既定のルート：/ は Home,Index）</summary>
-        private static string ControllerAction(string path)
-        {
-            string[] s = path.Trim('/').Split('/');
-            string c = s.Length > 0 && s[0] != "" ? s[0] : "Home";
-            string a = s.Length > 1 && s[1] != "" ? s[1] : "Index";
-            return c + "," + a;
-        }
-
-        /// <summary>Sign-out のボタンが出ているか（_Layout.cshtml は、認証済みのときだけ出す）</summary>
-        private static async Task<bool> IsSignedInAsync(IPage page)
-        {
-            return await page.Locator("#header-button button", new PageLocatorOptions { HasTextString = "Sign-out" }).CountAsync() > 0;
         }
 
         #region 小物
@@ -384,7 +365,7 @@ namespace BrowserE2E
         {
             Console.Error.WriteLine("使い方：");
             Console.Error.WriteLine("  BrowserE2E install [--browser chromium|firefox|all]");
-            Console.Error.WriteLine("  BrowserE2E run --app URL --idp URL --user USER --password PWD [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]");
+            Console.Error.WriteLine("  BrowserE2E run --app URL --idp URL --user USER --password PWD [--kind mvc|webforms] [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]");
             return 2;
         }
 
