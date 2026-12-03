@@ -46,6 +46,7 @@
      2026/11/07  玄人 幸道         RepoPaths.csv は手元用（.gitignore）にし、無ければ雛形の _RepoPaths.csv を読む
      2026/11/09  玄人 幸道         変数名の頭に OT_ を付けた。古い名前（OTR_PATH など）が登録されていれば、消してよいものとして表示する（消さない）
      2026/11/13  玄人 幸道         root/files/tools/PowerShell/RepoPaths に移した（RepoPath.ps1・CSV と同じフォルダ。#687）
+     2026/12/03  玄人 幸道         古い名前を消す案内を [NullString]::Value にした（$null は PowerShell 7 で空の値が残る。#744）
 #>
 [CmdletBinding()]
 param(
@@ -160,5 +161,6 @@ if ($olds.Count -gt 0)
     {
         Write-Host ("    {0,-16} → {1,-16} : {2}" -f $o.Old, $o.New, $o.Value) -ForegroundColor Yellow
     }
-    Write-Host "  消すには : [Environment]::SetEnvironmentVariable('<古い名前>', `$null, 'User')" -ForegroundColor Yellow
+    # **[NullString]::Value を渡す。** `$null は PowerShell 7 で空文字列になり、利用者の環境変数が空の値で残る（5.1 では消える。#744）
+    Write-Host "  消すには : [Environment]::SetEnvironmentVariable('<古い名前>', [NullString]::Value, 'User')" -ForegroundColor Yellow
 }

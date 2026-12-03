@@ -107,10 +107,11 @@ cd root\programs\CS\Sample4SpRp\E2E
   Redirect で返ったら NG。**ACS に残した GET の経路は、どちらの IdP も通らない**（確かめていない）
 - **IdP が別のサイトにある形を作る**（#738）。ボタンの応答で、途中の状態の Cookie（`exlogin_state`）が `SameSite=None; Secure` で出ることを確かめ、
   ボタンの後に、アプリのセッションの Cookie（MVC `mvc_session`、WebForms `ASP.NET_SessionId`）を捨てる（別のサイトからの戻りでは送られない）。
-  **途中の状態をセッションに置いていると、戻りに失敗する。** HttpClient は `SameSite` を見ないので、**`SameSite` による振る舞いそのものは確かめていない**。
+  **途中の状態をセッションに置いていると、戻りに失敗する。** HttpClient は `SameSite` を見ないので、**`SameSite` による振る舞いそのものは確かめていない**（ブラウザでは 2.6 節で確かめる。#743）。
   **セッション タイムアウトの検出用の Cookie は捨てない**ので、MVC の戻りの口が画面の基底クラスの中にあると、タイムアウトと誤って判定されて NG になる
   （戻りの口は、基底クラスを継がない `ExternalLoginController` に置いてある。#738）。**これは Keycloak でだけ表に出た。**
-  スタブでは、MPAS（これも Open棟梁 の基盤で作られている）がサインインで同じ名前の検出用の Cookie を空にし、Cookie はポートで分かれないので、隠れていたと見ている
+  スタブでは、MPAS（これも Open棟梁 の基盤で作られている）がサインインで同じ名前の検出用の Cookie を空にし、Cookie はポートで分かれないので、隠れていたと見ている。
+  **2.6 節のブラウザの E2E は、アプリを `127.0.0.1` で開くので、スタブでも Cookie を共有せず、この型を拾う**（#745 で、戻りの口を戻して確かめた）
 
 ## 2.2 CLI のログインの E2E（[`E2E/CliLoginE2E.ps1`](E2E/CliLoginE2E.ps1)）
 
@@ -237,6 +238,7 @@ cd ..\..\E2E
 .\MvcFapi1E2E.ps1 -Idp KCK         # FAPI 1.0（13 件）
 .\MvcFapi2E2E.ps1 -Idp KCK -Mtls   # FAPI 2.0（par 7 件 ＋ par_mtls 3 件。ros は回さない。下記）
 .\ExternalLoginE2E.ps1 -Idp KCK    # 外部ログイン（OIDC・SAML2 の 10 件）
+.\BrowserLoginE2E.ps1 -Idp KCK     # 外部ログインの戻りを、ヘッドレス ブラウザで（2.6 節。3 対象 × 3 件）
 ```
 
 | 値 | 内容 |
@@ -311,6 +313,69 @@ cd root\programs\CS\Sample4SpRp\E2E
 - **MPAS のスタブとは、ポート（44320）もプロジェクト名（`sprp-kck`）も分けてあるが、同時には起動しない**（メモリ。`14_TESTING.md` の冒頭）
 - **realm を変えたら、`-Action Down` してから起動し直す**（取り込みは、realm が無いときだけ行われる）
 - **外部ログインの前提はスタブのときと同じ**（ASP.NET 状態サービス・ビルド。2.1 節）。`-OutputDir` に、net48 のサイトの写し（1 サイト約 58MB）ができる
+
+## 2.6 外部ログインの戻りを、ブラウザで確かめる（[`E2E/BrowserLoginE2E.ps1`](E2E/BrowserLoginE2E.ps1)）
+
+**Cookie の `SameSite` による振る舞いを、ヘッドレス ブラウザ（Playwright）で確かめる**（#743）。
+2.1 節の E2E（HttpClient）は `SameSite` を見ないので、#738・#740・#741 の不具合は、Keycloak の E2E と手元のブラウザで、遅れて見つかった。
+
+```powershell
+cd root\programs\CS\Sample4SpRp\container\Stub
+.\StubCompose.ps1                                   # MPAS のスタブを起動する（既定の Sample4SpRp.stub.json で。2 節）
+
+cd ..\..\E2E
+.\BrowserLoginE2E.ps1                               # スタブで 3 対象 × 3 件（Chromium）
+.\BrowserLoginE2E.ps1 -Browser all -Only "net10.0"  # Firefox も（参考）。対象名の部分一致で絞る
+.\BrowserLoginE2E.ps1 -Headed -Only "net48"         # 画面を出して見ながら
+
+cd ..\container\KCK
+.\KckCompose.ps1                                    # Keycloak を起動する（スタブは止めてから。realm を変えたら -Action Down してから）
+cd ..\..\E2E
+.\BrowserLoginE2E.ps1 -Idp KCK                      # Keycloak で 3 対象 × 3 件（SAML2 を含む）
+```
+
+**IdP が別のサイトにある形で回す。** **`SameSite` の「サイト」はポートを含まない**ので、アプリ（`https://localhost:44334`）と IdP（`https://localhost:44320`）は同じサイトであり、
+**`localhost` どうしでは、ブラウザで確かめても問題が出ない**。そこで、**アプリを `https://127.0.0.1:<ポート>`、IdP を `https://localhost:<ポート>` で開く**
+（スタブ `44310`・Keycloak `44320`。どちらも issuer が `localhost` に固定され、証明書も `localhost` 用なので、アプリの側の名前を変える。hosts の編集や管理者権限は要らない）。
+**アプリとスタブが Cookie を共有しなくなる**ので、2.1 節の「スタブでだけ隠れる」（MPAS が同じ名前の Cookie を空にする）ことも無くなる（#745）。
+
+| 対象 | 待ち受け | ホスト |
+|---|---|---|
+| `MVC_Sample (net10.0)` | `https://127.0.0.1:44334` | Kestrel（`localhost` で待ち受け、`127.0.0.1` も受ける） |
+| `MVC_Sample (net48)` | `https://127.0.0.1:44334` | IIS Express（**バインドを `*:44334:127.0.0.1` にする**。`localhost` のままだと 400。管理者は要らない） |
+| `WebForms_Sample (net48)` | `https://127.0.0.1:44333` | IIS Express（同上） |
+
+**1 件で確かめること**（ケースは OIDC の初回・OIDC の IdP にログイン済み・SAML2 の HTTP-POST Binding）
+1. **対照**：ログインの前は、認証が要る画面（MVC `/Crud1/Index`、WebForms `Aspx/start/menu.aspx`）でログイン済みに見えない
+2. 外部ログインのボタンから IdP を通って戻った**直後の画面で**、ログイン済みに見える（MVC は Sign-out のボタンが出る、WebForms はログインの画面へ戻されない）
+3. 次の画面（認証が要る画面）でも同じ
+4. 2・3 の画面の要求で、**アプリのアクセス ログの利用者の欄が email**（戻りの口で作ったセッションの表示名が残っている）。
+   表示名はセッションの `MyUserInfo` にあり、画面には出ない（MVC のヘッダの「signed-in as」は、認証の Cookie の `Name`＝識別子）
+
+- **IdP は `-Idp Stub`（MPAS のスタブ。既定）か `-Idp KCK`（Keycloak）**（#745。ほかの E2E と同じ）。
+  **前提（起動はしない）** : IdP、ASP.NET 状態サービス（WebForms）、ビルド、テスト利用者のパスワード（スタブは `TestUserPWD`。2.1 節と同じく `-MpasRoot`・`-StubAppSettings`）。
+  **足りなければ終了コード 2**（0 = すべて OK、1 = NG あり）
+- **戻り先の `127.0.0.1` は、IdP に登録してある。**
+  - スタブ：`container/Stub/Sample4SpRp.stub.json` で、`MVC_Sample`・`WebForms_Sample` の `redirect_uri_code`（OIDC）と `redirect_uri_saml`（SAML2 の ACS）を、
+    `localhost` と `127.0.0.1` の空白区切りにしてある（MPAS#306・MultiPurposeAuthSite#463。#745）。2.1 節の E2E と同じスタブで回せる。
+    **SAML2 は、要求の ACS URL と一致した登録値へ返り、要求に無ければ先頭へ返る**ので、`localhost` を先頭に置いてある。
+    **MultiPurposeAuthSite#463 より前の MPAS で publish したスタブでは、SAML2 が通らない**（2 つの URL を 1 つの値として扱う）。MPAS を更新したら publish をやり直す（2 節）
+  - Keycloak：realm（`container/KCK/realm/sprp-realm.json`）の `MVC_Sample`・`WebForms_Sample` のクライアントに足してある（OIDC・SAML2。#743）。
+    SAML2 は、要求に ACS の URL が入るので、戻り先の一覧に在れば、そちらへ返る
+- **アプリの設定は、2.1 節と同じ作りで差し替える**（戻り先（`SpRp_RedirectUri`・`SpRp_Saml2AcsUri`）を `127.0.0.1` に。`-Idp KCK` なら IdP の口も Keycloak に。
+  net10.0 は環境変数、net48 は `-OutputDir` のサイトの写しの `app.config`）
+- **ブラウザの操作は [`E2E/BrowserE2E`](E2E/BrowserE2E)**（net10.0 のコンソール。`Microsoft.Playwright`）。**このスクリプトがビルドし、ブラウザ本体を取得する**
+  （`%LOCALAPPDATA%\ms-playwright`。初回は数百 MB。`playwright.ps1` は使わない）。**`1_BuildAll.ps1` には入れていない**
+- **合否は Chromium で見る。** Firefox（`-Browser firefox` / `all`）は参考：Playwright の Firefox は手を入れたビルドで、市販の Firefox と判定が同じとは限らない
+- **ヘッドレスでも `SameSite` の判定は効く**（#743 で確かめた）。#741 の中継のページを外した版では、Chromium で 2 件（OIDC の初回・SAML2）、Firefox で 3 件が NG になり、
+  #741 で手元のブラウザ（Chrome・Firefox）で確かめた結果と一致した（Chromium は、IdP にログイン済みで素通りして戻ると送る）
+- **net48 は、Forms 認証・セッションの Cookie が `Lax` なので、#741 の不具合は出ない**（#743 で確かめた）。**VB は回さない**（Cookie の構成は C# と同じ）
+- **#738 の戻りの口（基底クラスの外）を戻すと、SAML2 でだけ NG になる。スタブでも Keycloak でも拾える**（#745 で確かめた）。
+  net48 の `MVC_Sample` の SAML2 が、Chromium・Firefox とも、戻りの口でセッション タイムアウト（`SessionTimeOut`）と判定され、エラーの画面になる。
+  OIDC（スタブ・Keycloak）と net10.0 は、戻しても OK のまま。OIDC の戻りは GET のトップレベルの移動なので、`Lax`（と指定なし）の Cookie が送られると見ている。
+  **2.1 節の HttpClient の E2E では、スタブでだけ隠れていた型**（MPAS が同じ名前の Cookie を空にする）で、ブラウザの E2E はスタブでも拾う
+- **CI では回していない**（Keycloak とブラウザ本体が要る）。外部ログインの戻りの口・Cookie を変えたら、手元で回す（6 節）
+- NG の画面は `-OutputDir` に `browser_<種類>_<ブラウザ>_<ケース>.png` で残る
 
 ## 3. 設定（サンプルと IdP で揃える値）
 
@@ -577,6 +642,9 @@ cd root\programs\CS\Sample4SpRp\DotNet\MVC
   スタブの起動が要るので、**施主に確かめてから回す**）。**CLI は `E2E/CliLoginE2E.ps1` で確かめる**（2.2 節。スタブだけが要る。`cc`・`jwtbearer`・`ropc` は `Sample4SpRp.stub.json` を渡したスタブ）。
   **MVC（FAPI 1.0）は `E2E/MvcFapi1E2E.ps1` で確かめる**（2.3 節。スタブには `Sample4SpRp.stub.json` が要る）。
   **MVC（FAPI 2.0）は `E2E/MvcFapi2E2E.ps1`**（2.4 節。MultiPurposeAuthSite#352 が直るまで、正常の側は NG）
+- **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
+  HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
+  CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）
 - **`SelectTargets.ps1` は、ここを変えると「バッチ : 11_Build_SpRp_sample.bat ＋ 手で確かめる（SpRp）」に分ける**
   （ビルドだけを回し、通しにはしない）。**手で確かめるものが残るので、検証の記録は進まない**（確かめたら `-Record`）
 - **スタブは MPAS の net10.0 版**である。net48 版の MPAS に固有の振る舞いは再現しない

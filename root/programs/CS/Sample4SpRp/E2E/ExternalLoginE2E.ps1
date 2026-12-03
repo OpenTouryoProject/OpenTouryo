@@ -98,6 +98,7 @@
      2026/11/29  玄人 幸道         結果を -OutputDir の e2e_ExternalLoginE2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
      2026/12/02  玄人 幸道         SAML2 の応答を、IdP が返す自動送信のフォーム（HTTP-POST Binding）から ACS へ POST する。POST で返らなければ NG（SAML Profiles §4.1.2 の手順 5。#737）
      2026/12/02  玄人 幸道         途中の状態の Cookie（exlogin_state）の SameSite=None; Secure を確かめ、ボタンの後にアプリのセッションの Cookie を捨てる（IdP が別のサイトの形。#738）
+     2026/12/03  玄人 幸道         設定の環境変数を Remove-Item で消す（PowerShell 7 では SetEnvironmentVariable(<名前>, $null) で空の値が残る。#744）
 #>
 [CmdletBinding()]
 param(
@@ -502,7 +503,9 @@ function Start-App($t)
         }
         finally
         {
-            foreach ($k in $appSettings.Keys) { [Environment]::SetEnvironmentVariable("appSettings__$k", $null) }
+            # **Remove-Item で消す。** [Environment]::SetEnvironmentVariable(<名前>, $null) は、PowerShell 7 では $null が空文字列になって
+            #   空の値で残り、同じセッションで後から起動するアプリの設定を空で上書きする（5.1 では消える。#744）
+            foreach ($k in $appSettings.Keys) { Remove-Item "Env:appSettings__$k" -ErrorAction SilentlyContinue }
         }
     }
 
