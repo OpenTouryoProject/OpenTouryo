@@ -43,7 +43,7 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "consentRequired": false,
-      "redirectUris": [ "https://localhost:44334/Home/OAuth2AuthorizationCodeGrantClient" ],
+      "redirectUris": [ "https://localhost:44334/Home/OAuth2AuthorizationCodeGrantClient", "https://127.0.0.1:44334/Home/OAuth2AuthorizationCodeGrantClient" ],
       "webOrigins": []
     },
     {
@@ -70,7 +70,7 @@
       "enabled": true,
       "protocol": "saml",
       "frontchannelLogout": true,
-      "redirectUris": [ "https://localhost:44334/Home/Saml2AssertionConsumerService" ],
+      "redirectUris": [ "https://localhost:44334/Home/Saml2AssertionConsumerService", "https://127.0.0.1:44334/Home/Saml2AssertionConsumerService" ],
       "attributes": {
         "saml_assertion_consumer_url_post": "https://localhost:44334/Home/Saml2AssertionConsumerService",
         "saml_assertion_consumer_url_redirect": "https://localhost:44334/Home/Saml2AssertionConsumerService",

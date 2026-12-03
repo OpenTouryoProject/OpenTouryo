@@ -1,0 +1,34 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+  **********************************************************************************
+  * ファイル名      ：BrowserE2E.csproj
+  * ファイル日本語名：外部ログインの戻りを、ヘッドレス ブラウザ（Playwright）で確かめる E2E の本体
+  *
+  * 作成者          ：玄人 幸道
+  * 更新履歴        ：
+  *
+  *  日時        更新者            内容
+  *  2026/12/03  玄人 幸道         新規作成（#743）
+  **********************************************************************************
+
+  ■ 呼び出し役は ..\BrowserLoginE2E.ps1
+    アプリの起動・停止と、結果の表は .ps1 が受け持つ。これはブラウザの操作だけをする。
+
+  ■ ビルドの通し（1_BuildAll.ps1）には入れない
+    道具であり、Playwright のブラウザ本体（数百 MB）を要るので、使うときに .ps1 がビルドする。
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>BrowserE2E</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright" Version="1.65.1" />
+  </ItemGroup>
+
+</Project>
