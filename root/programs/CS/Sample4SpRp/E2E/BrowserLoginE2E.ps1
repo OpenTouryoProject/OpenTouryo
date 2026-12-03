@@ -30,7 +30,8 @@
       | ASP.NET 状態サービス | aspnet_state が動いている（WebForms のセッション） |
       | ビルド | 1_BuildAll.ps1（WebApp_sample、WebAppCore_sample）。BrowserE2E は、このスクリプトがビルドする |
       | ブラウザ本体 | このスクリプトが取得する（%LOCALAPPDATA%\ms-playwright。初回は数百 MB を取りに行く） |
-      **MPAS のスタブでは回さない**（戻り先は MPAS の DB にあり、127.0.0.1 を足せない）。
+      **MPAS のスタブでは、いまは回さない。** 戻り先はスタブに渡す設定（Sample4SpRp.stub.json）で足せるが、
+      SAML2 の ACS は 1 つしか登録できず（MPAS は登録値へ返す）、localhost の E2E と同じスタブでは両立しない。BrowserE2E も、MPAS の画面を操作しない。
 
     ＜アプリの設定の差し替え＞（ExternalLoginE2E.ps1 -Idp KCK と同じ作り。ソースのフォルダは変えない）
       IdP を Keycloak に、戻り先（SpRp_RedirectUri・SpRp_Saml2AcsUri）を 127.0.0.1 にする。

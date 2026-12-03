@@ -345,7 +345,10 @@ cd ..\..\E2E
 4. 2・3 の画面の要求で、**アプリのアクセス ログの利用者の欄が email**（戻りの口で作ったセッションの表示名が残っている）。
    表示名はセッションの `MyUserInfo` にあり、画面には出ない（MVC のヘッダの「signed-in as」は、認証の Cookie の `Name`＝識別子）
 
-- **前提（起動はしない）** : Keycloak（**スタブでは回さない**。戻り先は MPAS の DB にあり、`127.0.0.1` を足せない）、ASP.NET 状態サービス（WebForms）、ビルド。
+- **前提（起動はしない）** : Keycloak、ASP.NET 状態サービス（WebForms）、ビルド。
+  **MPAS のスタブでは、いまは回さない。** 戻り先はスタブに渡す設定（`container/Stub/Sample4SpRp.stub.json`）で上書きでき、
+  OIDC の `redirect_uri_code` は空白区切りで複数を登録できる（MPAS#306）が、**SAML2 の `redirect_uri_saml` は 1 つで、MPAS は応答を常にその登録値へ返す**（MPAS#276）ため、
+  2.1 節の E2E（`localhost`）と同じスタブでは両立しない。BrowserE2E も、MPAS のログイン画面・同意画面を操作しない
   **足りなければ終了コード 2**（0 = すべて OK、1 = NG あり）
 - **realm（`container/KCK/realm/sprp-realm.json`）の `MVC_Sample`・`WebForms_Sample` のクライアントに、`127.0.0.1` の戻り先を足してある**（OIDC・SAML2。#743）。
   SAML2 は、要求に ACS の URL が入るので、戻り先の一覧に在れば、そちらへ返る
