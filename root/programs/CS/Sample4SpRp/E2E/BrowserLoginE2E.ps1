@@ -41,7 +41,7 @@
       MPAS は SP ごとに ACS（redirect_uri_saml）を 1 つしか持てず、応答を常にその登録値へ返す。127.0.0.1 にすると、
       既存の E2E（ExternalLoginE2E.ps1。localhost）の SAML2 が通らなくなる。複数の ACS を MPAS に頼んでいる（MultiPurposeAuthSite#463）。
       **SAML2 は -Idp KCK で回す。** #738（MVC の戻りの口が画面の基底クラスの中にあると、タイムアウトと誤って判定される）は、
-      スタブの OIDC では出ない（戻して確かめた。#745。..\README.md 2.6 節）。
+      net48 の MVC の SAML2 の戻りでだけ出て、OIDC では出ない（戻して確かめた。#745。..\README.md 2.6 節）。
 
     ＜アプリの設定の差し替え＞（ExternalLoginE2E.ps1 -Idp KCK と同じ作り。ソースのフォルダは変えない）
       戻り先（SpRp_RedirectUri・SpRp_Saml2AcsUri）を 127.0.0.1 にする。-Idp KCK なら、IdP（口）も Keycloak にする（スタブはサンプルの既定のまま）。

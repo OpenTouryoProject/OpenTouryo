@@ -369,9 +369,10 @@ cd ..\..\E2E
 - **ヘッドレスでも `SameSite` の判定は効く**（#743 で確かめた）。#741 の中継のページを外した版では、Chromium で 2 件（OIDC の初回・SAML2）、Firefox で 3 件が NG になり、
   #741 で手元のブラウザ（Chrome・Firefox）で確かめた結果と一致した（Chromium は、IdP にログイン済みで素通りして戻ると送る）
 - **net48 は、Forms 認証・セッションの Cookie が `Lax` なので、#741 の不具合は出ない**（#743 で確かめた）。**VB は回さない**（Cookie の構成は C# と同じ）
-- **#738 の戻りの口（基底クラスの外）を戻しても、スタブの OIDC では NG にならない**（#745 で確かめた。MVC の net48・net10.0、Chromium・Firefox の 8 件が OK）。
-  OIDC の戻りは GET のトップレベルの移動なので、`Lax`（と指定なし）の Cookie は送られ、セッション タイムアウトの誤検出が起きないと見ている。
-  **#738 が出うるのは SAML2 の HTTP-POST Binding の戻り**（`Lax` のセッションの Cookie が送られない）で、これはスタブでは回せない（上）ので、`-Idp KCK` で拾う
+- **#738 の戻りの口（基底クラスの外）を戻すと、Keycloak の SAML2 でだけ NG になる**（#745 で確かめた）。
+  net48 の `MVC_Sample` の SAML2 が、Chromium・Firefox とも、戻りの口でセッション タイムアウト（`SessionTimeOut`）と判定され、エラーの画面になる。
+  OIDC（スタブ・Keycloak）と net10.0 は、戻しても OK のまま。OIDC の戻りは GET のトップレベルの移動なので、`Lax`（と指定なし）の Cookie が送られると見ている。
+  **SAML2 はスタブでは回せない（上）ので、この型は `-Idp KCK` で拾う**
 - **CI では回していない**（Keycloak とブラウザ本体が要る）。外部ログインの戻りの口・Cookie を変えたら、手元で回す（6 節）
 - NG の画面は `-OutputDir` に `browser_<種類>_<ブラウザ>_<ケース>.png` で残る
 
