@@ -95,6 +95,7 @@
      2026/11/19  玄人 幸道         MPAS のスタブの同意画面の送信を、フォームの action へ送るようにした（MPAS#359 で、送信の口が <認可の口>/consent に移った。#710）
      2026/11/29  玄人 幸道         -Idp KCK の説明の「ケースと対照は同じ」を、下の表の違いを除くと直した（#726）
      2026/11/29  玄人 幸道         結果を -OutputDir の e2e_MvcFapi2E2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
+     2026/12/03  玄人 幸道         設定の環境変数を Remove-Item で消す（PowerShell 7 では SetEnvironmentVariable(<名前>, $null) で空の値が残る。#744）
 #>
 [CmdletBinding()]
 param(
@@ -563,7 +564,9 @@ try
     }
     finally
     {
-        foreach ($k in $envConfig.Keys) { [Environment]::SetEnvironmentVariable("appSettings__$k", $null) }
+        # **Remove-Item で消す。** [Environment]::SetEnvironmentVariable(<名前>, $null) は、PowerShell 7 では $null が空文字列になって
+        #   空の値で残り、同じセッションで後から起動するアプリの設定を空で上書きする（5.1 では消える。#744）
+        foreach ($k in $envConfig.Keys) { Remove-Item "Env:appSettings__$k" -ErrorAction SilentlyContinue }
     }
 
     $up = $false
