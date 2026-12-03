@@ -684,7 +684,7 @@ jobs:
     timeout-minutes: 40
     env:
       MPAS_REPO: OpenTouryoProject/MultiPurposeAuthSite
-      MPAS_REF: b9eaaca833e484fa4a45905b1035b71eb360e901
+      MPAS_REF: d4b6efed67c8ece288552e3e2edd4288e768c61c
       STUB_TEST_USER_PWD: 'Test-User-Pwd-1!'
 
     steps:
@@ -1167,7 +1167,7 @@ jobs:
     timeout-minutes: 75
     env:
       MPAS_REPO: OpenTouryoProject/MultiPurposeAuthSite
-      MPAS_REF: b9eaaca833e484fa4a45905b1035b71eb360e901
+      MPAS_REF: d4b6efed67c8ece288552e3e2edd4288e768c61c
       STUB_TEST_USER_PWD: 'Test-User-Pwd-1!'
 
     steps:

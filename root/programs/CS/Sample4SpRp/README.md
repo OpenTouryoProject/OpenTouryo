@@ -110,7 +110,8 @@ cd root\programs\CS\Sample4SpRp\E2E
   **途中の状態をセッションに置いていると、戻りに失敗する。** HttpClient は `SameSite` を見ないので、**`SameSite` による振る舞いそのものは確かめていない**（ブラウザでは 2.6 節で確かめる。#743）。
   **セッション タイムアウトの検出用の Cookie は捨てない**ので、MVC の戻りの口が画面の基底クラスの中にあると、タイムアウトと誤って判定されて NG になる
   （戻りの口は、基底クラスを継がない `ExternalLoginController` に置いてある。#738）。**これは Keycloak でだけ表に出た。**
-  スタブでは、MPAS（これも Open棟梁 の基盤で作られている）がサインインで同じ名前の検出用の Cookie を空にし、Cookie はポートで分かれないので、隠れていたと見ている
+  スタブでは、MPAS（これも Open棟梁 の基盤で作られている）がサインインで同じ名前の検出用の Cookie を空にし、Cookie はポートで分かれないので、隠れていたと見ている。
+  **2.6 節のブラウザの E2E は、アプリを `127.0.0.1` で開くので、スタブでも Cookie を共有せず、この型を拾う**（#745 で、戻りの口を戻して確かめた）
 
 ## 2.2 CLI のログインの E2E（[`E2E/CliLoginE2E.ps1`](E2E/CliLoginE2E.ps1)）
 
@@ -323,7 +324,7 @@ cd root\programs\CS\Sample4SpRp\container\Stub
 .\StubCompose.ps1                                   # MPAS のスタブを起動する（既定の Sample4SpRp.stub.json で。2 節）
 
 cd ..\..\E2E
-.\BrowserLoginE2E.ps1                               # スタブで 3 対象 × OIDC の 2 件（Chromium。SAML2 は回さない。下記）
+.\BrowserLoginE2E.ps1                               # スタブで 3 対象 × 3 件（Chromium）
 .\BrowserLoginE2E.ps1 -Browser all -Only "net10.0"  # Firefox も（参考）。対象名の部分一致で絞る
 .\BrowserLoginE2E.ps1 -Headed -Only "net48"         # 画面を出して見ながら
 
@@ -355,12 +356,12 @@ cd ..\..\E2E
   **前提（起動はしない）** : IdP、ASP.NET 状態サービス（WebForms）、ビルド、テスト利用者のパスワード（スタブは `TestUserPWD`。2.1 節と同じく `-MpasRoot`・`-StubAppSettings`）。
   **足りなければ終了コード 2**（0 = すべて OK、1 = NG あり）
 - **戻り先の `127.0.0.1` は、IdP に登録してある。**
-  - スタブ：`container/Stub/Sample4SpRp.stub.json` で、`MVC_Sample`・`WebForms_Sample` の `redirect_uri_code` を、`localhost` と `127.0.0.1` の空白区切りにしてある（MPAS#306。#745）。2.1 節の E2E と同じスタブで回せる
+  - スタブ：`container/Stub/Sample4SpRp.stub.json` で、`MVC_Sample`・`WebForms_Sample` の `redirect_uri_code`（OIDC）と `redirect_uri_saml`（SAML2 の ACS）を、
+    `localhost` と `127.0.0.1` の空白区切りにしてある（MPAS#306・MultiPurposeAuthSite#463。#745）。2.1 節の E2E と同じスタブで回せる。
+    **SAML2 は、要求の ACS URL と一致した登録値へ返り、要求に無ければ先頭へ返る**ので、`localhost` を先頭に置いてある。
+    **MultiPurposeAuthSite#463 より前の MPAS で publish したスタブでは、SAML2 が通らない**（2 つの URL を 1 つの値として扱う）。MPAS を更新したら publish をやり直す（2 節）
   - Keycloak：realm（`container/KCK/realm/sprp-realm.json`）の `MVC_Sample`・`WebForms_Sample` のクライアントに足してある（OIDC・SAML2。#743）。
     SAML2 は、要求に ACS の URL が入るので、戻り先の一覧に在れば、そちらへ返る
-- **スタブでは、SAML2 を回さない**（`-Flow All` なら OIDC だけ、`-Flow SAML2` なら終了コード 2）。
-  **MPAS の `redirect_uri_saml` は 1 つで、MPAS は応答を常にその登録値へ返す**（MPAS#276）。`127.0.0.1` にすると、2.1 節の E2E（`localhost`）の SAML2 が通らなくなる。
-  複数の ACS を MPAS に頼んでいる（MultiPurposeAuthSite#463）。**SAML2 は `-Idp KCK` で回す**
 - **アプリの設定は、2.1 節と同じ作りで差し替える**（戻り先（`SpRp_RedirectUri`・`SpRp_Saml2AcsUri`）を `127.0.0.1` に。`-Idp KCK` なら IdP の口も Keycloak に。
   net10.0 は環境変数、net48 は `-OutputDir` のサイトの写しの `app.config`）
 - **ブラウザの操作は [`E2E/BrowserE2E`](E2E/BrowserE2E)**（net10.0 のコンソール。`Microsoft.Playwright`）。**このスクリプトがビルドし、ブラウザ本体を取得する**
@@ -369,10 +370,10 @@ cd ..\..\E2E
 - **ヘッドレスでも `SameSite` の判定は効く**（#743 で確かめた）。#741 の中継のページを外した版では、Chromium で 2 件（OIDC の初回・SAML2）、Firefox で 3 件が NG になり、
   #741 で手元のブラウザ（Chrome・Firefox）で確かめた結果と一致した（Chromium は、IdP にログイン済みで素通りして戻ると送る）
 - **net48 は、Forms 認証・セッションの Cookie が `Lax` なので、#741 の不具合は出ない**（#743 で確かめた）。**VB は回さない**（Cookie の構成は C# と同じ）
-- **#738 の戻りの口（基底クラスの外）を戻すと、Keycloak の SAML2 でだけ NG になる**（#745 で確かめた）。
+- **#738 の戻りの口（基底クラスの外）を戻すと、SAML2 でだけ NG になる。スタブでも Keycloak でも拾える**（#745 で確かめた）。
   net48 の `MVC_Sample` の SAML2 が、Chromium・Firefox とも、戻りの口でセッション タイムアウト（`SessionTimeOut`）と判定され、エラーの画面になる。
   OIDC（スタブ・Keycloak）と net10.0 は、戻しても OK のまま。OIDC の戻りは GET のトップレベルの移動なので、`Lax`（と指定なし）の Cookie が送られると見ている。
-  **SAML2 はスタブでは回せない（上）ので、この型は `-Idp KCK` で拾う**
+  **2.1 節の HttpClient の E2E では、スタブでだけ隠れていた型**（MPAS が同じ名前の Cookie を空にする）で、ブラウザの E2E はスタブでも拾う
 - **CI では回していない**（Keycloak とブラウザ本体が要る）。外部ログインの戻りの口・Cookie を変えたら、手元で回す（6 節）
 - NG の画面は `-OutputDir` に `browser_<種類>_<ブラウザ>_<ケース>.png` で残る
 
@@ -643,7 +644,7 @@ cd root\programs\CS\Sample4SpRp\DotNet\MVC
   **MVC（FAPI 2.0）は `E2E/MvcFapi2E2E.ps1`**（2.4 節。MultiPurposeAuthSite#352 が直るまで、正常の側は NG）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
-  CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。SAML2 は Keycloak でだけ回る。#745）
+  CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）
 - **`SelectTargets.ps1` は、ここを変えると「バッチ : 11_Build_SpRp_sample.bat ＋ 手で確かめる（SpRp）」に分ける**
   （ビルドだけを回し、通しにはしない）。**手で確かめるものが残るので、検証の記録は進まない**（確かめたら `-Record`）
 - **スタブは MPAS の net10.0 版**である。net48 版の MPAS に固有の振る舞いは再現しない

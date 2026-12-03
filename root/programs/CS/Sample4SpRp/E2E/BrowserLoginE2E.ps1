@@ -16,7 +16,6 @@
         4. 2・3 の画面の要求で、アプリのアクセス ログの利用者の欄が email である（戻りの口で作ったセッションの表示名が残っている。#741）。
            表示名はセッションの MyUserInfo にあり、画面には出ない（MVC のヘッダは認証の Cookie の Name＝識別子）
       ケース：OIDC（初回）・OIDC（IdP にログイン済み）・SAML2（HTTP-POST Binding）。ブラウザの操作は BrowserE2E（net10.0）。
-      **スタブでは SAML2 を回さない**（下の「スタブの SAML2」）。
 
     ＜対象＞
       | 対象 | 待ち受け | ホスト |
@@ -37,11 +36,10 @@
       | ブラウザ本体 | このスクリプトが取得する（%LOCALAPPDATA%\ms-playwright。初回は数百 MB を取りに行く） |
 
     ＜スタブの SAML2＞
-      **スタブでは、SAML2 のケースを回さない**（-Flow All なら OIDC だけを回し、-Flow SAML2 なら前提が足りないとして止める）。
-      MPAS は SP ごとに ACS（redirect_uri_saml）を 1 つしか持てず、応答を常にその登録値へ返す。127.0.0.1 にすると、
-      既存の E2E（ExternalLoginE2E.ps1。localhost）の SAML2 が通らなくなる。複数の ACS を MPAS に頼んでいる（MultiPurposeAuthSite#463）。
-      **SAML2 は -Idp KCK で回す。** #738（MVC の戻りの口が画面の基底クラスの中にあると、タイムアウトと誤って判定される）は、
-      net48 の MVC の SAML2 の戻りでだけ出て、OIDC では出ない（戻して確かめた。#745。..\README.md 2.6 節）。
+      **スタブでも SAML2 を回す**（MPAS が ACS（redirect_uri_saml）を空白区切りで複数持てるようになった。MultiPurposeAuthSite#463）。
+      Sample4SpRp.stub.json に、localhost（既存の E2E）と 127.0.0.1 の両方を登録してある。
+      #738（MVC の戻りの口が画面の基底クラスの中にあると、タイムアウトと誤って判定される）は、net48 の MVC の SAML2 の戻りで出て、
+      OIDC では出ない（戻して確かめた。#745。..\README.md 2.6 節）。
 
     ＜アプリの設定の差し替え＞（ExternalLoginE2E.ps1 -Idp KCK と同じ作り。ソースのフォルダは変えない）
       戻り先（SpRp_RedirectUri・SpRp_Saml2AcsUri）を 127.0.0.1 にする。-Idp KCK なら、IdP（口）も Keycloak にする（スタブはサンプルの既定のまま）。
@@ -98,6 +96,7 @@
      2026/12/03  玄人 幸道         新規（#743）
      2026/12/03  玄人 幸道         net48 の MVC_Sample・WebForms_Sample（IIS Express を 127.0.0.1 で）を足した（#743）
      2026/12/04  玄人 幸道         -Idp Stub|KCK（既定は Stub）・-MpasRoot・-StubAppSettings を足した。スタブでは SAML2 を回さない（MultiPurposeAuthSite#463。#745）
+     2026/12/04  玄人 幸道         スタブでも SAML2 を回す（MPAS が ACS を複数持てるようになった。MultiPurposeAuthSite#463。#745）
 #>
 [CmdletBinding()]
 param(
@@ -321,22 +320,11 @@ $lack = @()
 if ((Get-Status $idpInfo.Discovery) -ne 200) { $lack += "$($idpInfo.Name) が応答しません（$($idpInfo.Discovery)。$($idpInfo.StartHint)）" }
 
 # **戻り先の登録**：Keycloak は realm の定義、スタブは渡す設定（Sample4SpRp.stub.json）。**ファイルを見るだけ**（動いている IdP が、その設定で起動したかは見ない）
-#   **スタブは、SAML2 を回さないので、OIDC の戻り先だけ**（ACS は 1 つしか持てない。MultiPurposeAuthSite#463）
-if ($Idp -eq 'KCK')
-{
-    $regFile = $idpInfo.RealmFile
-    $regKeys = @('Redirect', 'Acs')
-}
-else
-{
-    $regFile = Join-Path $here '..\container\Stub\Sample4SpRp.stub.json'
-    $regKeys = @('Redirect')
-    if ($Flow -eq 'SAML2') { $lack += 'スタブでは SAML2 を回しません（ACS を 1 つしか持てない。MultiPurposeAuthSite#463）。-Idp KCK で回す' }
-}
+$regFile = $(if ($Idp -eq 'KCK') { $idpInfo.RealmFile } else { Join-Path $here '..\container\Stub\Sample4SpRp.stub.json' })
 $regText = $(if (Test-Path $regFile) { [IO.File]::ReadAllText($regFile) } else { '' })
 foreach ($t in $targets)
 {
-    foreach ($k in $regKeys)
+    foreach ($k in @('Redirect', 'Acs'))
     {
         $u = (Get-AppBase $t) + $t.Return[$k]
         if (-not $regText.Contains($u)) { $lack += "$u の戻り先が登録されていません（$regFile）" }
@@ -389,14 +377,6 @@ if ($lack.Count -gt 0)
 }
 Write-Output "  OK  $($idpInfo.Name)（$($idpInfo.Issuer)）・戻り先の登録・テスト利用者・ビルド"
 
-# **スタブでは、SAML2 を回さない**（上の前提。-Flow SAML2 は前提で止めた）
-$runFlow = $Flow
-if ($Idp -eq 'Stub' -and $Flow -eq 'All')
-{
-    $runFlow = 'OIDC'
-    Write-Output '      （スタブでは SAML2 を回さない。ACS を 1 つしか持てない（MultiPurposeAuthSite#463）。SAML2 は -Idp KCK で回す）'
-}
-
 # ------------------------------------------------------------------
 # BrowserE2E のビルドと、ブラウザ本体
 # ------------------------------------------------------------------
@@ -442,7 +422,7 @@ foreach ($t in $targets)
         }
 
         $e2eArgs = @($e2eDll, 'run', '--kind', $t.Kind, '--app', $appBase, '--idp', $idpInfo.Base, '--user', $idpInfo.User, '--password', $password,
-            '--browser', $Browser, '--flow', $runFlow, '--out', $OutputDir)
+            '--browser', $Browser, '--flow', $Flow, '--out', $OutputDir)
         $accessLog = Get-AccessLogPath $t
         if ($accessLog) { $e2eArgs += @('--access-log', $accessLog) } else { Write-Output '  （アクセス ログの場所を読めないので、表示名は見ない）' }
         if ($Headed) { $e2eArgs += '--headed' }
