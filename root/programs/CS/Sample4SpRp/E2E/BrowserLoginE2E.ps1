@@ -5,7 +5,8 @@
 .DESCRIPTION
     ＜何を確かめるか＞
       **Cookie の SameSite による振る舞い**を、実際のブラウザで見る。ExternalLoginE2E.ps1（HttpClient）は SameSite を見ない。
-      **IdP が別のサイトにある形で回す**：アプリを https://127.0.0.1:<ポート>、IdP（Keycloak）を https://localhost:44320 で開く。
+      **IdP が別のサイトにある形で回す**：アプリを https://127.0.0.1:<ポート>、IdP を https://localhost:<ポート> で開く
+      （-Idp Stub：MPAS のスタブ https://localhost:44310。-Idp KCK：Keycloak https://localhost:44320）。
       SameSite の「サイト」はポートを含まないので、localhost どうしでは、ブラウザでも問題が出ない。
         1. 対照：ログインの前は、認証が要る画面でログイン済みに見えない
         2. 外部ログインのボタンから IdP を通って戻った**直後の画面で**、ログイン済みに見える（認証の Cookie が届いている。#741）。
@@ -14,6 +15,7 @@
         4. 2・3 の画面の要求で、アプリのアクセス ログの利用者の欄が email である（戻りの口で作ったセッションの表示名が残っている。#741）。
            表示名はセッションの MyUserInfo にあり、画面には出ない（MVC のヘッダは認証の Cookie の Name＝識別子）
       ケース：OIDC（初回）・OIDC（IdP にログイン済み）・SAML2（HTTP-POST Binding）。ブラウザの操作は BrowserE2E（net10.0）。
+      **スタブでは SAML2 を回さない**（下の「スタブの SAML2」）。
 
     ＜対象＞
       | 対象 | 待ち受け | ホスト |
@@ -26,15 +28,21 @@
     ＜前提（このスクリプトは起動しない）＞
       | 前提 | 確かめ方 |
       |---|---|
-      | Keycloak | ..\container\KCK\KckCompose.ps1 で起動する。**realm に 127.0.0.1 の戻り先が要る**（sprp-realm.json。#743 で足した） |
+      | MPAS のスタブ（-Idp Stub。既定） | ..\container\Stub\StubCompose.ps1 で起動する（既定の Sample4SpRp.stub.json で）。**127.0.0.1 の戻り先（redirect_uri_code）が要る**（#745 で足した） |
+      | Keycloak（-Idp KCK） | ..\container\KCK\KckCompose.ps1 で起動する。**realm に 127.0.0.1 の戻り先が要る**（sprp-realm.json。#743 で足した） |
+      | テスト利用者のパスワード | スタブは、土台の appsettings.json の TestUserPWD（-MpasRoot・-StubAppSettings。ExternalLoginE2E.ps1 と同じ）。Keycloak は sprp-realm.json |
       | ASP.NET 状態サービス | aspnet_state が動いている（WebForms のセッション） |
       | ビルド | 1_BuildAll.ps1（WebApp_sample、WebAppCore_sample）。BrowserE2E は、このスクリプトがビルドする |
       | ブラウザ本体 | このスクリプトが取得する（%LOCALAPPDATA%\ms-playwright。初回は数百 MB を取りに行く） |
-      **MPAS のスタブでは、いまは回さない。** 戻り先はスタブに渡す設定（Sample4SpRp.stub.json）で足せるが、
-      SAML2 の ACS は 1 つしか登録できず（MPAS は登録値へ返す）、localhost の E2E と同じスタブでは両立しない。BrowserE2E も、MPAS の画面を操作しない。
+
+    ＜スタブの SAML2＞
+      **スタブでは、SAML2 のケースを回さない**（-Flow All なら OIDC だけを回し、-Flow SAML2 なら前提が足りないとして止める）。
+      MPAS は SP ごとに ACS（redirect_uri_saml）を 1 つしか持てず、応答を常にその登録値へ返す。127.0.0.1 にすると、
+      既存の E2E（ExternalLoginE2E.ps1。localhost）の SAML2 が通らなくなる。複数の ACS を MPAS に頼んでいる（MultiPurposeAuthSite#463）。
+      **SAML2 は -Idp KCK で回す。**
 
     ＜アプリの設定の差し替え＞（ExternalLoginE2E.ps1 -Idp KCK と同じ作り。ソースのフォルダは変えない）
-      IdP を Keycloak に、戻り先（SpRp_RedirectUri・SpRp_Saml2AcsUri）を 127.0.0.1 にする。
+      戻り先（SpRp_RedirectUri・SpRp_Saml2AcsUri）を 127.0.0.1 にする。-Idp KCK なら、IdP（口）も Keycloak にする（スタブはサンプルの既定のまま）。
       | ホスト | 差し替え方 |
       |---|---|
       | Kestrel（net10.0） | 環境変数 appSettings__<キー>（起動したら、このプロセスからは Remove-Item で消す） |
@@ -42,6 +50,17 @@
 
     ＜ブラウザ＞
       **Chromium を合否に使う。** Firefox（-Browser firefox / all）は参考：Playwright の Firefox は手を入れたビルドで、市販の Firefox と判定が同じとは限らない。
+
+.PARAMETER Idp
+    Stub（MPAS のスタブ。既定）/ KCK（Keycloak。..\container\KCK）
+
+.PARAMETER MpasRoot
+    MultiPurposeAuthSite のリポジトリの場所（-Idp Stub で、テスト利用者のパスワードを読む）。
+    省けば、環境変数 OT_MPAS_PATH ＞ RepoPaths.csv（無ければ _RepoPaths.csv）の既定。
+
+.PARAMETER StubAppSettings
+    スタブの土台にした appsettings.json（テスト利用者のパスワード TestUserPWD を読む）。
+    省けば MpasRoot\root\programs\MultiPurposeAuthSiteCore\MultiPurposeAuthSiteCore\appsettings.json。-Idp KCK では使わない。
 
 .PARAMETER Browser
     chromium（既定）/ firefox / all
@@ -62,6 +81,9 @@
     .\BrowserLoginE2E.ps1
 
 .EXAMPLE
+    .\BrowserLoginE2E.ps1 -Idp KCK
+
+.EXAMPLE
     .\BrowserLoginE2E.ps1 -Browser all -Flow OIDC -Only "net10.0"
 
 .NOTES
@@ -73,9 +95,17 @@
      ----------  ----------------  -------------------------------------------------
      2026/12/03  玄人 幸道         新規（#743）
      2026/12/03  玄人 幸道         net48 の MVC_Sample・WebForms_Sample（IIS Express を 127.0.0.1 で）を足した（#743）
+     2026/12/04  玄人 幸道         -Idp Stub|KCK（既定は Stub）・-MpasRoot・-StubAppSettings を足した。スタブでは SAML2 を回さない（MultiPurposeAuthSite#463。#745）
 #>
 [CmdletBinding()]
 param(
+    [ValidateSet('Stub', 'KCK')]
+    [string] $Idp = 'Stub',
+
+    [string] $MpasRoot = '',
+
+    [string] $StubAppSettings = '',
+
     [ValidateSet('chromium', 'firefox', 'all')]
     [string] $Browser = 'chromium',
 
@@ -106,7 +136,7 @@ $progRoot = (Resolve-Path (Join-Path $here '..\..\..')).Path   # root\programs�
 New-Item -ItemType Directory -Force $OutputDir | Out-Null
 
 . (Join-Path $here 'Idp.ps1')
-$idpInfo = Get-E2EIdp 'KCK' $here
+$idpInfo = Get-E2EIdp $Idp $here
 
 $e2eProj = Join-Path $here 'BrowserE2E\BrowserE2E.csproj'
 $e2eDll = Join-Path $here 'BrowserE2E\bin\Debug\net10.0\BrowserE2E.dll'
@@ -163,7 +193,7 @@ function Get-Status([string]$url)
 
 function Get-AppBase($t) { return "https://127.0.0.1:$($t.Port)" }
 
-# アプリの設定の差し替え：IdP を Keycloak に、戻り先を 127.0.0.1 にする
+# アプリの設定の差し替え：戻り先を 127.0.0.1 にする（-Idp KCK なら、IdP の口も。スタブの WebConfig は空）
 function Get-AppConfig($t)
 {
     $config = @{}
@@ -288,17 +318,53 @@ $lack = @()
 
 if ((Get-Status $idpInfo.Discovery) -ne 200) { $lack += "$($idpInfo.Name) が応答しません（$($idpInfo.Discovery)。$($idpInfo.StartHint)）" }
 
-$realmText = $(if (Test-Path $idpInfo.RealmFile) { [IO.File]::ReadAllText($idpInfo.RealmFile) } else { '' })
+# **戻り先の登録**：Keycloak は realm の定義、スタブは渡す設定（Sample4SpRp.stub.json）。**ファイルを見るだけ**（動いている IdP が、その設定で起動したかは見ない）
+#   **スタブは、SAML2 を回さないので、OIDC の戻り先だけ**（ACS は 1 つしか持てない。MultiPurposeAuthSite#463）
+if ($Idp -eq 'KCK')
+{
+    $regFile = $idpInfo.RealmFile
+    $regKeys = @('Redirect', 'Acs')
+}
+else
+{
+    $regFile = Join-Path $here '..\container\Stub\Sample4SpRp.stub.json'
+    $regKeys = @('Redirect')
+    if ($Flow -eq 'SAML2') { $lack += 'スタブでは SAML2 を回しません（ACS を 1 つしか持てない。MultiPurposeAuthSite#463）。-Idp KCK で回す' }
+}
+$regText = $(if (Test-Path $regFile) { [IO.File]::ReadAllText($regFile) } else { '' })
 foreach ($t in $targets)
 {
-    foreach ($u in @($t.Return.Redirect, $t.Return.Acs))
+    foreach ($k in $regKeys)
     {
-        if (-not $realmText.Contains((Get-AppBase $t) + $u)) { $lack += "realm に $(Get-AppBase $t)$u の戻り先がありません（$($idpInfo.RealmFile)）" }
+        $u = (Get-AppBase $t) + $t.Return[$k]
+        if (-not $regText.Contains($u)) { $lack += "$u の戻り先が登録されていません（$regFile）" }
     }
 }
 
-$password = Get-KckPassword $idpInfo 'tanaka'
-if (-not $password) { $lack += "テスト利用者のパスワードを読めません（$($idpInfo.RealmFile)）" }
+# **テスト利用者のパスワード**：Keycloak は realm の定義、スタブは土台の appsettings.json の TestUserPWD（ExternalLoginE2E.ps1 と同じ）
+$password = $null
+if ($Idp -eq 'KCK')
+{
+    $pwdFile = $idpInfo.RealmFile
+    $password = Get-KckPassword $idpInfo 'tanaka'
+}
+else
+{
+    $pwdFile = $StubAppSettings
+    if ([string]::IsNullOrEmpty($pwdFile))
+    {
+        # **MPAS の場所は、引数 ＞ 環境変数 OT_MPAS_PATH ＞ RepoPaths.csv（無ければ _RepoPaths.csv）の既定**（#652）
+        . (Join-Path $progRoot '..\files\tools\PowerShell\RepoPaths\RepoPath.ps1')
+        $MpasRoot = Resolve-RepoPath -Variable OT_MPAS_PATH -Argument $MpasRoot -ArgumentName '-MpasRoot'
+        $pwdFile = $(if ($MpasRoot) { Join-Path $MpasRoot 'root\programs\MultiPurposeAuthSiteCore\MultiPurposeAuthSiteCore\appsettings.json' } else { '' })
+    }
+    if ($pwdFile -and (Test-Path $pwdFile))
+    {
+        $m = [regex]::Match([IO.File]::ReadAllText($pwdFile), '"TestUserPWD"\s*:\s*"([^"]*)"')
+        if ($m.Success) { $password = $m.Groups[1].Value }
+    }
+}
+if (-not $password) { $lack += "テスト利用者のパスワードを読めません（$pwdFile。-Idp Stub なら TestUserPWD。-MpasRoot か -StubAppSettings で場所を指定する）" }
 
 foreach ($t in $targets)
 {
@@ -319,7 +385,15 @@ if ($lack.Count -gt 0)
     foreach ($l in $lack) { Write-Output "  NG  $l" }
     exit 2
 }
-Write-Output "  OK  $($idpInfo.Name)（$($idpInfo.Issuer)）・realm の戻り先・テスト利用者・ビルド"
+Write-Output "  OK  $($idpInfo.Name)（$($idpInfo.Issuer)）・戻り先の登録・テスト利用者・ビルド"
+
+# **スタブでは、SAML2 を回さない**（上の前提。-Flow SAML2 は前提で止めた）
+$runFlow = $Flow
+if ($Idp -eq 'Stub' -and $Flow -eq 'All')
+{
+    $runFlow = 'OIDC'
+    Write-Output '      （スタブでは SAML2 を回さない。ACS を 1 つしか持てない（MultiPurposeAuthSite#463）。SAML2 は -Idp KCK で回す）'
+}
 
 # ------------------------------------------------------------------
 # BrowserE2E のビルドと、ブラウザ本体
@@ -366,7 +440,7 @@ foreach ($t in $targets)
         }
 
         $e2eArgs = @($e2eDll, 'run', '--kind', $t.Kind, '--app', $appBase, '--idp', $idpInfo.Base, '--user', $idpInfo.User, '--password', $password,
-            '--browser', $Browser, '--flow', $Flow, '--out', $OutputDir)
+            '--browser', $Browser, '--flow', $runFlow, '--out', $OutputDir)
         $accessLog = Get-AccessLogPath $t
         if ($accessLog) { $e2eArgs += @('--access-log', $accessLog) } else { Write-Output '  （アクセス ログの場所を読めないので、表示名は見ない）' }
         if ($Headed) { $e2eArgs += '--headed' }

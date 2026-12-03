@@ -82,6 +82,19 @@
         "client_name": "SPA_Hybrid",
         "redirect_uri_code": "-",
         "redirect_uri_token": "http://localhost:5173/RedirectEndpoint"
+      },
+
+      // ======== 外部ログインのサンプル（MVC_Sample・WebForms_Sample）の戻り先に、127.0.0.1 を足す（#745） ========
+      // **ブラウザの E2E（E2E\BrowserLoginE2E.ps1）は、アプリを https://127.0.0.1:<ポート> で開く**（IdP が別のサイトにある形。#743）。
+      //   **redirect_uri_code だけを上書きする**（雛形の残りの項目は残る）。空白区切りで、localhost（既存の E2E）と 127.0.0.1 の両方を登録する（MPAS#306）。
+      //   **SAML2 の redirect_uri_saml は 1 つしか持てない**ので、localhost のまま（スタブでは、ブラウザの E2E の SAML2 を回さない。MPAS#463）。
+      // ---- MVC_Sample（net48・net10.0。ポート 44334）
+      "f53469c17c5a432f86ce563b7805ab89": {
+        "redirect_uri_code": "https://localhost:44334/Home/OAuth2AuthorizationCodeGrantClient https://127.0.0.1:44334/Home/OAuth2AuthorizationCodeGrantClient"
+      },
+      // ---- WebForms_Sample（net48。ポート 44333）
+      "b6b393fe861b430eb4ee061006826b03": {
+        "redirect_uri_code": "https://localhost:44333/Aspx/OAuth2/OAuth2AuthorizationCodeGrantClient.aspx https://127.0.0.1:44333/Aspx/OAuth2/OAuth2AuthorizationCodeGrantClient.aspx"
       }
     }
   }

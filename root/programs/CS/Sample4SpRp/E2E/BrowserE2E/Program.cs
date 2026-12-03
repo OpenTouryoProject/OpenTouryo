@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/03  玄人 幸道         新規作成（#743）
 //*  2026/12/03  玄人 幸道         net48 の MVC_Sample・WebForms_Sample を足した（--kind。画面の違いは AppKind。#743）
+//*  2026/12/04  玄人 幸道         MPAS のスタブの画面（ログイン・同意）を操作するようにした（#745）
 //**********************************************************************************
 
 using System;
@@ -44,6 +45,7 @@ namespace BrowserE2E
     /// <remarks>
     /// **HttpClient の E2E（ExternalLoginE2E.ps1）は、Cookie の SameSite を見ない。** どの Cookie を送るかはブラウザが決めるので、ここで見る。
     /// **IdP が別のサイトにある形で回す**（アプリを 127.0.0.1、IdP を localhost で開く。SameSite の「サイト」はポートを含まない）。
+    /// IdP は Keycloak か MPAS のスタブ。**どちらの画面かは、画面の要素で見分ける**（--idp は、IdP の画面にいるかの判定にだけ使う。#745）。
     /// 確かめること（1 件あたり。画面の違いは AppKind）：
     ///   1. 対照：ログインの前は、認証が要る画面でログイン済みに見えない
     ///   2. 外部ログインのボタンから IdP を通って戻った**直後の画面で**、ログイン済みに見える（認証の Cookie が届いている。#741）。
@@ -203,6 +205,7 @@ namespace BrowserE2E
                 {
                     if (await page.Locator("#kc-form-login").CountAsync() > 0)
                     {
+                        // Keycloak のログイン画面
                         if (sawLogin) { return "IdP のログイン画面から進まない（パスワードの誤りか）"; }
                         sawLogin = true;
                         await page.FillAsync("#username", User);
@@ -211,7 +214,22 @@ namespace BrowserE2E
                     }
                     else if (await page.Locator("input[name=\"accept\"]").CountAsync() > 0)
                     {
+                        // Keycloak の同意画面
                         await page.ClickAsync("input[name=\"accept\"]");
+                    }
+                    else if (await page.Locator("#LoginForm").CountAsync() > 0)
+                    {
+                        // **MPAS のログイン画面**（#745）。**サインインのボタンは type="button" で、押すとスクリプトがフォームを送る**
+                        if (sawLogin) { return "IdP のログイン画面から進まない（パスワードの誤りか）"; }
+                        sawLogin = true;
+                        await page.FillAsync("#Email", User);
+                        await page.FillAsync("#Password", Password);
+                        await page.ClickAsync("#normal_signin");
+                    }
+                    else if (await page.Locator("input[name=\"submit.Grant\"]").CountAsync() > 0)
+                    {
+                        // **MPAS の同意画面**（#745。同意を覚えていれば出ない）
+                        await page.ClickAsync("input[name=\"submit.Grant\"]");
                     }
                 }
             }
