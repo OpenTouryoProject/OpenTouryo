@@ -82,6 +82,9 @@ ASP.NET（.NET Framework）の Web アプリのサンプル 2 本。
     戻りの POST（SAML2）で検出用の Cookie だけが届くことがあり、タイムアウトではないのに例外になっていた（ボタン（`POST /Home/Login`）で検出用の Cookie に値が入る）
   - **URL は `/Home/OAuth2AuthorizationCodeGrantClient`・`/Home/Saml2AssertionConsumerService` のまま**。`RouteConfig` で、既定のルートより前に当てている（設定と IdP の登録を変えない）
   - 失うのは、基底クラスのアクセス ログと、例外のときのエラー画面への振り分けである（例外は `FilterConfig` の `HandleErrorAttribute` が受ける）
+- **認証の Cookie（Forms 認証）とセッションの Cookie は `Lax`** なので、net10.0 版の #741（`Strict` の Cookie が、IdP からの戻りの続きで送られない）は当たらない。
+  **ブラウザの E2E（`Sample4SpRp/E2E/BrowserLoginE2E.ps1`。#743）で、IdP が別のサイトの形で確かめた**（`MVC_Sample`・`WebForms_Sample` の C#。
+  [`Sample4SpRp/README.md`](../../Sample4SpRp/README.md) 2.6 節）
 - 複数台に配備するなら `machineKey` が要る（`Web.config` のコメント。仕組みは [`13_CONFIGURATION.md`](../../../13_CONFIGURATION.md) 8 節）。
   **外部ログインの状態の Cookie も、同じ鍵で包む**（`MachineKey.Protect`。両方のサンプルで同じ）
 

@@ -101,7 +101,8 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
   空にしないと、次の画面が `SessionTimeOut` になる（[`13_CONFIGURATION.md`](../../../13_CONFIGURATION.md) 8 節。#740）
   Chrome・Firefox で、アプリを `https://127.0.0.1:44334`（IdP は `localhost` のまま）で開き、別のサイトの形で確かめた。
   ブラウザで判定が違う（Chrome は IdP のページから始まった移動で送らず、Firefox は IdP を通ったリダイレクトでも送らない）。
-  **HttpClient の E2E は `SameSite` を見ないので、これを確かめられない**
+  **HttpClient の E2E は `SameSite` を見ないので、これを確かめられない。** ブラウザの E2E（`Sample4SpRp/E2E/BrowserLoginE2E.ps1`。#743）が、この形で確かめる
+  （中継のページを外すと NG になる。[`Sample4SpRp/README.md`](../../Sample4SpRp/README.md) 2.6 節）
 
 ### 3.2 `ASPNETWebService`（ResourceServer）
 
