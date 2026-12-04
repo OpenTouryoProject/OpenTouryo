@@ -36,7 +36,7 @@ cd root\programs
   対象は単体で使える部品（`Authentication`・`Exceptions`）だけで、親クラス（`Business`・`Dao`・`Presentation`・`Transmission`）は
   組み合わせて使うもので、NUnit では通さない（疎通でカバレッジを取る案は別件）。全体の割合を出しても低く出るだけで、指針にならない。
   対象モジュールの一覧は `2_RunAllTests.ps1` の TestFramework の定義（`CoverageModules`）が持つ。
-  **`CmnJwtToken` は、設定（`CmnClientParams` 等）を読む版を対象にしていない**ので、その分だけ低く出る。
+  **`CmnJwtToken` は、`jws`・`jwe` を渡さずに設定の鍵を使う経路のうち、JWE の復号（`CmnClientParams.RsaPfxFilePath`）・`kid` から JWK Set を引く検証（`OAuth2AndOIDCParams.JwkSetFilePath`・`JwkSetStore`）・ES256 の証明書（`EcdsaCerFilePath`）を通していない**ので、その分だけ低く出る（RS256 の証明書（`RsaCerFilePath`）の経路は通している）。
   partial に分けたクラス（`SAML2Bindings`・`SAML2Client`・`OAuth2AndOIDCClient`）は、ファイルごとの行で出す（#634）。
   **`SAML2Bindings.cs` の XSD による検証（`VerifyByXsd`）は未実装の雛形**（`XXXX.xsd`）で、通していない
 - **行**：通った行 / 全体の行。行は (ファイル, 行番号) で重複を除いて数える
