@@ -31,7 +31,8 @@ https://github.com/OpenTouryoProject/OpenTouryo/
 
 **バグを直すコミット（`fixed #NNN`）には、見つけた手段のトレーラー `Found-By: <手段> [<補足>]` を付ける**（`QUALITY.common.md` 5 節。#657）。
 **見つけた経緯は、そのセッションのエージェントが最もよく知っている。** コミット メッセージの案に入れる。
-推測で埋めず、分からなければ施主に聞く。機能の追加には付けない。語彙は `root/programs/rules.common.psd1`。
+推測で埋めず、分からなければ施主に聞く。機能の追加などバグの修正でない `fixed` は `Found-By: none`（当たる手段が無い。書き忘れの警告と区別する。#747）。
+語彙は `root/programs/rules.common.psd1`（リポジトリ独自の語は `root/programs/rules.psd1` の `IndividualVocabulary` に足し、`individual:<語>` と書く。今は無い）。
 
 **確かめ方も、トレーラーで残す**（`QUALITY.common.md` 5 節。OpenTouryoCodingAgentAssets#12）。
 テストを流したら `Tested-with: <種類>[, <種類>]`（コードを変えて流していなければ `Tested-with: none`。無いと警告）、レビュー役（`.claude/agents/` の役の定義）か人がレビューしたら

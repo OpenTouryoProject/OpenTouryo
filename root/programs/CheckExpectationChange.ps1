@@ -1,4 +1,4 @@
-﻿# expectation-guard-source: OpenTouryoCodingAgentAssets@b1665b271e4f src/quality/ExpectationGuard/CheckExpectationChange.ps1 sha256:d65d8b97c5ffa12e3cfad6a22d8cb4eccd3573677c2329c1fbf238c30cce430a
+﻿# expectation-guard-source: OpenTouryoCodingAgentAssets@9941bab62c41 src/quality/ExpectationGuard/CheckExpectationChange.ps1 sha256:9db3a38c4c881a189e4261644cbdff3b14419d415cb38d6ccde506b78779dde6
 <#
 .SYNOPSIS
     期待値の変更を検出し、トレーラー Expectation-Change が付いているかを確かめる（共通の本体）。
@@ -23,6 +23,7 @@
                          （Value があれば、それに当たる値）が無ければ警告する。IgnoreLine に当たる行だけの変更は数えない。
       TrailerRules       トレーラーの値の検査。語彙に無い値は止め、必要なのに無いときは警告する。
                          語彙は Vocabulary と、VocabularyFiles（ファイルの名前。例 .claude/agents/*.md）。List なら「,」で分けて見る。
+                         リポジトリ独自の語（IndividualVocabulary。#23）は「individual:<語>」と書いて語彙に足す。
                          止めたときは、書いた行・直した行・直した最後の段落・書き方（Syntax）・例（Example）・
                          語彙の一覧（Meanings があれば意味も）・コミットの直し方を出す（人がそのまま写して直せるように）。
       GeneratedRules     -CheckGenerated のとき、生成物の作り直しの漏れを見る（期待値の変更の代わりに）。
@@ -127,6 +128,8 @@ $ErrorActionPreference = "Stop"
 $emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # install.ps1 が写したファイルの印（VerifyCopy・install.ps1 と同じ）
 $sourceMarker = 'expectation-guard-source:'
+# リポジトリ独自の語の頭（IndividualVocabulary の語は、これを付けて書く。共通の語と見分けて集計できるように。#23）
+$individualPrefix = 'individual:'
 
 # ------------------------------------------------------------------
 # git の呼び出し
@@ -255,7 +258,8 @@ function Read-Rules([string]$CommonPath, [string]$RepoPath)
     $byName = [ordered]@{}
     foreach ($t in $rules["TrailerRules"]) { $byName[$t.Name] = $t }
     $rules["TrailerRules"] = @($byName.Values)
-    if (-not $rules.ContainsKey("ApprovalTrailer")) { $rules["ApprovalTrailer"] = "Expectation-Change" }
+    if (-not ($rules["IndividualVocabulary"] -is [hashtable])) { $rules["IndividualVocabulary"] = @{} }
+    if (-not $rules.ContainsKey("ApprovalTrailer")){ $rules["ApprovalTrailer"] = "Expectation-Change" }
     if (-not $rules.ContainsKey("CommentLine"))     { $rules["CommentLine"] = '^\s*//' }
     return $rules
 }
@@ -437,7 +441,8 @@ function Find-TrailerProblems([string[]]$Lines, [string[]]$Names, $Parsed)
 
 # 規則の語彙と意味。VocabularyFiles（ファイルの名前を語にする。例 .claude/agents/*.md → 役の定義の名前）は、
 #   確かめるコミット（ステージなら索引）の木から取る。
-function Get-RuleVocabulary($Rule, [string]$Sha)
+#   Individual（rules.psd1 の IndividualVocabulary の、この規則の分。語 → 意味）は、頭に individual: を付けて後ろに足す（#23）。
+function Get-RuleVocabulary($Rule, [string]$Sha, $Individual)
 {
     $words = @()
     $meanings = @{}
@@ -457,6 +462,16 @@ function Get-RuleVocabulary($Rule, [string]$Sha)
     }
     foreach ($w in @($Rule.Vocabulary)) { if ($w -and ($words -cnotcontains $w)) { $words += $w } }
     if ($Rule.Meanings) { foreach ($k in $Rule.Meanings.Keys) { $meanings[$k] = $Rule.Meanings[$k] } }
+    if ($Individual -is [hashtable])
+    {
+        foreach ($k in @($Individual.Keys | Sort-Object))
+        {
+            $w = $individualPrefix + ([string]$k -replace ('^' + [regex]::Escape($individualPrefix)), '')
+            if ($words -ccontains $w) { continue }
+            $words += $w
+            $meanings[$w] = "（このリポジトリの語）" + $Individual[$k]
+        }
+    }
     return [pscustomobject]@{ Words = $words; Meanings = $meanings; Checked = ($null -ne $Rule.Vocabulary -or $null -ne $Rule.VocabularyFiles) }
 }
 
@@ -477,6 +492,12 @@ function Test-TrailerValue($Rule, [string]$Value, $Vocab)
         $rest = $t.Substring($word.Length)
         if (-not $Vocab.Checked -or ($word -cin @($Vocab.Words))) { $fixed += $t; continue }
         $near = Get-NearestWord $word @($Vocab.Words)
+        # リポジトリ独自の語を、頭（individual:）を付けずに書いたもの
+        if (-not $near) { $near = @($Vocab.Words | Where-Object { $_ -ieq ($individualPrefix + $word) }) | Select-Object -First 1 }
+        if (-not $near -and $word.StartsWith($individualPrefix, [StringComparison]::OrdinalIgnoreCase))
+        {
+            $problems += ("{0} は、このリポジトリの語（rules.psd1 の IndividualVocabulary）にありません（下の一覧から選ぶ）" -f $word); $fixed += ($ph + $rest); continue
+        }
         if ($near) { $problems += ("{0} は語彙にありません（{1} のことなら、直した行のとおり）" -f $word, $near); $fixed += ($near + $rest) }
         else       { $problems += ("{0} は語彙にありません（下の一覧から選ぶ）" -f $word); $fixed += ($ph + $rest) }
     }
@@ -1207,7 +1228,7 @@ try
     $laterName = $rules.ApprovalTrailer + "-For"
     $laterSyntax = "{0}: <承認するコミットの sha（7 文字以上）> <何が・なぜ変わったか（仕様の該当箇所・Issue 番号）>" -f $laterName
     $vocabOf = @{}
-    foreach ($t in @($rules.TrailerRules)) { $vocabOf[$t.Name] = Get-RuleVocabulary $t $(if ($Staged) { $null } else { $sha }) }
+    foreach ($t in @($rules.TrailerRules)) { $vocabOf[$t.Name] = Get-RuleVocabulary $t $(if ($Staged) { $null } else { $sha }) $rules.IndividualVocabulary[$t.Name] }
     $fixes = @()       # 直す行：Name・Written（書いた行）・Fixed（直した行）・Reasons
     $helpNames = @()   # 書き方と語彙の一覧を出す規則の名前
 
