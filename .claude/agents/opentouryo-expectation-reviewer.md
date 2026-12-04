@@ -1,5 +1,5 @@
 ---
-# expectation-guard-source: OpenTouryoCodingAgentAssets@b1665b271e4f src/quality/ExpectationGuard/opentouryo-expectation-reviewer.md sha256:724d47c957adcba20ca1e8365bd0a0a92a4b8a50ac312b0ae92ded13374f452c
+# expectation-guard-source: OpenTouryoCodingAgentAssets@9941bab62c41 src/quality/ExpectationGuard/opentouryo-expectation-reviewer.md sha256:724d47c957adcba20ca1e8365bd0a0a92a4b8a50ac312b0ae92ded13374f452c
 name: opentouryo-expectation-reviewer
 description: 期待値の変更のトレーラー（Expectation-Change:）の理由を、検出器が検出した一覧・差分と突き合わせる（書いたモデルとは別のモデル）。トレーラーの文面を提案したら、コミットの前に使う。止める判定はせず、観点ごとに「合う／合わない／判断できない」と根拠を返す。ファイルは編集しない。
 tools: Read, Grep, Glob, Bash, PowerShell, WebFetch

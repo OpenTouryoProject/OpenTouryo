@@ -1,4 +1,4 @@
-﻿# expectation-guard-source: OpenTouryoCodingAgentAssets@b1665b271e4f src/quality/ExpectationGuard/tests/rules.test.psd1 sha256:524776bd95532d8c16221668ef103f2edd9f230087e187a2dcd528a912ba40bd
+﻿# expectation-guard-source: OpenTouryoCodingAgentAssets@9941bab62c41 src/quality/ExpectationGuard/tests/rules.test.psd1 sha256:97529bbbcbb972b00c0f5ca374e7e97b1d4a1c21b28c168eb0bafd62f537b78f
 # 判定の用例で使う規則（すべての種類を 1 つずつ持つ）。用例のリポジトリでは guard/rules.psd1 として置く。
 @{
     Guard = @(
@@ -65,11 +65,18 @@
     TrailerRules = @(
         @{
             Name         = 'Found-By'
-            Vocabulary   = @('spec-check', 'type-review', 'test-added')
+            Vocabulary   = @('spec-check', 'type-review', 'test-added', 'none')
             RequiredWhen = '(?i)\bfixed\s+#\d+'
             MissingHint  = 'Found-By: <手段>'
         }
     )
+
+    # リポジトリ独自の語（#23）。individual:conformance と書く
+    IndividualVocabulary = @{
+        'Found-By' = @{
+            'conformance' = '外部の適合性テストで見つけた'
+        }
+    }
 
     GeneratedRules = @(
         @{

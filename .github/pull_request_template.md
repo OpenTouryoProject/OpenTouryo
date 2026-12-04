@@ -46,7 +46,7 @@
 - [ ] 新規の `.cs` にヘッダ コメント（Copyright ブロック・クラス名・日本語名・更新履歴）を付けた（11_CODING.md）
 - [ ] 既存の `.cs` の更新履歴に 1 行追記した
 - [ ] 期待値の変更（Golden の `Result*.txt`・テストの削除・`Ignore` の追加・`[Basis]` の削除）を含むなら、コミットに `Expectation-Change:` を付けた（QUALITY.md 3 節）
-- [ ] バグの修正（`fixed #NNN`）なら、コミットに `Found-By:` を付けた（QUALITY.md 5 節）
+- [ ] `fixed #NNN` なら、コミットに `Found-By:` を付けた（バグの修正でなければ `Found-By: none`。QUALITY.common.md 5 節）
 - [ ] Golden の揺れ（日時・スレッド ID などだけの書き換え）をコミットに含めていない
 - [ ] `.ps1` を変えたなら、Windows PowerShell 5.1 でも動かした。`.bat` は ASCII のみ（11_CODING.md 4・5 節）
 
