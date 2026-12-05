@@ -375,6 +375,13 @@ allow_rebase_merge   false   … 同上
 > 本ワークフローは **`checkout` を行わず**、`gh` コマンドだけを実行し、
 > 権限も `pull-requests: write` の 1 つに絞っている。
 > **この 2 点は変更しないこと。** 理由はファイル冒頭のコメントにある。
+>
+> **2026-12-02 から、公開リポジトリの `pull_request_target` は既定で止められる**
+> （[GitHub の告知](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2)）。
+> 許す Actions event policy が無いと、ジョブが 1 つも動かず、run が `startup_failure` で終わる
+> （#746・#748 の run で起きた。Dependabot 以外の PR では、もともと `if:` で `skipped` になる run である）。
+> **上の 2 点を確かめたうえで、Actions event policy でこのファイルに限って許している**（下の「GitHub 側の設定」）。
+> **ほかのワークフローに `pull_request_target` を足しても、許されずに止まる。** 足すなら、同じ 2 点を確かめてからポリシーの対象に加える。
 
 ### GitHub 側の設定
 
@@ -385,7 +392,22 @@ sha_pinning_required               false        … アクションの SHA 固�
 default_workflow_permissions       read         … 2026-08-10 に write から変更
 can_approve_pull_request_reviews   false        … 2026-08-10 に true から変更
 Secrets / Variables                なし
+Actions event policy               1 件         … dependabot-retarget.yml に限り pull_request_target を許す（2026-12-05）
 ```
+
+**Actions event policy は、`pull_request_target` の既定のブロック（2026-12-02 から）を、
+`dependabot-retarget.yml` に限って外すためだけに置いている**（Settings → Actions → Policies。
+API は `GET /repos/OpenTouryoProject/OpenTouryo/actions/policies`）。
+
+| 項目 | 値 |
+|---|---|
+| 名前 | `Allow pull_request_target for dependabot-retarget` |
+| 強制 | `active` |
+| 対象のワークフロー | `.github/workflows/dependabot-retarget.yml` だけ |
+| 規則 | イベントの制限：`pull_request_target` を許す |
+| アクターの制限 | 付けない（ワークフローの `if:` が `dependabot[bot]` に絞っている） |
+
+止められた run は、Settings → Actions → Policies の下の **Policy insights** に出る。
 
 **既定を `read` にした。** 各ワークフローは `permissions:` を明示して
 最小権限にしているため、**既定を下げても動く**（実測で確認）。
