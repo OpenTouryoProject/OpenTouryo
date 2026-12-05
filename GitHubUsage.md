@@ -396,7 +396,7 @@ Actions event policy               1 件         … dependabot-retarget.yml に
 ```
 
 **Actions event policy は、`pull_request_target` の既定のブロック（2026-12-02 から）を、
-`dependabot-retarget.yml` に限って外すためだけに置いている**（Settings → Actions → Policies。
+`dependabot-retarget.yml` に限って外すためだけに置いている**（Settings → Actions → Policies。ID は 23890。
 API は `GET /repos/OpenTouryoProject/OpenTouryo/actions/policies`）。
 
 | 項目 | 値 |
@@ -404,7 +404,7 @@ API は `GET /repos/OpenTouryoProject/OpenTouryo/actions/policies`）。
 | 名前 | `Allow pull_request_target for dependabot-retarget` |
 | 強制 | `active` |
 | 対象のワークフロー | `.github/workflows/dependabot-retarget.yml` だけ |
-| 規則 | イベントの制限：`pull_request_target` を許す |
+| 規則 | イベントの制限：`pull_request_target` を含む全イベントを許す（画面の既定。7 節） |
 | アクターの制限 | 付けない（ワークフローの `if:` が `dependabot[bot]` に絞っている） |
 
 止められた run は、Settings → Actions → Policies の下の **Policy insights** に出る。
@@ -715,6 +715,20 @@ gh api -X PUT repos/OpenTouryoProject/OpenTouryo/branches/develop/protection --i
 PR #641 の `mergeStateStatus` は `CLEAN` のまま（必須のチェックを満たしている）。
 
 > **develop・master へ直接 push すると、拒否されるようになった**（`enforce_admins` は無効なので、管理者は通る）。
+
+### 2026-12-05 : `dependabot-retarget.yml` に限って `pull_request_target` を許す Actions event policy を作成
+
+2026-12-02 からの `pull_request_target` の既定のブロックで、`dependabot-retarget.yml` が `startup_failure` で終わるようになったため（3 節）。
+**画面で作った**（Settings → Actions → Policies。ID は 23890）。
+
+```bash
+# 確認
+gh api -H "X-GitHub-Api-Version: 2026-03-10" repos/OpenTouryoProject/OpenTouryo/actions/policies/23890
+```
+
+`conditions.workflow_path.include` が `.github/workflows/dependabot-retarget.yml` だけ、`enforcement` が `active` であることを確かめた。
+**画面で作ると、`allowed_events` には `pull_request_target` だけでなく全イベントが入る**（画面の既定）。
+既定で止められるのは `pull_request_target` だけで、対象もこのファイルに限るので、絞らずにそのままにした。
 
 ---
 
