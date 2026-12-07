@@ -63,7 +63,7 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
 
 **OAuth2 の流れを動かすには、別リポジトリの汎用認証サイト（MultiPurposeAuthSite）のスタブが要る**（#649）。
 接続先は `appsettings.json` の `SpRp_*` / `OAuth2AndOidc*`（既定は MPAS のスタブ `https://localhost:44310`。
-起動は [`Sample4SpRp/README.md`](../../Sample4SpRp/README.md) 2 節）。
+起動は [`Samples4SpRp/README.md`](../../Samples4SpRp/README.md) 2 節）。
 **クライアントは MPAS の雛形の `MVC_Sample` で、戻り先は `https://localhost:44334/Home/OAuth2AuthorizationCodeGrantClient`**
 （この URL で動かさないと、戻り先が登録と合わない）。**id_token の鍵は `SpRp_DiscoveryUri` の `jwks_uri` から引く。**
 単体ではフォーム ログインまでしか動かない。**外部ログインは 2・3 に載っていないので、手で確かめる。**キーの意味（相手の値か自分の値か）は
@@ -101,8 +101,8 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
   空にしないと、次の画面が `SessionTimeOut` になる（[`13_CONFIGURATION.md`](../../../13_CONFIGURATION.md) 8 節。#740）
   Chrome・Firefox で、アプリを `https://127.0.0.1:44334`（IdP は `localhost` のまま）で開き、別のサイトの形で確かめた。
   ブラウザで判定が違う（Chrome は IdP のページから始まった移動で送らず、Firefox は IdP を通ったリダイレクトでも送らない）。
-  **HttpClient の E2E は `SameSite` を見ないので、これを確かめられない。** ブラウザの E2E（`Sample4SpRp/E2E/BrowserLoginE2E.ps1`。#743）が、この形で確かめる
-  （中継のページを外すと NG になる。[`Sample4SpRp/README.md`](../../Sample4SpRp/README.md) 2.6 節）
+  **HttpClient の E2E は `SameSite` を見ないので、これを確かめられない。** ブラウザの E2E（`Samples4SpRp/E2E/BrowserLoginE2E.ps1`。#743）が、この形で確かめる
+  （中継のページを外すと NG になる。[`Samples4SpRp/README.md`](../../Samples4SpRp/README.md) 2.6 節）
 
 ### 3.2 `ASPNETWebService`（ResourceServer）
 
@@ -118,7 +118,7 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
 - **`Bearer`（アクセス トークン）の発行者は MPAS のスタブ**（`appsettings.json` の `SpRp_Issuer` = `https://localhost:44310`、
   鍵は `SpRp_JwkSetUri` = `/jwkcerts`。#649）。検証は `AccessToken.Verify` の既存の版（鍵と iss は設定から。**aud は確かめない**。#601）
 - **`GET api/json/claims` は、Bearer の検証の結果を返す**（`{ userName, roles, scopes }`。#649）。
-  **SPA のサンプル（`Sample4SpRp/SPA`）が使う。** トークンが無い・検証に失敗したときも 200 で、`userName` は「未認証」。DB は読まない
+  **SPA のサンプル（`JS/Samples4SpRp`）が使う。** トークンが無い・検証に失敗したときも 200 で、`userName` は「未認証」。DB は読まない
 - **OpenAPI を標準機能で出す**（`AddOpenApi` / `MapOpenApi`、`/openapi/v1.json`。#580）。
   `Microsoft.OpenApi` は脆弱性のある推移的な版を避けるため csproj に明示している
 - `MVC_Sample` と違い、**Cookie 認証・セッション・データ保護を持たない**（`AddMvc` も不要。#582）。

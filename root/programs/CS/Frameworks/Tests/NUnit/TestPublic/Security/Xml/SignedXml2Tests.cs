@@ -27,6 +27,7 @@
 //*  2026/10/19  玄人 幸道         署名の付け替え（XML Signature Wrapping）を弾くケースを追加
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
 //*  2026/12/02  玄人 幸道         接頭辞の付いた署名（Keycloak の <dsig:Signature>）を検証できるケースを追加（#739）
+//*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
 //**********************************************************************************
 
 using System;
@@ -180,7 +181,7 @@ namespace TestPublic.Security.Xml
         /// <summary>
         /// **Keycloak（26.8.1）が返した SAML2 の応答**（HTTP-POST Binding の SAMLResponse を Base64 のまま）。
         /// Response（ID="ID_de465c16-..."）に、**接頭辞の付いた署名 &lt;dsig:Signature&gt;**（RSA-SHA256・exc-c14n）がある。
-        /// 署名の鍵は、Sample4SpRp の Keycloak（テスト用の realm「sprp」）が起動時に作ったもので、証明書は応答の KeyInfo にある。
+        /// 署名の鍵は、Samples4SpRp の Keycloak（テスト用の realm「sprp」）が起動時に作ったもので、証明書は応答の KeyInfo にある。
         /// 値はテスト利用者のもの（秘密は含まない）。
         /// </summary>
         private const string KeycloakResponseBase64 =

@@ -111,6 +111,7 @@
 - [ ] 鍵の導出（反復回数・ソルト）が弱くなっていないか
 - [ ] 署名の検証が、**署名の対象と、実際に使う要素の一致**まで見ているか（XML 署名の付け替え）
 - [ ] XML の要素（`Signature` など）を、**名前空間と局所名で探しているか**（名前だけでは、接頭辞の付いた `<dsig:Signature>` を見つけられない。#739）
+- [ ] **相手が選んだ鍵**（DPoP の証明のヘッダの `jwk` など）で検証するとき、**RSA の鍵の長さ（2048 ビット以上）を確かめているか**（`JwsFactory.HasAcceptableKeyLength`。RFC 7518 3.3・3.5。#749）
 - [ ] 既存の暗号文・署名を、変更後も読めるか（互換性）
 
 ### SAML2・OAuth2 / OIDC のクライアント（`Framework.Authentication`）
@@ -124,7 +125,7 @@
 - [ ] 外部ログインの戻りの口・Cookie（セッション・認証・セッション タイムアウトの検出用・途中の状態）を変えたなら、**`SameSite` の組み合わせを、IdP が別のサイトにある形で確かめたか**。
       **`localhost` どうしは同じサイト**（`SameSite` の「サイト」はポートを含まない）で、HttpClient の E2E は `SameSite` を見ない。
       既定値は場所ごとにばらばらである（net48：`HttpCookie` は指定なし・セッションと Forms 認証は `Lax`。net10.0 のサンプル：Cookie ポリシーで `Strict`）。
-      サンプルなら `Sample4SpRp/E2E/BrowserLoginE2E.ps1`（アプリを `127.0.0.1`、IdP（MPAS のスタブか Keycloak）を `localhost` で開く）を回す（#743・#745。#741 は手元のブラウザでしか見つからなかった）
+      サンプルなら `Samples4SpRp/E2E/BrowserLoginE2E.ps1`（アプリを `127.0.0.1`、IdP（MPAS のスタブか Keycloak）を `localhost` で開く）を回す（#743・#745。#741 は手元のブラウザでしか見つからなかった）
 - [ ] 公開 API のパラメタ・既定値を変えていないか
 
 ### Web のセキュリティ（`Framework.Presentation`・`Business.Presentation`）

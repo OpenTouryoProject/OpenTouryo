@@ -30,6 +30,7 @@
 //*  2026/10/19  玄人 幸道         Factories：1024 の鍵長リテラルをやめた（CodeQL cs/insufficient-key-size）
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
 //*  2026/12/02  玄人 幸道         ECDsaOpenSsl_* が、Linux では鍵を作り、それ以外では NotImplementedException になるケースを追加（#729）
+//*  2026/12/07  玄人 幸道         鍵を渡さずに作る RSA の鍵が 2048 ビットであることのテストを足した（#755）
 //**********************************************************************************
 
 using System;
@@ -41,6 +42,7 @@ using NUnit.Framework;
 using TestCommon;
 
 using Touryo.Infrastructure.Public.Security;
+using Touryo.Infrastructure.Public.Security.Jwt;
 
 namespace TestPublic.Security
 {
@@ -143,6 +145,49 @@ namespace TestPublic.Security
                 Assert.That(same, Is.InstanceOf<RSACryptoServiceProvider>());
                 Assert.That(same.KeySize, Is.EqualTo(rsa.KeySize));
             }
+        }
+
+        /// <summary>
+        /// 鍵を渡さずに作る RSA の鍵は 2048 ビット（署名・暗号化・RsaFactory、引数の無い JWS_RS*_Param()）。
+        /// 2026/12/07 まで、署名（RSACryptoServiceProvider）は 1024 ビット、暗号化と RsaFactory は net48 だけ 1024 ビットだった（#755）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7518 3.3（RS256 などは 2048 ビット以上の鍵でなければならない）・4.2（RSA1_5 も同じ）・4.3（RSA-OAEP も同じ）")]
+        [Basis("#755")]
+        public void DefaultRsaKeySize_Is2048()
+        {
+            Assert.That(AsymmetricAlgorithmCmnFunc.DefaultRsaKeySize, Is.EqualTo(2048));
+
+            foreach (EnumDigitalSignAlgorithm eaa in new EnumDigitalSignAlgorithm[] {
+                EnumDigitalSignAlgorithm.Rsa_SHA1, EnumDigitalSignAlgorithm.Rsa_SHA256,
+                EnumDigitalSignAlgorithm.Rsa_SHA384, EnumDigitalSignAlgorithm.Rsa_SHA512 })
+            {
+                AsymmetricAlgorithm aa;
+                HashAlgorithm ha;
+                AsymmetricAlgorithmCmnFunc.CreateDigitalSignSP(eaa, out aa, out ha);
+                using (aa)
+                using (ha)
+                {
+                    Assert.That(aa.KeySize, Is.EqualTo(2048), "署名（CreateDigitalSignSP の " + eaa + "）");
+                }
+            }
+
+            using (AsymmetricAlgorithm enc = AsymmetricAlgorithmCmnFunc.CreateCryptographySP(EnumASymmetricAlgorithm.RsaCsp))
+            using (AsymmetricAlgorithm cng = AsymmetricAlgorithmCmnFunc.CreateCryptographySP(EnumASymmetricAlgorithm.RsaCng))
+            using (RSA factory = AsymmetricAlgorithmCmnFunc.RsaFactory())
+            {
+                Assert.That(enc.KeySize, Is.EqualTo(2048), "暗号化（CreateCryptographySP の RsaCsp）");
+                Assert.That(cng.KeySize, Is.EqualTo(2048), "暗号化（CreateCryptographySP の RsaCng。もとから 2048）");
+                Assert.That(factory.KeySize, Is.EqualTo(2048), "RsaFactory");
+            }
+
+            // 引数の無い JWS_RS*_Param()・JWS_PS*_Param()（Modulus のバイト数 × 8。PS* はもとから 2048）
+            Assert.That(new JWS_RS256_Param().RsaPublicParameters.Modulus.Length * 8, Is.EqualTo(2048), "JWS_RS256_Param()");
+            Assert.That(new JWS_RS384_Param().RsaPublicParameters.Modulus.Length * 8, Is.EqualTo(2048), "JWS_RS384_Param()");
+            Assert.That(new JWS_RS512_Param().RsaPublicParameters.Modulus.Length * 8, Is.EqualTo(2048), "JWS_RS512_Param()");
+            Assert.That(new JWS_PS256_Param().RsaPublicParameters.Modulus.Length * 8, Is.EqualTo(2048), "JWS_PS256_Param()");
+            Assert.That(new JWS_PS512_Param().RsaPublicParameters.Modulus.Length * 8, Is.EqualTo(2048), "JWS_PS512_Param()");
+            Assert.That(JwsFactory.HasAcceptableKeyLength(new JWS_RS256_Param().RsaPublicParameters), Is.True, "検証の口（#754）が受ける");
         }
 
         /// <summary>CreateDigitalSignSP：RSA はハッシュを、DSA は SHA1 を、ECDSA（CNG）はハッシュ無し（null）を返す。</summary>

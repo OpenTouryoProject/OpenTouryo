@@ -27,10 +27,12 @@
 //*  2026/10/11  玄人 幸道         IdToken.Verifyの、検証鍵とiss / audを渡す版のテストを追加（#601）
 //*  2026/10/12  玄人 幸道         設定で判定するIdToken.Verifyの、audの確認のテストを追加（#603）
 //*  2026/11/10  玄人 幸道         設定で判定するIdToken.Verifyの、証明書の経路（kid 無し）のテストを追加（#684）
+//*  2026/12/07  玄人 幸道         JWK Set に書く鍵を 2048 ビットにした（引数の無い JWS_RS256_Param() は 1024 ビットで、#754 の後は kid で引く検証が断る）
 //**********************************************************************************
 
 using System;
 using System.IO;
+using System.Security.Cryptography;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -266,7 +268,12 @@ namespace TestCode
         /// <returns>署名に使う鍵（kid は JWK Set のものを設定済み）</returns>
         internal static JWS_RS256_Param SaveTestJwkSet()
         {
-            JWS_RS256_Param jws = new JWS_RS256_Param();
+            // 鍵は 2048 ビットで作る（引数の無い JWS_RS256_Param() は 1024 ビットで、kid で引く検証は断る。RFC 7518 3.3。#754）
+            JWS_RS256_Param jws;
+            using (RSA rsa = RSA.Create(2048))
+            {
+                jws = new JWS_RS256_Param(rsa.ExportParameters(true));
+            }
 
             JObject jwk = JObject.Parse(
                 new RsaPublicKeyConverter().ParamToJwk(jws.RsaPublicParameters));

@@ -34,6 +34,7 @@
 //*                                Properties_ReadTheirKeys の Isser を、新しい名前（SpRp_Issuer）で確かめるようにした。
 //*                                RemoteJwkSetStore_ReadsConfig は、JWK Set の URL を SpRp_JwkSetUri で渡すようにした（改名前の名前を読まなくしたため。#666）
 //*  2026/11/14  玄人 幸道         SpRp_Saml2SpEntityId の読み方（在れば Audience に照合する）のテストと、キーの対応を足した（#693）
+//*  2026/12/07  玄人 幸道         JWK Set から kid で引いた 2048 ビットより短い RSA の鍵を、CmnJwtToken.Verify が使わないことのテストを足した（#754）
 //**********************************************************************************
 
 using System;
@@ -452,6 +453,50 @@ namespace TestFramework.Authentication
                 Assert.That(AccessToken.Verify(signer.Create(p.ToString(Newtonsoft.Json.Formatting.None)),
                     out sub, out roles, out scopes, out jobj), Is.True, "空白・空文字だけなら、設定が無いのと同じ");
             });
+        }
+
+        /// <summary>
+        /// CmnJwtToken.Verify（検証鍵を選ぶ版）：kid で JWK Set（JwkSetFilePath）から引いた RSA の鍵が
+        /// 2048 ビットより短ければ、署名が正しくても通さない（net10.0 だけ。構成を差し替える）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7518 3.3（RS256 は 2048 ビット以上の鍵でなければならない）")]
+        [Basis("#754")]
+        public void CmnJwtToken_RejectsShortJwkFromJwkSet()
+        {
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "jwkset_" + Guid.NewGuid().ToString("N") + ".json");
+
+            using (RSA shortKey = RSA.Create(1024))
+            using (RSA okKey = RSA.Create(2048))
+            {
+                JObject shortJwk = JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(shortKey.ExportParameters(false)));
+                shortJwk[JwtConst.kid] = "short";
+                JObject okJwk = JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(okKey.ExportParameters(false)));
+                okJwk[JwtConst.kid] = "ok";
+
+                Func<RSA, string, string> sign = (rsa, kid) =>
+                {
+                    JWS_RS256_Param signer = new JWS_RS256_Param(rsa.ExportParameters(true));
+                    signer.JWSHeader.kid = kid;
+                    return signer.Create(new JObject { ["sub"] = "user01" }.ToString(Newtonsoft.Json.Formatting.None));
+                };
+
+                try
+                {
+                    System.IO.File.WriteAllText(path, new JObject { ["keys"] = new JArray(shortJwk, okJwk) }.ToString());
+
+                    WithConfig(new Dictionary<string, string> { { "JwkSetFilePath", path } }, () =>
+                    {
+                        string payload;
+                        Assert.That(CmnJwtToken.Verify(sign(shortKey, "short"), out payload), Is.False, "1024 ビットの JWK");
+                        Assert.That(CmnJwtToken.Verify(sign(okKey, "ok"), out payload), Is.True, "2048 ビットの JWK");
+                    });
+                }
+                finally
+                {
+                    System.IO.File.Delete(path);
+                }
+            }
         }
 
         /// <summary>設定を読む版のテスト用：iss・sub・aud・exp を持つ JWT を、テストの証明書の秘密鍵で作る（kid は付けない）</summary>

@@ -28,9 +28,13 @@
       **基盤（Frameworks\Infrastructure）に触れたら通し。** 下は全部やり直しになるため。
       **対応が引けないファイルも通し。** 迷ったら通し（AGENTS.md）。
 
+    ＜root/programs/JS（#751）＞
+      altJS のサンプル（React・Blazor WebAssembly など）。ビルドのバッチにも、単体テスト・疎通にも入っていないので、
+      **手で確かめる**に出す（SpRp の SPA は IdP が要る。JS/Samples4SpRp/README.md）。通しにしない。
+
     ＜root/files/tools（#674）＞
       **どのプロジェクトからも参照されない**（リンクも無い）ので、ビルドされるもの・期待値は変わらない。通しにしない。
-        ・PowerShell\    … 手で確かめる（Sample4SpRp・2_RunAllTests.ps1 -CrossDb だけが読む）。回すものを添えて出す
+        ・PowerShell\    … 手で確かめる（Samples4SpRp・2_RunAllTests.ps1 -CrossDb だけが読む）。回すものを添えて出す
         ・DGenTemplates\ … DaoGen_Tool のバッチ（4_Build_Framework_Tool*.bat）に対応付け、疎通は DaoGen_Tool の対象だけに絞る。
                             疎通の DAOSQLGEN がテンプレートとして読むので、生成が通るかを確かめられる
       それ以外（Doxyfile・WinMergeFilters）は、今のところ対応が引けないので通し。
@@ -96,6 +100,8 @@
      2026/11/07  玄人 幸道         root/files/tools の PowerShell は手で確かめる、DGenTemplates は DaoGen_Tool のバッチに対応付ける（#674）
      2026/11/12  玄人 幸道         root/files/tools/PowerShell/Verify に移した。移した補助ツール・疎通の部品も、root/programs の .ps1 と同じく分類する（#687）
      2026/11/29  玄人 幸道         疎通の対象がバッチを複数持つとき、対象の名前を重ねて出さないようにした（#723）
+     2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+     2026/12/07  玄人 幸道         root/programs/JS（altJS のサンプル）を「手で確かめる」に振り分ける（#751）
 #>
 [CmdletBinding()]
 param(
@@ -357,12 +363,12 @@ foreach ($f in $changed)
             $kind = "スクリプト（手で実行する）"
         }
     }
-    elseif ($lf -match '^root/programs/cs/sample4sprp/')
+    elseif ($lf -match '^root/programs/cs/samples4sprp/')
     {
         # **SpRp のサンプル**（#649）。ビルドは 11_Build_SpRp_sample.bat が建てる（1 で回る）。
         #   **動作は外部の IdP（MPAS のスタブ）が要るので、2・3 では回らない。手で確かめる**
-        #   （Sample4SpRp/README.md）。**通しにしても確かめられないので、通しにはしない。**
-        #   フォルダ単位にまとめる（root/programs/CS/Sample4SpRp/<系統>/<アプリ>）
+        #   （Samples4SpRp/README.md）。**通しにしても確かめられないので、通しにはしない。**
+        #   フォルダ単位にまとめる（root/programs/CS/Samples4SpRp/<系統>/<アプリ>）
         $hits = @($batDirs | Where-Object { $_.Dir -eq $lang -and $lf.StartsWith($_.Path) })
         foreach ($h in $hits) { $bats["$($h.Dir)|$($h.Bat)"] = $f }
 
@@ -374,16 +380,25 @@ foreach ($f in $changed)
             else
             { "手で確かめる（SpRp。IdP が要る）" })
     }
+    elseif ($lf -match '^root/programs/js/')
+    {
+        # **altJS のサンプル**（React・Blazor WebAssembly など。#751）。ビルドのバッチにも、2・3 にも入っていない。
+        #   SpRp の SPA（JS/Samples4SpRp）は外部の IdP（MPAS のスタブ）が要る。**手で確かめる**（JS/Samples4SpRp/README.md）。
+        #   **通しにしても確かめられないので、通しにはしない。** フォルダ単位にまとめる（root/programs/JS/<系統>/<アプリ>）
+        $parts = @($f -split '/')
+        $manual += (($parts | Select-Object -First ([Math]::Min(5, $parts.Count - 1))) -join '/') + "/"
+        $kind = "手で確かめる（JS のサンプル）"
+    }
     elseif ($lf -match '^root/files/tools/powershell/')
     {
         # **関連リポジトリの場所（#652）などの、開発者向けのツール**（#674）。
-        #   読むのは Sample4SpRp（手で確かめる）と 2_RunAllTests.ps1 -CrossDb / -Coverage だけで、通しの 3 本では呼ばれない。
+        #   読むのは Samples4SpRp（手で確かめる）と 2_RunAllTests.ps1 -CrossDb / -Coverage だけで、通しの 3 本では呼ばれない。
         #   **通しにしても確かめられないので、通しにはしない。** 何を回せば確かめられるかを添える。
         #   2_RunAllTests.ps1 -CrossDb はコンテナを起動するので、ここには出さない（コンテナは勝手に起動しない。AGENTS.md）。
         $leaf = ($lf -split '/')[-1]
         $how = $(switch -Regex ($leaf)
             {
-                '^(repopath\.ps1|_repopaths\.csv)$' { "Sample4SpRp\container\Stub\StubCompose.ps1 -Action Config と Register-RepoPaths.ps1（-Apply 無し）を 5.1・7 で" }
+                '^(repopath\.ps1|_repopaths\.csv)$' { "Samples4SpRp\container\Stub\StubCompose.ps1 -Action Config と Register-RepoPaths.ps1（-Apply 無し）を 5.1・7 で" }
                 '^register-repopaths\.ps1$'         { "-Apply を付けずに 5.1・7 で" }
                 default                             { "そのスクリプトを 5.1・7 で" }
             })

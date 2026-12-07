@@ -22,7 +22,7 @@
 | 何が回るかだけ見る | `..\files\tools\PowerShell\Verify\SelectTargets.ps1` | 1 |
 | 記録ではなく、develop からの差分で割り出す | `..\files\tools\PowerShell\Verify\SelectTargets.ps1 -Since develop` | 1 |
 | 通しが通った後に、いまの HEAD を検証済みとして記録する（**fixed のコミットの後**） | `..\files\tools\PowerShell\Verify\SelectTargets.ps1 -Record` | 1 |
-| 通しで揺れた Golden を戻す（揺れだけのとき。コミットの前） | `git checkout -- CS/Frameworks/Tests/Golden` | 1 |
+| 通しで揺れた Golden を戻す（揺れだけのとき。コミットの前。**`Result*.txt` だけ**。フォルダごと戻すと、Golden のテストのコードの変更も消える） | `git restore -- "CS/Frameworks/Tests/Golden/*/Result*.txt"` | 1 |
 | 全ビルドだけ | `.\1_BuildAll.ps1 -IgnoreErrors 'error MSB(3482\|3325\|3321):.*WSClientWinCone_sample\.csproj'` | 1 |
 | 単体テストだけ | `.\2_RunAllTests.ps1` | 1 |
 | 疎通だけ | `.\3_SmokeTest.ps1` | 1 |
@@ -256,7 +256,8 @@ dotnet test CS\Frameworks\Tests\NUnit\TestPublic\TestPublic.csproj -f net10.0 --
 #   サブエージェント quality-reviewer に、Issue 番号・範囲・名前空間だけを渡す（主の解釈は渡さない）
 
 # 施主 : 1. Golden の揺れ（2_RunAllTests.ps1 が書き換えた Result*.txt。揺れだけのもの）を戻す
-git checkout -- CS/Frameworks/Tests/Golden
+#         Result*.txt だけを戻す（フォルダごと戻すと、Golden のテストのコード（TestIdToken.cs など）の変更も消える。#754）
+git restore -- "CS/Frameworks/Tests/Golden/*/Result*.txt"
 # 施主 : 2. fixed #NNN でコミットする（メッセージはエージェントの案）
 # 施主 : 3. コミットの後に、いまの HEAD を記録する（コミットの前に回すと、古い HEAD を記録する）
 ..\files\tools\PowerShell\Verify\SelectTargets.ps1 -Record

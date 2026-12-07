@@ -114,6 +114,16 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
 
 - `JwsFactory` … **alg の文字列から JWS を作る**（JWK・パラメタ・証明書・秘密鍵の JWK）。扱うのは `RS*` / `PS*` / `ES*` の 9 つで、`HS*` と `none` は扱わない。
   **`IsSameKeyType` で alg と鍵の種類（EC は `crv` まで）を照合してから作る**（アルゴリズムの取り違えの防止）。読めない JWK は `null`
+- `JwsFactory.HasAcceptableKeyLength` … **RSA の鍵の法（`n`。`RSAParameters` なら `Modulus`）が `MinRsaKeyBits`（2048）ビット以上か**（RFC 7518 3.3・3.5。#749・#754）。EC の鍵は見ない（`true`）。
+  **`CreateFromJwk` は長さを見ない**（汎用の部品なので）。Framework の検証の口（`DPoPProof.Verify`・`CmnJwtToken` の kid で引く鍵・`JwtAssertion.VerifyByRsa`・`RequestObject.Verify`）が、検証の前に呼ぶ（#754）
+- **鍵を渡さずに作る RSA の鍵は 2048 ビット**（`AsymmetricAlgorithmCmnFunc.DefaultRsaKeySize`。RFC 7518 3.3・4.2・4.3。#755）。
+  引数の無い `JWS_RS*_Param()`・`DigitalSignParam(Rsa_*)`（`CreateDigitalSignSP`）、`ASymmetricCryptography` の `RsaCsp`（`CreateCryptographySP`）、`RsaFactory()` が当たる。
+  **2026/12/07 までは、署名の 3 つが 1024 ビット（`RSACryptoServiceProvider` の既定）、暗号化と `RsaFactory()` は net48 だけ 1024 ビット（net48 の `RSA.Create()` の既定）だった**。
+  1024 ビットの鍵の署名は、Framework の検証の口（#754）が断る。
+  **net48 の `RSA.Create(int)` は `RSACng` を返す**（引数の無い `RSA.Create()` は `RSACryptoServiceProvider`）ので、net48 は `new RSACryptoServiceProvider(2048)` で型を保つ（#628 の約束）。
+  **.NET は `RSA.Create()` のまま**（既定が 2048 ビットで、鍵を使うまで作らない。`RsaFactory()` は作った直後に鍵を差し替える使い方が多いので、長さを付けた版で鍵を先に作らせない）。
+  `JWS_PS*_Param()` は、もとから 2048 ビット（`DigitalSignParam.CreateRsaForPadding`。net48 は `RSACng`、.NET は `RSA.Create()`）。
+  `CreateSameKeySizeSP` は対象外（直後に `ImportParameters` で鍵を差し替える入れ物を作るだけで、鍵として使わない）
 - `JwtReader` … **検証の前に**ヘッダ・ペイロード・`alg` / `kid` / `typ` を読む。読めなければ `null`（例外にしない）。読んだ値を検証の代わりにしない
 - `JWS_Header.jwk`（`JToken`）… DPoP の証明がヘッダに公開鍵を持つため。既定の `null` ではヘッダに出ない（既存の JWS は変わらない）
 - `JwsFactory.CreateFromPfx` の鍵の格納先は `JWS_*_X509` の既定（`MachineKeySet` を含む）。管理者でない環境の試験では、フラグを渡して直に作る

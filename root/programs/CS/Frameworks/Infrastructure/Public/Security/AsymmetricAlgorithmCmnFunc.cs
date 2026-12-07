@@ -36,6 +36,7 @@
 //*  2026/10/18  玄人 幸道         CreateCryptographySP：RsaCng の指定が効かないのを修正（#628。RsaCsp は .NET では既定の実装に読み替える）
 //*  2026/10/19  玄人 幸道         CreateDigitalSignSP：DsaOpenSsl_SHA256 が SHA1 になっていたのを修正（#631）
 //*  2026/12/02  玄人 幸道         CreateDigitalSignSP：ECDsaOpenSsl_* を Linux 以外で渡すと、鍵を作らずに null を返していたのを、NotImplementedException にした（#729）
+//*  2026/12/07  玄人 幸道         鍵を渡さずに作る RSA の鍵を 2048 ビット（DefaultRsaKeySize）にした。CreateDigitalSignSP・CreateCryptographySP（RsaCsp）・RsaFactory（#755）
 //**********************************************************************************
 
 using System;
@@ -55,6 +56,13 @@ namespace Touryo.Infrastructure.Public.Security
     /// </summary>
     public class AsymmetricAlgorithmCmnFunc
     {
+        /// <summary>鍵を渡さずに作る RSA の鍵の長さ（ビット）</summary>
+        /// <remarks>
+        /// 自由に利用できる。RFC 7518 3.3・3.5（署名）・4.2・4.3（鍵の暗号化）：「A key of size 2048 bits or larger MUST be used」。
+        /// RSACryptoServiceProvider と net48 の RSA.Create() の既定は 1024 なので、明示する（#755）。
+        /// </remarks>
+        public const int DefaultRsaKeySize = 2048;
+
         #region GetKey
 
         /// <summary>GetPublicKey</summary>
@@ -128,10 +136,29 @@ namespace Touryo.Infrastructure.Public.Security
         #region Simple factories
         /// <summary>RsaFactory</summary>
         /// <returns>RSA</returns>
+        /// <remarks>鍵の長さは DefaultRsaKeySize（2048）。net48 の RSA.Create() の既定（1024）に頼らない（#755）。</remarks>
         public static RSA RsaFactory()
         {
             // ハンドリングをRSA（ベースの型に）に変更したので行けるハズ
+            return AsymmetricAlgorithmCmnFunc.CreateDefaultRsa();
+        }
+
+        /// <summary>RSA.Create() と同じ型で、DefaultRsaKeySize（2048）の鍵を作る</summary>
+        /// <returns>RSA</returns>
+        /// <remarks>
+        /// **net48 の RSA.Create(int) は RSACng を返す**（引数の無い RSA.Create() は RSACryptoServiceProvider）ので、
+        /// net48 では RSACryptoServiceProvider を鍵の長さを付けて作り、型を変えない（#628 の約束。#755）。
+        /// **.NET では RSA.Create() のままにする。** 既定が 2048 ビットで（単体テストで確かめる）、鍵は使うまで作らない。
+        /// RsaFactory は、作った直後に ImportParameters で鍵を差し替える使い方が多く（RsaPublicKeyConverter など）、
+        /// 長さを付けた版で実装によって鍵を先に作られると、無駄に遅くなるため（#755 のレビューの指摘）。
+        /// </remarks>
+        private static RSA CreateDefaultRsa()
+        {
+#if NETSTD
             return RSA.Create();
+#else
+            return new RSACryptoServiceProvider(AsymmetricAlgorithmCmnFunc.DefaultRsaKeySize);
+#endif
         }
 
         /// <summary>DsaFactory</summary>
@@ -210,7 +237,8 @@ namespace Touryo.Infrastructure.Public.Security
                     //   .NET では、その環境の既定の実装（Windows は CNG、Linux は OpenSSL）に読み替える。
                     //   .NET の RSACryptoServiceProvider は互換のための古い型で、OAEP-SHA256 などを持たない。
                     //   寄せると、いま動いている呼び出しが例外になる。
-                    asa = RSA.Create();
+                    // **鍵は DefaultRsaKeySize（2048）**（net48 の既定は 1024 なので明示する。.NET はもとから 2048。RFC 7518 4.2・4.3。#755）
+                    asa = AsymmetricAlgorithmCmnFunc.CreateDefaultRsa();
                 }
                 else if (easa == EnumASymmetricAlgorithm.RsaCng)
                 {
@@ -266,7 +294,8 @@ namespace Touryo.Infrastructure.Public.Security
                 || eaa == EnumDigitalSignAlgorithm.Rsa_SHA512)
             {
                 // RSACryptoServiceProviderサービスプロバイダ
-                aa = new RSACryptoServiceProvider();
+                // **鍵の長さは DefaultRsaKeySize（2048）と明示する**（既定は 1024。RFC 7518 3.3。#755）
+                aa = new RSACryptoServiceProvider(AsymmetricAlgorithmCmnFunc.DefaultRsaKeySize);
 
                 switch (eaa)
                 {

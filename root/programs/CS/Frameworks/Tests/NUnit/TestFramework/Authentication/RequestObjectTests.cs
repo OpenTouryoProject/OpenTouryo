@@ -37,6 +37,7 @@
 //*  2026/11/08  玄人 幸道         code_challenge・code_challenge_method を受ける Create のテストを追加（#675）
 //*  2026/11/19  玄人 幸道         署名の alg（RS* / PS*）を選べる Create のテストを追加（#709）
 //*  2026/11/20  玄人 幸道         nbf・iat の時計のずれ（ClockSkew）のテストを追加（#689）
+//*  2026/12/07  玄人 幸道         2048 ビットより短い RSA の鍵を断ることのテストを足した（#754）
 //**********************************************************************************
 
 using System;
@@ -122,6 +123,42 @@ namespace TestFramework.Authentication
                 Assert.That((string)p[OAuth2AndOIDCConst.state], Is.EqualTo("state01"));
                 Assert.That(p.ContainsKey(OAuth2AndOIDCConst.response_mode), Is.False, "空の任意項目は入らない");
                 Assert.That(p[OAuth2AndOIDCConst.claims][OAuth2AndOIDCConst.claims_userinfo], Is.Not.Null);
+            }
+        }
+
+        /// <summary>
+        /// Verify：RSA の鍵が 2048 ビットより短ければ、署名が正しくても断る（RSAParameters・JWK の各版、aud を受ける版と受けない版）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7518 3.3（RS256 は 2048 ビット以上の鍵でなければならない）")]
+        [Basis("#754")]
+        public void Verify_RejectsShortRsaKey()
+        {
+            using (RSA rsa = RSA.Create(1024))
+            {
+                string ro = RequestObject.Create("client01", "https://op.example.com",
+                    "code", "", "https://rp.example.com/cb", "openid", "state01", "nonce01",
+                    "", "", "", new ClaimsInRO(null, null, null), rsa.ExportParameters(true));
+                RSAParameters pub = rsa.ExportParameters(false);
+                string jwk = new RsaPublicKeyConverter().ParamToJwk(pub);
+
+                string iss;
+                Assert.That(RequestObject.Verify(ro, out iss, pub), Is.False, "RSAParameters（aud を受けない版）");
+                Assert.That(iss, Is.Empty);
+                Assert.That(RequestObject.Verify(ro, out iss, jwk), Is.False, "JWK（aud を受けない版）");
+                Assert.That(RequestObject.Verify(ro, "https://op.example.com", out iss, pub), Is.False, "RSAParameters（aud を受ける版）");
+                Assert.That(iss, Is.Empty);
+                Assert.That(RequestObject.Verify(ro, "https://op.example.com", out iss, jwk), Is.False, "JWK（aud を受ける版）");
+            }
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                string ro = RequestObject.Create("client01", "https://op.example.com",
+                    "code", "", "https://rp.example.com/cb", "openid", "state01", "nonce01",
+                    "", "", "", new ClaimsInRO(null, null, null), rsa.ExportParameters(true));
+
+                string iss;
+                Assert.That(RequestObject.Verify(ro, "https://op.example.com", out iss, rsa.ExportParameters(false)), Is.True, "2048 ビットは通る");
             }
         }
 

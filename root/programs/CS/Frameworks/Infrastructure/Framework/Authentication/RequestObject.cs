@@ -47,6 +47,7 @@
 //*  2026/11/08  玄人 幸道         有効期間の検査を CreateCore にまとめた（#675 のレビューの指摘 1。例外の型・引数名・メッセージは変えていない）
 //*  2026/11/19  玄人 幸道         Create に、署名の alg（RS* / PS*）を選べるオーバーロードを追加（FAPI の登録は PS256・ES256 に限る。#709）
 //*  2026/11/20  玄人 幸道         Verify・VerifyCiba：nbf の時計のずれを許容し（CmnJwtToken.ClockSkewSeconds。既定 10 秒）、未来の iat を断る（#689）
+//*  2026/12/07  玄人 幸道         Verify（RSAParameters の新旧。JWK を受ける版も通る）：RSA の鍵が 2048 ビットより短ければ false（RFC 7518 3.3。#754）
 //**********************************************************************************
 
 using System;
@@ -468,6 +469,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="iss">string</param>
         /// <param name="jwkPublicKey">RS256用のJWK公開鍵</param>
         /// <returns>検証結果</returns>
+        /// <remarks>**RSA の鍵が 2048 ビットより短ければ false**（RFC 7518 3.3。#754。RSAParameters の版を通る）。</remarks>
         [Obsolete("This overload does not verify the aud claim, please use the overload that takes the expected aud instead.")]
         public static bool Verify(string ro, out string iss, string jwkPublicKey)
         {
@@ -494,10 +496,18 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///   有効期間を受けない Create は exp を入れないので、無くてもよい（受ける版は入れる。#660）
         /// - **aud の値は照合しない**（期待する値を受けない版のため）。**照合するなら aud を受ける版を使う**（#653 ph2）
         /// 欠けている・読めない・期限の過ぎたものは false（例外にしない）。iss は、署名が正しければ読めた値を返す。
+        /// **RSA の鍵が 2048 ビットより短ければ false**（署名を見る前に断る。RFC 7518 3.3。#754）。JWK を受ける版も、ここを通る。
         /// </remarks>
         [Obsolete("This overload does not verify the aud claim, please use the overload that takes the expected aud instead.")]
         public static bool Verify(string ro, out string iss, RSAParameters rsaPublicKey)
         {
+            // RSA の鍵は 2048 ビット以上（RFC 7518 3.3・3.5。#754）
+            if (!JwsFactory.HasAcceptableKeyLength(rsaPublicKey))
+            {
+                iss = "";
+                return false;
+            }
+
             return RequestObject.VerifyCore(ro, null, out iss, new JWS_RS256_Param(rsaPublicKey));
         }
 
@@ -507,7 +517,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="iss">string</param>
         /// <param name="jwkPublicKey">RS256用のJWK公開鍵</param>
         /// <returns>検証結果</returns>
-        /// <remarks>aud を受けない版と同じ確認に加えて、aud を照合する（RSAParameters の版を参照）。</remarks>
+        /// <remarks>aud を受けない版と同じ確認に加えて、aud を照合する（RSAParameters の版を参照。**RSA の鍵が 2048 ビットより短ければ false**。#754）。</remarks>
         public static bool Verify(string ro, string aud, out string iss, string jwkPublicKey)
         {
             RsaPublicKeyConverter rpkc = new RsaPublicKeyConverter();
@@ -526,6 +536,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 比較は大文字・小文字を区別する完全一致（RFC 7519 4.1.3 : StringOrURI の比較）。
         /// **正規化はしない**（末尾のスラッシュの有無も別物）ので、メタデータの issuer の文字列をそのまま渡す。
         /// RFC 9101 4 は、aud を認可サーバの issuer（RFC 8414）にすると書く。何を期待するかは呼び出し側が決める。
+        /// **RSA の鍵が 2048 ビットより短ければ false**（署名を見る前に断る。RFC 7518 3.3。#754）。JWK を受ける版も、ここを通る。
         /// </remarks>
         /// <exception cref="ArgumentNullException">aud が null か空</exception>
         public static bool Verify(string ro, string aud, out string iss, RSAParameters rsaPublicKey)
@@ -533,6 +544,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             if (string.IsNullOrEmpty(aud))
             {
                 throw new ArgumentNullException(nameof(aud));
+            }
+
+            // RSA の鍵は 2048 ビット以上（RFC 7518 3.3・3.5。#754）
+            if (!JwsFactory.HasAcceptableKeyLength(rsaPublicKey))
+            {
+                iss = "";
+                return false;
             }
 
             return RequestObject.VerifyCore(ro, aud, out iss, new JWS_RS256_Param(rsaPublicKey));

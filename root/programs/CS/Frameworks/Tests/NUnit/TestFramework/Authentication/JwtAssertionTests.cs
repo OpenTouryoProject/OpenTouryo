@@ -34,6 +34,7 @@
 //*  2026/11/14  玄人 幸道         aud の根拠を、改訂案から発行された RFC 10070 4 に書き換え、issuer を含む配列を断るケースを足した（#697）
 //*  2026/11/19  玄人 幸道         署名の alg（RS* / PS*）を選べる CreateByRsa のテストを追加（#709）
 //*  2026/11/20  玄人 幸道         nbf・iat の時計のずれ（Rsa_ClockSkew）のテストを追加（#689）
+//*  2026/12/07  玄人 幸道         2048 ビットより短い RSA の鍵を断ることのテストを足し、Rsa_ExpAsNumericDate の鍵を 2048 ビットにした（#754）
 //**********************************************************************************
 
 using System;
@@ -94,6 +95,39 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
+        /// RSA：鍵が 2048 ビットより短ければ、署名が正しくても断る（RSAParameters・JWK の各版、iss・aud を受ける版と受けない版）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7518 3.3（RS256 は 2048 ビット以上の鍵でなければならない）")]
+        [Basis("#754")]
+        public void Rsa_RejectsShortKey()
+        {
+            using (RSA rsa = RSA.Create(1024))
+            {
+                string jwt = JwtAssertion.CreateByRsa(Iss, Aud, TimeSpan.FromMinutes(5), Scopes, rsa.ExportParameters(true));
+                RSAParameters pub = rsa.ExportParameters(false);
+                string jwk = new RsaPublicKeyConverter().ParamToJwk(pub);
+
+                string iss, aud, sub, scopes; JObject jobj;
+                Assert.That(JwtAssertion.VerifyByRsa(jwt, out iss, out aud, out scopes, out jobj, pub), Is.False, "RSAParameters（iss・aud を受けない版）");
+                Assert.That(iss, Is.Empty);
+                Assert.That(jobj, Is.Null);
+                Assert.That(JwtAssertion.Verify(jwt, out iss, out aud, out scopes, out jobj, jwk), Is.False, "JWK（iss・aud を受けない版）");
+                Assert.That(JwtAssertion.VerifyByRsa(jwt, Iss, new string[] { Aud }, out sub, out scopes, out jobj, pub), Is.False, "RSAParameters（iss・aud を受ける版）");
+                Assert.That(sub, Is.Empty);
+                Assert.That(jobj, Is.Null);
+                Assert.That(JwtAssertion.Verify(jwt, Iss, new string[] { Aud }, out sub, out scopes, out jobj, jwk), Is.False, "JWK（iss・aud を受ける版）");
+            }
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                string jwt = JwtAssertion.CreateByRsa(Iss, Aud, TimeSpan.FromMinutes(5), Scopes, rsa.ExportParameters(true));
+                string sub, scopes; JObject jobj;
+                Assert.That(JwtAssertion.VerifyByRsa(jwt, Iss, new string[] { Aud }, out sub, out scopes, out jobj, rsa.ExportParameters(false)), Is.True, "2048 ビットは通る");
+            }
+        }
+
+        /// <summary>
         /// VerifyByRsa：exp が小数の数値でも読む。無い・読めない exp は、例外にせず false。
         /// </summary>
         [Test]
@@ -102,7 +136,12 @@ namespace TestFramework.Authentication
         [Basis("#647")]
         public void Rsa_ExpAsNumericDate()
         {
-            JWS_RS256_Param signer = new JWS_RS256_Param();
+            // 鍵は 2048 ビットで作る（引数の無い JWS_RS256_Param() は 1024 ビットの鍵を作り、#754 の後は検証が断る）。
+            JWS_RS256_Param signer;
+            using (RSA rsa = RSA.Create(2048))
+            {
+                signer = new JWS_RS256_Param(rsa.ExportParameters(true));
+            }
             long now = DateTimeOffset.Now.ToUnixTimeSeconds();
 
             Func<JToken, bool> verify = exp =>

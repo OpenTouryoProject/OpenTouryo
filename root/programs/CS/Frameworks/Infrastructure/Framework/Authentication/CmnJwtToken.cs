@@ -57,6 +57,7 @@
 //*  2026/11/20  玄人 幸道         未来の nbf・iat を受ける時計のずれの許容幅（ClockSkewSeconds。既定 10 秒）と、VerifyNbfClaimWithClockSkew・VerifyIatClaim を追加（#689）
 //*  2026/12/01  玄人 幸道         Verify：署名を確かめたペイロードを、us_ascii ではなく UTF-8 で読むようにした（RFC 7519 7.2。#732）
 //*  2026/12/01  玄人 幸道         署名を確かめた JWS の alg も返す internal の Verify を追加（IdToken の at_hash 等のハッシュの選択に使う。#730）
+//*  2026/12/07  玄人 幸道         kid で引いた RSA の JWK が 2048 ビットより短ければ、検証鍵にしない（RFC 7518 3.3・3.5。#754）
 //**********************************************************************************
 
 using System;
@@ -95,6 +96,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 検証鍵は、kid の有無と OAuth2AndOIDCParams.JwkSetFilePath の有無で選ぶ。
         /// JwkSetFilePath が在る（＝認可サーバを兼ねる）と、自分の JWK Set で引くため、
         /// 相手（OP）の鍵で検証する場合は、jws を受けるオーバーロードを使う（#601）。
+        /// **kid で引いた RSA の JWK が 2048 ビットより短ければ false**（RFC 7518 3.3・3.5。#754。証明書の経路は長さを見ない）。
         /// </remarks>
         public static bool Verify(string jwtToken, out string jwtPayload)
         {
@@ -297,6 +299,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>検証鍵（選べなければ null）</returns>
         /// <remarks>
         /// **kid で JWK を引けたら、その JWK を alg で使う**（JwsFactory.CreateFromJwk。kty・crv が alg と合わなければ null）。
+        /// **RSA の JWK は 2048 ビット以上でなければ null**（JwsFactory.HasAcceptableKeyLength。RFC 7518 3.3・3.5。#754）。
         /// JWK は、OAuth2AndOIDCParams.JwkSetFilePath が無ければ jwks_uri（JwkSetStore）から、在れば自分の JWK Set から引く（従来どおり）。
         /// **引けなければ、証明書を使う**（RS256 は RsaCerFilePath、ES256 は EcdsaCerFilePath。ほかの alg は null）。
         /// </remarks>
@@ -326,6 +329,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             if (jwkObject != null)
             {
+                // **RSA の鍵は 2048 ビット以上**（RFC 7518 3.3・3.5。短ければ検証鍵を作らない＝検証の失敗。#754）
+                if (!JwsFactory.HasAcceptableKeyLength(jwkObject))
+                {
+                    return null;
+                }
+
                 // **JWK を alg で使う**（kty・crv が alg と合わなければ null。アルゴリズムの取り違えを防ぐ）
                 return JwsFactory.CreateFromJwk(alg, jwkObject);
             }

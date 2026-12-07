@@ -32,6 +32,8 @@
 //*  2026/08/21  玄人 幸道         CSRFが成立しない前提をコメントに明記（CodeQL誤検知）
 //*  2026/10/15  玄人 幸道         コメント中のテストのパスを追随（#610）
 //*  2026/11/05  玄人 幸道         Bearer の検証の結果を返す claims を追加（SPA のサンプルが使う。#649）
+//*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+//*  2026/12/07  玄人 幸道         SPA のサンプルを JS/Samples4SpRp へ移したのに合わせた（#751）
 //**********************************************************************************
 
 using System;
@@ -113,7 +115,7 @@ namespace ASPNETWebService.Controllers
         /// </summary>
         /// <returns>{ userName, roles, scopes }（JSON）</returns>
         /// <remarks>
-        /// **SPA のサンプル（Sample4SpRp/SPA）が、アクセス トークンが受け付けられたかを見るのに使う**（#649）。
+        /// **SPA のサンプル（JS/Samples4SpRp）が、アクセス トークンが受け付けられたかを見るのに使う**（#649）。
         /// 認証はクラスの属性（None | Bearer）。**トークンが無い・検証に失敗したときも通し、userName は「未認証」になる。**
         /// 検証に通れば userName は access_token の sub。**トークンそのものは返さない。**
         /// </remarks>
