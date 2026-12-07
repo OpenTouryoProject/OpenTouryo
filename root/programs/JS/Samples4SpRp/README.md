@@ -1,10 +1,10 @@
 ﻿# SPA のサンプル（SpRp_React・SpRp_Blazor）
 
 **SPA 用の PKCE プロファイル**（認可コード ＋ PKCE S256、`response_mode=fragment`、**秘密なし**）で、MPAS（のスタブ）にサインインし、
-**得たアクセス トークンを Bearer で付けて、リソース サーバ（`Samples4NetCore/Backend/ASPNETWebService`）を呼ぶ**（6 節）。
+**得たアクセス トークンを Bearer で付けて、リソース サーバ（`CS/Samples4NetCore/Backend/ASPNETWebService`）を呼ぶ**（6 節）。
 **簡素なサンプルである。** 正式なものは [FrontendTemplates](https://github.com/OpenTouryoProject/FrontendTemplates) にある。
 
-作りと、確かめていることは [`../README.md`](../README.md) の 4.1 節。本書は**動かし方と、確かめ方**を書く。
+作りと、確かめていることは [`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 4.1 節。本書は**動かし方と、確かめ方**を書く。
 
 | | React | Blazor（WebAssembly スタンドアロン） |
 |---|---|---|
@@ -86,7 +86,7 @@
 **Sign In（Hybrid : code id_token。非推奨）** を押す。手順は 3 節と同じ（ログイン・同意 → `/RedirectEndpoint` → トップ）。
 
 > **Hybrid は新しく使わない。** 3 節の **Sign In**（認可コード ＋ PKCE。`openid` を付けている）で、ほぼ代替できる。
-> MPAS の自己テストから移したもので、**ブラウザで JWS の署名を確かめる例**として残している（理由は `../README.md` の 4.1 節）。
+> MPAS の自己テストから移したもので、**ブラウザで JWS の署名を確かめる例**として残している（理由は [`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 4.1 節）。
 
 - **前提 : スタブには `Samples4SpRp.stub.json` が要る**（`StubCompose.ps1` の既定）。 クライアントは `SPA_Hybrid`（`2ee77c67…`。秘密なし）で、
   雛形には無い（MPAS は Hybrid の戻り先を `redirect_uri_token` から引き、雛形の `SPA_Application` はそこが空のため）
@@ -142,7 +142,7 @@
 ## 6. リソース サーバを Bearer で呼ぶ
 
 **サインインで得たアクセス トークンを `Authorization: Bearer` に付けて、
-`Samples4NetCore/Backend/ASPNETWebService` の `GET api/json/claims` を呼ぶ。**
+`CS/Samples4NetCore/Backend/ASPNETWebService` の `GET api/json/claims` を呼ぶ。**
 リソース サーバは、**検証に通れば `userName` に sub を、通らなければ「未認証」を返す**（トークンが無くても 200 で通す）。
 
 | | React | Blazor |

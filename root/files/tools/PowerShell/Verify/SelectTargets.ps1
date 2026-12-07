@@ -28,6 +28,10 @@
       **基盤（Frameworks\Infrastructure）に触れたら通し。** 下は全部やり直しになるため。
       **対応が引けないファイルも通し。** 迷ったら通し（AGENTS.md）。
 
+    ＜root/programs/JS（#751）＞
+      altJS のサンプル（React・Blazor WebAssembly など）。ビルドのバッチにも、単体テスト・疎通にも入っていないので、
+      **手で確かめる**に出す（SpRp の SPA は IdP が要る。JS/Samples4SpRp/README.md）。通しにしない。
+
     ＜root/files/tools（#674）＞
       **どのプロジェクトからも参照されない**（リンクも無い）ので、ビルドされるもの・期待値は変わらない。通しにしない。
         ・PowerShell\    … 手で確かめる（Samples4SpRp・2_RunAllTests.ps1 -CrossDb だけが読む）。回すものを添えて出す
@@ -97,6 +101,7 @@
      2026/11/12  玄人 幸道         root/files/tools/PowerShell/Verify に移した。移した補助ツール・疎通の部品も、root/programs の .ps1 と同じく分類する（#687）
      2026/11/29  玄人 幸道         疎通の対象がバッチを複数持つとき、対象の名前を重ねて出さないようにした（#723）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+     2026/12/07  玄人 幸道         root/programs/JS（altJS のサンプル）を「手で確かめる」に振り分ける（#751）
 #>
 [CmdletBinding()]
 param(
@@ -374,6 +379,15 @@ foreach ($f in $changed)
             { "バッチ : " + (($hits | ForEach-Object { $_.Bat } | Sort-Object -Unique) -join ", ") + " ＋ 手で確かめる（SpRp）" }
             else
             { "手で確かめる（SpRp。IdP が要る）" })
+    }
+    elseif ($lf -match '^root/programs/js/')
+    {
+        # **altJS のサンプル**（React・Blazor WebAssembly など。#751）。ビルドのバッチにも、2・3 にも入っていない。
+        #   SpRp の SPA（JS/Samples4SpRp）は外部の IdP（MPAS のスタブ）が要る。**手で確かめる**（JS/Samples4SpRp/README.md）。
+        #   **通しにしても確かめられないので、通しにはしない。** フォルダ単位にまとめる（root/programs/JS/<系統>/<アプリ>）
+        $parts = @($f -split '/')
+        $manual += (($parts | Select-Object -First ([Math]::Min(5, $parts.Count - 1))) -join '/') + "/"
+        $kind = "手で確かめる（JS のサンプル）"
     }
     elseif ($lf -match '^root/files/tools/powershell/')
     {
