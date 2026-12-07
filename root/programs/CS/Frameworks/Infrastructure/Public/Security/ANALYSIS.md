@@ -114,8 +114,10 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
 
 - `JwsFactory` … **alg の文字列から JWS を作る**（JWK・パラメタ・証明書・秘密鍵の JWK）。扱うのは `RS*` / `PS*` / `ES*` の 9 つで、`HS*` と `none` は扱わない。
   **`IsSameKeyType` で alg と鍵の種類（EC は `crv` まで）を照合してから作る**（アルゴリズムの取り違えの防止）。読めない JWK は `null`
-- `JwsFactory.HasAcceptableKeyLength` … **RSA の鍵の法（`n`）が `MinRsaKeyBits`（2048）ビット以上か**（RFC 7518 3.3・3.5。#749）。EC の鍵は見ない（`true`）。
-  **`CreateFromJwk` は長さを見ない**（jwks_uri の鍵などの既存の振る舞いを変えないため）。相手が鍵を選ぶ口で、呼び出し側が確かめる（`DPoPProof.Verify` が使う）
+- `JwsFactory.HasAcceptableKeyLength` … **RSA の鍵の法（`n`。`RSAParameters` なら `Modulus`）が `MinRsaKeyBits`（2048）ビット以上か**（RFC 7518 3.3・3.5。#749・#754）。EC の鍵は見ない（`true`）。
+  **`CreateFromJwk` は長さを見ない**（汎用の部品なので）。Framework の検証の口（`DPoPProof.Verify`・`CmnJwtToken` の kid で引く鍵・`JwtAssertion.VerifyByRsa`・`RequestObject.Verify`）が、検証の前に呼ぶ（#754）
+- **引数の無い `JWS_RS*_Param()`・`JWS_PS*_Param()` は、1024 ビットの RSA の鍵を作る**（`AsymmetricAlgorithmCmnFunc.CreateDigitalSignSP` の `new RSACryptoServiceProvider()` の既定）。
+  **Framework の検証の口は、その鍵の署名を断る**（#754）。鍵を作るなら `RSA.Create(2048)` の `RSAParameters` を渡す
 - `JwtReader` … **検証の前に**ヘッダ・ペイロード・`alg` / `kid` / `typ` を読む。読めなければ `null`（例外にしない）。読んだ値を検証の代わりにしない
 - `JWS_Header.jwk`（`JToken`）… DPoP の証明がヘッダに公開鍵を持つため。既定の `null` ではヘッダに出ない（既存の JWS は変わらない）
 - `JwsFactory.CreateFromPfx` の鍵の格納先は `JWS_*_X509` の既定（`MachineKeySet` を含む）。管理者でない環境の試験では、フラグを渡して直に作る

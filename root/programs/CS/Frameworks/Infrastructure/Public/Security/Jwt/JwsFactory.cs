@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634 の D / G-8）
 //*  2026/12/07  玄人 幸道         RSA の鍵の長さ（2048 ビット以上）を見る HasAcceptableKeyLength・MinRsaKeyBits を追加（RFC 7518 3.3・3.5。#749）
+//*  2026/12/07  玄人 幸道         RSAParameters を受ける HasAcceptableKeyLength を追加（#754）
 //**********************************************************************************
 
 using System;
@@ -192,6 +193,19 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             }
 
             return JwsFactory.GetBitLength(modulus) >= JwsFactory.MinRsaKeyBits;
+        }
+
+        /// <summary>RSA の鍵のパラメタが、求められる長さを満たすか</summary>
+        /// <param name="param">RSAParameters（公開鍵でも秘密鍵でもよい）</param>
+        /// <returns>法（Modulus）が MinRsaKeyBits（2048）ビット以上なら true（Modulus が無ければ false）</returns>
+        /// <remarks>
+        /// 自由に利用できる。JWK を受ける版と同じ数え方である（先頭の 0 のバイトは数えない。RFC 7518 3.3・3.5）。
+        /// JwtAssertion・RequestObject の RSAParameters を受ける検証の版が使う（#754）。
+        /// </remarks>
+        public static bool HasAcceptableKeyLength(RSAParameters param)
+        {
+            return param.Modulus != null
+                && JwsFactory.GetBitLength(param.Modulus) >= JwsFactory.MinRsaKeyBits;
         }
 
         #endregion

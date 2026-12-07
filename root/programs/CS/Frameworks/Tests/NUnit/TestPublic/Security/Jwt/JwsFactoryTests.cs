@@ -27,6 +27,7 @@
 //*  2026/10/22  玄人 幸道         種類の合わない alg・読めない JWT の境界のテストを足した（カバレッジの拡充）
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
 //*  2026/12/07  玄人 幸道         HasAcceptableKeyLength（RSA の鍵は 2048 ビット以上）のテストを足した（#749）
+//*  2026/12/07  玄人 幸道         HasAcceptableKeyLength（RSAParameters の版）のテストを足した（#754）
 //**********************************************************************************
 
 using System;
@@ -187,6 +188,31 @@ namespace TestPublic.Security.Jwt
             Assert.That(JwsFactory.HasAcceptableKeyLength(JObject.Parse("{\"kty\":\"RSA\",\"n\":\"!\"}")), Is.False, "n が BASE64URL でない");
             Assert.That(JwsFactory.HasAcceptableKeyLength(JObject.Parse("{\"kty\":\"RSA\",\"n\":1}")), Is.False, "n が文字列でない");
             Assert.That(JwsFactory.HasAcceptableKeyLength(null), Is.False);
+        }
+
+        /// <summary>HasAcceptableKeyLength（RSAParameters）：JWK の版と同じ数え方で、Modulus が 2048 ビット以上なら true。</summary>
+        [Test]
+        [Basis("RFC 7518 3.3（RS256 などは 2048 ビット以上の鍵でなければならない）・3.5（PS256 なども同じ）")]
+        [Basis("設計：JwsFactory.HasAcceptableKeyLength(RSAParameters) の remarks（JWK を受ける版と同じ数え方。Modulus が無ければ false）")]
+        [Basis("#754")]
+        public void HasAcceptableKeyLength_RsaParameters()
+        {
+            using (RSA rsa1024 = RSA.Create(1024))
+            using (RSA rsa2048 = RSA.Create(2048))
+            {
+                Assert.That(JwsFactory.HasAcceptableKeyLength(rsa1024.ExportParameters(false)), Is.False, "1024 ビット");
+                Assert.That(JwsFactory.HasAcceptableKeyLength(rsa2048.ExportParameters(false)), Is.True, "2048 ビット");
+                Assert.That(JwsFactory.HasAcceptableKeyLength(rsa2048.ExportParameters(true)), Is.True, "秘密鍵を含んでもよい");
+            }
+
+            byte[] bits2047 = new byte[256];
+            bits2047[0] = 0x7F;
+            byte[] bits2048WithZero = new byte[257];
+            bits2048WithZero[1] = 0x80;
+
+            Assert.That(JwsFactory.HasAcceptableKeyLength(new RSAParameters { Modulus = bits2047 }), Is.False, "2047 ビット");
+            Assert.That(JwsFactory.HasAcceptableKeyLength(new RSAParameters { Modulus = bits2048WithZero }), Is.True, "先頭の 0 のバイトは数えない");
+            Assert.That(JwsFactory.HasAcceptableKeyLength(new RSAParameters()), Is.False, "Modulus が無い");
         }
 
         /// <summary>公開鍵だけの JWK では、秘密鍵の版は作れない。</summary>

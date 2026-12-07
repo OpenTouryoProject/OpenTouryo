@@ -46,6 +46,7 @@
 //*                                振る舞いは変えていない（issuer を含む、要素 2 つ以上の配列の aud は、唯一の値ではないので受けない。#697）
 //*  2026/11/19  玄人 幸道         CreateByRsa に、署名の alg（RS* / PS*）を選べるオーバーロードを追加（FAPI の登録は PS256・ES256 に限る。#709）
 //*  2026/11/20  玄人 幸道         Verify（iss・aud を受ける版）：nbf の時計のずれを許容し（CmnJwtToken.ClockSkewSeconds。既定 10 秒）、未来の iat を断る（#689）
+//*  2026/12/07  玄人 幸道         VerifyByRsa（新旧とも。JWK を受ける Verify も通る）：RSA の鍵が 2048 ビットより短ければ false（RFC 7518 3.3。#754）
 //**********************************************************************************
 
 using System;
@@ -258,6 +259,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="jobj">JObject</param>
         /// <param name="jwkPublicKey">RS256用のJWK公開鍵</param>
         /// <returns>検証結果</returns>
+        /// <remarks>**RSA の鍵が 2048 ビットより短ければ false**（RFC 7518 3.3。#754。VerifyByRsa を通る）。</remarks>
         [Obsolete("This overload does not verify the iss and aud claims, please use the overload that takes the expected iss and auds instead.")]
         public static bool Verify(string jwtAssertion,
             out string iss, out string aud, out string scopes, out JObject jobj, string jwkPublicKey)
@@ -298,6 +300,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="jobj">JObject</param>
         /// <param name="rsaPublicKey">RS256用のRSAParameters公開鍵</param>
         /// <returns>検証結果</returns>
+        /// <remarks>**RSA の鍵が 2048 ビットより短ければ false**（署名を見る前に断る。RFC 7518 3.3。#754）。</remarks>
         [Obsolete("This overload does not verify the iss and aud claims, please use the overload that takes the expected iss and auds instead.")]
         public static bool VerifyByRsa(string jwtAssertion,
             out string iss, out string aud, out string scopes, out JObject jobj, RSAParameters rsaPublicKey)
@@ -306,6 +309,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
             aud = "";
             scopes = "";
             jobj = null;
+
+            // RSA の鍵は 2048 ビット以上（RFC 7518 3.3・3.5。#754）
+            if (!JwsFactory.HasAcceptableKeyLength(rsaPublicKey))
+            {
+                return false;
+            }
 
             JWS_RS256_Param jwtRS256 = new JWS_RS256_Param(rsaPublicKey);
 
@@ -411,7 +420,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="jobj">out JObject（ペイロード。検証に通ったときだけ。通らなければ null）</param>
         /// <param name="jwkPublicKey">JWK公開鍵（kty が RSA なら RS256、EC なら ES256）</param>
         /// <returns>検証結果</returns>
-        /// <remarks>VerifyByRsa（期待する iss・aud を受ける版）を参照。</remarks>
+        /// <remarks>VerifyByRsa（期待する iss・aud を受ける版）を参照（**RSA の鍵が 2048 ビットより短ければ false**。#754）。</remarks>
         /// <exception cref="ArgumentNullException">iss が null か空、auds が null か空</exception>
         public static bool Verify(string jwtAssertion, string iss, string[] auds,
             out string sub, out string scopes, out JObject jobj, string jwkPublicKey)
@@ -477,12 +486,22 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - **jti の使い回しは見ない**（7。MAY。状態を持つので、呼び出し側の台帳で行う）
         /// - 文字列のクレームが日付の形でも、日付に変えずに読む（DateParseHandling.None。#653）
         /// - 欠けている・読めない・型の違う値は false（例外にしない）
+        /// - **RSA の鍵が 2048 ビットより短ければ false**（署名を見る前に断る。RFC 7518 3.3。#754）。JWK を受ける Verify も、ここを通る
         /// </remarks>
         /// <exception cref="ArgumentNullException">iss が null か空、auds が null か空</exception>
         public static bool VerifyByRsa(string jwtAssertion, string iss, string[] auds,
             out string sub, out string scopes, out JObject jobj, RSAParameters rsaPublicKey)
         {
             JwtAssertion.CheckExpected(iss, auds);
+
+            // RSA の鍵は 2048 ビット以上（RFC 7518 3.3・3.5。#754）
+            if (!JwsFactory.HasAcceptableKeyLength(rsaPublicKey))
+            {
+                sub = "";
+                scopes = "";
+                jobj = null;
+                return false;
+            }
 
             return JwtAssertion.VerifyCore(jwtAssertion, new JWS_RS256_Param(rsaPublicKey), iss, auds,
                 out sub, out scopes, out jobj);
