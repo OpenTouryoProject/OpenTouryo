@@ -247,6 +247,8 @@ DCR の口の認可、クライアント登録の持ち方。
 - **`DPoPProof.Verify` の `htu` は、RFC 3986 の正規化の後に完全一致で比べる**（RFC 9449 4.3。#642）。
   **末尾の `/` と、パスの大文字小文字は区別する。** 2026/10/30 までは、どちらも区別せずに比べていた。
   設定から作る `htu` の期待値は、**クライアントが使う URL（ディスカバリで広告した値）と同じ書き方にする**
+- **`DPoPProof.Verify` は、`jwk` の RSA の鍵が 2048 ビットより短ければ断る**（RFC 7518 3.3・3.5。`JwsFactory.HasAcceptableKeyLength`。#749）。
+  鍵を選ぶのはクライアントなので、検証する側で見る。2026/12/07 までは長さを見ていなかった（短い鍵の証明も、署名が合えば通っていた）
 
 - **`OAuth2AndOIDCConst.UrnCnfJktClaim` は `urn:oauth:claim:cnf:jkt`**（`UrnCnfX5tClaim` と同じ組み立て）。
   MPAS の `Const.UrnCnfJktClaim`（`urn:oauth:cnf:jkt`）とは値が違う。プロセスの外に出ない値だが、置き換えるときは揃えること

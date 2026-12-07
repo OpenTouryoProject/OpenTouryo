@@ -32,6 +32,7 @@
 //*  2026/11/05  玄人 幸道         iat を、小数の NumericDate でも受けるようにした（RFC 7519 2。#647。文字列は従来どおり断る）
 //*  2026/12/02  玄人 幸道         htu の読み方が UriOperator.TryCreateAbsoluteUri に寄った（#728）。符号化していない空白・非 ASCII などを含む htu は、
 //*                                Create では ArgumentException、Verify では false になったことを remarks に書いた（コードは変えていない）
+//*  2026/12/07  玄人 幸道         Verify で、jwk の RSA の鍵が 2048 ビットより短ければ断るようにした（RFC 7518 3.3・3.5。#749）
 //**********************************************************************************
 
 using System;
@@ -239,7 +240,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// | 形 | JWS（3 区切り）であること |
         /// | typ | dpop+jwt |
         /// | alg | algs に入っていること（none・共通鍵は入らない） |
-        /// | jwk | 在ること。公開鍵だけであること。alg と鍵の種類が合っていること |
+        /// | jwk | 在ること。公開鍵だけであること。alg と鍵の種類が合っていること。RSA の鍵は 2048 ビット以上であること（RFC 7518 3.3・3.5。#749） |
         /// | 署名 | その jwk で検証できること |
         /// | jti | 在ること（使い回しの検出は、呼び出し側の台帳で行う） |
         /// | htm / htu | 期待どおりであること（htu はクエリと素片を除き、RFC 3986 の正規化の後に完全一致で比べる。末尾の "/"・パスの大文字小文字は区別する） |
@@ -307,6 +308,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 if (!JwsFactory.IsSameKeyType(jwk, alg))
                 {
                     errDescription = "The jwk of the DPoP proof does not match the alg.";
+                    return false;
+                }
+
+                // RSA の鍵は 2048 ビット以上（RFC 7518 3.3・3.5。鍵を選ぶのはクライアントなので、ここで見る。#749）
+                if (!JwsFactory.HasAcceptableKeyLength(jwk))
+                {
+                    errDescription = "The RSA key in the jwk of the DPoP proof must be "
+                        + JwsFactory.MinRsaKeyBits + " bits or larger.";
                     return false;
                 }
 

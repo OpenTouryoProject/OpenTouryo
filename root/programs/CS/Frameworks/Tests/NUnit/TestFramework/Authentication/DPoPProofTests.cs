@@ -32,6 +32,7 @@
 //*  2026/11/05  玄人 幸道         小数の iat を受けることのテストを足した（#647）
 //*  2026/11/08  玄人 幸道         クライアント認証ありの版で、空の値を送らないことのテストを足した（#678）
 //*  2026/12/02  玄人 幸道         符号化していない非 ASCII・空白を含む htu を、Create は ArgumentException、Verify は false にすることのテストを足した（#728）
+//*  2026/12/07  玄人 幸道         jwk の RSA の鍵が 2048 ビットより短い・n が読めない証明を断ることのテストを足した（#749）
 //**********************************************************************************
 
 using System;
@@ -69,7 +70,9 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>alg に合う鍵を作る</summary>
-        private static Key CreateKey(string alg)
+        /// <param name="alg">alg</param>
+        /// <param name="rsaBits">RSA の鍵のビット数（RSA の alg のときだけ使う）</param>
+        private static Key CreateKey(string alg, int rsaBits = 2048)
         {
             JObject priv;
 
@@ -82,7 +85,7 @@ namespace TestFramework.Authentication
             }
             else
             {
-                using (RSA rsa = RSA.Create(2048))
+                using (RSA rsa = RSA.Create(rsaBits))
                 {
                     priv = JObject.Parse(new RsaPrivateKeyConverter().ParamToJwk(rsa.ExportParameters(true)));
                 }
@@ -225,6 +228,51 @@ namespace TestFramework.Authentication
             // 受ける alg を絞れる。
             Assert.That(DPoPProof.Verify(ok, "POST", TokenEndpoint, DPoPProof.DefaultPastWindow, DPoPProof.DefaultFutureWindow,
                 new string[] { "RS256" }, out jkt, out payload, out err), Is.False, "algs に無い");
+        }
+
+        /// <summary>Verify：jwk の RSA の鍵が 2048 ビットより短い証明は、署名が正しくても断る（#749）。</summary>
+        [TestCase("RS256")]
+        [TestCase("RS512")]
+        [TestCase("PS256")]
+        [TestCase("PS384")] // PS512 は、1024 ビットの鍵では署名を作れない（PSS の符号化に 130 バイト要る。RFC 8017 9.1.1）
+
+        [Basis("RFC 7518 3.3（RS256・RS384・RS512 は 2048 ビット以上の鍵でなければならない）・3.5（PS256・PS384・PS512 も同じ）")]
+        [Basis("#749")]
+        public void Verify_RejectsShortRsaKey(string alg)
+        {
+            Key shortKey = CreateKey(alg, 1024);
+            string proof = DPoPProof.Create(shortKey.Signer, shortKey.Public, "POST", TokenEndpoint);
+
+            string jkt, err;
+            JObject payload;
+            Assert.That(DPoPProof.Verify(proof, "POST", TokenEndpoint, out jkt, out payload, out err), Is.False, "1024 ビット");
+            Assert.That(err, Does.Contain("2048 bits or larger"), "署名ではなく、鍵の長さで断っている");
+            Assert.That(jkt, Is.Empty);
+
+            // 2048 ビットなら通る（境界の内側）。
+            Key okKey = CreateKey(alg, 2048);
+            string ok = DPoPProof.Create(okKey.Signer, okKey.Public, "POST", TokenEndpoint);
+            Assert.That(DPoPProof.Verify(ok, "POST", TokenEndpoint, out jkt, out payload, out err), Is.True, err);
+        }
+
+        /// <summary>Verify：jwk の RSA の鍵の n が無い・BASE64URL でない証明は、例外にせず断る（#749）。</summary>
+        [Test]
+        [Basis("設計：JwsFactory.HasAcceptableKeyLength の remarks（RSA で n が読めなければ false）・DPoPProof.Verify の remarks（外から来る値なので、例外にせず false）")]
+        [Basis("#749")]
+        public void Verify_RejectsUnreadableRsaModulus()
+        {
+            Key key = CreateKey("RS256");
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            JObject noN = (JObject)key.Public.DeepClone();
+            noN.Remove("n");
+            JObject badN = (JObject)key.Public.DeepClone();
+            badN["n"] = "!";
+
+            string jkt, err;
+            JObject payload;
+            Assert.That(DPoPProof.Verify(Craft(key, "dpop+jwt", noN, Payload(now)), "POST", TokenEndpoint, out jkt, out payload, out err), Is.False, "n が無い");
+            Assert.That(DPoPProof.Verify(Craft(key, "dpop+jwt", badN, Payload(now)), "POST", TokenEndpoint, out jkt, out payload, out err), Is.False, "n が BASE64URL でない");
         }
 
         /// <summary>

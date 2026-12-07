@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634 の D / G-8）
+//*  2026/12/07  玄人 幸道         RSA の鍵の長さ（2048 ビット以上）を見る HasAcceptableKeyLength・MinRsaKeyBits を追加（RFC 7518 3.3・3.5。#749）
 //**********************************************************************************
 
 using System;
@@ -32,6 +33,7 @@ using System.Security.Cryptography;
 
 using Newtonsoft.Json.Linq;
 
+using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Util;
 
 namespace Touryo.Infrastructure.Public.Security.Jwt
@@ -137,6 +139,59 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
             string crv = JwsFactory.GetCrv(alg);
             return crv == null || JwsFactory.GetString(jwk, JwtConst.crv) == crv;
+        }
+
+        /// <summary>RSA の鍵に求める最小のビット数</summary>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// RFC 7518 3.3（RS256 など）・3.5（PS256 など）：「A key of size 2048 bits or larger MUST be used with these algorithms.」
+        /// </remarks>
+        public const int MinRsaKeyBits = 2048;
+
+        /// <summary>JWK の鍵が、alg に求められる長さを満たすか</summary>
+        /// <param name="jwk">JWK</param>
+        /// <returns>満たせば true（RSA 以外の鍵は true。RSA で n が読めなければ false）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// **RSA の鍵は、法（n）が MinRsaKeyBits（2048）ビット以上であること**（RFC 7518 3.3・3.5）。
+        /// 鍵を選ぶのが相手（DPoP の証明を作るクライアントなど）のとき、検証の前に確かめる（#749）。
+        /// EC の鍵は見ない（曲線が長さを決め、IsSameKeyType が alg と crv の対応を見る）。
+        /// **alg は受けない。alg と鍵の種類の照合（IsSameKeyType）を、先に行うこと**
+        /// （kty が RSA でない・無い鍵は true になるので、これだけでは「RS* に使ってよい鍵」とは言えない）。
+        /// 外から来る値を扱うため、読めなくても例外にせず false を返す。
+        /// </remarks>
+        public static bool HasAcceptableKeyLength(JObject jwk)
+        {
+            if (jwk == null)
+            {
+                return false;
+            }
+
+            if (JwsFactory.GetString(jwk, JwtConst.kty) != JwtConst.RSA)
+            {
+                return true;
+            }
+
+            string n = JwsFactory.GetString(jwk, JwtConst.n);
+
+            if (string.IsNullOrEmpty(n))
+            {
+                return false;
+            }
+
+            byte[] modulus;
+
+            try
+            {
+                modulus = CustomEncode.FromBase64UrlString(n);
+            }
+            catch (Exception)
+            {
+                // BASE64URL でない（外から来た値なので、例外にしない）。
+                return false;
+            }
+
+            return JwsFactory.GetBitLength(modulus) >= JwsFactory.MinRsaKeyBits;
         }
 
         #endregion
@@ -315,6 +370,33 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             if (alg == JwtConst.ES512) { return JWS_ECDSA.ES._512; }
 
             return JWS_ECDSA.ES._256;
+        }
+
+        /// <summary>符号なし・ビッグ エンディアンの整数のビット数</summary>
+        /// <param name="value">バイト列（先頭の 0 のバイトは数えない）</param>
+        /// <returns>ビット数（0 なら 0）</returns>
+        private static int GetBitLength(byte[] value)
+        {
+            int i = 0;
+
+            while (i < value.Length && value[i] == 0)
+            {
+                i++;
+            }
+
+            if (i == value.Length)
+            {
+                return 0;
+            }
+
+            int bits = (value.Length - i - 1) * 8;
+
+            for (int top = value[i]; top != 0; top >>= 1)
+            {
+                bits++;
+            }
+
+            return bits;
         }
 
         /// <summary>文字列の項目を読む（文字列でなければ null）</summary>
