@@ -15,7 +15,7 @@
 - **`Verify/`・`SmokeTest/`・`Dev/` のスクリプトは、`root/programs` を自分の場所からの相対パス（`..\..\..\..\programs`）で引く。** フォルダの深さを変えたら、そこを直す
 - `SelectTargets.ps1` の記録（`.verified-commit`）と、`CoverageReport.ps1` が使う ReportGenerator のマニフェスト（`.config/dotnet-tools.json`）は、`root/programs` に置いたまま
 - **`RepoPaths/` の 4 つは、同じフォルダに揃えて置く。** `RepoPath.ps1` は CSV を自分のフォルダから読み、`Register-RepoPaths.ps1` は `RepoPath.ps1` を自分のフォルダから読む。
-  外から読む側（`2_RunAllTests.ps1`・Sample4SpRp の `StubCompose.ps1` と E2E）は `RepoPaths\RepoPath.ps1` を指す
+  外から読む側（`2_RunAllTests.ps1`・Samples4SpRp の `StubCompose.ps1` と E2E）は `RepoPaths\RepoPath.ps1` を指す
 
 ## ワンライナー集
 
@@ -145,7 +145,7 @@ Copy-Item .\_RepoPaths.csv .\RepoPaths.csv              # 手元の配置に直�
 - **共有のリソース（`C:\root\files`）は対象外**（開発者向けのリポジトリでは、昔からの慣習で固定のパス）
 
 ```powershell
-# 使う側（例：Sample4SpRp\container\Stub\StubCompose.ps1）
+# 使う側（例：Samples4SpRp\container\Stub\StubCompose.ps1）
 . (Join-Path <root\files\tools\PowerShell\RepoPaths> 'RepoPath.ps1')
 $MpasRoot = Resolve-RepoPath -Variable OT_MPAS_PATH -Argument $MpasRoot -ArgumentName '-MpasRoot'
 if (-not $MpasRoot) { throw '...' }

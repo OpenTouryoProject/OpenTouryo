@@ -67,11 +67,11 @@ WSServer_sample（B 層・D 層）── WSIFType_sample（引数・戻り値の
   MPAS の雛形も無効にしている（`EnableResourceOwnerPasswordCredentialsGrantType`）。
   **画面のユーザ ID・パスワードの欄は、通常のログインでだけ使う**
 - **クライアントは MPAS の雛形の `Device_Client`**（秘密なし、戻り先 `http://localhost:12345/`。
-  [`Sample4SpRp/README.md`](../../Sample4SpRp/README.md) 3 節）。**CLI のサンプルと同じ戻り先なので、同時には動かさない**
+  [`Samples4SpRp/README.md`](../../Samples4SpRp/README.md) 3 節）。**CLI のサンプルと同じ戻り先なので、同時には動かさない**
 - **クライアントは id_token を検証する**（`jwks_uri` の鍵・iss・aud・nonce）。**アクセス トークンは検証しない**（受けるのはリソース サーバ）。
   表示名（`UserName`）は UserInfo の email
 - **ブラウザでの操作を待つので、ハンドラは `async void`**（UI スレッドを止めない。例外はハンドラの中で受ける）
-- **GUI なので、自動の確認は無い。** スタブを起動し（`Sample4SpRp/README.md` 2 節）、手で確かめる
+- **GUI なので、自動の確認は無い。** スタブを起動し（`Samples4SpRp/README.md` 2 節）、手で確かめる
 
 ### 2.3 実行の前提
 

@@ -13,7 +13,7 @@
 #   （2_RunAllTests.ps1 -Linux と同じ対象。#703）。
 #   クロス DB のジョブ（linux-crossdb）が、TestPublicDb の net10.0 を Oracle・MySQL・PostgreSQL で回す
 #   （2_RunAllTests.ps1 -CrossDb の net10.0 の分。#703）。
-#   認証の E2E のジョブ（linux-kck・linux-stub）が、SpRp のサンプルの E2E（Sample4SpRp\E2E）の net10.0 を、IdP（STS）を Keycloak・MPAS のスタブにして回す（#703）。
+#   認証の E2E のジョブ（linux-kck・linux-stub）が、SpRp のサンプルの E2E（Samples4SpRp\E2E）の net10.0 を、IdP（STS）を Keycloak・MPAS のスタブにして回す（#703）。
 #   Windows ランナー＋WSL2 の Docker のジョブ（win-crossdb・win-kck）が、Windows でしか動かない net48 を回す（#712）。
 #     win-crossdb … TestPublicDb のクロス DB（net48・net10.0）。win-kck … 外部ログインの E2E の net48・WebForms（IdP は Keycloak）
 #     win-stub … 外部ログインの E2E の net48・WebForms と、CLI の net48（IdP は MPAS のスタブ。#713）
@@ -335,8 +335,8 @@ jobs:
         with:
           name: linux-sts-input
           path: |
-            root/programs/CS/Sample4SpRp/DotNet/MVC/SpRp_MVC/bin/Debug/net10.0/
-            root/programs/CS/Sample4SpRp/DotNet/CLI/SpRp_CLI/bin/Debug/net10.0/
+            root/programs/CS/Samples4SpRp/DotNet/MVC/SpRp_MVC/bin/Debug/net10.0/
+            root/programs/CS/Samples4SpRp/DotNet/CLI/SpRp_CLI/bin/Debug/net10.0/
             root/programs/CS/Samples4NetCore/Legacy/CLI_sample/DAG_Login_CLI/DAG_Login_CLI/bin/Debug/net10.0/
             root/programs/CS/Samples4NetCore/Legacy/CLI_sample/LIR_Login_CLI/LIR_Login_CLI/bin/Debug/net10.0/
             root/programs/CS/Samples4NetCore/Backend/MVC_Sample/MVC_Sample/bin/Debug/net10.0/
@@ -563,7 +563,7 @@ jobs:
   # --------------------------------------------------------------------
   # 認証（STS）の E2E の net10.0：IdP が Keycloak（linux-kck。#703 ph3）
   # --------------------------------------------------------------------
-  # Sample4SpRp\E2E の 4 本を、IdP（STS）を Keycloak（-Idp KCK）にして回す。Linux の上では、各 E2E が net10.0 の対象だけに絞る。
+  # Samples4SpRp\E2E の 4 本を、IdP（STS）を Keycloak（-Idp KCK）にして回す。Linux の上では、各 E2E が net10.0 の対象だけに絞る。
   # 判定は各 E2E が行う（終了コード 0 = 全部 OK、1 = NG あり、2 = 前提が足りない）。
   # Keycloak で回らないケース（CLI の jwtbearer・FAPI2 の ros）は、MPAS のスタブの回（linux-stub）で回す。
   # **DB は使わない**（4 本とも、辿る画面は DB を読まない）。
@@ -619,32 +619,32 @@ jobs:
       - name: Start Keycloak
         id: kck
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/container/KCK
+        working-directory: root/programs/CS/Samples4SpRp/container/KCK
         run: ./KckCompose.ps1
 
       # 4 本は、どれかが落ちても残りを回す（結果を全部見るため）
       - name: E2E FAPI 1.0 (SpRp_MVC)
         if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./MvcFapi1E2E.ps1 -Idp KCK -OutputDir "${{ runner.temp }}/E2E/fapi1"
 
       - name: E2E FAPI 2.0 (SpRp_MVC)
         if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./MvcFapi2E2E.ps1 -Idp KCK -Mtls -OutputDir "${{ runner.temp }}/E2E/fapi2"
 
       - name: E2E CLI login
         if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./CliLoginE2E.ps1 -Idp KCK -OutputDir "${{ runner.temp }}/E2E/cli"
 
       - name: E2E external login (MVC_Sample)
         if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./ExternalLoginE2E.ps1 -Idp KCK -Lang CS -OutputDir "${{ runner.temp }}/E2E/external"
 
       - name: Collect Keycloak log
@@ -652,7 +652,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "${{ runner.temp }}/E2E"
-          docker compose -f root/programs/CS/Sample4SpRp/container/KCK/docker-compose.yml logs --no-color > "${{ runner.temp }}/E2E/keycloak.log" 2>&1 || true
+          docker compose -f root/programs/CS/Samples4SpRp/container/KCK/docker-compose.yml logs --no-color > "${{ runner.temp }}/E2E/keycloak.log" 2>&1 || true
 
       - name: Upload E2E logs
         if: always()
@@ -665,7 +665,7 @@ jobs:
   # --------------------------------------------------------------------
   # 認証（STS）の E2E の net10.0：IdP が MPAS のスタブ（linux-stub。#703）
   # --------------------------------------------------------------------
-  # Sample4SpRp\E2E の 4 本を、IdP を MPAS のスタブ（-Idp Stub。既定）にして回す。Keycloak で回らない CLI の jwtbearer・FAPI2 の ros も、ここで回る。
+  # Samples4SpRp\E2E の 4 本を、IdP を MPAS のスタブ（-Idp Stub。既定）にして回す。Keycloak で回らない CLI の jwtbearer・FAPI2 の ros も、ここで回る。
   # スタブは、MPAS の container/Stub を pwsh で起動する（MultiPurposeAuthSite#401）。MPAS の場所は環境変数 OT_MPAS_PATH。
   # **DB は使わない**（スタブは組み込みのストアで動く）。
   #
@@ -749,7 +749,7 @@ jobs:
       - name: Start the stub
         id: stub
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/container/Stub
+        working-directory: root/programs/CS/Samples4SpRp/container/Stub
         run: |
           ./StubCompose.ps1 -Mtls
           # 起動の完了を待つ（Discovery が 200 を返すまで。最大 3 分）
@@ -770,25 +770,25 @@ jobs:
       - name: E2E FAPI 1.0 (SpRp_MVC)
         if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./MvcFapi1E2E.ps1 -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/fapi1"
 
       - name: E2E FAPI 2.0 (SpRp_MVC)
         if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./MvcFapi2E2E.ps1 -Mtls -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/fapi2"
 
       - name: E2E CLI login
         if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./CliLoginE2E.ps1 -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/cli"
 
       - name: E2E external login (MVC_Sample)
         if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./ExternalLoginE2E.ps1 -Lang CS -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/external"
 
       - name: Collect the stub log
@@ -810,7 +810,7 @@ jobs:
   # IdP の比較（linux-idp-compare。#726）
   # --------------------------------------------------------------------
   # linux-stub・linux-kck の E2E が書いた結果（e2e_<E2E>.json。artifact の stub-logs-linux・kck-logs-linux の中）を、
-  # Sample4SpRp\E2E\CompareIdpE2E.ps1 で比べる。**回すケースの顔ぶれが、IdpCaseDiff.psd1 に決めた違いから変わったら警告する。**
+  # Samples4SpRp\E2E\CompareIdpE2E.ps1 で比べる。**回すケースの顔ぶれが、IdpCaseDiff.psd1 に決めた違いから変わったら警告する。**
   # **ジョブは落とさない**（警告は注釈とジョブのまとめに出る）。E2E の合否は、linux-stub・linux-kck が判定する。
   # 片方のジョブが落ちて結果が無くても回す（無いことを警告する）。
   linux-idp-compare:
@@ -842,7 +842,7 @@ jobs:
 
       - name: Compare the IdPs
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./CompareIdpE2E.ps1 -StubDir "${{ runner.temp }}/idp/stub" -KckDir "${{ runner.temp }}/idp/kck"
 
   # --------------------------------------------------------------------
@@ -984,7 +984,7 @@ jobs:
   # --------------------------------------------------------------------
   # 認証（STS）の E2E の net48・WebForms：IdP が Keycloak（win-kck。#712）
   # --------------------------------------------------------------------
-  # Sample4SpRp\E2E の ExternalLoginE2E.ps1 を、IdP を Keycloak（-Idp KCK）にして、net48 の対象（MVC_Sample・WebForms_Sample。C#・VB。IIS Express）で回す。
+  # Samples4SpRp\E2E の ExternalLoginE2E.ps1 を、IdP を Keycloak（-Idp KCK）にして、net48 の対象（MVC_Sample・WebForms_Sample。C#・VB。IIS Express）で回す。
   # Keycloak は、WSL2 の Docker で動かす（KckCompose.ps1 -Wsl2）。Windows ランナーの IIS Express から、localhost:44320 に届く。
   # **build とは別の Windows ランナーで、基盤とサンプル（net48・WebForms。C#・VB）だけをビルドして回す**（IIS Express が動かすサイトのフォルダは大きいので、成果物では渡さない）。
   #
@@ -1114,14 +1114,14 @@ jobs:
       - name: Start Keycloak (WSL2)
         id: kck
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/container/KCK
+        working-directory: root/programs/CS/Samples4SpRp/container/KCK
         run: ./KckCompose.ps1 -Wsl2
 
       # net48 の対象（MVC_Sample・WebForms_Sample。C#・VB。OIDC・SAML2）。net10.0 の対象は、linux-kck が回す
       - name: E2E external login (net48)
         if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./ExternalLoginE2E.ps1 -Idp KCK -Only 'net48' -OutputDir "${{ runner.temp }}/E2E/external"
 
       - name: Collect Keycloak log
@@ -1136,7 +1136,7 @@ jobs:
         if: always()
         shell: pwsh
         continue-on-error: true
-        working-directory: root/programs/CS/Sample4SpRp/container/KCK
+        working-directory: root/programs/CS/Samples4SpRp/container/KCK
         run: ./KckCompose.ps1 -Wsl2 -Action Down
 
       - name: Upload E2E logs
@@ -1150,7 +1150,7 @@ jobs:
   # --------------------------------------------------------------------
   # 認証（STS）の E2E の net48・WebForms・CLI：IdP が MPAS のスタブ（win-stub。#713）
   # --------------------------------------------------------------------
-  # Sample4SpRp\E2E の ExternalLoginE2E.ps1（net48・WebForms。C#・VB の MVC・WebForms。OIDC・SAML2）と、CliLoginE2E.ps1（SpRp_CLI の net48。
+  # Samples4SpRp\E2E の ExternalLoginE2E.ps1（net48・WebForms。C#・VB の MVC・WebForms。OIDC・SAML2）と、CliLoginE2E.ps1（SpRp_CLI の net48。
   # device・pkce・cc・jwtbearer・ropc）を、IdP を MPAS のスタブ（既定）にして回す。Keycloak では回らない CLI の jwtbearer が、net48 でも回る。
   # スタブは、WSL2 の Docker で動かす（StubCompose.ps1 -Wsl2）。MPAS は MPAS_REF で固定して取り、このリポジトリの net10.0 の部品でビルド（publish）する。
   # **win-kck とは別の Windows ランナーで並列に回し、Keycloak とスタブを同時に起動しない**（メモリ）。
@@ -1329,7 +1329,7 @@ jobs:
       - name: Start the stub (WSL2)
         id: stub
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/container/Stub
+        working-directory: root/programs/CS/Samples4SpRp/container/Stub
         run: |
           ./StubCompose.ps1 -Wsl2
           # 起動の完了を待つ（Discovery が 200 を返すまで。最大 3 分）
@@ -1350,13 +1350,13 @@ jobs:
       - name: E2E external login (net48)
         if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./ExternalLoginE2E.ps1 -Only 'net48' -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/external"
 
       - name: E2E CLI login (net48)
         if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
         shell: pwsh
-        working-directory: root/programs/CS/Sample4SpRp/E2E
+        working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./CliLoginE2E.ps1 -Only 'net48' -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/cli"
 
       - name: Collect the stub log
@@ -1371,7 +1371,7 @@ jobs:
         if: always()
         shell: pwsh
         continue-on-error: true
-        working-directory: root/programs/CS/Sample4SpRp/container/Stub
+        working-directory: root/programs/CS/Samples4SpRp/container/Stub
         run: ./StubCompose.ps1 -Wsl2 -Action Down
 
       - name: Upload E2E logs

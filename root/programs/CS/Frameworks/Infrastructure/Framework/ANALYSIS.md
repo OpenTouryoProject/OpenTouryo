@@ -515,7 +515,7 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 | SP：応答の `Audience` の照合 | **ACS URL と照合する**（最初の `Audience`） | `expectedSpEntityId` を受ける `VerifyResponseWithReason`（10 引数。`sigAlgs` も省略できない。従来の版の呼び出しと区別するため）。**Audience を entityID と完全一致で比べる**（SAML Profiles 4.1.4.2）。null・空なら従来の照合。設定を読む版は `SpRp_Saml2SpEntityId` |
 | IdP：応答の `Audience` | **ACS URL を入れる** | `audience`（SP の entityID）を受ける `CreateRedirectResponse` / `CreatePostResponse`（鍵を受ける版）と `SAML2Bindings.CreateAssertion`。**値は要素の値として入れる**（特殊な文字もエスケープされる） |
 
-- **汎用認証サイト（MPAS）は、MultiPurposeAuthSite#389 から、Audience に SP の entityID（要求の `Issuer`）を入れ、要求の `Destination` も照合する（#392）。** そのため、MPAS と組む SP は、`SpRp_Saml2SpEntityId` に entityID を入れる（空のままだと `AudienceMismatch` で断る）。Sample4SpRp のサンプルは、既定値を入れてある
+- **汎用認証サイト（MPAS）は、MultiPurposeAuthSite#389 から、Audience に SP の entityID（要求の `Issuer`）を入れ、要求の `Destination` も照合する（#392）。** そのため、MPAS と組む SP は、`SpRp_Saml2SpEntityId` に entityID を入れる（空のままだと `AudienceMismatch` で断る）。Samples4SpRp のサンプルは、既定値を入れてある
 - **Web SSO の応答は、HTTP-POST（`CreatePostResponse`）で返す。** SAML Profiles §4.1.2 の手順 5 は、`<Response>` を HTTP-Redirect Binding で返すことを禁じる。`CreateRedirectResponse` は互換のために残している（振る舞いは変えていない。remarks に書いた）。**SP は、要求の `ProtocolBinding` に HTTP-POST を入れ（要求そのものは Redirect で送ってよい）、ACS で POST を受ける。**MPAS は、MultiPurposeAuthSite#445 から、要求の `ProtocolBinding` によらず POST だけで返す。WebApp のサンプルは #737 から、POST を求め、ACS で POST と GET の両方を受ける
 - **要求に `Destination` を足しても、従来の IdP の側（`VerifyRequest`）は断らない**（要素の有無しか見ない）。**IdP の側で `Destination` を確かめることはしていない**（今の SP を断ることになるため。別に扱う）
 - **構造の確かめ（`SAML2Bindings.VerifyByXPath`）は、`Audience` をちょうど 1 つに限っている**（以前から）。仕様は複数を許す（Core 2.5.1.4）が、#693 では広げていない。

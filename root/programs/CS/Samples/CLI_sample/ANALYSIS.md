@@ -18,10 +18,10 @@
 | `LIR_Login_CLI` | OAuth 2.0 for Native Apps の Loopback Interface Redirection でログインする CLI | 同上 |
 
 > **net48 で動く CLI の認証サンプルは、別の場所にある。**
-> [`Sample4SpRp/DotNet/CLI/SpRp_CLI`](../../Sample4SpRp/DotNet/CLI/)（#649）が、Device Authorization Grant（`device`）と
+> [`Samples4SpRp/DotNet/CLI/SpRp_CLI`](../../Samples4SpRp/DotNet/CLI/)（#649）が、Device Authorization Grant（`device`）と
 > LIR（`pkce`。認可コード ＋ PKCE、ループバック）を **net48 と net10.0 の両方**で持つ。
 > **外部のパッケージは `Newtonsoft.Json` だけ**で、ここで移植を止めている `System.CommandLine`（beta）・`Sharprompt` を使わない。
-> 使い方は [`Sample4SpRp/README.md`](../../Sample4SpRp/README.md) の 4 節。ビルドは `11_Build_SpRp_sample.bat`（本書の `5_` ではない）。
+> 使い方は [`Samples4SpRp/README.md`](../../Samples4SpRp/README.md) の 4 節。ビルドは `11_Build_SpRp_sample.bat`（本書の `5_` ではない）。
 
 ---
 

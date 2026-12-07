@@ -124,7 +124,7 @@
 - [ ] 外部ログインの戻りの口・Cookie（セッション・認証・セッション タイムアウトの検出用・途中の状態）を変えたなら、**`SameSite` の組み合わせを、IdP が別のサイトにある形で確かめたか**。
       **`localhost` どうしは同じサイト**（`SameSite` の「サイト」はポートを含まない）で、HttpClient の E2E は `SameSite` を見ない。
       既定値は場所ごとにばらばらである（net48：`HttpCookie` は指定なし・セッションと Forms 認証は `Lax`。net10.0 のサンプル：Cookie ポリシーで `Strict`）。
-      サンプルなら `Sample4SpRp/E2E/BrowserLoginE2E.ps1`（アプリを `127.0.0.1`、IdP（MPAS のスタブか Keycloak）を `localhost` で開く）を回す（#743・#745。#741 は手元のブラウザでしか見つからなかった）
+      サンプルなら `Samples4SpRp/E2E/BrowserLoginE2E.ps1`（アプリを `127.0.0.1`、IdP（MPAS のスタブか Keycloak）を `localhost` で開く）を回す（#743・#745。#741 は手元のブラウザでしか見つからなかった）
 - [ ] 公開 API のパラメタ・既定値を変えていないか
 
 ### Web のセキュリティ（`Framework.Presentation`・`Business.Presentation`）
