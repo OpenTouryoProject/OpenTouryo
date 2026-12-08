@@ -45,4 +45,10 @@ public static class Constants
 
     /// <summary>Shippers の CRUD（ShippersController。末尾に SelectAll・Select・Insert・Update・Delete）</summary>
     public const string ShippersUrl = ResourcesServerRootUrl + "/api/shippers/";
+
+    /// <summary>Products の一覧と選択肢（DTTables の JSON。ProductsController.SelectAll）</summary>
+    public const string ProductsSelectAllUrl = ResourcesServerRootUrl + "/api/products/SelectAll";
+
+    /// <summary>Products の一括更新（ProductsController.BatchUpdate）</summary>
+    public const string ProductsBatchUpdateUrl = ResourcesServerRootUrl + "/api/products/BatchUpdate";
 }

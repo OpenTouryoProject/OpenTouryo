@@ -59,8 +59,9 @@
                 @foreach (DTRowBinder row in _binder.Rows)
                 {
                     <tr class="@(row.RowState == DTRowState.Added ? "table-success" : "")">
-                        <td>
-                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => _binder.DeleteRow(row)">削除</button>
+                        @* 入力欄に幅を取られて、「削除」が 1 文字ずつ折り返さないように *@
+                        <td class="text-nowrap">
+                            <button type="button" class="btn btn-sm btn-outline-danger text-nowrap" @onclick="() => _binder.DeleteRow(row)">削除</button>
                         </td>
                         @foreach (DTColumn col in _binder.Columns)
                         {

@@ -111,12 +111,16 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
 | `JsonController` | `api/Json/<action>` | Legacy の `WSServer_sample` の B 層を、CRUD の個別 Web メソッドとして公開する |
 | `BatchUpdateController` | `api/BatchUpdate/<action>` | DTO（`DTTables`）の往復とバッチ更新。`RowState` / `Original` を保ち、楽観排他する |
 | `ShippersController` | `api/Shippers/<action>` | Shippers の 1 件ずつの CRUD を、すべて DTO（`DTTables`）で受け渡す。追加・更新・削除は 1 行の表で受け、行の状態を確かめ、更新・削除は `Original` で楽観排他する（#573。フロントエンドは `JS/Samples/App_Blazor`） |
+| `ProductsController` | `api/Products/<action>` | Products の表編集。一覧（`SelectAll`）は、編集の対象の `Products` に、外部キー（`SupplierID`・`CategoryID`）の選択肢の表 `Suppliers`・`Categories`（ID と名前だけ）を添えた `DTTables` で返す。バッチ更新（`BatchUpdate`）は `Products` の表だけを読み、選択肢の表（マスタ）は更新しない。楽観排他は全列の `Original`（#573。画面はドロップダウン） |
 | `SampleDataController` / `ValuesController` | `api/<controller>/<action>` | 動作確認用 |
 
 - **`Legacy/WS_sample/Build/net10.0/` の `WSServer_sample.dll` / `WSIFType_sample.dll` を `HintPath` で参照する。**
   `6_Build_WSSrvCore_sample.bat` が先に `WSServer_sample` を建ててそこへ複写し、続けて本プロジェクトを建てる
 - 自前の `Logic/`（`SuppliersLayerB` / `DaoSuppliers`、`ShippersLayerB` / `DaoShippers`）も持つ。
   `DaoShippers` は `MVC_Sample` から写し、名前空間を `ASPNETWebService.Logic.Dao` にした（参照している `WSServer_sample.dll` の `DaoShippers` と衝突するため。#573）
+  `ProductsLayerB` の `DaoProducts` は、D層自動生成ツール（墨壺）の CLI で Northwind から生成したまま置いた（名前空間なし。`WSServer_sample.dll` に同名は無い）。
+  無かった SQL 定義 `DaoProducts_D2_Select.xml`・`DaoProducts_D3_Update.xml` を `root/files/resource/Sql` に足した（ほかの同名の SQL 定義は、生成物と見出しのほかは同じなので、同梱のものを使う。
+  リソース サーバは `SqlTextFilePath`（`C:/root/files/resource/Sql`）から読むので、手元の `C:\root` にも写す）。選択肢は共通 Dao（`CmnDao`）に固定の SQL を渡して読む（#573）
 - **`Bearer`（アクセス トークン）の発行者は MPAS のスタブ**（`appsettings.json` の `SpRp_Issuer` = `https://localhost:44310`、
   鍵は `SpRp_JwkSetUri` = `/jwkcerts`。#649）。検証は `AccessToken.Verify` の既存の版（鍵と iss は設定から。**aud は確かめない**。#601）
 - **`GET api/json/claims` は、Bearer の検証の結果を返す**（`{ userName, roles, scopes }`。#649）。

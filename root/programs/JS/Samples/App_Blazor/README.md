@@ -7,6 +7,7 @@ DTO と表へのバインドの補助は [`JS/Libraries/CS`](../../Libraries/CS/
 |---|---|---|
 | Suppliers（`/suppliers`） | 表編集。一覧を `DTTables` で受け、行の追加・変更・削除をまとめて送る | `BatchUpdateController`（#570）の `SelectAll`・`BatchUpdate` |
 | Shippers（`/shippers`・`/shippers/new`・`/shippers/{ID}`） | CRUD。一覧から 1 件を選び、1 行の `DTTables` を入力欄にバインドして、追加・更新・削除する | `ShippersController` の `SelectAll`・`Select`・`Insert`・`Update`・`Delete` |
+| Products（`/products`） | 表編集（選択肢付き）。外部キーの `SupplierID`・`CategoryID` をドロップダウンで選ぶ。**選択肢（Suppliers・Categories）は読むだけで、送り返さない** | `ProductsController` の `SelectAll`・`BatchUpdate` |
 
 - **画面は、列の名前と型を、受けた表（DB）から知る。** 新規の画面も `Select`（ShipperID なし＝行の無い表）を受けてから行を足す
 - リソース サーバの呼び出しと、業務エラー（応答の本文の `errorMessageID`）の判定は `Services/DtoApi.cs`
@@ -16,7 +17,7 @@ DTO と表へのバインドの補助は [`JS/Libraries/CS`](../../Libraries/CS/
 | 前提 | 確かめ方 |
 |---|---|
 | SQL Server（Northwind） | `docker ps` に SQL Server のコンテナ（1433）がある |
-| リソース サーバ（`CS/Samples4NetCore/Backend/ASPNETWebService`）が `https://localhost:44335` で動いている | `https://localhost:44335/api/batchupdate/test`・`/api/shippers/test` が `test` を返す |
+| リソース サーバ（`CS/Samples4NetCore/Backend/ASPNETWebService`）が `https://localhost:44335` で動いている | `https://localhost:44335/api/batchupdate/test`・`/api/shippers/test`・`/api/products/test` が `test` を返す |
 | 開発用の証明書を信頼している | `dotnet dev-certs https --check --trust` |
 | .NET 10 SDK | `dotnet --version` |
 
@@ -25,8 +26,18 @@ DTO と表へのバインドの補助は [`JS/Libraries/CS`](../../Libraries/CS/
 
 ## 2. 起動する
 
-**`StartUp.bat` をダブルクリックする**（`dotnet run --no-launch-profile --urls http://localhost:5174`。止めるのは Ctrl+C）。
-`http://localhost:5174` を開き、左の **Suppliers**・**Shippers** を選ぶ。
+**`StartUp.bat` をダブルクリックする**（中で `StartUp.ps1` を呼ぶ。表示は日本語）。次を順に行う。
+
+1. SQL Server（`localhost:1433`）が待ち受けているかを確かめる（**起動はしない**）
+2. リソース サーバが動いていなければ、**別のウィンドウで起動し**（`dotnet run --no-launch-profile --urls https://localhost:44335`）、応答するまで待つ。
+   既に動いていれば、そのまま使う（`api/products` の無い古い版なら、止めるよう案内して終わる）
+3. App_Blazor を、このウィンドウで起動する（`dotnet run --no-launch-profile --urls http://localhost:5174`）
+
+`Now listening on: http://localhost:5174` と出たら、`http://localhost:5174` を開き、左の **Suppliers**・**Shippers**・**Products** を選ぶ。
+**止めるのは Ctrl+C。リソース サーバは別のウィンドウなので、そちらも Ctrl+C で止める。**
+
+- リソース サーバを自分で起動するなら、`StartUp.ps1 -NoResourceServer`
+- **bat に日本語を書かないため**（[`11_CODING.md`](../../../11_CODING.md) 4 節）、表示は `StartUp.ps1` が行う
 
 - **5174 で動かす。** `SpRp_Blazor`・`SpRp_React` の 5173 と分けた（同時に動かせる）
 - URL を bat で渡すのは、`Properties/launchSettings.json` がリポジトリの `.gitignore` の対象で、取得した手元に無いことがあるため
@@ -56,6 +67,22 @@ DTO と表へのバインドの補助は [`JS/Libraries/CS`](../../Libraries/CS/
 4. **削除** で消える。**編集してから削除しても、取得時の値で消す**（`DTTableBinder.DeleteRow` が変更を取り消してから Deleted にする。#760 の回避）
 
 - **DB を書き換える。** 確かめたら、足した行を削除する
+
+### 3.3 Products（表編集・選択肢付き）
+
+**Suppliers・Shippers はマスタそのもので、`CompanyName` はその会社の名前である**（ほかの表を指す列ではないので、ドロップダウンにしない）。
+ドロップダウンは、ほかのマスタを指す列（外部キー）に使う。Products の `SupplierID`（Suppliers）と `CategoryID`（Categories）がそれに当たる。
+
+1. **読み込む** を押す。77 行（Northwind の既定）が出る。`SupplierID`・`CategoryID` は名前（と ID）のドロップダウン、`Discontinued` はチェックボックス
+2. **行を追加** で、`ProductName` を入れ、`SupplierID`・`CategoryID` を選んで **更新する**（`ProductName` が空なら W0004。値の無い列は DB の既定値になる）
+3. ドロップダウンを変える・チェックを付けると、その欄が黄色になる。**更新する** で入る
+4. 楽観排他は Suppliers と同じ（2 つのタブで読み込み、片方で更新してから、もう片方で更新すると W0002）
+
+- **選択肢（Suppliers・Categories）は更新しない。** リソース サーバは一覧と一緒に、ID と名前だけの表として返し、画面は Products の表だけを送り返す
+- **注文（Order Details）が参照している商品は消せない**（外部キーの制約。リソース サーバのエラーになる）。消すのは、足した行だけにする
+- **DB を書き換える。** 確かめたら、足した行を削除する
+- リソース サーバは、SQL 定義 `DaoProducts_D2_Select.xml`・`DaoProducts_D3_Update.xml` を `C:\root\files\resource\Sql` から読む（`appsettings.json` の `SqlTextFilePath`）。
+  `C:\root` がリポジトリの `root` の写しなら、この 2 つを写す
 
 ## 4. 発行（Release）
 
