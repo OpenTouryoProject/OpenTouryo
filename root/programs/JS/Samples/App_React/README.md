@@ -1,6 +1,7 @@
 # App_React（汎用 DTO を表にバインドする React のサンプル）
 
 **リソース サーバが返す汎用 DTO（`DTTables`）の JSON を、React（Vite・TypeScript）の画面にバインドし、編集して送り返す**（#573）。
+**リソース サーバ側とフロントエンド側の使い方の全体は [`JS/README.md`](../../README.md)**（汎用 DTO の受け渡し）。
 DTO と表へのバインドの補助は [`JS/Libraries/TS`](../../Libraries/TS/README.md)（`opentouryo-frontend-dto`）。
 **画面と振る舞いは [`App_Blazor`](../App_Blazor/README.md) と同じ**（リソース サーバの口も同じ）。
 

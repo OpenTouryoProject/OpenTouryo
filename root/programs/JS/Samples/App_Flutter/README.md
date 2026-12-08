@@ -1,6 +1,7 @@
 # App_Flutter（汎用 DTO を表にバインドする Flutter Web のサンプル）
 
 **リソース サーバが返す汎用 DTO（`DTTables`）の JSON を、Flutter Web の画面にバインドし、編集して送り返す**（#573）。
+**リソース サーバ側とフロントエンド側の使い方の全体は [`JS/README.md`](../../README.md)**（汎用 DTO の受け渡し）。
 DTO と表へのバインドの補助は [`JS/Libraries/Dart`](../../Libraries/Dart/README.md)（`opentouryo_frontend_dto`）。
 **画面と振る舞いは [`App_Blazor`](../App_Blazor/README.md)・[`App_React`](../App_React/README.md) と同じ**（リソース サーバの口も同じ）。
 

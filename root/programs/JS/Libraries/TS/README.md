@@ -1,6 +1,7 @@
 # 汎用 DTO の TypeScript 版（React など向け。opentouryo-frontend-dto）
 
 **リソース サーバが返す汎用 DTO（`DTTables`）の JSON を、ブラウザの画面（React など）で受け、表で編集して送り返すためのライブラリ**（#573）。
+**リソース サーバ側とフロントエンド側の使い方の全体は [`JS/README.md`](../../README.md)**（汎用 DTO の受け渡し）。
 C# 版（[`JS/Libraries/CS`](../CS/README.md)。Blazor 向け）と同じ振る舞いにしてある。
 
 | フォルダ | 中身 |

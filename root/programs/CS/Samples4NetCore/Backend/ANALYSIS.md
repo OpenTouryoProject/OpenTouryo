@@ -109,7 +109,7 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
 | コントローラ | ルート | 内容 |
 |---|---|---|
 | `JsonController` | `api/Json/<action>` | Legacy の `WSServer_sample` の B 層を、CRUD の個別 Web メソッドとして公開する |
-| `BatchUpdateController` | `api/BatchUpdate/<action>` | DTO（`DTTables`）の往復とバッチ更新。`RowState` / `Original` を保ち、楽観排他する |
+| `BatchUpdateController` | `api/BatchUpdate/<action>` | DTO（`DTTables`）の往復とバッチ更新。`RowState` / `Original` を保ち、楽観排他する（リソース サーバ側・フロントエンド側の使い方は `JS/README.md`） |
 | `ShippersController` | `api/Shippers/<action>` | Shippers の 1 件ずつの CRUD を、すべて DTO（`DTTables`）で受け渡す。追加・更新・削除は 1 行の表で受け、行の状態を確かめ、更新・削除は `Original` で楽観排他する（#573。フロントエンドは `JS/Samples/App_Blazor`） |
 | `ProductsController` | `api/Products/<action>` | Products の表編集。一覧（`SelectAll`）は、編集の対象の `Products` に、外部キー（`SupplierID`・`CategoryID`）の選択肢の表 `Suppliers`・`Categories`（ID と名前だけ）を添えた `DTTables` で返す。バッチ更新（`BatchUpdate`）は `Products` の表だけを読み、選択肢の表（マスタ）は更新しない。楽観排他は全列の `Original`（#573。画面はドロップダウン） |
 | `SampleDataController` / `ValuesController` | `api/<controller>/<action>` | 動作確認用 |

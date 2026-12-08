@@ -1,6 +1,7 @@
 ﻿# App_Blazor（汎用 DTO を表にバインドする Blazor のサンプル）
 
 **リソース サーバが返す汎用 DTO（`DTTables`）の JSON を、Blazor WebAssembly の画面にバインドし、編集して送り返す**（#573）。
+**リソース サーバ側とフロントエンド側の使い方の全体は [`JS/README.md`](../../README.md)**（汎用 DTO の受け渡し）。
 DTO と表へのバインドの補助は [`JS/Libraries/CS`](../../Libraries/CS/README.md)（`OpenTouryo.Frontend.Dto`）。
 
 | 画面 | 中身 | リソース サーバの口 |

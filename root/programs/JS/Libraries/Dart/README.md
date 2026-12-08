@@ -1,6 +1,7 @@
 # 汎用 DTO の Dart 版（Flutter 向け。opentouryo_frontend_dto）
 
 **リソース サーバが返す汎用 DTO（`DTTables`）の JSON を、Flutter（Web など）の画面で受け、表で編集して送り返すためのライブラリ**（#573）。
+**リソース サーバ側とフロントエンド側の使い方の全体は [`JS/README.md`](../../README.md)**（汎用 DTO の受け渡し）。
 TypeScript 版（[`JS/Libraries/TS`](../TS/README.md)）と同じ振る舞いにしてある（C# 版 [`JS/Libraries/CS`](../CS/README.md) とも同じ）。
 
 | フォルダ | 中身 |

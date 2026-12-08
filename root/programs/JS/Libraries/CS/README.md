@@ -1,6 +1,7 @@
 ﻿# 汎用 DTO の C# 版（Blazor 向け。OpenTouryo.Frontend.Dto）
 
 **リソース サーバが返す汎用 DTO（`DTTables`）の JSON を、Blazor WebAssembly で受け、画面の表で編集して送り返すためのライブラリ**（#573）。
+**リソース サーバ側とフロントエンド側の使い方の全体は [`JS/README.md`](../../README.md)**（汎用 DTO の受け渡し）。
 
 | フォルダ | 中身 |
 |---|---|
