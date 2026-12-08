@@ -73,8 +73,8 @@ function Grid({ binder }: { binder: DTTableBinder }) {
           <tr key={rowKey(row)}>
             {binder.columns.map((col) => (
               <td key={col.colName}>
-                <input value={row.get(col.colName)} title={row.getError(col.colName) ?? ""}
-                       onChange={(e) => row.set(col.colName, e.target.value)} />
+                <input defaultValue={row.get(col.colName)} title={row.getError(col.colName) ?? ""}
+                       onBlur={(e) => row.set(col.colName, e.target.value)} />
               </td>
             ))}
             <td><button onClick={() => binder.deleteRow(row)}>削除</button></td>
@@ -91,6 +91,9 @@ function Grid({ binder }: { binder: DTTableBinder }) {
 //   更新が済んだら binder.acceptChanges()（採番された値が要るなら、読み込み直す）
 ```
 
+- **入力は、打つたびではなく、欄を離れたときに `set` する。** 打つたびに入れると、入れた値を揃えて見せ直すため、途中の入力が消える
+  （Decimal の `10.50` は同じ値の `10.5` に戻る）。上の例は簡単にするため `defaultValue` にしたが、取り消し（`rejectChanges`）で
+  入力欄が戻らない。行の値が外から変わったら入力欄も合わせる部品は、`App_React` の `src/CellInput.tsx`
 - **行の `key`（上の `rowKey`）に、行の位置を使わないこと**（行を削除すると、別の行の入力欄が使い回される）。
   追加した行は主キーが空なので、主キーも使えない。`WeakMap` で行ごとに番号を振るなどする（`App_React` の例）
 - **リソース サーバは `DTTable.FromDataTable(dt, keepOriginal: true)` で作ること。** 偽だと変更前の値を持たず、楽観排他が組めない（#567）
