@@ -1,0 +1,231 @@
+﻿@*
+    Suppliers の表編集（#573）
+
+    リソース サーバ（CS/Samples4NetCore/Backend/ASPNETWebService の BatchUpdateController。#570）から
+    汎用 DTO（DTTables）の JSON を受け、表にバインドして編集し、まとめて送り返す。
+      一覧   : POST api/batchupdate/SelectAll   → { "suppliers": "<DTTables の JSON>" }
+      更新   : POST api/batchupdate/BatchUpdate ← { "suppliers": "<DTTables の JSON>" }
+               → { "insertCount", "updateCount", "deleteCount" }
+      業務エラーは { "errorMessageID", "errorMessage", "errorInfo" }
+
+    **画面に出すのは削除されていない行だけ。** 削除した行と変更前の値は DTTable に持ち、送り返す
+    （DTTableBinder。JS/Libraries/CS/README.md）。リソース サーバは RowState で INSERT・UPDATE・DELETE を振り分ける。
+*@
+@page "/suppliers"
+@using System.Net.Http.Json
+@using System.Text.Json
+@using Touryo.Infrastructure.Public.Dto
+@using Touryo.Frontend.Dto.Binding
+@inject HttpClient Http
+
+<PageTitle>Suppliers</PageTitle>
+
+<h1>Suppliers の表編集</h1>
+
+<div class="mb-2">
+    <button type="button" class="btn btn-primary" @onclick="LoadAsync" disabled="@_busy">読み込む</button>
+    <button type="button" class="btn btn-secondary" @onclick="AddRow" disabled="@(_binder == null || _busy)">行を追加</button>
+    <button type="button" class="btn btn-secondary" @onclick="Reject" disabled="@(_binder == null || _busy)">変更を取り消す</button>
+    <button type="button" class="btn btn-success" @onclick="UpdateAsync" disabled="@(_binder == null || _busy)">更新する</button>
+</div>
+
+@if (_binder != null)
+{
+    <p class="small">
+        追加 @_binder.CountRows(DTRowState.Added) 行・変更 @_binder.CountRows(DTRowState.Modified) 行・削除 @_binder.CountRows(DTRowState.Deleted) 行
+        （削除した行は表に出さないが、更新で送る）
+    </p>
+}
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-info")" style="white-space: pre-wrap">@_message</div>
+}
+
+@if (_binder != null)
+{
+    <div class="table-responsive">
+        <table class="table table-sm table-bordered">
+            <thead>
+                <tr>
+                    <th></th>
+                    @foreach (DTColumn col in _binder.Columns)
+                    {
+                        <th>@col.ColName</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (DTRowBinder row in _binder.Rows)
+                {
+                    <tr class="@(row.RowState == DTRowState.Added ? "table-success" : "")">
+                        <td>
+                            <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => _binder.DeleteRow(row)">削除</button>
+                        </td>
+                        @foreach (DTColumn col in _binder.Columns)
+                        {
+                            string colName = col.ColName;
+                            string? error = row.GetError(colName);
+
+                            @if (colName == KeyColumn)
+                            {
+                                @* IDENTITY 列。追加した行は空のまま送り、DB が採番する *@
+                                <td>@row[colName]</td>
+                            }
+                            else
+                            {
+                                <td class="@(row.IsModified(colName) ? "table-warning" : "")">
+                                    <input class="form-control form-control-sm @(error != null ? "is-invalid" : "")"
+                                           @bind="row[colName]" title="@error" />
+                                </td>
+                            }
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    /// <summary>主キー（IDENTITY）の列</summary>
+    private const string KeyColumn = "SupplierID";
+
+    /// <summary>表の名前（リソース サーバの DataTable の名前）</summary>
+    private const string TableName = "Suppliers";
+
+    private DTTableBinder? _binder;
+    private string _message = "";
+    private bool _isError;
+    private bool _busy;
+
+    /// <summary>一覧を読み込む</summary>
+    private async Task LoadAsync()
+    {
+        await RunAsync(async () =>
+        {
+            using HttpResponseMessage response = await Http.PostAsync(Constants.SuppliersSelectAllUrl, null);
+            response.EnsureSuccessStatusCode();
+
+            using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (TryGetError(json.RootElement, out string error))
+            {
+                ShowError(error);
+                return;
+            }
+
+            // **値は「DTTables の JSON」という文字列。** JSON の中の文字列なので、もう一度読む。
+            DTTables dtts = DTTables.JsonToDTTables(json.RootElement.GetProperty("suppliers").GetString()!);
+            _binder = new DTTableBinder(dtts[TableName]);
+            ShowInfo(_binder.Rows.Count + " 行を読み込みました。");
+        });
+    }
+
+    /// <summary>行を追加する</summary>
+    private void AddRow()
+    {
+        _binder!.AddRow();
+    }
+
+    /// <summary>変更を取り消す（追加は消え、削除は戻り、値も戻る）</summary>
+    private void Reject()
+    {
+        _binder!.RejectChanges();
+        ShowInfo("変更を取り消しました。");
+    }
+
+    /// <summary>変更をまとめて送る</summary>
+    private async Task UpdateAsync()
+    {
+        if (_binder!.HasErrors)
+        {
+            ShowError("入力に誤りがあります（赤い枠の欄。マウスを当てると理由が出る）。");
+            return;
+        }
+
+        if (_binder.CountRows(DTRowState.Added | DTRowState.Modified | DTRowState.Deleted) == 0)
+        {
+            ShowInfo("変更がありません。");
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            DTTables dtts = new DTTables();
+            dtts.Add(_binder.Table);
+
+            using HttpResponseMessage response = await Http.PostAsJsonAsync(
+                Constants.SuppliersBatchUpdateUrl, new { suppliers = DTTables.DTTablesToJson(dtts) });
+            response.EnsureSuccessStatusCode();
+
+            using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (TryGetError(json.RootElement, out string error))
+            {
+                // 失敗したら、編集はそのまま残す（直して送り直せる）。
+                ShowError(error);
+                return;
+            }
+
+            JsonElement root = json.RootElement;
+            string result = "追加 " + root.GetProperty("insertCount").GetInt32()
+                + " 行・変更 " + root.GetProperty("updateCount").GetInt32()
+                + " 行・削除 " + root.GetProperty("deleteCount").GetInt32() + " 行を更新しました。";
+
+            // **AcceptChanges ではなく、読み込み直す。** 追加した行の SupplierID は DB が採番しており、手元には無い。
+            await LoadAsync();
+            ShowInfo(result);
+        });
+    }
+
+    /// <summary>業務エラー・実行時エラーの応答か</summary>
+    private static bool TryGetError(JsonElement root, out string error)
+    {
+        if (root.TryGetProperty("errorMessageID", out JsonElement id))
+        {
+            error = id.GetString() + " : " + root.GetProperty("errorMessage").GetString()
+                + Environment.NewLine + root.GetProperty("errorInfo").GetString();
+            return true;
+        }
+
+        if (root.TryGetProperty("errorMSG", out JsonElement msg))
+        {
+            error = msg.ToString();
+            return true;
+        }
+
+        error = "";
+        return false;
+    }
+
+    /// <summary>通信を伴う処理を、ボタンを止めて走らせる</summary>
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            // リソース サーバが起動していない・証明書を信頼していない・CORS で止まったときも、ここに来る
+            // （理由は DevTools の Console に出る）。
+            ShowError(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ShowInfo(string message)
+    {
+        _message = message;
+        _isError = false;
+    }
+
+    private void ShowError(string message)
+    {
+        _message = message;
+        _isError = true;
+    }
+}

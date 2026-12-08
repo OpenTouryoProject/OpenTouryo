@@ -64,5 +64,7 @@ dotnet test OpenTouryo.Frontend.Dto.sln
 
 ## 4. 発行（Release）するとき
 
-**Newtonsoft.Json はリフレクションで直列化する。** トリミングで中間生成物（`DTTables.JsonTables` など）の setter が消えると、
-**例外にならずに空の表として読まれる。** ライブラリに埋め込んだ `ILLink.Descriptors.xml` で、中間生成物を残している。
+**Newtonsoft.Json はリフレクションで直列化する。** このライブラリには `IsTrimmable` を付けていない。
+Blazor の既定（`TrimMode=partial`）は、`IsTrimmable` の無いアセンブリを削らないので、そのまま動く
+（`App_Blazor` の Release の発行で、一覧と一括更新を確かめた）。**`TrimMode=full` にしないこと**
+（テンプレートのアプリ自体が、部品のコンストラクタを削られて動かなくなる）。

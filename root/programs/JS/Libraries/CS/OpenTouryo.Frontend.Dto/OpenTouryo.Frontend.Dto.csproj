@@ -24,17 +24,13 @@
     <!--
       **IsTrimmable は付けない。** リンクする DTTables は Newtonsoft.Json（リフレクション）で
       中間生成物（DTTables.JsonTables など）を直列化するため、トリミングに対して安全とは言えない。
-      Release の発行で消されないよう、ILLink.Descriptors.xml で中間生成物を残す。
+      Blazor の既定（TrimMode=partial）は、IsTrimmable の無いアセンブリを削らない
+      （App_Blazor の Release の発行で、一覧と一括更新が動くことを確かめた。#573）。
     -->
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- 発行するアプリのトリミングに効かせるため、埋め込みリソースとして持たせる -->
-    <EmbeddedResource Include="ILLink.Descriptors.xml" LogicalName="ILLink.Descriptors.xml" />
   </ItemGroup>
 
   <ItemGroup>
