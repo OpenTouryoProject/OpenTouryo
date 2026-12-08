@@ -198,6 +198,10 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   アサーションの版（`GetAccessTokenByCodeAsync(uri, redirect_uri, code, assertion, authMethod)`）は `code_verifier` を送らず、
   `code_challenge` を付けて求めたコードを引き換えられない（RFC 7636 §4.5）。**名前を分けた**のは、(Uri, string × 4, AuthMethods) の版がすでに在り、
   引数の型の並びが同じ版を足せないため。`code_verifier`・`assertion` は必須で、`authMethod` は受けない（本文の形は `client_secret_jwt` でも同じ）
+- **秘密で認証する PKCE の版（`code_verifier` を受ける `GetAccessTokenByCodeAsync`）は、秘密が在れば送る**（RFC 6749 §3.2.1。#758）。
+  `client_secret_post` は本文、`client_secret_basic` はヘッダで、付け方は PKCE を使わない版と同じ `SetClientAuthentication`。
+  秘密が空なら公開クライアントとして `client_id` だけを送る。**#758 の前は、秘密を渡しても送らず**（`client_secret_basic` は `ArgumentException`）、
+  クライアント認証を確かめる OP（Keycloak など）に `invalid_client` で断られていた。MPAS は `token_endpoint_auth_method` を明示しないクライアントに PKCE だけの引き換えを許すので、MPAS 同士では気付けなかった
 - **CIBA の Token 要求で `private_key_jwt` / `client_secret_jwt` / `tls_client_auth` を使うなら、`client_assertion` を受ける `GetAccessTokenByCibaAsync` を使う。**
   受けない既存の版は Basic / post だけで、それ以外は従来どおり `ArgumentException`
 - `OAuth2AndOIDCConst` / `OAuth2AndOIDCEnum` / `OAuth2AndOIDCParams` / `CmnClientParams` / `CmnServerParams`（#634）

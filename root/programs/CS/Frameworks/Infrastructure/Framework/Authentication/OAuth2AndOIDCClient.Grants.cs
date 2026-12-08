@@ -31,6 +31,8 @@
 //*  2026/11/20  玄人 幸道         各形に、使う HttpClient を指定できる版を追加した。private の本体 GetAccessTokenByCodeCoreAsync に HttpClient を渡す（#719）
 //*  2026/12/02  玄人 幸道         HttpClient を受ける GetAccessTokenByCodeAsync（3 つ）・GetAccessTokenByCodeWithPkceAsync の await に、
 //*                                ConfigureAwait(false) を付けた（net48 の ASP.NET で同期で待つ呼び出し元と待ち合わないように。#727）
+//*  2026/12/08  玄人 幸道         PKCE の版（code_verifier を受ける GetAccessTokenByCodeAsync）が、client_secret を渡されても送らなかったのを直した。
+//*                                秘密が在れば SetClientAuthentication で認証を付ける（client_secret_basic・client_secret_post。#758）
 //**********************************************************************************
 
 using System;
@@ -99,6 +101,19 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="code_verifier">code_verifier</param>
         /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
         /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// 本文は grant_type・code・code_verifier・redirect_uri（RFC 7636 §4.5）と、クライアントの識別・認証。
+        /// - **client_secret が空**（秘密を持たない公開クライアント）：client_id を本文で送る（RFC 6749 §4.1.3）。
+        ///   authMethod が client_secret_post・client_secret_basic のどちらでも同じ
+        /// - **client_secret が在る**：PKCE を併用しても、クライアント認証を付ける（RFC 6749 §3.2.1。#758）。
+        ///   client_secret_post は本文に client_id・client_secret、client_secret_basic は Authorization ヘッダ（RFC 6749 §2.3.1）。
+        ///   付け方は PKCE を使わない版と同じ（SetClientAuthentication）
+        /// - tls_client_auth は client_id を本文で送る（証明書は TLS の層。RFC 8705 §2）
+        /// - アサーションで認証するなら、GetAccessTokenByCodeWithPkceAsync か、client_assertion を受ける版を使う
+        ///   （この版で private_key_jwt・client_secret_jwt を渡すと、client_assertion が無いので ArgumentNullException。送らない）
+        ///
+        /// #758 の前は、client_secret を渡しても送らず（client_id だけ）、client_secret_basic は ArgumentException だった。
+        /// </remarks>
         public static Task<string> GetAccessTokenByCodeAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string redirect_uri, string code, string code_verifier,
             OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
@@ -373,19 +388,36 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
                 httpRequestMessage.Content = new FormUrlEncodedContent(body);
             }
-            else if (!string.IsNullOrEmpty(code_verifier) &&
-                authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
+            else if (!string.IsNullOrEmpty(code_verifier) && string.IsNullOrEmpty(assertion))
             {
-                // OAuth PKCEのアクセストークン・リクエスト
-                httpRequestMessage.Content = new FormUrlEncodedContent(
-                    new Dictionary<string, string>
-                    {
-                        { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.AuthorizationCodeGrantType },
-                        { OAuth2AndOIDCConst.code, code },
-                        { OAuth2AndOIDCConst.client_id, client_id },
-                        { OAuth2AndOIDCConst.code_verifier, code_verifier },
-                        { OAuth2AndOIDCConst.redirect_uri, redirect_uri },
-                    });
+                // OAuth PKCEのアクセストークン・リクエスト（RFC 7636 §4.5）
+                Dictionary<string, string> body = new Dictionary<string, string>
+                {
+                    { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.AuthorizationCodeGrantType },
+                    { OAuth2AndOIDCConst.code, code },
+                    { OAuth2AndOIDCConst.code_verifier, code_verifier },
+                    { OAuth2AndOIDCConst.redirect_uri, redirect_uri },
+                };
+
+                if (string.IsNullOrEmpty(client_secret)
+                    && (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post
+                        || authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic))
+                {
+                    // 秘密を持たない公開クライアント：client_id だけを送る（RFC 6749 §4.1.3。秘密が空なら省いてよい：§2.3.1）
+                    body.Add(OAuth2AndOIDCConst.client_id, client_id);
+                }
+                else
+                {
+                    // **秘密を持つクライアントは、PKCE を併用しても認証する**（RFC 6749 §3.2.1。#758）。
+                    //   以前は client_secret_post でも client_secret を送らず（client_id だけ）、
+                    //   client_secret_basic は ArgumentException だった。
+                    //   付け方は PKCE を使わない版・#676 の版と同じ SetClientAuthentication による
+                    //   （basic はヘッダ、post は本文。知らない方式・空の値は送る前に例外）。
+                    OAuth2AndOIDCClient.SetClientAuthentication(
+                        httpRequestMessage, body, client_id, client_secret, null, authMethod, false);
+                }
+
+                httpRequestMessage.Content = new FormUrlEncodedContent(body);
             }
             else if (!string.IsNullOrEmpty(assertion) &&
                 authMethod == OAuth2AndOIDCEnum.AuthMethods.private_key_jwt)

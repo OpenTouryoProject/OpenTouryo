@@ -66,7 +66,7 @@ Issue: [#607](https://github.com/OpenTouryoProject/OpenTouryo/issues/607) / 最�
 
 ### 0.5 4.0 で検討するもの・見送るもの
 
-- **4.0 で検討**：A-1 の後半（旧い版の送る値を揃える）、A-7（`client_secret` を送らない PKCE の版の名前）、`CmnClientParams.Isser`、A-11（`OAuth2AndOIDCClient` の引数をまとめる型）、B-9、B-10（alg ごとの型を `JwsFactory` に寄せる）
+- **4.0 で検討**：A-1 の後半（旧い版の送る値を揃える）、`CmnClientParams.Isser`、A-11（`OAuth2AndOIDCClient` の引数をまとめる型）、B-9、B-10（alg ごとの型を `JwsFactory` に寄せる）
 - **当面は見送る**（量が大きく、先にテストか Golden が要る）：C-3（テンプレート）、C-5〜C-9、B-7・B-8、A-10、E-4
 - **保留**：E-5（ログアウトの部品化そのものが保留）
 
@@ -134,7 +134,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | A-4 | 不具合の候補 | `GetAccessTokenByCodeAsync` の 4 つの `await` に `ConfigureAwait(false)` が無い（2.5。**#727 で直した**） | 変わる（同期の文脈で待つ呼び出し元のデッドロックが無くなる） | 高 |
 | A-5 | 不具合の候補 | `AuthenticationHeader.GetCredentials` はスキームを大文字小文字を区別して比べ、`GetAccessToken` は区別しない（2.5。**#731 で直した**） | 変わる | 中 |
 | A-6 | 不具合の候補 | `IdToken.CreateHash` が alg によらず SHA-256（2.5。**#730 で直した**） | 変わる | 中 |
-| A-7 | 名称 | PKCE の版の `authMethod` の既定が `client_secret_post` だが、`client_secret` を送らない（2.6） | 変わらない（文書・名前） | 中 |
+| A-7 | 不具合（名称から改めた） | PKCE の版の `authMethod` の既定が `client_secret_post` だが、`client_secret` を送らない（2.6。**#758 で直した**） | 変わる（秘密を送る） | 中 |
 | A-8 | ファイル位置 | `IdToken.cs` に、どこからも使われない公開の `enum HashClaimType` が在る（2.7。**#734 で使うことにした**） | 変わらない（移す・`[Obsolete]`） | 低 |
 | A-9 | 規約 | 例外のメッセージを英語の直書きにしている箇所（2.7） | 変わらない（`.resx` に移す） | 低 |
 | A-10 | 分岐 | 深さ 5 のメソッドが 3 つ（2.8） | 変わらない | 低 |
@@ -152,7 +152,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | `TokenManagement.cs` | `UpdateAccessTokenByRefreshTokenAsync`（5 引数＋`HttpClient`） | Basic のみ |
 | `TokenManagement.cs` | `RevokeTokenAsync`（`authMethod`＋`HttpClient`） | Basic / post（`if` の 2 分岐） |
 | `TokenManagement.cs` | `IntrospectTokenAsync`（同） | Basic / post（`Revoke` と同じ 2 分岐を複製） |
-| `Grants.cs` | `GetAccessTokenByCodeCoreAsync` | Basic / post / PKCE（`client_id` のみ）/ アサーション（4 分岐） |
+| `Grants.cs` | `GetAccessTokenByCodeCoreAsync` | Basic / post / PKCE / アサーション（4 分岐。PKCE は #758 で、秘密が在れば `SetClientAuthentication` を通すようにした） |
 | `Grants.cs` | `ClientCredentialsGrantAsync`・`ResourceOwnerPasswordCredentialsGrantAsync` | Basic のみ |
 | `ExtensionGrants.cs` | `GetAccessTokenByCibaAsync`（`client_assertion` を受けない版） | Basic / post |
 | `ExtensionGrants.cs` | `JwtBearerTokenFlowAsync`・`DeviceAuthZRequestAsync`・`GetAccessTokenByDeviceAuthZAsync`・`CibaAuthZRequestAsync`（`request_uri`） | 無し（POST の定型だけが重複） |
@@ -203,6 +203,9 @@ Infrastructure の内訳（変更量の多い順。上位）:
   （`GetAccessTokenByCodeCoreAsync` の PKCE の分岐は `client_id` と `code_verifier` だけを送る。実質は `none`、公開クライアント）。
   `client_secret` を引数に取るのに使わないので、呼ぶ側が機密クライアントの認証になっていると誤読する。
   `client_secret` も送るなら、#676 の版（`client_assertion` と `authMethod` を受ける）を使う、と `remarks` に書くのが最小
+- **#758 で、名前ではなく振る舞いを直した。** 秘密を持つクライアントは PKCE を併用しても認証する（RFC 6749 §3.2.1）ので、
+  秘密を送らないのは不具合だった（MultiPurposeAuthSite#470 の相互運用のテストで、Keycloak に `invalid_client` で断られて見つかった）。
+  秘密が在れば `SetClientAuthentication` で付け（`client_secret_basic` も通るようになった）、空なら今までどおり `client_id` だけを送る
 - **`CmnClientParams.Isser`**（綴りの誤り）は、設定キーだけ #666 で直し、プロパティ名は残している（`ANALYSIS.md` 8.1）。4.0 で `Issuer` を足して `Isser` を `[Obsolete]` にする候補
 
 ### 2.7 A-8・A-9：ファイル位置と規約
