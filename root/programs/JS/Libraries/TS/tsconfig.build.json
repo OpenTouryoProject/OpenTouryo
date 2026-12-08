@@ -1,0 +1,13 @@
+{
+  // 出力（dist に、ES モジュールの .js と型定義の .d.ts）。JavaScript の利用者は dist の .js を使う（README.md）
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "noEmit": false,
+    "declaration": true,
+    "sourceMap": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"]
+}
