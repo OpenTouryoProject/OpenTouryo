@@ -1,0 +1,44 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    汎用 DTO（DTTables）の、フロントエンド（Blazor WebAssembly）向けの版（#573）
+
+    **DTO の本体は書き写さず、Public/Dto のソースをリンクする。**
+      OpenTouryo.Public.dll は SqlClient・log4net などに依存し、WebAssembly には載せられない。
+      DT*.cs が使うのは System.Data と Newtonsoft.Json だけで、どちらも WebAssembly で動く。
+      リンクすれば、JSON の形（tbls・cols・rows・cels・ocels・state）が
+      リソース サーバ（DTTables.DTTablesToJson）と必ず一致する。
+
+    **基盤の DT*.cs を変えたら、このプロジェクトもビルドすること。**
+      1_BuildAll.ps1 の対象外である（JS フォルダはスクリプトの外）。
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>OpenTouryo.Frontend.Dto</AssemblyName>
+    <RootNamespace>Touryo.Frontend.Dto</RootNamespace>
+    <!-- リンクする DT*.cs は null 許容の注釈が無い時代のコードなので、揃えて無効にする -->
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!--
+      **IsTrimmable は付けない。** リンクする DTTables は Newtonsoft.Json（リフレクション）で
+      中間生成物（DTTables.JsonTables など）を直列化するため、トリミングに対して安全とは言えない。
+      Release の発行で消されないよう、ILLink.Descriptors.xml で中間生成物を残す。
+    -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 発行するアプリのトリミングに効かせるため、埋め込みリソースとして持たせる -->
+    <EmbeddedResource Include="ILLink.Descriptors.xml" LogicalName="ILLink.Descriptors.xml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\..\..\CS\Frameworks\Infrastructure\Public\Dto\DT*.cs" Link="Dto\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

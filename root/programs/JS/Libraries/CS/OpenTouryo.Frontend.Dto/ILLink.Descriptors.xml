@@ -1,0 +1,16 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!--
+  トリミングで消さないものの指定（#573）
+
+  DTTables.SaveJson / LoadJson は、中間生成物を Newtonsoft.Json（リフレクション）で直列化する。
+  トリミングがプロパティの setter を消すと、**例外にならずに値が空のまま**読み込まれるため、
+  中間生成物の型はまるごと残す。
+-->
+<linker>
+  <assembly fullname="OpenTouryo.Frontend.Dto">
+    <type fullname="Touryo.Infrastructure.Public.Dto.DTTables/JsonTables" preserve="all" />
+    <type fullname="Touryo.Infrastructure.Public.Dto.DTTables/JsonTable" preserve="all" />
+    <type fullname="Touryo.Infrastructure.Public.Dto.DTTables/JsonColumn" preserve="all" />
+    <type fullname="Touryo.Infrastructure.Public.Dto.DTTables/JsonRow" preserve="all" />
+  </assembly>
+</linker>
