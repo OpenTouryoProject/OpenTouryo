@@ -29,6 +29,8 @@
 //*  2026/11/04  玄人 幸道         DeviceAuthZ の scope を受ける版のテストを追加（#650）
 //*  2026/11/07  玄人 幸道         private_key_jwt ＋ PKCE の版（GetAccessTokenByCodeWithPkceAsync）のテストを追加（#670）
 //*  2026/11/08  玄人 幸道         redirect_uri が記号を含んでも受けた値のまま届くことのテストを追加（#677）
+//*  2026/12/08  玄人 幸道         PKCE の版が秘密を送ることに合わせ、Code_Pkce の期待値を反転し（client_secret を送る）、
+//*                                client_secret_basic・公開クライアント・tls_client_auth のテストを追加した（#758）
 //**********************************************************************************
 
 using System;
@@ -136,10 +138,18 @@ namespace TestFramework.Authentication
             Assert.That(form[OAuth2AndOIDCConst.client_secret], Is.EqualTo("secret01"));
         }
 
-        /// <summary>認可コード（PKCE）：本文に client_id と code_verifier。client_secret は送らない。</summary>
+        /// <summary>
+        /// 認可コード（PKCE、client_secret_post。既定）：秘密を渡したら、本文に client_id・client_secret と code_verifier（#758）。
+        /// </summary>
+        /// <remarks>
+        /// #758 の前は client_secret を送らないことを確かめていた（根拠に RFC 6749 4.1.3 の「認証しないなら」を当てていた）。
+        /// 秘密を持つクライアントは、PKCE を併用しても認証する（RFC 6749 3.2.1）。
+        /// </remarks>
         [Test]
         [Basis("RFC 7636 4.5（Token 要求に code_verifier を送る）")]
-        [Basis("RFC 6749 4.1.3（クライアント認証をしないなら client_id を送る）")]
+        [Basis("RFC 6749 3.2.1（秘密を持つクライアントは、トークン エンドポイントで認証する）")]
+        [Basis("RFC 6749 2.3.1（本文に client_id・client_secret を載せてもよい）")]
+        [Basis("#758")]
         public void Code_Pkce()
         {
             Tuple<HttpRequestMessage, string> r = Send(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
@@ -148,9 +158,118 @@ namespace TestFramework.Authentication
             Assert.That(r.Item1.Headers.Authorization, Is.Null);
             Dictionary<string, string> form = Form(r.Item2);
             Assert.That(form[OAuth2AndOIDCConst.grant_type], Is.EqualTo(OAuth2AndOIDCConst.AuthorizationCodeGrantType));
+            Assert.That(form[OAuth2AndOIDCConst.code], Is.EqualTo("code01"));
+            Assert.That(form[OAuth2AndOIDCConst.redirect_uri], Is.EqualTo(RedirectUri));
+            Assert.That(form[OAuth2AndOIDCConst.client_id], Is.EqualTo("client01"));
+            Assert.That(form[OAuth2AndOIDCConst.code_verifier], Is.EqualTo("verifier01"));
+            Assert.That(form[OAuth2AndOIDCConst.client_secret], Is.EqualTo("secret01"));
+        }
+
+        /// <summary>
+        /// 認可コード（PKCE、client_secret_basic）：秘密は Authorization ヘッダ、本文は grant_type・code・code_verifier・redirect_uri（#758）。
+        /// </summary>
+        /// <remarks>#758 の前は ArgumentException（送らない）だった。</remarks>
+        [Test]
+        [Basis("RFC 7636 4.5（Token 要求に code_verifier を送る）")]
+        [Basis("RFC 6749 2.3.1（client_secret_basic は HTTP Basic）")]
+        [Basis("#758")]
+        public void Code_Pkce_ClientSecretBasic()
+        {
+            Tuple<HttpRequestMessage, string> r = Send(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                TokenEndpoint, "client01", "secret01", RedirectUri, "code01", "verifier01",
+                OAuth2AndOIDCEnum.AuthMethods.client_secret_basic).Result);
+
+            AssertBasic(r.Item1);
+            Dictionary<string, string> form = Form(r.Item2);
+            Assert.That(form[OAuth2AndOIDCConst.grant_type], Is.EqualTo(OAuth2AndOIDCConst.AuthorizationCodeGrantType));
+            Assert.That(form[OAuth2AndOIDCConst.code], Is.EqualTo("code01"));
+            Assert.That(form[OAuth2AndOIDCConst.redirect_uri], Is.EqualTo(RedirectUri));
+            Assert.That(form[OAuth2AndOIDCConst.code_verifier], Is.EqualTo("verifier01"));
+            Assert.That(form.ContainsKey(OAuth2AndOIDCConst.client_secret), Is.False, "秘密はヘッダだけで送る");
+        }
+
+        /// <summary>
+        /// 認可コード（PKCE、公開クライアント）：秘密が空（"" も null も）なら、client_secret_post・client_secret_basic のどちらでも、
+        /// 本文に client_id と code_verifier。client_secret も Authorization も送らない（#758 の前の client_secret_post と同じ本文）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7636 4.5（Token 要求に code_verifier を送る）")]
+        [Basis("RFC 6749 4.1.3（クライアント認証をしないなら client_id を送る）")]
+        [Basis("#758")]
+        public void Code_Pkce_PublicClient(
+            [Values(OAuth2AndOIDCEnum.AuthMethods.client_secret_post, OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)] OAuth2AndOIDCEnum.AuthMethods authMethod,
+            [Values("", null)] string secret)
+        {
+            Tuple<HttpRequestMessage, string> r = Send(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                TokenEndpoint, "client01", secret, RedirectUri, "code01", "verifier01", authMethod).Result);
+
+            Assert.That(r.Item1.Headers.Authorization, Is.Null);
+            Dictionary<string, string> form = Form(r.Item2);
+            Assert.That(form.Keys, Is.EquivalentTo(new string[] {
+                OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.code, OAuth2AndOIDCConst.client_id,
+                OAuth2AndOIDCConst.code_verifier, OAuth2AndOIDCConst.redirect_uri }));
+            Assert.That(form[OAuth2AndOIDCConst.client_id], Is.EqualTo("client01"));
+            Assert.That(form[OAuth2AndOIDCConst.code_verifier], Is.EqualTo("verifier01"));
+        }
+
+        /// <summary>
+        /// 認可コード（PKCE、tls_client_auth）：本文に client_id と code_verifier。client_secret（渡しても）・Authorization は送らない（#758）。
+        /// </summary>
+        /// <remarks>#758 の前は ArgumentException（送らない）だった。証明書は TLS の層で示すので、ここでは見ない。</remarks>
+        [Test]
+        [Basis("RFC 7636 4.5（Token 要求に code_verifier を送る）")]
+        [Basis("RFC 8705 2（tls_client_auth は本文に client_id）")]
+        [Basis("#758")]
+        public void Code_Pkce_TlsClientAuth()
+        {
+            Tuple<HttpRequestMessage, string> r = Send(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                TokenEndpoint, "client01", "secret01", RedirectUri, "code01", "verifier01",
+                OAuth2AndOIDCEnum.AuthMethods.tls_client_auth).Result);
+
+            Assert.That(r.Item1.Headers.Authorization, Is.Null);
+            Dictionary<string, string> form = Form(r.Item2);
             Assert.That(form[OAuth2AndOIDCConst.client_id], Is.EqualTo("client01"));
             Assert.That(form[OAuth2AndOIDCConst.code_verifier], Is.EqualTo("verifier01"));
             Assert.That(form.ContainsKey(OAuth2AndOIDCConst.client_secret), Is.False);
+        }
+
+        /// <summary>
+        /// 認可コード（PKCE）：認証として成り立たない組み合わせは、ArgumentNullException（送らない。#758）。
+        /// アサーションの方式は秘密の有無によらず client_assertion が無い。秘密で認証する方式・tls_client_auth は client_id が要る。
+        /// </summary>
+        [Test]
+        [Basis("設計：OAuth2AndOIDCClient.GetAccessTokenByCodeAsync（code_verifier を受ける版）の remarks・SetClientAuthentication の remarks（#678・#758）")]
+        public void Code_Pkce_MissingCredential()
+        {
+            using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                foreach (OAuth2AndOIDCEnum.AuthMethods jwt in new OAuth2AndOIDCEnum.AuthMethods[] {
+                    OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, OAuth2AndOIDCEnum.AuthMethods.client_secret_jwt })
+                {
+                    foreach (string secret in new string[] { "secret01", "", null })
+                    {
+                        AggregateException ex = Assert.Throws<AggregateException>(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                            TokenEndpoint, "client01", secret, RedirectUri, "code01", "verifier01", jwt).Wait());
+                        Assert.That(ex.InnerException, Is.InstanceOf<ArgumentNullException>());
+                        Assert.That(((ArgumentNullException)ex.InnerException).ParamName, Is.EqualTo("client_assertion"));
+                    }
+                }
+
+                foreach (OAuth2AndOIDCEnum.AuthMethods authMethod in new OAuth2AndOIDCEnum.AuthMethods[] {
+                    OAuth2AndOIDCEnum.AuthMethods.client_secret_post, OAuth2AndOIDCEnum.AuthMethods.client_secret_basic,
+                    OAuth2AndOIDCEnum.AuthMethods.tls_client_auth })
+                {
+                    foreach (string client_id in new string[] { "", null })
+                    {
+                        AggregateException ex = Assert.Throws<AggregateException>(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                            TokenEndpoint, client_id, "secret01", RedirectUri, "code01", "verifier01", authMethod).Wait());
+                        Assert.That(ex.InnerException, Is.InstanceOf<ArgumentNullException>());
+                        Assert.That(((ArgumentNullException)ex.InnerException).ParamName, Is.EqualTo("client_id"));
+                    }
+                }
+
+                Assert.That(http.Requests, Is.Empty, "送らない");
+            }
         }
 
         /// <summary>
@@ -266,10 +385,14 @@ namespace TestFramework.Authentication
                     TokenEndpoint, "client01", "secret01", RedirectUri, "code01",
                     OAuth2AndOIDCEnum.AuthMethods.private_key_jwt).Wait());
 
-                // PKCE で client_secret_post 以外
-                AssertArgumentException(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                    TokenEndpoint, "client01", "secret01", RedirectUri, "code01", "verifier01",
-                    OAuth2AndOIDCEnum.AuthMethods.client_secret_basic).Wait());
+                // PKCE でアサーションの方式（client_assertion を受けない版なので、送れない。
+                //   #758 の前は client_secret_post 以外をすべて断っていた。client_secret_basic・tls_client_auth は通るようになった）
+                foreach (OAuth2AndOIDCEnum.AuthMethods jwt in new OAuth2AndOIDCEnum.AuthMethods[] {
+                    OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, OAuth2AndOIDCEnum.AuthMethods.client_secret_jwt })
+                {
+                    AssertArgumentException(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                        TokenEndpoint, "client01", "secret01", RedirectUri, "code01", "verifier01", jwt).Wait());
+                }
 
                 // assertion で private_key_jwt 以外
                 AssertArgumentException(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
