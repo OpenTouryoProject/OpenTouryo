@@ -110,11 +110,13 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
 |---|---|---|
 | `JsonController` | `api/Json/<action>` | Legacy の `WSServer_sample` の B 層を、CRUD の個別 Web メソッドとして公開する |
 | `BatchUpdateController` | `api/BatchUpdate/<action>` | DTO（`DTTables`）の往復とバッチ更新。`RowState` / `Original` を保ち、楽観排他する |
+| `ShippersController` | `api/Shippers/<action>` | Shippers の 1 件ずつの CRUD を、すべて DTO（`DTTables`）で受け渡す。追加・更新・削除は 1 行の表で受け、行の状態を確かめ、更新・削除は `Original` で楽観排他する（#573。フロントエンドは `JS/Samples/App_Blazor`） |
 | `SampleDataController` / `ValuesController` | `api/<controller>/<action>` | 動作確認用 |
 
 - **`Legacy/WS_sample/Build/net10.0/` の `WSServer_sample.dll` / `WSIFType_sample.dll` を `HintPath` で参照する。**
   `6_Build_WSSrvCore_sample.bat` が先に `WSServer_sample` を建ててそこへ複写し、続けて本プロジェクトを建てる
-- 自前の `Logic/`（`SuppliersLayerB` / `DaoSuppliers`）も持つ
+- 自前の `Logic/`（`SuppliersLayerB` / `DaoSuppliers`、`ShippersLayerB` / `DaoShippers`）も持つ。
+  `DaoShippers` は `MVC_Sample` から写し、名前空間を `ASPNETWebService.Logic.Dao` にした（参照している `WSServer_sample.dll` の `DaoShippers` と衝突するため。#573）
 - **`Bearer`（アクセス トークン）の発行者は MPAS のスタブ**（`appsettings.json` の `SpRp_Issuer` = `https://localhost:44310`、
   鍵は `SpRp_JwkSetUri` = `/jwkcerts`。#649）。検証は `AccessToken.Verify` の既存の版（鍵と iss は設定から。**aud は確かめない**。#601）
 - **`GET api/json/claims` は、Bearer の検証の結果を返す**（`{ userName, roles, scopes }`。#649）。

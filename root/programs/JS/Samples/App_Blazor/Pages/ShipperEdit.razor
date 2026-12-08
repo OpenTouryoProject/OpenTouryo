@@ -1,0 +1,166 @@
+﻿@*
+    Shippers の 1 件の追加・更新・削除（#573）
+
+    リソース サーバ（ShippersController）から 1 行の表（DTTables）を受け、その行を入力欄にバインドし、
+    行の状態（Added・Modified・Deleted）を付けて送り返す。
+      取得 : POST api/shippers/Select ← { "shipperID": n }（新規は省く＝行の無い表。列の定義だけ）
+      追加 : POST api/shippers/Insert ← { "shippers": "<Added の 1 行>" }
+      更新 : POST api/shippers/Update ← { "shippers": "<Modified の 1 行。変更前の値（ocels）付き>" }
+      削除 : POST api/shippers/Delete ← { "shippers": "<Deleted の 1 行>" }
+    **変更前の値は画面に出さないが、送り返して、リソース サーバの楽観排他（WHERE）に使う。**
+*@
+@page "/shippers/new"
+@page "/shippers/{Id:int}"
+@using Touryo.Infrastructure.Public.Dto
+@using Touryo.Frontend.Dto.Binding
+@using App_Blazor.Services
+@inject DtoApi Api
+@inject NavigationManager Navigation
+
+<PageTitle>Shipper</PageTitle>
+
+<h1>@(IsNew ? "Shipper の新規" : "Shipper の編集")</h1>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-info")" style="white-space: pre-wrap">@_message</div>
+}
+
+@if (_row != null)
+{
+    <div class="mb-2" style="max-width: 32rem">
+        <label class="form-label">ShipperID</label>
+        <input class="form-control" value="@(IsNew ? "（DB が採番する）" : _row["ShipperID"])" readonly />
+    </div>
+    @foreach (string colName in EditColumns)
+    {
+        string name = colName;
+        string? error = _row.GetError(name);
+        <div class="mb-2" style="max-width: 32rem">
+            <label class="form-label">@name</label>
+            <input class="form-control @(_row.IsModified(name) ? "border-warning" : "") @(error != null ? "is-invalid" : "")"
+                   @bind="_row[name]" title="@error" />
+        </div>
+    }
+    <div class="mb-2">
+        <button type="button" class="btn btn-success" @onclick="SaveAsync" disabled="@_busy">保存</button>
+        @if (!IsNew)
+        {
+            <button type="button" class="btn btn-danger" @onclick="DeleteAsync" disabled="@_busy">削除</button>
+        }
+        <a class="btn btn-secondary" href="shippers">一覧へ戻る</a>
+    </div>
+}
+
+@code {
+    /// <summary>ShipperID（新規なら null）</summary>
+    [Parameter]
+    public int? Id { get; set; }
+
+    /// <summary>入力する列（ShipperID は IDENTITY なので入力しない）</summary>
+    private static readonly string[] EditColumns = { "CompanyName", "Phone" };
+
+    private bool IsNew => Id == null;
+
+    private DTTableBinder? _binder;
+    private DTRowBinder? _row;
+    private string _message = "";
+    private bool _isError;
+    private bool _busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await RunAsync(async () =>
+        {
+            // 新規でも取得する：列の名前と型を、リソース サーバ（DB）から受けるため
+            DTTables dtts = await Api.PostForTablesAsync(
+                Constants.ShippersUrl + "Select", new { shipperID = Id }, "shippers");
+            _binder = new DTTableBinder(dtts[0]);
+            _row = IsNew ? _binder.AddRow() : _binder.Rows[0];
+        });
+    }
+
+    /// <summary>保存する（新規は追加、既存は更新）</summary>
+    private async Task SaveAsync()
+    {
+        if (_binder!.HasErrors)
+        {
+            ShowError("入力に誤りがあります。");
+            return;
+        }
+
+        if (_row!.RowState == DTRowState.Unchanged)
+        {
+            ShowInfo("変更がありません。");
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            await Api.PostAsync(Constants.ShippersUrl + (IsNew ? "Insert" : "Update"),
+                new { shippers = DtoApi.ToJson(_binder.Table) });
+            Navigation.NavigateTo("shippers");
+        });
+    }
+
+    /// <summary>削除する</summary>
+    /// <remarks>
+    /// **編集していても、取得時の値で削除する。**
+    ///   DTTableBinder.DeleteRow は、変更を取り消してから Deleted にする（#760 の回避）。
+    /// </remarks>
+    private async Task DeleteAsync()
+    {
+        _binder!.DeleteRow(_row!);
+
+        bool ok = false;
+        await RunAsync(async () =>
+        {
+            await Api.PostAsync(Constants.ShippersUrl + "Delete",
+                new { shippers = DtoApi.ToJson(_binder.Table) });
+            ok = true;
+        });
+
+        if (ok)
+        {
+            Navigation.NavigateTo("shippers");
+        }
+        else
+        {
+            // 失敗したら、削除を取り消して画面に戻す（編集は、削除のときに取り消されている）。
+            _binder.RejectChanges();
+            _row = _binder.Rows[0];
+        }
+    }
+
+    /// <summary>通信を伴う処理を、ボタンを止めて走らせる</summary>
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            // 業務エラー（DtoApiException。他者が先に更新した・入力が足りないなど）のほか、
+            // リソース サーバが動いていないときもここに来る
+            ShowError(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ShowInfo(string message)
+    {
+        _message = message;
+        _isError = false;
+    }
+
+    private void ShowError(string message)
+    {
+        _message = message;
+        _isError = true;
+    }
+}

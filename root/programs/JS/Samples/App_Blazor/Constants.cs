@@ -42,4 +42,7 @@ public static class Constants
 
     /// <summary>Suppliers の一括更新（BatchUpdateController.BatchUpdate）</summary>
     public const string SuppliersBatchUpdateUrl = ResourcesServerRootUrl + "/api/batchupdate/BatchUpdate";
+
+    /// <summary>Shippers の CRUD（ShippersController。末尾に SelectAll・Select・Insert・Update・Delete）</summary>
+    public const string ShippersUrl = ResourcesServerRootUrl + "/api/shippers/";
 }
