@@ -29,7 +29,7 @@ dotnet test OpenTouryo.Frontend.Dto.sln
 ```
 
 - **`InteropTests` は、TypeScript 版と共有する見本の JSON（`JS/Libraries/TS/tests/fixtures`）を読む**（`JS/Libraries/TS/README.md` 3 節）。
-  JSON の形を意図して変えたときは、環境変数 `OT_WRITE_FIXTURES=1` を付けて回すと、C# の出力で見本が書き直される。そのあと、TypeScript 版のテストも回す
+  JSON の形を意図して変えたときは、環境変数 `OT_WRITE_FIXTURES=1` を付けて回すと、C# の出力で見本が書き直される。そのあと、TypeScript 版・Dart 版（`JS/Libraries/Dart`）のテストも回す
 
 ## 3. 使い方（Blazor）
 

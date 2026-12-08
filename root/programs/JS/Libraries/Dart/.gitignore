@@ -1,0 +1,4 @@
+# pub get の生成物（README.md）。ライブラリなので pubspec.lock もコミットしない
+.dart_tool/
+build/
+pubspec.lock

@@ -39,17 +39,17 @@ npm run build        # dist に .js（ES モジュール）と .d.ts を出す
 
 - **C# の `Public/Dto/DT*.cs` の JSON の形を変えたら、ここと C# 版の両方を回すこと**（3 節）
 
-## 3. C# 版と JSON の形が一致すること
+## 3. C# 版・Dart 版と JSON の形が一致すること
 
-**見本の JSON（`tests/fixtures`）を、C# と TypeScript の両方のテストが読む。**
+**見本の JSON（`tests/fixtures`）を、C#・TypeScript・Dart（[`JS/Libraries/Dart`](../Dart/README.md) の `test/interop_test.dart`。TypeScript 版と同じ確かめ方）のテストが読む。**
 
 | 見本 | 中身 | C# 版のテスト（`InteropTests`） | TypeScript 版のテスト（`interop.test.ts`） |
 |---|---|---|---|
 | `server.json` | リソース サーバが返す形（すべての型の列・すべての行の状態） | C# の `DTTablesToJson` の出力と一字一句同じ | 読んで書くと一字一句同じ |
 | `edited.json` | `server.json` を読み、決まった編集をして送り返す形 | C# の `DTTableBinder` で同じ編集をした出力と同じ。`ToDataTable` で戻した行の状態・変更前の値 | TypeScript の `DTTableBinder` で同じ編集をした出力と同じ |
 
-- **見本は C# の出力で作る。** 形を意図して変えたときは、`JS/Libraries/CS` で環境変数 `OT_WRITE_FIXTURES=1` を付けて `dotnet test` を回すと書き直される。そのあと、ここのテストを回す
-- 編集の手順を変えるときは、両方のテスト（`InteropTests.EditLikeTypeScript` と `interop.test.ts`）を同じに直す
+- **見本は C# の出力で作る。** 形を意図して変えたときは、`JS/Libraries/CS` で環境変数 `OT_WRITE_FIXTURES=1` を付けて `dotnet test` を回すと書き直される。そのあと、ここと Dart 版のテストを回す
+- 編集の手順を変えるときは、3 つのテスト（`InteropTests.EditLikeTypeScript`・`interop.test.ts`・Dart の `interop_test.dart`）を同じに直す
 
 ## 4. 使い方
 
