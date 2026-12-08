@@ -24,12 +24,15 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/15  玄人 幸道         新規作成（#610）
+//*  2026/12/08  玄人 幸道         変更してから削除した行の変更前の値のテストを追加（#760）
 //**********************************************************************************
 
 using System;
 using System.Data;
 
 using NUnit.Framework;
+
+using TestCommon;
 
 using Touryo.Infrastructure.Public.Dto;
 
@@ -154,6 +157,67 @@ namespace TestPublic.Dto
             Assert.That(dt.Rows.Count, Is.EqualTo(4));
             Assert.That(dt.Rows[1].RowState, Is.EqualTo(DataRowState.Modified));
             Assert.That(dt.Rows[3]["Name"], Is.EqualTo("D"));
+        }
+
+        #endregion
+
+        #region 変更してから削除した行（#760）
+
+        /// <summary>
+        /// KeepOriginal の DTTable で、ID=1 の Price を 10→30 に変えてから削除する。
+        /// </summary>
+        private static DTTable CreateModifiedThenDeleted()
+        {
+            DTTable t = DTTable.FromDataTable(CreateTable(), true);
+
+            t.Rows[0]["Price"] = 30m;
+            t.Rows.Delete(0);
+
+            return t;
+        }
+
+        /// <summary>
+        /// **変更してから削除した行は、ToDataTable で変更前の値の Deleted になる**（#760）。
+        /// 全列の Original を WHERE に使う楽観排他で、DELETE が 0 件にならないため。
+        /// </summary>
+        [Test]
+        [Basis("#760")]
+        [Basis("設計：DTTable.ToDataTable の remarks（Deleted の元の値）")]
+        public void ToDataTable_ModifiedThenDeleted_KeepsOriginal()
+        {
+            DTTable t = CreateModifiedThenDeleted();
+            Assert.That(t.Rows[0].RowState, Is.EqualTo(DTRowState.Deleted));
+            Assert.That(t.Rows[0].HasOriginal, Is.True);
+
+            DataTable dt = t.ToDataTable();
+
+            Assert.That(dt.Rows[0].RowState, Is.EqualTo(DataRowState.Deleted));
+            Assert.That(dt.Rows[0]["Price", DataRowVersion.Original], Is.EqualTo(10m));
+            Assert.That(dt.Rows[0]["Name", DataRowVersion.Original], Is.EqualTo("A"));
+        }
+
+        /// <summary>
+        /// **JSON で往復しても同じ**（#760）。変更前の値は JSON（ocels）に載り、ToDataTable で使われる。
+        /// フロントエンド（JS/Libraries/CS の DTTableBinder など）から送り返された表に当たる。
+        /// </summary>
+        [Test]
+        [Basis("#760")]
+        public void Json_RoundTrip_ModifiedThenDeleted_KeepsOriginal()
+        {
+            DTTables dtts = new DTTables();
+            dtts.Add(CreateModifiedThenDeleted());
+
+            DTTables restored = DTTables.JsonToDTTables(DTTables.DTTablesToJson(dtts));
+            DataTable dt = restored["Products"].ToDataTable();
+
+            Assert.That(dt.Rows[0].RowState, Is.EqualTo(DataRowState.Deleted));
+            Assert.That(dt.Rows[0]["Price", DataRowVersion.Original], Is.EqualTo(10m));
+
+            // ほかの行の状態は変わらない
+            Assert.That(dt.Rows[1].RowState, Is.EqualTo(DataRowState.Modified));
+            Assert.That(dt.Rows[1]["Price", DataRowVersion.Original], Is.EqualTo(10m));
+            Assert.That(dt.Rows[2].RowState, Is.EqualTo(DataRowState.Deleted));
+            Assert.That(dt.Rows[2]["Name", DataRowVersion.Original], Is.EqualTo("C"));
         }
 
         #endregion

@@ -106,7 +106,7 @@
     /// <summary>削除する</summary>
     /// <remarks>
     /// **編集していても、取得時の値で削除する。**
-    ///   DTTableBinder.DeleteRow は、変更を取り消してから Deleted にする（#760 の回避）。
+    ///   DTTableBinder.DeleteRow は、変更を取り消してから Deleted にする（画面では、削除は変更を捨てる）。
     /// </remarks>
     private async Task DeleteAsync()
     {

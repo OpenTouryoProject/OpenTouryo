@@ -288,7 +288,7 @@ namespace OpenTouryo.Frontend.Dto.Tests
 
         /// <summary>変更してから削除した行は、変更前の値で Deleted になる</summary>
         [Test]
-        [Basis("設計：DTTableBinder.DeleteRow の remarks（#573。DTTable.ToDataTable は Deleted の行を現在の値で作る）")]
+        [Basis("設計：DTTableBinder.DeleteRow の remarks（#573。画面では、削除は変更を捨てる）")]
         public void DeleteRow_Modified_DeletedWithOriginal()
         {
             DTTableBinder binder = new DTTableBinder(CreateServerTable());

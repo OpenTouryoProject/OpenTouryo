@@ -174,9 +174,10 @@ namespace Touryo.Frontend.Dto.Binding
         ///   「DB に在った行を消す」になり、無い行の DELETE が流れる。
         ///
         /// **変更した行（Modified）は、変更を取り消してから Deleted にする。**
-        ///   DTTable.ToDataTable は、Deleted の行を変更後の値で作る
-        ///   （変更前の値を使うのは Modified の行だけ）。
-        ///   取り消さないと、リソース サーバで DataRowVersion.Original が変更後の値になる。
+        ///   画面では、削除は変更を捨てる（消す行の、編集中の値は意味を持たない）。
+        ///   リソース サーバの DataRowVersion.Original は、取り消さなくても変更前の値になる
+        ///   （DTTable.ToDataTable は、変更前の値を持つ Deleted の行を変更前の値で作る。#760）が、
+        ///   変更後の値まで運ぶ必要は無い。
         /// </remarks>
         public void DeleteRow(DTRowBinder row)
         {
