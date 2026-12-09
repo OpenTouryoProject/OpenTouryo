@@ -14,7 +14,7 @@
       **成功の判定**：終了コード 0、id_token を検証した旨の行、UserInfo を得た旨の行（SpRp_CLI : 「OK   UserInfo」、旧 : 「NORMAL_END」）。
 
       **ブラウザを使わないグラント**（SpRp_CLI の cc・jwtbearer・ropc。#668）は、CLI を起動して終わるのを待つだけである。
-      **成功の判定**：終了コード 0、access_token を得た旨の行（ropc は、さらに id_token を検証し UserInfo を得た旨の行）。
+      **成功の判定**：終了コード 0、access_token を得た旨の行（ropc は、さらに id_token を検証し UserInfo を得た旨の行と、refresh_token が返れば、更新して新しい access_token で UserInfo を得た旨の行。#752）。
 
       **対照（確かめる処理が効いているか）**：これが無いと、検証を省いた実装でも通ってしまう。
       | フロー | すること | 期待 |
@@ -109,6 +109,7 @@
      2026/12/09  玄人 幸道         SpRp_CLI2 を、Linux の上（CI の linux-stub）でも回すようにした（#762）
      2026/12/09  玄人 幸道         SpRp_CLI2 を、Keycloak（-Idp KCK）でも回すようにした（PAR の既知の不適合はスタブだけ。#762）
      2026/12/10  玄人 幸道         SpRp_CLI2 の PAR の既知の不適合のケースを外し、スタブでも refresh_token の更新まで通ることを見るようにした（MultiPurposeAuthSite#506・#507 が直った。#762）
+     2026/12/10  玄人 幸道         ropc の正常で、refresh_token が返れば、更新して UserInfo を呼べることまで見るようにした（#752）
 #>
 [CmdletBinding()]
 param(
@@ -652,6 +653,8 @@ function Test-GrantResult($cli, [string]$flow, [string]$case, [int]$seconds)
         if ($code -ne 0) { return "終了コード $code（$(Get-Tail $cli)）" }
         if ($out -notmatch 'OK   access_token を得ました') { return "access_token を得た旨の行が無い（$(Get-Tail $cli)）" }
         if ($flow -eq 'ropc' -and $out -notmatch 'OK   id_token を検証し、UserInfo を得ました') { return "id_token・UserInfo の行が無い（$(Get-Tail $cli)）" }
+        # **ropc は、refresh_token が返れば、更新して、新しい access_token で UserInfo を呼ぶ**（SpRp_CLI の ClientGrants.RefreshAsync。#752）
+        if ($flow -eq 'ropc' -and $out -match 'refresh_token あり' -and $out -notmatch 'OK   refresh_token で更新し、新しい access_token で UserInfo を得ました') { return "$($idpInfo.Name) で refresh_token の更新ができない（$(Get-Tail $cli)）" }
         return ''
     }
 

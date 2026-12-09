@@ -152,7 +152,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 | `pkce` | 表示された認可要求の URL を開き、ログイン・同意する。**戻り（`http://localhost:12345/?code=…`）を、E2E が CLI の待ち受けへ届ける** | 同上 | **戻りの `state` を書き換える** → 終了コード 1、state の不一致 |
 | `cc` | （辿らない） | 終了コード 0、access_token の行 | **秘密を書き換えた設定で動かす** → 終了コード 1、`invalid_client` |
 | `jwtbearer` | （辿らない） | 同上 | **別の鍵（`SHA256RSA_Server.pfx`）で署名させる** → 終了コード 1、`invalid_client` |
-| `ropc` | （辿らない） | 終了コード 0、access_token の行、id_token の検証と UserInfo の行 | **違うパスワードを入れる** → 終了コード 1、`invalid_grant`（RFC 6749 §5.2。MPAS#443 より前のスタブは `access_denied`） |
+| `ropc` | （辿らない） | 終了コード 0、access_token の行、id_token の検証と UserInfo の行。**refresh_token が返れば、更新して、新しい access_token で UserInfo を得た行**（更新の応答に id_token があれば、検証して `sub` が同じかも見る。OpenID Connect Core 1.0 §12.2。#752） | **違うパスワードを入れる** → 終了コード 1、`invalid_grant`（RFC 6749 §5.2。MPAS#443 より前のスタブは `access_denied`） |
 
 - **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**
 - **`cc`・`jwtbearer` の対照は、出力フォルダを `-OutputDir` に写し、設定ファイルだけを書き換えて動かす**（ビルドの成果物は変えない）。
@@ -280,6 +280,7 @@ cd ..\..\E2E
 | Device の承認・拒否 | 確認画面（Allow / Deny） | **ログインの後の同意画面**。**Keycloak は同意を利用者ごとに覚える**ので、拒否（対照）は同意したことの無い `deny_tanaka` で行う |
 | cc の対照の理由 | `invalid_client` | **`unauthorized_client`**（Keycloak の応答） |
 | ropc の対照の理由 | `invalid_grant`（MPAS#443 から。以前は `access_denied`） | `invalid_grant`（**同じ**） |
+| ropc の refresh_token（#752） | **出さない**（MPAS の ROPC の応答は refresh_token を付けない。RFC 6749 §4.3.3 で任意。更新は確かめない） | **出す**（E2E は、Open棟梁 の部品の `UpdateAccessTokenByRefreshTokenAsync`（Basic）で更新し、UserInfo まで呼べることを確かめる） |
 | `jwtbearer` | 回す | **回さない**（Keycloak に、JWT Bearer の認可グラント（RFC 7523 §2.1）が無い。クライアント認証の `private_key_jwt` はある） |
 | `SpRp_MVC2` の SAML2（#762） | 回す | **回さない**（realm に、`SpRp_MVC2` の SAML2 の client を登録していない） |
 | PKCE の対照（`code_challenge` の書き換え）の応答（`SpRp_React2`・`SpRp_Blazor2`） | 400、`invalid_grant`・`Invalid code_verifier.` | 400、`invalid_grant`・`PKCE verification failed: Code mismatch`（E2E は `invalid_grant` で見る） |
@@ -555,7 +556,7 @@ dotnet .\SpRp_CLI\bin\Debug\net10.0\SpRp_CLI.dll pkce   # net10.0
 | 共通 | **UserInfo のエラー（`insufficient_scope` など）を失敗にする**（エラーも JSON で返るので、表示するだけでは成功と区別できない） |
 | `pkce` | `state`、応答の `iss`（在れば。RFC 9207）、**id_token の署名・`iss`・`aud`・`exp`・`at_hash`・`c_hash`・`nonce`** |
 | `cc`・`jwtbearer` | トークン応答の `error` を失敗にする。`access_token` が在るか（**トークンそのものは表示しない**） |
-| `ropc` | 同上。**id_token の署名・`iss`・`aud`・`exp`・`at_hash`**、**UserInfo の `sub` が id_token と同じか**（OpenID Connect Core 1.0 §5.3.2） |
+| `ropc` | 同上。**id_token の署名・`iss`・`aud`・`exp`・`at_hash`**、**UserInfo の `sub` が id_token と同じか**（OpenID Connect Core 1.0 §5.3.2）。**refresh_token が返れば、更新し（`UpdateAccessTokenByRefreshTokenAsync`。client_secret の Basic）、新しい access_token で UserInfo を呼ぶ**（#752。MPAS は ROPC に refresh_token を出さないので、Keycloak で確かめた） |
 
 - **id_token の鍵は、ヘッダの `kid` で `jwks_uri` から引く**（`RemoteJwkSetStore.GetJwkByDiscoveryAsync`）。
   **`alg` は非対称のもの（`JwsFactory.SupportedAlgs`）に限る**（`none`・HS* を受けない）
