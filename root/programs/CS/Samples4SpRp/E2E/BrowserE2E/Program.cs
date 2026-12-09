@@ -27,6 +27,7 @@
 //*  2026/12/03  玄人 幸道         net48 の MVC_Sample・WebForms_Sample を足した（--kind。画面の違いは AppKind。#743）
 //*  2026/12/04  玄人 幸道         MPAS のスタブの画面（ログイン・同意）を操作するようにした（#745）
 //*  2026/12/09  玄人 幸道         SPA（Open棟梁 の部品を使わない SpRp_React2 など）を確かめる spa のコマンドを足した（SpaRunner。#762）
+//*  2026/12/09  玄人 幸道         spa のコマンドに --kind（react2・blazor2）を足した（SpRp_Blazor2。#762）
 //**********************************************************************************
 
 using System;
@@ -71,7 +72,7 @@ namespace BrowserE2E
         /// <param name="args">
         /// install [--browser chromium|firefox|all]
         /// run --app URL --idp URL --user USER --password PWD [--kind mvc|webforms] [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]
-        /// spa --app URL --idp URL --user USER --password PWD [--browser chromium|firefox|all] [--out DIR] [--headed]（#762。SpaRunner）
+        /// spa --app URL --idp URL --user USER --password PWD [--kind react2|blazor2] [--browser chromium|firefox|all] [--out DIR] [--headed]（#762。SpaRunner）
         /// </param>
         public static async Task<int> Main(string[] args)
         {
@@ -96,9 +97,11 @@ namespace BrowserE2E
                 string spaUser = Get(opt, "user", "");
                 string spaPassword = Get(opt, "password", "");
                 if (spaApp == "" || spaIdp == "" || spaUser == "" || spaPassword == "") { return Usage(); }
+                string spaKind = Get(opt, "kind", "react2");
+                if (SpaRunner.GetTransient(spaKind) == null) { return Usage(); }
                 string spaOut = Get(opt, "out", Path.GetTempPath());
                 Directory.CreateDirectory(spaOut);
-                return await SpaRunner.RunAsync(browsers, spaApp, spaIdp, spaUser, spaPassword, spaOut, opt.ContainsKey("headed"));
+                return await SpaRunner.RunAsync(browsers, spaKind, spaApp, spaIdp, spaUser, spaPassword, spaOut, opt.ContainsKey("headed"));
             }
 
             if (args[0] != "run") { return Usage(); }
@@ -399,7 +402,7 @@ namespace BrowserE2E
             Console.Error.WriteLine("使い方：");
             Console.Error.WriteLine("  BrowserE2E install [--browser chromium|firefox|all]");
             Console.Error.WriteLine("  BrowserE2E run --app URL --idp URL --user USER --password PWD [--kind mvc|webforms] [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]");
-            Console.Error.WriteLine("  BrowserE2E spa --app URL --idp URL --user USER --password PWD [--browser chromium|firefox|all] [--out DIR] [--headed]");
+            Console.Error.WriteLine("  BrowserE2E spa --app URL --idp URL --user USER --password PWD [--kind react2|blazor2] [--browser chromium|firefox|all] [--out DIR] [--headed]");
             return 2;
         }
 

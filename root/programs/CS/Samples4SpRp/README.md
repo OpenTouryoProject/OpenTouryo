@@ -3,7 +3,7 @@
 **Open棟梁 の SP / RP の部品（`Touryo.Infrastructure.Framework.Authentication`）を使って、
 外部の IdP と連携するアプリを、アプリの種類とフローごとに示す**（#649）。
 **IdP には、汎用認証サイト（MultiPurposeAuthSite、MPAS）のスタブを使う**（MPAS の `container\Stub\`）。
-**名前の末尾が `2` のサンプル（`DotNet/MVC2` など）は、Open棟梁 の部品を使わず、別の実装（ASP.NET Core の OIDC など）で MPAS と相互運用できるかを確かめる**（#762。4.3・4.4 節）。
+**名前の末尾が `2` のサンプル（`DotNet/MVC2` など）は、Open棟梁 の部品を使わず、別の実装（ASP.NET Core の OIDC など）で MPAS と相互運用できるかを確かめる**（#762。4.3〜4.5 節）。
 
 **1 つのアプリに 1 つのプロジェクトを置き、フローは画面やコマンドで選ぶ。**
 **net48 と net10.0 の両方に出す**（WebForms は net48 だけ）。
@@ -23,6 +23,7 @@
 | net | WinForms | 同上 | **一部**：既存の WS クライアント（`WSClientWin_sample`・`WSClientWinCone_sample`、VB・.NET 10 版）の外部ログインを、ROPC から PKCE（LIR）に替えた。専用のサンプルは未 | `Samples/WS_sample/WSClient_sample/` ほか |
 | browser | SPA（React・Blazor） | PKCE | **済**（Bearer でのリソース アクセスを含む。4.1 節） | [`JS/Samples4SpRp/`](../../JS/Samples4SpRp/) |
 | browser | **SPA（React。Open棟梁 の部品を使わない）** | **認可コード ＋ PKCE**（oidc-client-ts）、RP-Initiated Logout | **一部**（#762。サインイン・ログアウトは済。**refresh_token での更新は、MPAS が公開クライアントに認めず通らない**（MultiPurposeAuthSite#506）。4.4 節） | [`JS/Samples4SpRp/SpRp_React2/`](../../JS/Samples4SpRp/SpRp_React2/) |
+| browser | **SPA（Blazor。Open棟梁 の部品を使わない）** | **認可コード ＋ PKCE**（Blazor 標準の認証）、RP-Initiated Logout | **済**（#762。トークンの更新は、アプリから明示する口が無いので確かめていない。4.5 節） | [`JS/Samples4SpRp/SpRp_Blazor2/`](../../JS/Samples4SpRp/SpRp_Blazor2/) |
 | browser | SPA（React・Blazor） | **Hybrid（`code id_token`）**（**新しく使わない**） | **済**（#668。MPAS の自己テストから移した。4.1 節）。`code token`・`code id_token token` は扱わない（Implicit 相当） | 同上 |
 
 > **CLI に SAML2・AuthZCode・AuthNCode を載せていないのは、秘密を守れないからである。**
@@ -409,13 +410,15 @@ cd root\programs\CS\Samples4SpRp\E2E
 
 ## 2.8 SPA2（Open棟梁 の部品を使わない SPA）の E2E（[`E2E/Spa2E2E.ps1`](E2E/Spa2E2E.ps1)）
 
-**SpRp_React2（4.4 節）のサインインを、ヘッドレス ブラウザ（Playwright）で通し、MPAS（スタブ）と相互運用できるかを確かめる**（#762）。
+**SpRp_React2（4.4 節）・SpRp_Blazor2（4.5 節）のサインインを、ヘッドレス ブラウザ（Playwright）で通し、MPAS（スタブ）と相互運用できるかを確かめる**（#762）。
 **SPA はトークンをブラウザの中で扱う**（CORS・sessionStorage・画面のスクリプト）ので、2.7 節のような HttpClient の E2E では辿れない。
-ブラウザの操作は `E2E/BrowserE2E` の `spa` のコマンド（`SpaRunner.cs`）。スクリプトは、SPA のビルド（`npm run build`）と、`vite preview` での起動・停止を受け持つ。
+ブラウザの操作は `E2E/BrowserE2E` の `spa` のコマンド（`SpaRunner.cs`。`--kind react2|blazor2`）。
+スクリプトは、SPA のビルドと起動・停止（React2 は `vite preview`、Blazor2 は WebAssembly の開発サーバ）を受け持つ。
 
 ```powershell
 cd root\programs\CS\Samples4SpRp\E2E
-.\Spa2E2E.ps1                     # chromium
+.\Spa2E2E.ps1                     # React2・Blazor2、chromium
+.\Spa2E2E.ps1 -App Blazor2        # 1 つに絞る（React2 / Blazor2）
 .\Spa2E2E.ps1 -Browser all        # chromium・firefox
 .\Spa2E2E.ps1 -Headed             # 窓を出して見る
 ```
@@ -425,15 +428,16 @@ cd root\programs\CS\Samples4SpRp\E2E
 | 対照：サインインの前 | `SIGNED_OUT` |
 | サインイン（認可コード ＋ PKCE） | IdP の画面（ログイン・同意）を通って戻り、`SIGNED_IN`。クレームに `sub`・`email`（UserInfo）、access_token がある |
 | 再読み込み | `SIGNED_IN` のまま（利用者を sessionStorage に持つ） |
-| トークンの更新（既知の不適合） | **MPAS が断る**（`invalid_client`・`Invalid credential.`。MultiPurposeAuthSite#506）。4.4 節 |
+| トークンの更新（既知の不適合） | **MPAS が断る**（`invalid_client`・`Invalid credential.`。MultiPurposeAuthSite#506）。4.4 節。**Blazor2 は対象外**（更新をアプリから明示する口が無い。4.5 節） |
 | ログアウト（RP-Initiated Logout） | `end_session` から戻り `SIGNED_OUT`。もう一度サインインすると、IdP がログインを求める（IdP のセッションも消えた） |
-| 対照：認可要求の `state` を書き換える | ライブラリが断る（`No matching state found in storage`）。IdP はそのまま返すので、戻りの `state` を書き換えたのと同じ |
-| 対照：認可要求の `code_challenge` を書き換える | トークン要求を MPAS が断る（`Invalid code_verifier.`） |
+| 対照：認可要求の `state` を書き換える | ライブラリが断り、**トークン要求を送らない**（React2 は `No matching state found in storage`、Blazor2 は戻り先に留まり何もしない。4.5 節）。IdP はそのまま返すので、戻りの `state` を書き換えたのと同じ |
+| 対照：認可要求の `code_challenge` を書き換える | **トークン要求を MPAS が断る**（400、`invalid_grant`・`Invalid code_verifier.`） |
 
+- **対照は、画面の文言ではなく、ブラウザが IdP のトークン要求に送ったものと、その応答で判定する**（Blazor 標準の認証は、失敗の理由を「There was an error signing in.」とぼかす）
 - **戻り先は IdP の 302 で着くので、そこでは書き換えられない**（Playwright のルートが掛かるのは、リダイレクトの最初の URL だけ）。対照は、認可要求の側で書き換える
 - NG の画面は `-OutputDir` に `spa_<ブラウザ>_<ケース>.png` で残る
 
-**前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す）、`JS\Samples4SpRp\SpRp_React2` の `node_modules`（`StartUp.bat` が `npm ci` する）、ポート 5177 が空いている。
+**前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す）、`JS\Samples4SpRp\SpRp_React2` の `node_modules`（`StartUp.bat` が `npm ci` する）、ポート 5177・5178 が空いている。
 **PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762）。
 
 ## 3. 設定（サンプルと IdP で揃える値）
@@ -456,6 +460,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 | MVC2（`DotNet/MVC2`。#762）の `oidc`・`oidc-nopar` | **雛形に無い**：`SpRp_MVC2_OIDC`（同上。normal、`client_secret`、`post_logout_redirect_uri`） | `451b773771194b45a06f251ff7f99e07` | `https://localhost:44337/signin-oidc`・`https://localhost:44337/signin-oidc-nopar`（2 つ） |
 | MVC2（`DotNet/MVC2`。#762）の `oidc-pkjwt` | **雛形に無い**：`SpRp_MVC2_PKJWT`（同上。normal、`private_key_jwt`） | `053988dc8e0442e7a0890a074580ff0d` | `https://localhost:44337/signin-oidc-pkjwt` |
 | SPA2（`JS/Samples4SpRp/SpRp_React2`。#762） | **雛形に無い**：`SpRp_React2`（同上。normal、**秘密なし**、`post_logout_redirect_uri` = `http://localhost:5177/`） | `82380c378ee848f49fbec812a8e068aa` | `http://localhost:5177/callback` |
+| SPA2（`JS/Samples4SpRp/SpRp_Blazor2`。#762） | **雛形に無い**：`SpRp_Blazor2`（同上。normal、**秘密なし**、`post_logout_redirect_uri` = `http://localhost:5178/authentication/logout-callback`） | `6c0db9723553420c983f1785a6439a4e` | `http://localhost:5178/authentication/login-callback` |
 | MVC2（`DotNet/MVC2`。#762）の SAML2 | **雛形に無い**：`SpRp_MVC2_SAML`（同上。SP の entityID は `http://<client_id>`、AuthnRequest の署名の検証鍵は `jwk_rsa_publickey`） | `f863b821bd7d486c97a04362da74bac0` | **`redirect_uri_saml`** = `https://localhost:44337/Saml2/Acs` |
 
 **`container/Stub/Samples4SpRp.stub.json` は、雛形に無いクライアントと設定を 1 つに集めたもの**（スタブに渡せる JSON は 1 つ）。
@@ -785,6 +790,41 @@ cd root\programs\JS\Samples4SpRp\SpRp_React2
 
 E2E は 2.8 節。
 
+## 4.5 SPA2（`JS/Samples4SpRp/SpRp_Blazor2`。Open棟梁 の部品を使わない SPA）
+
+**Open棟梁 の部品（`SpRp_Blazor` の `Touryo`）を使わず、Blazor WebAssembly 標準の認証（`Microsoft.AspNetCore.Components.WebAssembly.Authentication` 10.0.x。MIT）で MPAS にサインインする**（#762）。
+**秘密を持たない公開クライアント**で、code は PKCE で引き換える。中身は oidc-client-js（1.x 系）を包んだ `AuthenticationService.js` である。
+
+```powershell
+cd root\programs\JS\Samples4SpRp\SpRp_Blazor2
+.\StartUp.bat       # dotnet run。http://localhost:5178
+```
+
+**前提** : **スタブには `Samples4SpRp.stub.json` が要る**（クライアント `SpRp_Blazor2`。3 節）。**ポートは 5178**（`StartUp.bat` の `--urls`。`Settings.cs` の `AppRootUrl` と同じ）。
+
+| 画面 | 中身 |
+|---|---|
+| `/` | サインイン・結果（id_token と UserInfo のクレーム、access_token の有無・scope）・リソース サーバの呼び出し・ログアウト |
+| `/authentication/{action}` | ライブラリの口（`login`・`login-callback`・`logout`・`logout-callback`・`logged-out`）。失敗の理由を出す |
+
+**ライブラリの既定のまま通すことを先に確かめた。** 既定から変えたもの（`Program.cs` にも書いた）。
+
+| 設定 | 既定 | このサンプル | 理由 |
+|---|---|---|---|
+| `DefaultScopes` | `openid`・`profile` | `email` を足す | UserInfo の `email` を得る |
+| `RedirectUri`・`PostLogoutRedirectUri` | 基底の URL ＋ `authentication/login-callback`・`logout-callback` | 同じ値を明示 | IdP の登録と 1 文字も違ってはならないので、読んで分かるようにする |
+
+**分かったこと**（#762）
+
+- **トークンの更新を、アプリから明示する口が無い**（`IAccessTokenProvider.RequestAccessToken` は、期限が近いときだけライブラリが更新する）。refresh_token も見せない。
+  E2E の「トークンの更新」は対象外にした。**更新は refresh_token で行う作りなので、MultiPurposeAuthSite#506 が直るまでは、access_token の期限が切れると更新に失敗すると見ている**（推測。期限を待って確かめてはいない）
+- **保存した `state` に無い戻りは、別の操作の残りとみなして何もしない**（`AuthenticationService.js` の `completeSignIn` が `operationCompleted` を返す）。
+  戻り先に「Completing login...」のまま留まり、トークン要求は送らない。断り方は静かだが、サインインはしない
+- **失敗の理由を「There was an error signing in.」とぼかす**（IdP の `error_description` を画面に出さない）。E2E の対照は、ブラウザが受けたトークン要求の応答で判定する
+- **PKCE（S256）・id_token の検証・UserInfo・RP-Initiated Logout は、既定のまま通った**
+
+E2E は 2.8 節。
+
 ## 5. サンプルを足すとき
 
 1. **MPAS の雛形から、使うクライアントを選ぶ**（3 節の表に足す）。**無ければ、`container/Stub/Samples4SpRp.stub.json` に足す**
@@ -811,7 +851,7 @@ E2E は 2.8 節。
   **MVC（FAPI 1.0）は `E2E/MvcFapi1E2E.ps1` で確かめる**（2.3 節。スタブには `Samples4SpRp.stub.json` が要る）。
   **MVC（FAPI 2.0）は `E2E/MvcFapi2E2E.ps1`**（2.4 節。MultiPurposeAuthSite#352 が直るまで、正常の側は NG）。
   **MVC2（Open棟梁 の部品を使わない RP）は `E2E/Mvc2E2E.ps1`**（2.7 節。#762。CI にはまだ載せていない）。
-  **SPA2（Open棟梁 の部品を使わない SPA）は `E2E/Spa2E2E.ps1`**（2.8 節。#762。CI にはまだ載せていない）
+  **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）は `E2E/Spa2E2E.ps1`**（2.8 節。#762。CI にはまだ載せていない）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
   CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）

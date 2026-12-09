@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/09  玄人 幸道         新規作成（#762）
+//*  2026/12/09  玄人 幸道         SpRp_Blazor2 を足した（--kind。途中の口を種類ごとに持つ。#762）
 //**********************************************************************************
 
 using System;
@@ -36,7 +37,7 @@ using Microsoft.Playwright;
 namespace BrowserE2E
 {
     /// <summary>
-    /// SPA（SpRp_React2 など）のサインインを、ブラウザで確かめる（#762。spa のコマンド）。
+    /// SPA（SpRp_React2・SpRp_Blazor2）のサインインを、ブラウザで確かめる（#762。spa のコマンド。種類の違いは途中の口だけ）。
     /// </summary>
     /// <remarks>
     /// 画面は data-testid の要素で読む（state・signin・renew・signout・claim-sub・claim-email・has-access-token・has-refresh-token・result・error・message）。
@@ -44,7 +45,7 @@ namespace BrowserE2E
     ///   1. 対照：サインインの前は SIGNED_OUT
     ///   2. 正常：サインイン（IdP の画面を通る）→ 戻り先で SIGNED_IN、id_token・UserInfo のクレーム（sub・email）、access_token
     ///   3. 正常：再読み込みしても SIGNED_IN（利用者を sessionStorage に持つ）
-    ///   4. 既知の不適合：トークンの更新（refresh_token）を MPAS が断る（公開クライアントにクライアント認証を求める）
+    ///   4. 既知の不適合：トークンの更新（refresh_token）を MPAS が断る（公開クライアントにクライアント認証を求める）。更新のボタンが無い SPA は対象外
     ///   5. 正常：ログアウト（RP-Initiated Logout）→ SIGNED_OUT。もう一度サインインすると、IdP がログインを求める
     ///   6. 対照：認可要求の state を書き換えると（IdP はそのまま返す）、ライブラリが断る
     ///   7. 対照：認可要求の code_challenge を書き換えると、トークン要求が断られる
@@ -58,10 +59,29 @@ namespace BrowserE2E
         private static string Password;
         private static string OutputDir;
 
+        /// <summary>途中の口（SPA の種類ごと。--kind）</summary>
+        private static string[] Transient;
+
+        /// <summary>
+        /// SPA の種類（--kind の値）ごとの、途中の口（ライブラリが IdP とのやり取りを進める口。知らない値なら null）
+        /// </summary>
+        public static string[] GetTransient(string kind)
+        {
+            switch (kind)
+            {
+                // SpRp_React2（oidc-client-ts）：戻り先
+                case "react2": return new[] { "/callback" };
+                // SpRp_Blazor2（Blazor 標準の認証）：ライブラリの既定の口（ログアウトの後の logged-out は、画面を出すので含めない）
+                case "blazor2": return new[] { "/authentication/login", "/authentication/login-callback", "/authentication/logout", "/authentication/logout-callback" };
+                default: return null;
+            }
+        }
+
         /// <summary>spa のコマンド</summary>
         /// <returns>0 = すべて OK、1 = NG あり</returns>
-        public static async Task<int> RunAsync(string[] browsers, string app, string idp, string user, string password, string outputDir, bool headed)
+        public static async Task<int> RunAsync(string[] browsers, string kind, string app, string idp, string user, string password, string outputDir, bool headed)
         {
+            Transient = GetTransient(kind);
             App = app;
             Idp = idp;
             User = user;
@@ -104,14 +124,14 @@ namespace BrowserE2E
 
         private static async Task<string> SignedOutAsync(IPage page)
         {
-            await page.GotoAsync(App + "/");
+            await OpenAsync(page, "/");
             string state = await TextAsync(page, "state");
             return state == "SIGNED_OUT" ? "OK" : "サインインの前から " + state;
         }
 
         private static async Task<string> SignInAsync(IPage page, bool expectIdpLogin)
         {
-            await page.GotoAsync(App + "/");
+            await OpenAsync(page, "/");
             string problem = await ClickSignInAsync(page);
             if (problem != null) { return problem; }
 
@@ -132,12 +152,15 @@ namespace BrowserE2E
         private static async Task<string> ReloadAsync(IPage page)
         {
             await page.ReloadAsync();
+            await page.WaitForSelectorAsync("[data-testid=state], [data-testid=error]", new PageWaitForSelectorOptions { Timeout = 30000 });
             string state = await TextAsync(page, "state");
             return state == "SIGNED_IN" ? "OK：利用者を sessionStorage から読んだ" : "再読み込みの後が " + state;
         }
 
         private static async Task<string> RenewAsync(IPage page)
         {
+            // **更新のボタンが無い SPA**（SpRp_Blazor2。Blazor 標準の認証は、更新をアプリから明示する口を持たない）
+            if (await page.GetByTestId("renew").CountAsync() == 0) { return "OK：対象外（更新をアプリから明示する口が無い）"; }
             if (await TextAsync(page, "has-refresh-token") != "あり") { return "OK：refresh_token が無いので、更新は確かめていない"; }
             await page.GetByTestId("renew").ClickAsync();
             await page.WaitForSelectorAsync("[data-testid=message], [data-testid=error]", new PageWaitForSelectorOptions { Timeout = 30000 });
@@ -158,8 +181,9 @@ namespace BrowserE2E
             try
             {
                 // IdP の end_session を通って、アプリへ戻る
-                await page.WaitForURLAsync(u => u.StartsWith(App) && !u.Contains("/callback"),
+                await page.WaitForURLAsync(u => u.StartsWith(App) && !IsTransient(u),
                     new PageWaitForURLOptions { Timeout = 30000, WaitUntil = WaitUntilState.Load });
+                await page.WaitForSelectorAsync("[data-testid=state], [data-testid=error]", new PageWaitForSelectorOptions { Timeout = 30000 });
             }
             catch (TimeoutException)
             {
@@ -193,19 +217,41 @@ namespace BrowserE2E
                         await route.ContinueAsync(new RouteContinueOptions { Url = Tamper(route.Request.Url, param) });
                     });
 
-                    await page.GotoAsync(App + "/");
+                    // **ブラウザが IdP のトークン要求へ送ったものを控える**（どこで断られたかを、画面の文言に頼らずに見る。
+                    //   Blazor 標準の認証は、失敗の理由を「There was an error signing in.」とぼかす）
+                    int tokenRequests = 0;
+                    string tokenResponse = null;
+                    page.Response += async (_, res) =>
+                    {
+                        if (!res.Url.StartsWith(Idp + "/token") || res.Request.Method != "POST") { return; }
+                        tokenRequests++;
+                        try { tokenResponse = res.Status + " " + await res.TextAsync(); } catch (PlaywrightException) { tokenResponse = res.Status + " （本文を読めない）"; }
+                    };
+
+                    await OpenAsync(page, "/");
                     string problem = await ClickSignInAsync(page);
                     if (problem != null) { return problem; }
                     problem = await PassIdpAsync(page, true);
-                    if (problem != null) { return problem; }
+                    // **Blazor 標準の認証は、保存した state に無い戻りを、別の操作の残りとみなして何もしない**（completeSignIn の operationCompleted）。
+                    //   戻り先に留まり（Completing login...）、結果も理由も出さない。state の対照では、アプリに戻っていれば受ける（下で、トークン要求を送らないことを見る）
+                    bool stuck = problem != null && param == "state" && page.Url.StartsWith(App) && IsTransient(page.Url);
+                    if (problem != null && !stuck) { return problem; }
 
                     string state = await TextAsync(page, "state");
                     if (state == "SIGNED_IN") { return param + " を書き換えたのに SIGNED_IN になった"; }
-                    string error = await ErrorAsync(page);
-                    // MPAS は code_verifier の誤りを error_description（Invalid code_verifier.）で返し、ライブラリはそれを理由にする
-                    string expect = param == "state" ? "state" : "code_verifier";
-                    if (!error.Contains(expect)) { return "NG だが、理由が違う（期待 : " + expect + "。実際 : " + error + "）"; }
-                    return "OK：" + param + " を書き換えると NG（" + FirstLine(error) + "）";
+                    string error = stuck ? "戻り先に留まり、何もしない" : await ErrorAsync(page);
+
+                    if (param == "state")
+                    {
+                        // **state が合わなければ、ライブラリは code を引き換えない**（トークン要求を送らない）
+                        if (tokenRequests > 0) { return "state が合わないのに、トークン要求を送った（" + tokenResponse + "）"; }
+                        return "OK：state を書き換えると NG、トークン要求を送らない（" + FirstLine(error) + "）";
+                    }
+
+                    // **code_challenge が合わなければ、MPAS がトークン要求を断る**（error_description は Invalid code_verifier.）
+                    if (tokenResponse == null) { return "トークン要求を送っていない（" + FirstLine(error) + "）"; }
+                    if (!tokenResponse.StartsWith("400") || !tokenResponse.Contains("code_verifier")) { return "トークン要求の断り方が違う（" + FirstLine(tokenResponse) + "）"; }
+                    return "OK：code_challenge を書き換えると、トークン要求を MPAS が断る（" + FirstLine(tokenResponse) + "。画面 : " + FirstLine(error) + "）";
                 }
             });
         }
@@ -295,31 +341,55 @@ namespace BrowserE2E
 
             if (!await LandedAsync(page, 15000))
             {
-                return "アプリへ戻らない（" + page.Url.Split('?')[0] + "。" + FirstLine(await page.TitleAsync()) + "）";
+                string body = "";
+                try { body = FirstLine((await page.InnerTextAsync("body")).Replace("\r", " ").Replace("\n", " ")); } catch (PlaywrightException) { }
+                return "アプリへ戻らない（" + page.Url.Split('?')[0] + "。" + FirstLine(await page.TitleAsync()) + "。画面 : " + body + "）";
             }
             if (expectIdpLogin && !sawLogin) { return "IdP のログイン画面が出なかった"; }
             return null;
         }
 
-        /// <summary>アプリの画面に戻り、結果（state か error）が出るのを待つ</summary>
+        /// <summary>
+        /// アプリの画面に戻り、結果（state か error）が出るのを待つ。
+        /// **途中の口（Transient。戻り先など）に留まっているうちは、まだ戻りの途中**（ライブラリが処理を終えて、画面へ移るのを待つ）。
+        /// 失敗したときは途中の口に留まって理由（error）を出す SPA もあるので、error が出ていれば待ち終える。
+        /// </summary>
         private static async Task<bool> LandedAsync(IPage page, float timeout)
         {
-            try
+            DateTime until = DateTime.UtcNow.AddMilliseconds(timeout);
+            while (DateTime.UtcNow < until)
             {
-                await page.WaitForURLAsync(u => u.StartsWith(App), new PageWaitForURLOptions { Timeout = timeout, WaitUntil = WaitUntilState.Load });
-                await page.WaitForSelectorAsync("[data-testid=state], [data-testid=error]", new PageWaitForSelectorOptions { Timeout = timeout });
-                // 戻り先の処理（signinRedirectCallback）が終わり、/ に移るまで待つ
-                //   失敗したときは /callback に留まり、理由（error）を出す
-                if (page.Url.Contains("/callback") && await page.GetByTestId("error").CountAsync() == 0)
+                try
                 {
-                    await page.WaitForURLAsync(u => !u.Contains("/callback"), new PageWaitForURLOptions { Timeout = timeout });
+                    string url = page.Url;
+                    if (url.StartsWith(App))
+                    {
+                        if (await page.GetByTestId("error").CountAsync() > 0) { return true; }
+                        if (!IsTransient(url) && await page.GetByTestId("state").CountAsync() > 0) { return true; }
+                    }
                 }
-                return true;
+                catch (PlaywrightException)
+                {
+                    // 画面の移り変わりの最中（文脈が壊れた）。次で見直す
+                }
+                await Task.Delay(200);
             }
-            catch (TimeoutException)
-            {
-                return false;
-            }
+            return false;
+        }
+
+        /// <summary>途中の口（ライブラリが IdP とのやり取りを進める口）か</summary>
+        private static bool IsTransient(string url)
+        {
+            string path = Uri.TryCreate(url, UriKind.Absolute, out Uri u) ? u.AbsolutePath : url;
+            foreach (string p in Transient) { if (string.Equals(path, p, StringComparison.OrdinalIgnoreCase)) { return true; } }
+            return false;
+        }
+
+        /// <summary>画面を開き、SPA が描き終える（state か error が出る）のを待つ（Blazor は、WebAssembly を読み込むまで何も出ない）</summary>
+        private static async Task OpenAsync(IPage page, string path)
+        {
+            await page.GotoAsync(App + path);
+            await page.WaitForSelectorAsync("[data-testid=state], [data-testid=error]", new PageWaitForSelectorOptions { Timeout = 30000 });
         }
 
         private static async Task<string> TextAsync(IPage page, string testId)
