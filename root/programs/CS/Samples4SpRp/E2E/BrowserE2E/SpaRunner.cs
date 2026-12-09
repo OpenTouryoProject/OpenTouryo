@@ -30,6 +30,8 @@
 //*  2026/12/10  玄人 幸道         トークンの更新を、スタブでも更新できて正常にした（MultiPurposeAuthSite#506 が直った。#762）
 //*  2026/12/10  玄人 幸道         Open棟梁 の形の SPA（SpRp_React・SpRp_Blazor。--kind react・blazor）を足した。
 //*                                Hybrid のサインイン、リソース サーバを Bearer で呼ぶ、アプリだけのサインアウトを見る（#752）
+//*  2026/12/10  玄人 幸道         Open棟梁 の形の SPA の、トークンの更新と、更新した access_token での呼び出しを足した。
+//*                                リソース サーバの応答は、画面ではなくブラウザが受けた応答で読む（#752）
 //**********************************************************************************
 
 using System;
@@ -61,8 +63,11 @@ namespace BrowserE2E
     ///   2. 正常：サインイン（認可コード ＋ PKCE）→ SIGNED_IN、sub・email、access_token
     ///   3. 正常：再読み込みしても SIGNED_IN
     ///   4. 正常：リソース サーバ（ASPNETWebService の api/json/claims）を Bearer で呼ぶと、UserName が sub
+    ///      （送った Bearer の指紋（SHA-256 の先頭 8 桁）が、画面の access_token の指紋と同じこと）
+    ///   4'. 正常：トークンの更新（refresh_token。秘密を持たないクライアント）→ access_token が入れ替わる。更新した access_token で 4 と同じ
     ///   5. 正常：サインアウト（**アプリの状態を消すだけ**。IdP のセッションは残る）→ SIGNED_OUT。再読み込みしても SIGNED_OUT
-    ///   6. 正常：サインイン（Hybrid : code id_token）→ SIGNED_IN（IdP のセッションが残るので、ログインは求められない）。Bearer で呼べる
+    ///   6. 正常：サインイン（Hybrid : code id_token）→ SIGNED_IN（IdP のセッションが残るので、ログインは求められない）。Bearer で呼べる。
+    ///      更新（client_id は SPA_Hybrid）し、更新した access_token で呼べる
     ///   7・8. 対照：上の 6・7 と同じ（認可コード ＋ PKCE のボタンで）
     /// </remarks>
     public static class SpaRunner
@@ -172,6 +177,12 @@ namespace BrowserE2E
                 {
                     allOk &= await CaseAsync(page, name, "再読み込み", () => ReloadAsync(page));
                     allOk &= await CaseAsync(page, name, "API を Bearer で呼ぶ", async () => await CallApiAsync(page, await TextAsync(page, "claim-sub")));
+                    bool renewed = await CaseAsync(page, name, "トークンの更新（refresh_token）", () => TouryoRenewAsync(page));
+                    allOk &= renewed;
+                    if (renewed)
+                    {
+                        allOk &= await CaseAsync(page, name, "API を Bearer で呼ぶ（更新した access_token）", async () => await CallApiAsync(page, await TextAsync(page, "claim-sub")));
+                    }
                     bool signedOut = await CaseAsync(page, name, "サインアウト（アプリだけ）", () => LocalSignOutAsync(page));
                     allOk &= signedOut;
                     if (signedOut)
@@ -182,6 +193,13 @@ namespace BrowserE2E
                         if (hybrid)
                         {
                             allOk &= await CaseAsync(page, name, "API を Bearer で呼ぶ（Hybrid）", async () => await CallApiAsync(page, await TextAsync(page, "claim-sub")));
+                            // **更新は、サインインに使った client_id（SPA_Hybrid）で行う**（#752）
+                            bool hybridRenewed = await CaseAsync(page, name, "トークンの更新（Hybrid）", () => TouryoRenewAsync(page));
+                            allOk &= hybridRenewed;
+                            if (hybridRenewed)
+                            {
+                                allOk &= await CaseAsync(page, name, "API を Bearer で呼ぶ（Hybrid。更新した access_token）", async () => await CallApiAsync(page, await TextAsync(page, "claim-sub")));
+                            }
                         }
                     }
                 }
@@ -196,32 +214,68 @@ namespace BrowserE2E
         /// リソース サーバを呼ぶボタンを押し、結果の UserName を見る（#752）。
         /// sub が null なら、トークン無しで「未認証」になること（対照）。
         /// </summary>
+        /// <remarks>
+        /// **結果は、画面ではなく、ブラウザが受けた応答で読む**（前の結果が画面に残っていると、描き直しの前に読んで取り違える）。
+        /// **送った Bearer の指紋（SHA-256 の先頭 8 桁）が、画面の access_token の指紋と同じか**も見る（更新した access_token を使ったか）。
+        /// </remarks>
         private static async Task<string> CallApiAsync(IPage page, string sub)
         {
-            await page.GetByTestId("callapi").ClickAsync();
+            // GET だけを待つ（Authorization を付けると、先に CORS のプリフライト（OPTIONS）が飛ぶ）
+            IResponse res = await page.RunAndWaitForResponseAsync(
+                async () => await page.GetByTestId("callapi").ClickAsync(),
+                r => r.Url.Contains("/api/json/claims") && r.Request.Method == "GET",
+                new PageRunAndWaitForResponseOptions { Timeout = 30000 });
+            string body;
+            try { body = await res.TextAsync(); } catch (PlaywrightException) { body = ""; }
+            if (res.Status != 200) { return "リソース サーバを呼べない（" + res.Status + " " + FirstLine(body) + "）"; }
 
-            // 押すと "..." が出て、応答で置き換わる
-            string result = "";
-            DateTime until = DateTime.UtcNow.AddSeconds(30);
-            while (DateTime.UtcNow < until)
-            {
-                result = await TextAsync(page, "api-result");
-                if (result != "" && result != "...") { break; }
-                await Task.Delay(200);
-            }
-            if (result == "" || result == "...") { return "リソース サーバの応答が出ない"; }
-
-            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(result,
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(body,
                 "\"UserName\"\\s*:\\s*\"([^\"]*)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (!m.Success) { return "リソース サーバを呼べない（" + FirstLine(result) + "）"; }
+            if (!m.Success) { return "応答に UserName が無い（" + FirstLine(body) + "）"; }
             string userName = m.Groups[1].Value;
+
+            System.Collections.Generic.Dictionary<string, string> headers = await res.Request.AllHeadersAsync();
+            headers.TryGetValue("authorization", out string auth);
 
             if (sub == null)
             {
+                if (!string.IsNullOrEmpty(auth)) { return "トークン無しのはずが、Authorization を送った"; }
                 return userName == "未認証" ? "OK：UserName は「未認証」" : "トークン無しなのに UserName が " + userName;
             }
+            if (string.IsNullOrEmpty(auth) || !auth.StartsWith("Bearer ")) { return "Bearer を送っていない"; }
+            string sent = Fingerprint(auth.Substring("Bearer ".Length));
+            string shown = await TextAsync(page, "access-token-hash");
+            if (sent != shown) { return "送った Bearer（指紋 " + sent + "）が、画面の access_token（指紋 " + shown + "）と違う"; }
             if (userName != sub) { return "UserName（" + userName + "）が sub（" + sub + "）と違う（Bearer が受け付けられていない）"; }
-            return "OK：Bearer が受け付けられ、UserName が sub と同じ";
+            return "OK：Bearer（指紋 " + sent + "）が受け付けられ、UserName が sub と同じ";
+        }
+
+        /// <summary>
+        /// トークンの更新（#752。Open棟梁 の形の SPA。秘密を持たないので、クライアント認証をせずに更新する。RFC 6749 §6）。
+        /// **refresh_token が無ければ NG**（スタブ・Keycloak とも、SPA_Application・SPA_Hybrid に出す）。
+        /// </summary>
+        private static async Task<string> TouryoRenewAsync(IPage page)
+        {
+            if (await TextAsync(page, "has-refresh-token") != "あり") { return "refresh_token が無い（サインインの応答に無かった）"; }
+            string before = await TextAsync(page, "access-token-hash");
+            await page.GetByTestId("renew").ClickAsync();
+            await page.WaitForSelectorAsync("[data-testid=message], [data-testid=error]", new PageWaitForSelectorOptions { Timeout = 30000 });
+            string error = await ErrorAsync(page);
+            if (error != "") { return "更新できない：" + error; }
+
+            // 指紋が描き直されるのを待つ
+            string after = before;
+            DateTime until = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < until && after == before) { after = await TextAsync(page, "access-token-hash"); if (after == before) { await Task.Delay(200); } }
+            if (after == before || after == "") { return "access_token が入れ替わっていない（指紋 " + before + "）"; }
+            return "OK：" + await TextAsync(page, "message") + "。access_token の指紋 " + before + " → " + after;
+        }
+
+        /// <summary>トークンの指紋（SHA-256 の先頭 4 バイトの 16 進。SPA の画面の access-token-hash と同じ作り）</summary>
+        private static string Fingerprint(string token)
+        {
+            byte[] digest = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(token));
+            return Convert.ToHexString(digest, 0, 4).ToLowerInvariant();
         }
 
         /// <summary>アプリだけのサインアウト（#752。サンプルの部品は、サインインの状態を sessionStorage から消すだけ）</summary>
@@ -264,8 +318,8 @@ namespace BrowserE2E
             if (string.IsNullOrEmpty(sub)) { return "クレームに sub が無い"; }
             if (string.IsNullOrEmpty(email)) { return "クレームに email が無い（UserInfo を得ていない）"; }
             if (await TextAsync(page, "has-access-token") != "あり") { return "access_token が無い"; }
-            // Open棟梁 の形の SPA は、refresh_token・scope を出さない（#752）
-            if (await page.GetByTestId("has-refresh-token").CountAsync() == 0) { return "OK：sub・email・access_token を得た"; }
+            // Open棟梁 の形の SPA は、scope を出さない（#752）
+            if (await page.GetByTestId("scope").CountAsync() == 0) { return "OK：sub・email・access_token を得た、refresh_token " + await TextAsync(page, "has-refresh-token"); }
             return "OK：sub・email を得た、refresh_token " + await TextAsync(page, "has-refresh-token") + "、scope " + await TextAsync(page, "scope");
         }
 

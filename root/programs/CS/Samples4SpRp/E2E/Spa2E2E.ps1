@@ -26,7 +26,7 @@
       | 対照：認可要求の state を書き換える | ライブラリが断り、トークン要求を送らない（SpRp_Blazor2 は、戻り先に留まって何もしない） |
       | 対照：認可要求の code_challenge を書き換える | トークン要求を IdP が断る（400。code_verifier と合わない。ブラウザが受けた応答で見る） |
 
-      **SpRp_React・SpRp_Blazor（#752）は、確かめることが違う**（サンプルの部品は、更新・RP-Initiated Logout を持たず、Hybrid とリソース サーバの呼び出しを持つ）：
+      **SpRp_React・SpRp_Blazor（#752）は、確かめることが違う**（サンプルの部品は、RP-Initiated Logout を持たず、Hybrid とリソース サーバの呼び出しを持つ）：
 
       | ケース | 確かめること |
       |---|---|
@@ -34,10 +34,13 @@
       | 対照：トークン無しで API を呼ぶ | リソース サーバの UserName が「未認証」 |
       | サインイン（認可コード ＋ PKCE） | IdP の画面を通って戻り、SIGNED_IN。sub・email（UserInfo）、access_token がある |
       | 再読み込み | SIGNED_IN のまま |
-      | API を Bearer で呼ぶ | リソース サーバ（ASPNETWebService の api/json/claims）が Bearer を受け付け、UserName が sub と同じ |
+      | API を Bearer で呼ぶ | リソース サーバ（ASPNETWebService の api/json/claims）が Bearer を受け付け、UserName が sub と同じ。送った Bearer の指紋が画面の access_token と同じ |
+      | トークンの更新（refresh_token） | 秘密を持たないクライアントの更新（RFC 6749 6）で、access_token が入れ替わる（指紋が変わる）。更新の応答の id_token は、sub がサインインのときと同じか（OpenID Connect Core 1.0 12.2） |
+      | API を Bearer で呼ぶ（更新した access_token） | 新しい access_token を送り、受け付けられる |
       | サインアウト（アプリだけ） | SIGNED_OUT。再読み込みしても SIGNED_OUT（IdP のセッションは残る） |
       | サインイン（Hybrid : code id_token） | SIGNED_IN（認可応答の id_token の署名・c_hash を部品が確かめる。IdP のセッションが残るので、ログインは求められない） |
       | API を Bearer で呼ぶ（Hybrid） | 同上（client_id は SPA_Hybrid） |
+      | トークンの更新（Hybrid）・その後の呼び出し | 同上（更新に使う client_id は、サインインに使った SPA_Hybrid） |
       | 対照（state・code_challenge） | 上と同じ |
 
       **リソース サーバ（CS\Samples4NetCore\Backend\ASPNETWebService）は、このスクリプトが起動し、終わったら止める**（SpRp_React・SpRp_Blazor を回すとき）。
@@ -97,6 +100,7 @@
      2026/12/09  玄人 幸道         Keycloak を IdP にできるようにした（-Idp。#762）
      2026/12/10  玄人 幸道         トークンの更新を、スタブでも更新できて正常にした（MultiPurposeAuthSite#506 が直った。#762）
      2026/12/10  玄人 幸道         Open棟梁 の形の SpRp_React・SpRp_Blazor を足した。リソース サーバを起動・停止する（#752）
+     2026/12/10  玄人 幸道         SpRp_React・SpRp_Blazor のトークンの更新と、更新した access_token での呼び出しを足した（#752）
 #>
 param(
     [ValidateSet('React2', 'Blazor2', 'React', 'Blazor', 'All')]

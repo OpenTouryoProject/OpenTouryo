@@ -469,7 +469,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 ### 2.8.1 Open棟梁 の形の SPA（`SpRp_React`・`SpRp_Blazor`。#752）
 
 **サンプルの中の部品（`src/touryo`・`Touryo/`。4.1 節）で、サインインからリソース サーバの呼び出しまでを確かめる**（`--kind react|blazor`）。
-**部品は、トークンの更新と RP-Initiated Logout を持たず、Hybrid とリソース サーバの呼び出しを持つ**ので、ケースが上と違う。
+**部品は、RP-Initiated Logout を持たず、Hybrid とリソース サーバの呼び出しを持つ**ので、ケースが上と違う。
 
 | ケース | 確かめること |
 |---|---|
@@ -477,13 +477,18 @@ cd root\programs\CS\Samples4SpRp\E2E
 | 対照：トークン無しで API を呼ぶ | リソース サーバの `UserName` が「未認証」 |
 | サインイン（認可コード ＋ PKCE） | IdP の画面を通って戻り、`SIGNED_IN`。`sub`・`email`（UserInfo）、access_token がある |
 | 再読み込み | `SIGNED_IN` のまま（利用者を sessionStorage に持つ） |
-| API を Bearer で呼ぶ | リソース サーバ（`ASPNETWebService` の `GET api/json/claims`）が Bearer を受け付け、`UserName` が `sub` と同じ |
+| API を Bearer で呼ぶ | リソース サーバ（`ASPNETWebService` の `GET api/json/claims`）が Bearer を受け付け、`UserName` が `sub` と同じ。**送った Bearer の指紋**（SHA-256 の先頭 8 桁）が、画面の access_token の指紋と同じ |
+| トークンの更新（refresh_token） | **秘密を持たないクライアントの更新**（`client_id` と `refresh_token` だけ。RFC 6749 §6）で、access_token が入れ替わる（指紋が変わる）。更新の応答の id_token は、`iss`・`aud`・`exp` と、**`sub` がサインインのときと同じか**（OpenID Connect Core 1.0 §12.2。`nonce` は見ない）。**refresh_token が無ければ NG**（スタブ・Keycloak とも出す） |
+| API を Bearer で呼ぶ（更新した access_token） | 新しい access_token（指紋）を送り、受け付けられる |
 | サインアウト（アプリだけ） | `SIGNED_OUT`。再読み込みしても `SIGNED_OUT`（部品は sessionStorage を消すだけ。IdP のセッションは残る） |
 | サインイン（Hybrid : `code id_token`） | `SIGNED_IN`（認可応答の id_token の署名・`c_hash` を部品が確かめる）。**IdP のセッションが残るので、IdP は 302 ですぐ戻す**（E2E は、戻り先を開いたことで見る） |
 | API を Bearer で呼ぶ（Hybrid） | 同上（client_id は `SPA_Hybrid`） |
+| トークンの更新（Hybrid）・その後の呼び出し | 同上（**更新に使う client_id は、サインインに使った `SPA_Hybrid`**。部品が保存しておく） |
 | 対照（`state`・`code_challenge`） | 上と同じ（`state` は部品が「state が一致しません」で断り、トークン要求を送らない） |
 
-- **画面に、E2E が読む目印（`data-testid`）と状態の行を足した**（`state`・`claim-sub`・`claim-email`・`has-access-token`・`signin`・`signin-hybrid`・`signout`・`callapi`・`api-result`・`error`）。名前は SPA2 と揃えた
+- **画面に、E2E が読む目印（`data-testid`）と状態の行を足した**（`state`・`claim-sub`・`claim-email`・`has-access-token`・`has-refresh-token`・`access-token-hash`・`signin`・`signin-hybrid`・`signout`・`renew`・`message`・`callapi`・`api-result`・`error`）。名前は SPA2 と揃えた。
+  **access_token そのものは出さず、指紋（SHA-256 の先頭 8 桁）を出す**（更新で入れ替わったことと、Bearer に使ったものを見るため）
+- **リソース サーバの結果は、画面ではなく、ブラウザが受けた応答で読む**（前の結果が画面に残っていると、描き直しの前に読んで取り違える）
 - **リソース サーバは、スクリプトが起動し、終わったら止める**（ビルドしてから `dotnet ASPNETWebService.dll --urls https://localhost:44335`）。
   `-Idp KCK` なら、Bearer を確かめる発行者と鍵を、環境変数 `appSettings__SpRp_Issuer`・`appSettings__SpRp_JwkSetUri` で Keycloak に替える
 - **React と Blazor は同じポート（5173）なので、順に動かす**（React は `vite preview`。`vite.config.ts` で 5173 に固定した）
@@ -637,6 +642,10 @@ Discovery から引く・`scope` を送る・`verification_uri` をそのまま�
 **確かめていること** : state、応答の `iss`（在れば。RFC 9207）、**id_token の `iss`・`aud`・`exp`・`nonce`**、
 UserInfo の `sub` が id_token と同じか。**乱数は Web Crypto API / `RandomNumberGenerator`**（RFC 7636 §7.1）。
 **id_token の署名は確かめない**（トークン エンドポイントから TLS で直接受けるため。OpenID Connect Core 1.0 §3.1.3.7 の 6）。
+
+**トークンの更新（refresh_token。#752）** : **Refresh（refresh_token）** のボタン。**秘密を持たないので、クライアント認証をせずに更新する**（`client_id` と `refresh_token` だけ。RFC 6749 §6。MPAS は MultiPurposeAuthSite#506 から受ける）。
+更新の応答の refresh_token は入れ替える（RFC 9700 §4.14.2）。id_token があれば `iss`・`aud`・`exp` と、**`sub` がサインインのときと同じか**（OpenID Connect Core 1.0 §12.2。`nonce` は見ない）。
+**更新に使う client_id は、サインインに使ったもの**（`SPA_Application` か `SPA_Hybrid`。sessionStorage に置く）。画面には access_token の指紋（SHA-256 の先頭 8 桁）を出す（更新で入れ替わったことを見る）。
 
 **Hybrid（`code id_token`。#668）** : MPAS の自己テストから移した。**ボタンを分けた**（**Sign In（Hybrid : code id_token。非推奨）**）。
 

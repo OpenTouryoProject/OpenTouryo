@@ -11,6 +11,7 @@
 //*  2026/11/05  玄人 幸道         リソース サーバへの要求（Bearer）を作る CreateHttpRequestAsync を追加（#649）
 //*  2026/11/05  玄人 幸道         id_token の exp を、小数の NumericDate でも読むようにした（#647 のレビューの指摘）
 //*  2026/11/07  玄人 幸道         Hybrid（code id_token）を足した（#668。汎用認証サイトの自己テストから移した）
+//*  2026/12/10  玄人 幸道         refresh_token での更新（RefreshAccessTokenAsync）を足した（#752）
 //**********************************************************************************
 
 using System.Buffers.Text;
@@ -53,6 +54,17 @@ namespace SpRp_Blazor.Touryo;
 /// | トークン応答の id_token の iss・sub | 認可応答の id_token と同じか（§3.3.3.6） |
 /// **code は PKCE で引き換える。** **code token・code id_token token は扱わない**（access_token をフロント チャネルで返す Implicit 相当）。
 ///
+/// ＜トークンの更新（refresh_token。#752）＞ React 版と同じ。
+/// **秘密を持たないので、クライアント認証をせずに更新する**（client_id と refresh_token だけ。RFC 6749 §6）。
+/// | 値 | 何のため |
+/// |---|---|
+/// | 更新の応答の access_token | 在ること。保存し直し、以後の Bearer に使う |
+/// | 更新の応答の refresh_token（在れば） | **入れ替える**（IdP が回すことがある。RFC 9700 §4.14.2） |
+/// | 更新の応答の id_token（在れば）の iss・aud・exp | 上と同じ（署名は、上と同じ理由で確かめない） |
+/// | 更新の応答の id_token の sub | **サインインのときの sub と同じか**（OpenID Connect Core 1.0 §12.2） |
+/// **nonce は確かめない**（§12.2：更新で返る id_token は nonce を持たなくてよい）。
+/// **更新に使う client_id は、サインインに使ったもの**（PKCE か Hybrid か。保存しておく）。
+///
 /// ＜保存先＞ **sessionStorage**（JS 相互運用）。state・nonce・code_verifier は認可の往復だけに使い、使ったら消す。
 /// access_token も sessionStorage に置くので、**XSS があれば読まれる**（サンプルの簡素さを優先した）。
 /// </remarks>
@@ -65,6 +77,8 @@ public class OAuthOidc
     private const string KeyNonce = "nonce";
     private const string KeyCodeVerifier = "code_verifier";
     private const string KeyAccessToken = "access_token";
+    private const string KeyRefreshToken = "refresh_token";
+    private const string KeyClientId = "client_id";
     private const string KeyUserInfo = "user_info";
 
     /// <summary>乱数の文字（RFC 7636 §4.1 の unreserved の部分集合）</summary>
@@ -215,6 +229,11 @@ public class OAuthOidc
 
         await SetItemAsync(KeyAccessToken, accessToken);
         await SetItemAsync(KeyUserInfo, userInfo.GetRawText());
+        // 更新に使う（#752）
+        await SetItemAsync(KeyClientId, clientId);
+        string? refreshToken = GetString(token, "refresh_token");
+        if (string.IsNullOrEmpty(refreshToken)) { await RemoveItemAsync(KeyRefreshToken); }
+        else { await SetItemAsync(KeyRefreshToken, refreshToken); }
         return userInfo;
     }
 
@@ -246,7 +265,7 @@ public class OAuthOidc
     /// <summary>id_token のクレームを確かめる</summary>
     /// <returns>sub</returns>
     /// <remarks>**署名は確かめない**（クラスの remarks を参照）。iss・aud・exp・nonce を見る。</remarks>
-    private static string VerifyIdTokenClaims(string idToken, string nonce, string clientId)
+    private static string VerifyIdTokenClaims(string idToken, string? nonce, string clientId)
     {
         string[] parts = idToken.Split('.');
         if (parts.Length != 3)
@@ -259,7 +278,8 @@ public class OAuthOidc
 
     /// <summary>id_token のクレーム（iss・aud・exp・nonce・sub）を確かめる</summary>
     /// <returns>sub</returns>
-    private static string CheckIdTokenClaims(JsonElement claims, string nonce, string clientId)
+    /// <remarks>**nonce が null なら、nonce は見ない**（更新の応答の id_token。§12.2。#752）</remarks>
+    private static string CheckIdTokenClaims(JsonElement claims, string? nonce, string clientId)
     {
         if (GetString(claims, "iss") != Constants.Issuer)
         {
@@ -282,7 +302,7 @@ public class OAuthOidc
             throw new InvalidOperationException("id_token の期限（exp）が切れています。");
         }
 
-        if (GetString(claims, "nonce") != nonce)
+        if (nonce != null && GetString(claims, "nonce") != nonce)
         {
             throw new InvalidOperationException("id_token の nonce が、認可要求で送った値と違います。");
         }
@@ -402,6 +422,64 @@ public class OAuthOidc
 
     #endregion
 
+    #region トークンの更新（#752）
+
+    /// <summary>refresh_token で access_token を更新する</summary>
+    /// <returns>更新の応答に id_token があったか</returns>
+    /// <remarks>**秘密は送らない**（パブリック クライアント。RFC 6749 §6）。確かめることは、クラスの remarks の「トークンの更新」。</remarks>
+    public async Task<bool> RefreshAccessTokenAsync()
+    {
+        string? refreshToken = await GetItemAsync(KeyRefreshToken);
+        string? clientId = await GetItemAsync(KeyClientId);
+        JsonElement? userInfo = await GetUserInfoAsync();
+        if (string.IsNullOrEmpty(refreshToken) || string.IsNullOrEmpty(clientId) || userInfo is null)
+        {
+            throw new InvalidOperationException("refresh_token がありません（サインインの応答に無かったか、サインインしていない）。");
+        }
+
+        using HttpResponseMessage response = await _http.PostAsync(Constants.TokenRequestUrl,
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["client_id"] = clientId,
+                ["refresh_token"] = refreshToken,
+            }));
+
+        JsonElement data = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone();
+        string? error = GetString(data, "error");
+        if (!string.IsNullOrEmpty(error))
+        {
+            throw new InvalidOperationException("トークンの更新が断られました : " + error + Describe(GetString(data, "error_description")));
+        }
+        response.EnsureSuccessStatusCode();
+
+        string? accessToken = GetString(data, "access_token");
+        if (string.IsNullOrEmpty(accessToken))
+        {
+            throw new InvalidOperationException("更新の応答に access_token がありません。");
+        }
+
+        string? idToken = GetString(data, "id_token");
+        if (!string.IsNullOrEmpty(idToken))
+        {
+            // iss・aud・exp（nonce は見ない）。**サインインのときと同じ利用者であること**（§12.2）
+            if (VerifyIdTokenClaims(idToken, null, clientId) != GetString(userInfo.Value, "sub"))
+            {
+                throw new InvalidOperationException("更新の応答の id_token の sub が、サインインのときと違います。");
+            }
+        }
+
+        await SetItemAsync(KeyAccessToken, accessToken);
+        string? newRefreshToken = GetString(data, "refresh_token");
+        if (!string.IsNullOrEmpty(newRefreshToken)) { await SetItemAsync(KeyRefreshToken, newRefreshToken); }
+        return !string.IsNullOrEmpty(idToken);
+    }
+
+    /// <summary>refresh_token を持っているか</summary>
+    public async Task<bool> HasRefreshTokenAsync() => !string.IsNullOrEmpty(await GetItemAsync(KeyRefreshToken));
+
+    #endregion
+
     #region リソース サーバへの要求
 
     /// <summary>リソース サーバへの要求を作る（React 版の createHttpRequestHeader に当たる）</summary>
@@ -439,7 +517,7 @@ public class OAuthOidc
     /// <summary>サインインの状態を消す（サインアウト）</summary>
     public async Task ClearSignInStatusAsync()
     {
-        foreach (string key in new[] { KeyFlow, KeyState, KeyNonce, KeyCodeVerifier, KeyAccessToken, KeyUserInfo })
+        foreach (string key in new[] { KeyFlow, KeyState, KeyNonce, KeyCodeVerifier, KeyAccessToken, KeyRefreshToken, KeyClientId, KeyUserInfo })
         {
             await RemoveItemAsync(key);
         }
