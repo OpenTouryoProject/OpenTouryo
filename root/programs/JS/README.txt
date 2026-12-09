@@ -1,2 +1,0 @@
-- ココでのJSとは、altJS（Alternative JavaScript）、つまり、ブラウザや実行環境で動かすためにJavaScriptへ変換（コンパイル・トランスパイル）して使う、JavaScriptの代替プログラミング言語の総称を指している。
-- 広義のaltJS（ブラウザ上でJavaScriptの代わりにフロントエンド開発を行う技術）は、大きく「JSへトランスパイル（変換）する言語」と「WebAssembly（Wasm）で動作する言語・フレームワーク」の2つに分類される。

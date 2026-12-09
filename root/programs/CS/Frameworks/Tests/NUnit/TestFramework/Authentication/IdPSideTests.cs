@@ -33,6 +33,7 @@
 //*  2026/11/14  玄人 幸道         仕様どおりの IdP・SP との相互運用（要求の Destination・応答の Audience に SP の entityID）のテストを足した。
 //*                                Destination を受けない要求の作成（Obsolete）の警告（CS0618）を抑えた（#693）
 //*  2026/11/20  玄人 幸道         応答・アサーションに入れる値の特殊な文字のエスケープ、inResponseTo が空のときの省略のテストを追加（#700）
+//*  2026/12/09  玄人 幸道         NameIDPolicy の無い要求も通るテストを足した（SAML 2.0 Core 3.4.1。#763）
 //**********************************************************************************
 
 using System;
@@ -145,6 +146,55 @@ namespace TestFramework.Authentication
 
                 Assert.Throws<ArgumentNullException>(() => SAML2Client.VerifyRequest(
                     null, post, (Func<string, IEnumerable<RSA>>)null, out iss, out reqId, out doc));
+            }
+        }
+
+        /// <summary>
+        /// 署名した POST の要求を、部品を使わずに組み立てる（ほかの実装の SP の要求に当たる）。
+        /// nameIdPolicies は NameIDPolicy の数（0・1・2）。
+        /// </summary>
+        private static string CreateForeignPostRequest(RSA sp, int nameIdPolicies, out string id)
+        {
+            id = "_" + Guid.NewGuid().ToString("N");
+            StringBuilder xml = new StringBuilder()
+                .Append("<samlp:AuthnRequest xmlns:samlp=\"urn:oasis:names:tc:SAML:2.0:protocol\" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"")
+                .Append(" ID=\"").Append(id).Append("\" Version=\"2.0\" IssueInstant=\"2026-12-09T00:00:00Z\"")
+                .Append(" AssertionConsumerServiceURL=\"").Append(Acs).Append("\">")
+                .Append("<saml:Issuer>").Append(SpEntityId).Append("</saml:Issuer>");
+            for (int i = 0; i < nameIdPolicies; i++)
+            {
+                xml.Append("<samlp:NameIDPolicy Format=\"urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified\" AllowCreate=\"true\" />");
+            }
+            xml.Append("</samlp:AuthnRequest>");
+
+            XmlDocument signed = new Touryo.Infrastructure.Public.Security.Xml.SignedXml2(sp).Create(xml.ToString(), id);
+            return Convert.ToBase64String(Encoding.UTF8.GetBytes(signed.OuterXml));
+        }
+
+        /// <summary>
+        /// NameIDPolicy の無い要求（ITfoxtec.Identity.Saml2 の既定など）も、署名が正しければ通る。2 つある要求は、これまでどおり通さない。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 3.4.1（AuthnRequest の NameIDPolicy は任意。[Optional]・0 か 1 つ）")]
+        [Basis("#763")]
+        public void VerifyRequest_NameIDPolicyIsOptional()
+        {
+            using (RSA sp = RSA.Create(2048))
+            {
+                string id, iss, reqId;
+                XmlDocument doc;
+
+                string none = IdPSideTests.CreateForeignPostRequest(sp, 0, out id);
+                Assert.That(SAML2Client.VerifyRequest(null, none, new RSA[] { sp }, out iss, out reqId, out doc), Is.True, "NameIDPolicy なし");
+                Assert.That(reqId, Is.EqualTo(id));
+                Assert.That(SAML2Bindings.GetNameIDPolicyFormatInRequest(doc, SAML2Bindings.CreateNamespaceManager(doc)), Is.Empty,
+                    "無いときの形式は空（IdP が決める）");
+
+                string one = IdPSideTests.CreateForeignPostRequest(sp, 1, out id);
+                Assert.That(SAML2Client.VerifyRequest(null, one, new RSA[] { sp }, out iss, out reqId, out doc), Is.True, "NameIDPolicy が 1 つ");
+
+                string two = IdPSideTests.CreateForeignPostRequest(sp, 2, out id);
+                Assert.That(SAML2Client.VerifyRequest(null, two, new RSA[] { sp }, out iss, out reqId, out doc), Is.False, "NameIDPolicy が 2 つ");
             }
         }
 

@@ -1,0 +1,23 @@
+@page "/authentication/{action}"
+@*
+  ライブラリの口（#762）：login・login-callback・logout・logout-callback は、ライブラリが IdP とのやり取りを進める。
+  失敗したら、理由を data-testid="error" に出す（E2E の Samples4SpRp/E2E/Spa2E2E.ps1 が読む）。
+  ログアウトが済んだら（logged-out）、/ と同じ画面（SIGNED_OUT）を出す。
+*@
+<RemoteAuthenticatorView Action="@Action">
+    <LogInFailed Context="message">
+        <p>結果 : <span data-testid="result">NG</span>　理由 : <span data-testid="error">@message</span></p>
+        <p><a href="">戻る</a></p>
+    </LogInFailed>
+    <LogOutFailed Context="message">
+        <p>結果 : <span data-testid="result">NG</span>　理由 : <span data-testid="error">@message</span></p>
+        <p><a href="">戻る</a></p>
+    </LogOutFailed>
+    <LogOutSucceeded>
+        <Home />
+    </LogOutSucceeded>
+</RemoteAuthenticatorView>
+
+@code {
+    [Parameter] public string? Action { get; set; }
+}

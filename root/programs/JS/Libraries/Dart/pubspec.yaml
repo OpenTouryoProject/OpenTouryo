@@ -1,0 +1,12 @@
+# 汎用 DTO の Dart 版（Flutter など向け。#573）。使い方は README.md
+name: opentouryo_frontend_dto
+description: OpenTouryo generic DTO (DTTables) for Dart / Flutter frontends.
+version: 0.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.26.0

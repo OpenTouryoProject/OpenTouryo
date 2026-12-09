@@ -1,0 +1,102 @@
+@page "/"
+@*
+  SpRp_Blazor2 の画面（#762）：サインイン・結果（クレーム・トークン）・リソース サーバの呼び出し・ログアウト。
+  E2E（Samples4SpRp/E2E/Spa2E2E.ps1）は、data-testid の要素を読む。
+  **トークンの更新のボタンは無い。** このライブラリは、更新をアプリから明示する口を持たない（期限が近づくと、ライブラリが自分で更新する）。
+*@
+@inject NavigationManager Navigation
+@inject IAccessTokenProvider TokenProvider
+
+<main style="font-family: system-ui, sans-serif; margin: 16px">
+    <h1>SpRp_Blazor2（Open棟梁 の部品を使わない SPA）</h1>
+    <p>OIDC は Microsoft.AspNetCore.Components.WebAssembly.Authentication。IdP は MPAS のスタブ（クライアントの登録は Samples4SpRp\container\Stub\Samples4SpRp.stub.json）。</p>
+
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <p>結果 : <span data-testid="result">NG</span>　理由 : <span data-testid="error">@error</span></p>
+    }
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <pre data-testid="message">@message</pre>
+    }
+
+    <AuthorizeView>
+        <Authorized>
+            <p>状態 : <span data-testid="state">SIGNED_IN</span></p>
+            <div>
+                <button type="button" data-testid="call-api" @onclick="CallApiAsync">リソース サーバを呼ぶ（Bearer）</button>
+                <button type="button" data-testid="signout" @onclick="SignOut">ログアウト（RP-Initiated Logout）</button>
+            </div>
+
+            <h2>クレーム（id_token と UserInfo）</h2>
+            <table data-testid="claims" border="1">
+                <tbody>
+                    @foreach (var c in context.User.Claims)
+                    {
+                        <tr><th>@c.Type</th><td data-testid="claim-@c.Type">@c.Value</td></tr>
+                    }
+                </tbody>
+            </table>
+
+            <h2>トークン</h2>
+            <ul>
+                <li>access_token : <span data-testid="has-access-token">@(accessToken == null ? "なし" : "あり")</span></li>
+                <li>refresh_token : <span data-testid="has-refresh-token">不明（ライブラリが見せない）</span></li>
+                <li>scope : <span data-testid="scope">@string.Join(" ", grantedScopes)</span></li>
+            </ul>
+        </Authorized>
+        <NotAuthorized>
+            <p>状態 : <span data-testid="state">SIGNED_OUT</span></p>
+            <button type="button" data-testid="signin" @onclick="SignIn">サインイン（認可コード ＋ PKCE）</button>
+        </NotAuthorized>
+    </AuthorizeView>
+</main>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    private string? accessToken;
+    private IEnumerable<string> grantedScopes = Array.Empty<string>();
+    private string? message;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthState == null) return;
+        var state = await AuthState;
+        if (state.User.Identity?.IsAuthenticated != true) return;
+
+        // access_token（期限が近ければ、ライブラリが更新してから返す）
+        var result = await TokenProvider.RequestAccessToken();
+        if (result.TryGetToken(out var token))
+        {
+            accessToken = token.Value;
+            grantedScopes = token.GrantedScopes;
+        }
+    }
+
+    private void SignIn() => Navigation.NavigateToLogin("authentication/login");
+
+    private void SignOut() => Navigation.NavigateToLogout("authentication/logout");
+
+    /// <summary>リソース サーバを Bearer で呼ぶ</summary>
+    private async Task CallApiAsync()
+    {
+        message = null;
+        error = null;
+        try
+        {
+            using var http = new HttpClient();
+            using var req = new HttpRequestMessage(HttpMethod.Get, Settings.ClaimsUrl);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken ?? "");
+            using var res = await http.SendAsync(req);
+            if (!res.IsSuccessStatusCode) throw new HttpRequestException($"{(int)res.StatusCode} {res.ReasonPhrase}");
+            message = await res.Content.ReadAsStringAsync();
+        }
+        catch (Exception e)
+        {
+            // CORS で止まったときも、ここに来る（理由は DevTools の Console に出る）
+            error = e.Message;
+        }
+    }
+}

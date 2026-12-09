@@ -1,0 +1,90 @@
+﻿@*
+    Shippers の一覧（#573）
+
+    リソース サーバ（CS/Samples4NetCore/Backend/ASPNETWebService の ShippersController）から
+    汎用 DTO（DTTables）の JSON を受け、一覧に出す。行を選ぶと編集の画面（ShipperEdit）へ移る。
+      一覧 : POST api/shippers/SelectAll → { "shippers": "<DTTables の JSON>" }
+*@
+@page "/shippers"
+@using Touryo.Infrastructure.Public.Dto
+@using Touryo.Frontend.Dto.Binding
+@using App_Blazor.Services
+@inject DtoApi Api
+
+<PageTitle>Shippers</PageTitle>
+
+<h1>Shippers の一覧</h1>
+
+<div class="mb-2">
+    <button type="button" class="btn btn-primary" @onclick="LoadAsync" disabled="@_busy">読み込み直す</button>
+    <a class="btn btn-secondary" href="shippers/new">新規</a>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert alert-danger" style="white-space: pre-wrap">@_message</div>
+}
+
+@if (_binder != null)
+{
+    <table class="table table-sm table-bordered">
+        <thead>
+            <tr>
+                @foreach (DTColumn col in _binder.Columns)
+                {
+                    <th>@col.ColName</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (DTRowBinder row in _binder.Rows)
+            {
+                <tr>
+                    @foreach (DTColumn col in _binder.Columns)
+                    {
+                        @if (col.ColName == "ShipperID")
+                        {
+                            <td><a href="@("shippers/" + row[col.ColName])">@row[col.ColName]</a></td>
+                        }
+                        else
+                        {
+                            <td>@row[col.ColName]</td>
+                        }
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private DTTableBinder? _binder;
+    private string _message = "";
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    /// <summary>一覧を読み込む</summary>
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        _message = "";
+        try
+        {
+            DTTables dtts = await Api.PostForTablesAsync(Constants.ShippersUrl + "SelectAll", null, "shippers");
+            _binder = new DTTableBinder(dtts[0]);
+        }
+        catch (Exception ex)
+        {
+            // 業務エラー（DtoApiException）のほか、リソース サーバが動いていないときもここに来る
+            _message = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

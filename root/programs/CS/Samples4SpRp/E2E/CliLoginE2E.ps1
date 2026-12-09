@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    CLI のサンプル（SpRp_CLI と、旧サンプルの DAG_Login_CLI・LIR_Login_CLI）のログインを、MPAS のスタブで通す E2E（#649）。
+    CLI のサンプル（SpRp_CLI・SpRp_CLI2 と、旧サンプルの DAG_Login_CLI・LIR_Login_CLI）のログインを、MPAS のスタブで通す E2E（#649）。
 
 .DESCRIPTION
     ＜何を確かめるか＞
@@ -31,6 +31,7 @@
     ＜CLI の起動のしかた＞
       **ブラウザを開かせない・対話をさせない**ために、サンプルのオプションを使う。
         SpRp_CLI      : device / pkce --no-browser
+        SpRp_CLI2     : device / pkce --no-browser（#762）
         DAG_Login_CLI : login --yes（Sharprompt の確認を飛ばす）
         LIR_Login_CLI : login --no-browser
 
@@ -38,7 +39,7 @@
       | 前提 | 確かめ方 |
       |---|---|
       | MPAS のスタブ | https://localhost:44310 の Discovery が 200（..\README.md の 2 節。StubCompose.ps1） |
-      | ビルド | SpRp_CLI : CS\11_Build_SpRp_sample.bat、旧 : CS\5_Build_CLICore_sample.bat |
+      | ビルド | SpRp_CLI・SpRp_CLI2 : CS\11_Build_SpRp_sample.bat（SpRp_CLI2 は DotNet\CLI2\1_Build.bat でも）、旧 : CS\5_Build_CLICore_sample.bat |
       | ポート 12345 | 空いている（pkce の戻り先。**どの CLI も同じポートを使うので、1 つずつ動かす**） |
       | cc・jwtbearer・ropc | **スタブに ..\container\Stub\Samples4SpRp.stub.json が要る**（StubCompose.ps1 の既定）（SpRp_CLI_Batch のクライアントと、ROPC を開ける設定） |
 
@@ -104,6 +105,9 @@
      2026/11/29  玄人 幸道         スタブの ropc の対照の理由を invalid_grant にした（MPAS#443 で access_denied から替わった。#726）
      2026/11/29  玄人 幸道         結果を -OutputDir の e2e_CliLoginE2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+     2026/12/09  玄人 幸道         Open棟梁 の部品を使わない SpRp_CLI2（Duende.IdentityModel.OidcClient）の device・pkce を足した（スタブだけ。#762）
+     2026/12/09  玄人 幸道         SpRp_CLI2 を、Linux の上（CI の linux-stub）でも回すようにした（#762）
+     2026/12/09  玄人 幸道         SpRp_CLI2 を、Keycloak（-Idp KCK）でも回すようにした（PAR の既知の不適合はスタブだけ。#762）
 #>
 [CmdletBinding()]
 param(
@@ -174,6 +178,8 @@ $sprp = Join-Path $progRoot 'CS\Samples4SpRp\DotNet\CLI\SpRp_CLI\bin\Debug'
 $legacy = Join-Path $progRoot 'CS\Samples4NetCore\Legacy\CLI_sample'
 $dag = Join-Path $legacy 'DAG_Login_CLI\DAG_Login_CLI\bin\Debug\net10.0\DAG_Login_CLI.dll'
 $lir = Join-Path $legacy 'LIR_Login_CLI\LIR_Login_CLI\bin\Debug\net10.0\LIR_Login_CLI.dll'
+# **Open棟梁 の部品を使わない CLI**（Duende.IdentityModel.OidcClient。#762。net10.0 だけ）
+$cli2 = Join-Path $progRoot 'CS\Samples4SpRp\DotNet\CLI2\SpRp_CLI2\bin\Debug\net10.0\SpRp_CLI2.dll'
 
 # Exe : 実行ファイル（.dll なら dotnet で動かす）
 $targets = @(
@@ -183,6 +189,11 @@ $targets = @(
     @{ Name = 'SpRp_CLI (net10.0)';      Flow = 'pkce';   Exe = "$sprp\net10.0\SpRp_CLI.dll"; Args = 'pkce --no-browser' }
     @{ Name = 'DAG_Login_CLI (net10.0)'; Flow = 'device'; Exe = $dag;                          Args = 'login --yes' }
     @{ Name = 'LIR_Login_CLI (net10.0)'; Flow = 'pkce';   Exe = $lir;                          Args = 'login --no-browser' }
+    @{ Name = 'SpRp_CLI2 (net10.0)';     Flow = 'device'; Exe = $cli2;                         Args = 'device' }
+    @{ Name = 'SpRp_CLI2 (net10.0)';     Flow = 'pkce';   Exe = $cli2;                         Args = 'pkce --no-browser' }
+    #   **既知の不適合**：ライブラリの既定（PAR）では、MPAS が秘密を持たないクライアントの PAR を invalid_client（401）で断る（MultiPurposeAuthSite#507）。
+    #   **断られることを記録する**（Known の文言で終わる。MPAS が受けるようになれば、認可要求の URL が出て NG になり、気付ける）
+    @{ Name = 'SpRp_CLI2 (net10.0)';     Flow = 'pkce';   Exe = $cli2;                         Args = 'pkce --no-browser --par'; Known = 'Unauthorized（Failed to push authorization parameters）' }
     @{ Name = 'SpRp_CLI (net48)';        Flow = 'cc';        Exe = "$sprp\net48\SpRp_CLI.exe";   Args = 'cc' }
     @{ Name = 'SpRp_CLI (net48)';        Flow = 'jwtbearer'; Exe = "$sprp\net48\SpRp_CLI.exe";   Args = 'jwtbearer' }
     @{ Name = 'SpRp_CLI (net48)';        Flow = 'ropc';      Exe = "$sprp\net48\SpRp_CLI.exe";   Args = "ropc $ropcUser" }
@@ -204,6 +215,8 @@ if ($Only)
 # **Keycloak に、JWT Bearer の認可グラント（RFC 7523 §2.1）は無い**（クライアント認証の private_key_jwt はある）。回さない
 $skippedJwtBearer = ($Idp -eq 'KCK' -and @($targets | Where-Object { $_.Flow -eq 'jwtbearer' }).Count -gt 0)
 if ($Idp -eq 'KCK') { $targets = @($targets | Where-Object { $_.Flow -ne 'jwtbearer' }) }
+# **SpRp_CLI2 の PAR の既知の不適合は、スタブだけ**（MPAS が、秘密を持たないクライアントの PAR を断る。MultiPurposeAuthSite#507）
+if ($Idp -eq 'KCK') { $targets = @($targets | Where-Object { -not $_.Known }) }
 
 $cases = @('正常')
 if (-not $SkipControl) { $cases += '対照' }
@@ -338,7 +351,8 @@ function Start-Cli($t, [string]$exe = '', [string]$stdin = $null)
 {
     # **IdP がスタブでなければ、issuer・Discovery を差し替えた写しで動かす**（Copy-PatchedCli。ビルドの成果物は変えない）
     #   **Linux の上で、設定に C:/root/... があるときも**（Copy-PatchedCli が読み替える。#703）
-    if (-not $exe -and ($idpInfo.Config.Count -gt 0 -or (Get-E2EPathConfig (Get-CliConfigPath $t.Exe) $here).Count -gt 0))
+    #   **SpRp_CLI2 は写さない**（設定に SpRp_Issuer が無い。IdP は下で環境変数 SpRp__Authority で差し替える。#762）
+    if (-not $exe -and $t.Exe -ne $cli2 -and ($idpInfo.Config.Count -gt 0 -or (Get-E2EPathConfig (Get-CliConfigPath $t.Exe) $here).Count -gt 0))
     {
         $exe = Copy-PatchedCli $t @{}
     }
@@ -357,6 +371,8 @@ function Start-Cli($t, [string]$exe = '', [string]$stdin = $null)
     }
     # **設定ファイルは実行ファイルの隣**（appsettings.json / SpRp_CLI.exe.config）
     $psi.WorkingDirectory = Split-Path $exe
+    # **SpRp_CLI2 は、IdP の issuer を環境変数で差し替える**（設定のキーが SpRp_Issuer ではなく SpRp:Authority で、Copy-PatchedCli は差し替えない。#762）
+    if ($t.Exe -eq $cli2 -and $Idp -ne 'Stub') { $psi.EnvironmentVariables['SpRp__Authority'] = $idpInfo.Issuer }
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $false
     $psi.RedirectStandardOutput = $true
@@ -664,6 +680,12 @@ function Test-CliResult($cli, [string]$case, [string]$controlWord, [int]$seconds
         if ($code -ne 0) { return "終了コード $code（$(Get-Tail $cli)）" }
         if ($out -notmatch 'id_token (を検証しました|is verified)') { return "id_token を検証した旨の行が無い（$(Get-Tail $cli)）" }
         if ($out -notmatch 'OK   UserInfo|NORMAL_END') { return "UserInfo を得た旨の行が無い（$(Get-Tail $cli)）" }
+        # **SpRp_CLI2 の pkce は、refresh_token が返れば、続けて更新する**。秘密を持たないクライアントの更新は、いまは MPAS が断る
+        #   （MultiPurposeAuthSite#506。いまの登録（client_mode device）には refresh_token が返らないので、更新まで進まない）。
+        #   受けるようになれば、ここで気付ける（そのときは、この行を直す）。**Keycloak は受ける（RFC 6749 6 のとおり。更新できて正常）**
+        if ($Idp -eq 'Stub' -and $out -match 'OK   refresh_token で更新しました') { return "refresh_token で更新できた（MultiPurposeAuthSite#506 の既知の不適合が直った。E2E の期待を直す）" }
+        #   Keycloak は、refresh_token を返したなら、更新まで通ることを確かめる（SpRp_CLI2 だけが「refresh_token あり」を出す）
+        if ($Idp -eq 'KCK' -and $out -match 'refresh_token あり' -and $out -notmatch 'OK   refresh_token で更新しました') { return "Keycloak で refresh_token の更新ができない（$(Get-Tail $cli)）" }
         return ''
     }
 
@@ -791,10 +813,12 @@ foreach ($t in $targets)
     Write-Output ''
     Write-Output "=== $($t.Name) $($t.Flow)（$($t.Args)） ==="
 
-    foreach ($case in $cases)
+    # **既知の不適合のケースは 1 件だけ**（断られることを見る。対照は要らない）
+    $caseList = if ($t.Known) { @('既知の不適合') } else { $cases }
+    foreach ($case in $caseList)
     {
         # **ファイル名は英数字だけにする**（ケース名は日本語なので、置き換えると正常と対照が同じ名前になる）
-        $caseKey = if ($case -eq '正常') { 'normal' } else { 'control' }
+        $caseKey = if ($case -eq '正常') { 'normal' } elseif ($t.Known) { 'known' } else { 'control' }
         $safe = ("$($t.Name)_$($t.Flow)_$caseKey" -replace '[^A-Za-z0-9.]', '_')
         $log = Join-Path $OutputDir "cli_$safe.log"
         $cli = $null
@@ -816,7 +840,19 @@ foreach ($t in $targets)
             try
             {
                 $cli = Start-Cli $t
-                $ng = if ($t.Flow -eq 'device') { Invoke-Device $cli $case $password } else { Invoke-Pkce $cli $case $password }
+                if ($t.Known)
+                {
+                    # 認可要求の手前で断られ、終了コード 1 で Known の文言を出して終わること
+                    $code = Wait-CliExit $cli 60
+                    $out = $cli.Lines -join "`n"
+                    $ng = if ($null -eq $code) { "CLI が終わらない（認可要求まで進んだか。$(Get-Tail $cli)）" }
+                          elseif ($code -eq 1 -and $out.Contains($t.Known)) { '' }
+                          else { "既知の不適合の断り方と違う（直ったか。終了コード $code。$(Get-Tail $cli)）" }
+                }
+                else
+                {
+                    $ng = if ($t.Flow -eq 'device') { Invoke-Device $cli $case $password } else { Invoke-Pkce $cli $case $password }
+                }
             }
             catch
             {
@@ -830,6 +866,7 @@ foreach ($t in $targets)
 
         $ok = [string]::IsNullOrEmpty($ng)
         $detail = if (-not $ok) { $ng }
+                  elseif ($t.Known) { "PAR（ライブラリの既定）では、MPAS が秘密を持たないクライアントの PAR を断る（$($t.Known)。MultiPurposeAuthSite#507）" }
                   elseif ($case -eq '正常')
                   {
                       switch ($t.Flow)

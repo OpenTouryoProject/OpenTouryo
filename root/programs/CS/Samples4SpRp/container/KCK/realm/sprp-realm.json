@@ -16,6 +16,7 @@
       "firstName": "Taro",
       "lastName": "Tanaka",
       "enabled": true,
+      "realmRoles": [ "default-roles-sprp" ],
       "credentials": [ { "type": "password", "value": "Kck-E2E-Test-Only-1", "temporary": false } ]
     },
     {
@@ -25,6 +26,7 @@
       "firstName": "Deny",
       "lastName": "Tanaka",
       "enabled": true,
+      "realmRoles": [ "default-roles-sprp" ],
       "credentials": [ { "type": "password", "value": "Kck-E2E-Test-Only-1", "temporary": false } ]
     }
   ],
@@ -253,6 +255,107 @@
         "use.jwks.url": "false",
         "use.jwks.string": "true",
         "jwks.string": "{\"keys\":[{\"kty\":\"RSA\",\"alg\":\"PS256\",\"use\":\"sig\",\"n\":\"rmLnq3chsnu8k11V_acJ9EAxcHU8w6B74LmNm0WFVEQWXm9t8m6QSfdBTzej-1zEbezZYNYSsJFCgo7Yn-N1WcADSMgy6XhYbT8nbbpQ79TmkI_uiSUvKrrxRiSm2IT9RwZ7V7ftUebmB9bbC0OODZ_TbL0ZUhMlWNq0nAn0pbqebZ2Jl1XtLDTq9UrylAueRguvzE72z5BXwU18KO2yjyu4AJJH9OZ-SfRKGyYpSrw8GjDXL6nNnp5MOfNMoy1xUeHkLV_2ZUH-2KXWxBVrPmXEX3Vmyp7eVIakWfkk3ixn5sfCfLrzFHFj_21e_teOVQTeXQIQqJq7AZCGu6iqQQ\",\"e\":\"AQAB\",\"kid\":\"EsH_qKo5ycKyU6slnhEYFCvkdaYtVQxcJlo_ZZsuIBw\"},{\"kty\":\"RSA\",\"alg\":\"RSA-OAEP\",\"use\":\"enc\",\"n\":\"rmLnq3chsnu8k11V_acJ9EAxcHU8w6B74LmNm0WFVEQWXm9t8m6QSfdBTzej-1zEbezZYNYSsJFCgo7Yn-N1WcADSMgy6XhYbT8nbbpQ79TmkI_uiSUvKrrxRiSm2IT9RwZ7V7ftUebmB9bbC0OODZ_TbL0ZUhMlWNq0nAn0pbqebZ2Jl1XtLDTq9UrylAueRguvzE72z5BXwU18KO2yjyu4AJJH9OZ-SfRKGyYpSrw8GjDXL6nNnp5MOfNMoy1xUeHkLV_2ZUH-2KXWxBVrPmXEX3Vmyp7eVIakWfkk3ixn5sfCfLrzFHFj_21e_teOVQTeXQIQqJq7AZCGu6iqQQ\",\"e\":\"AQAB\",\"kid\":\"EsH_qKo5ycKyU6slnhEYFCvkdaYtVQxcJlo_ZZsuIBw-enc\"}]}"
+      }
+    },
+    {
+      "clientId": "451b773771194b45a06f251ff7f99e07",
+      "name": "SpRp_MVC2_OIDC",
+      "description": "SpRp_MVC2 (ASP.NET Core OIDC, without the OpenTouryo parts. #762). client_secret_post, PKCE (library default), PAR (library default, not required). Two redirect URIs: oidc (PAR) and oidc-nopar.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "FhlYEN4gCQBNyX0w6Ab7W9Vadtcb8697mYUGs6TKqAQ",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [ "https://localhost:44337/signin-oidc", "https://localhost:44337/signin-oidc-nopar" ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://localhost:44337/signout-callback-oidc"
+      }
+    },
+    {
+      "clientId": "053988dc8e0442e7a0890a074580ff0d",
+      "name": "SpRp_MVC2_PKJWT",
+      "description": "SpRp_MVC2 private_key_jwt (RS256. The same public key as SpRp_MVC, but the kid is the one SpRp_MVC2 puts in client_assertion). #762.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-jwt",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [ "https://localhost:44337/signin-oidc-pkjwt" ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "token.endpoint.auth.signing.alg": "RS256",
+        "post.logout.redirect.uris": "https://localhost:44337/signout-callback-oidc-pkjwt",
+        "use.jwks.url": "false",
+        "use.jwks.string": "true",
+        "jwks.string": "{\"keys\":[{\"kty\":\"RSA\",\"alg\":\"RS256\",\"use\":\"sig\",\"n\":\"rmLnq3chsnu8k11V_acJ9EAxcHU8w6B74LmNm0WFVEQWXm9t8m6QSfdBTzej-1zEbezZYNYSsJFCgo7Yn-N1WcADSMgy6XhYbT8nbbpQ79TmkI_uiSUvKrrxRiSm2IT9RwZ7V7ftUebmB9bbC0OODZ_TbL0ZUhMlWNq0nAn0pbqebZ2Jl1XtLDTq9UrylAueRguvzE72z5BXwU18KO2yjyu4AJJH9OZ-SfRKGyYpSrw8GjDXL6nNnp5MOfNMoy1xUeHkLV_2ZUH-2KXWxBVrPmXEX3Vmyp7eVIakWfkk3ixn5sfCfLrzFHFj_21e_teOVQTeXQIQqJq7AZCGu6iqQQ\",\"e\":\"AQAB\",\"kid\":\"EIGfq6oBgn3WHlG70sEy5xO7TOVAj6a7xkV1-9Vta2c\"}]}"
+      }
+    },
+    {
+      "clientId": "82380c378ee848f49fbec812a8e068aa",
+      "name": "SpRp_React2",
+      "description": "SpRp_React2 (oidc-client-ts, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [ "http://localhost:5177/callback" ],
+      "webOrigins": [ "http://localhost:5177" ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5177/"
+      }
+    },
+    {
+      "clientId": "6c0db9723553420c983f1785a6439a4e",
+      "name": "SpRp_Blazor2",
+      "description": "SpRp_Blazor2 (Blazor standard authentication, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [ "http://localhost:5178/authentication/login-callback" ],
+      "webOrigins": [ "http://localhost:5178" ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5178/authentication/logout-callback"
+      }
+    },
+    {
+      "clientId": "d121a0484fd8423eb6bf8d1df6bc0d35",
+      "name": "SpRp_CLI2",
+      "description": "SpRp_CLI2 device / pkce (Duende.IdentityModel.OidcClient, without the OpenTouryo parts. #762). Public. Consent on and PKCE not enforced, as Device_Client.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": true,
+      "redirectUris": [ "http://localhost:12345/" ],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "true"
       }
     }
   ]

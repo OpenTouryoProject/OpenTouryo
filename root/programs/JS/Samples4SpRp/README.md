@@ -6,6 +6,10 @@
 
 作りと、確かめていることは [`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 4.1 節。本書は**動かし方と、確かめ方**を書く。
 
+> **`SpRp_React2`・`SpRp_Blazor2` は別物である**（#762）。Open棟梁 の部品を使わず、`oidc-client-ts`・Blazor 標準の認証で MPAS と相互運用できるかを確かめる。
+> 5177・5178 で動かし、クライアントも別（`SpRp_React2`・`SpRp_Blazor2`）なので、本書の 1 節の準備（`SPA_Application` の秘密を外す）は要らない。
+> 作りと動かし方は [`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 4.4・4.5 節、E2E は 2.8 節。
+
 | | React | Blazor（WebAssembly スタンドアロン） |
 |---|---|---|
 | フォルダ | `SpRp_React` | `SpRp_Blazor` |

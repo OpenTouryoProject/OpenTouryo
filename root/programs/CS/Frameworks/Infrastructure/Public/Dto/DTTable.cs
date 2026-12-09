@@ -38,6 +38,7 @@
 //*  2026/08/14  玄人 幸道         ToDataTableで行ステータスを保つようにした（#544）。
 //*  2026/08/14  玄人 幸道         DataRowStateをDTRowStateに改名（#544）。
 //*  2026/08/18  玄人 幸道         KeepOriginalを追加し、変更前の値を保持できるようにした（#567）。
+//*  2026/12/08  玄人 幸道         ToDataTableで、変更してから削除した行を変更前の値で作るようにした（#760）。
 //**********************************************************************************
 
 using System;
@@ -192,6 +193,13 @@ namespace Touryo.Infrastructure.Public.Dto
         ///
         ///   全列の Original を WHERE 条件に使う楽観排他を DTTables 経由で行うなら、
         ///   KeepOriginal を有効にすること。timestamp 列で排他する構成では不要。
+        ///
+        /// ＜Deleted の元の値＞
+        ///   **変更してから削除した行も、変更前の値で作る。**（#760）
+        ///   以前は変更後の値で作っていたため、DataRowVersion.Original が変更後の値になり、
+        ///   全列の Original を WHERE 条件に使う楽観排他で、DELETE が 0 件（排他エラー）になっていた。
+        ///   変更前の値を持たない Deleted の行（変更せずに削除した行・FromDataTable で
+        ///   Deleted の行を取り込んだ行）は、値そのものが変更前の値である。
         /// </remarks>
         public DataTable ToDataTable()
         {
@@ -221,8 +229,12 @@ namespace Touryo.Infrastructure.Public.Dto
 
                 // **Original を持つ行は、まず変更前の値で入れる。**（#567）
                 //   このあと AcceptChanges で確定させると、それが Original になる。
-                //   現在値は、行ステータスを復元するときに上書きする。
-                bool useOriginal = (row.RowState == DTRowState.Modified && row.HasOriginal);
+                //   Modified の行は、現在値を、行ステータスを復元するときに上書きする。
+                //   **変更してから削除した行（Deleted）も、変更前の値で入れる。**（#760）
+                //   Deleted の行は、作った後に Delete するだけなので、変更前の値だけが残る。
+                bool useOriginal = (
+                    (row.RowState == DTRowState.Modified || row.RowState == DTRowState.Deleted)
+                    && row.HasOriginal);
 
                 // 各列ごとに値を追加
                 foreach (DTColumn col in this.Cols)
