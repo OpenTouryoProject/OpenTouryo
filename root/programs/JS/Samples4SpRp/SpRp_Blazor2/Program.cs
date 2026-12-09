@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/09  玄人 幸道         新規作成（#762）
+//*  2026/12/09  玄人 幸道         IdP を、構成の SpRp:Authority で差し替えられるようにした（Keycloak。#762）
 //**********************************************************************************
 
 // **Open棟梁 の部品（SpRp_Blazor の Touryo）を使わず、Blazor WebAssembly 標準の認証
@@ -47,8 +48,10 @@ builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.
 
 builder.Services.AddOidcAuthentication(options =>
 {
-    // IdP（MPAS のスタブ）。**client_id は Samples4SpRp/container/Stub/Samples4SpRp.stub.json の SpRp_Blazor2 と同じ**
-    options.ProviderOptions.Authority = Settings.Authority;
+    // IdP（既定は MPAS のスタブ）。**client_id は Samples4SpRp/container/Stub/Samples4SpRp.stub.json の SpRp_Blazor2 と同じ**
+    //   **構成の SpRp:Authority があれば、それを使う**（wwwroot/appsettings.{環境名}.json。E2E の Spa2E2E.ps1 -Idp KCK）。
+    //   **環境名はビルドで決まる**（.NET 10。dotnet build -p:WasmApplicationEnvironmentName=KCK で Keycloak。既定は Development）
+    options.ProviderOptions.Authority = builder.Configuration["SpRp:Authority"] ?? Settings.Authority;
     options.ProviderOptions.ClientId = "6c0db9723553420c983f1785a6439a4e";
     options.ProviderOptions.ResponseType = "code";
     options.ProviderOptions.RedirectUri = Settings.AppRootUrl + "/authentication/login-callback";

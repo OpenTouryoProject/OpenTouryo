@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/09  玄人 幸道         新規作成（#762）
+//*  2026/12/09  玄人 幸道         IdP の issuer を、環境変数 SpRp__Authority で差し替えられるようにした（#762）
 //**********************************************************************************
 
 using System;
@@ -37,7 +38,7 @@ namespace SpRp_CLI2
     /// </summary>
     /// <remarks>
     /// **client_id・戻り先は、IdP の登録（Samples4SpRp/container/Stub/Samples4SpRp.stub.json の SpRp_CLI2）と 1 文字も違ってはならない。**
-    /// E2E（CliLoginE2E.ps1 -Idp KCK）は、出力フォルダを写して、この値を差し替えて動かす。
+    /// **IdP の issuer だけは、環境変数 SpRp__Authority で差し替えられる**（ASP.NET Core の構成と同じ名前。E2E の CliLoginE2E.ps1 -Idp KCK が使う）。
     /// </remarks>
     public sealed class Settings
     {
@@ -58,7 +59,12 @@ namespace SpRp_CLI2
         {
             string path = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
             using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
-            return doc.RootElement.GetProperty("SpRp").Deserialize<Settings>();
+            Settings s = doc.RootElement.GetProperty("SpRp").Deserialize<Settings>();
+
+            // 環境変数があれば、IdP の issuer を差し替える（Keycloak など、スタブ以外の IdP で動かすとき）
+            string authority = Environment.GetEnvironmentVariable("SpRp__Authority");
+            if (!string.IsNullOrEmpty(authority)) { s.Authority = authority; }
+            return s;
         }
     }
 }

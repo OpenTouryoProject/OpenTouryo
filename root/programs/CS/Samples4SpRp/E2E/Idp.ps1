@@ -39,6 +39,7 @@
      2026/11/29  玄人 幸道         「ケースと対照は IdP によらず同じ」を直し、ケースの違いは README.md 2.5 節の表を見るようにした（#726）
      2026/11/29  玄人 幸道         結果を JSON で書き出す Write-E2EResult を足した（IdP どうしを CompareIdpE2E.ps1 で比べる。#726）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+     2026/12/09  玄人 幸道         トークン エンドポイント（Token）を足した（SPA の E2E が、ブラウザの送るトークン要求を見るため。#762）
 #>
 
 # IdP の値を返す。$e2eDir : E2E フォルダ（container\KCK の場所を決める）
@@ -56,6 +57,7 @@ function Get-E2EIdp([string]$idp, [string]$e2eDir)
             Issuer    = $issuer
             Discovery = "$issuer/.well-known/openid-configuration"
             Authorize = "$issuer/protocol/openid-connect/auth"
+            Token     = "$issuer/protocol/openid-connect/token"
             StartHint = '..\container\KCK\KckCompose.ps1 で起動する'
             # **サンプルの設定のうち、差し替えるもの**（キーは部品が読むもの。CmnClientParams）
             Config    = @{ SpRp_Issuer = $issuer; SpRp_DiscoveryUri = "$issuer/.well-known/openid-configuration" }
@@ -85,6 +87,7 @@ function Get-E2EIdp([string]$idp, [string]$e2eDir)
         Issuer    = $base
         Discovery = "$base/.well-known/openid-configuration"
         Authorize = "$base/authorize"
+        Token     = "$base/token"
         StartHint = '..\container\Stub\StubCompose.ps1 で起動する'
         Config    = @{}
         WebConfig = @{}

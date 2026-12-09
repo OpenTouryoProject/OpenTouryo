@@ -28,6 +28,7 @@
 //*  2026/12/04  玄人 幸道         MPAS のスタブの画面（ログイン・同意）を操作するようにした（#745）
 //*  2026/12/09  玄人 幸道         SPA（Open棟梁 の部品を使わない SpRp_React2 など）を確かめる spa のコマンドを足した（SpaRunner。#762）
 //*  2026/12/09  玄人 幸道         spa のコマンドに --kind（react2・blazor2）を足した（SpRp_Blazor2。#762）
+//*  2026/12/09  玄人 幸道         spa のコマンドに --authorize・--token・--idp-kind を足した（Keycloak。#762）
 //**********************************************************************************
 
 using System;
@@ -72,7 +73,7 @@ namespace BrowserE2E
         /// <param name="args">
         /// install [--browser chromium|firefox|all]
         /// run --app URL --idp URL --user USER --password PWD [--kind mvc|webforms] [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]
-        /// spa --app URL --idp URL --user USER --password PWD [--kind react2|blazor2] [--browser chromium|firefox|all] [--out DIR] [--headed]（#762。SpaRunner）
+        /// spa --app URL --idp URL --user USER --password PWD [--kind react2|blazor2] [--authorize URL] [--token URL] [--idp-kind stub|kck] [--browser chromium|firefox|all] [--out DIR] [--headed]（#762。SpaRunner）
         /// </param>
         public static async Task<int> Main(string[] args)
         {
@@ -101,7 +102,12 @@ namespace BrowserE2E
                 if (SpaRunner.GetTransient(spaKind) == null) { return Usage(); }
                 string spaOut = Get(opt, "out", Path.GetTempPath());
                 Directory.CreateDirectory(spaOut);
-                return await SpaRunner.RunAsync(browsers, spaKind, spaApp, spaIdp, spaUser, spaPassword, spaOut, opt.ContainsKey("headed"));
+                // IdP の認可・トークンの口（既定は MPAS の形。Keycloak は呼び出し役が渡す）
+                string spaAuthorize = Get(opt, "authorize", spaIdp + "/authorize");
+                string spaToken = Get(opt, "token", spaIdp + "/token");
+                bool spaKck = Get(opt, "idp-kind", "stub") == "kck";
+                return await SpaRunner.RunAsync(browsers, spaKind, spaApp, spaIdp, spaAuthorize, spaToken, spaKck,
+                    spaUser, spaPassword, spaOut, opt.ContainsKey("headed"));
             }
 
             if (args[0] != "run") { return Usage(); }
@@ -402,7 +408,7 @@ namespace BrowserE2E
             Console.Error.WriteLine("使い方：");
             Console.Error.WriteLine("  BrowserE2E install [--browser chromium|firefox|all]");
             Console.Error.WriteLine("  BrowserE2E run --app URL --idp URL --user USER --password PWD [--kind mvc|webforms] [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]");
-            Console.Error.WriteLine("  BrowserE2E spa --app URL --idp URL --user USER --password PWD [--kind react2|blazor2] [--browser chromium|firefox|all] [--out DIR] [--headed]");
+            Console.Error.WriteLine("  BrowserE2E spa --app URL --idp URL --user USER --password PWD [--kind react2|blazor2] [--authorize URL] [--token URL] [--idp-kind stub|kck] [--browser chromium|firefox|all] [--out DIR] [--headed]");
             return 2;
         }
 

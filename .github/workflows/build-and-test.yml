@@ -566,6 +566,7 @@ jobs:
   # 認証（STS）の E2E の net10.0：IdP が Keycloak（linux-kck。#703 ph3）
   # --------------------------------------------------------------------
   # Samples4SpRp\E2E の 4 本を、IdP（STS）を Keycloak（-Idp KCK）にして回す。Linux の上では、各 E2E が net10.0 の対象だけに絞る。
+  # 加えて、Open棟梁 の部品を使わない RP（SpRp_MVC2。Mvc2E2E.ps1 -Only oidc）を回す（#762。linux-stub と同じ絞り方。linux-idp-compare で比べるため）。
   # 判定は各 E2E が行う（終了コード 0 = 全部 OK、1 = NG あり、2 = 前提が足りない）。
   # Keycloak で回らないケース（CLI の jwtbearer・FAPI2 の ros）は、MPAS のスタブの回（linux-stub）で回す。
   # **DB は使わない**（4 本とも、辿る画面は DB を読まない）。
@@ -649,6 +650,13 @@ jobs:
         working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./ExternalLoginE2E.ps1 -Idp KCK -Lang CS -OutputDir "${{ runner.temp }}/E2E/external"
 
+      # **OIDC のケースだけ**（-Only oidc）。linux-stub と絞り方を揃える（CompareIdpE2E.ps1 は、絞り方の違う結果を比べない）
+      - name: E2E MVC2 (SpRp_MVC2. Without the OpenTouryo parts)
+        if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./Mvc2E2E.ps1 -Idp KCK -Only oidc -OutputDir "${{ runner.temp }}/E2E/mvc2"
+
       - name: Collect Keycloak log
         if: always()
         shell: bash
@@ -668,7 +676,7 @@ jobs:
   # 認証（STS）の E2E の net10.0：IdP が MPAS のスタブ（linux-stub。#703）
   # --------------------------------------------------------------------
   # Samples4SpRp\E2E の 4 本を、IdP を MPAS のスタブ（-Idp Stub。既定）にして回す。Keycloak で回らない CLI の jwtbearer・FAPI2 の ros も、ここで回る。
-  # 加えて、Open棟梁 の部品を使わない RP（SpRp_MVC2。Mvc2E2E.ps1）を回す（#762。Keycloak の回には、まだ載せていない）。
+  # 加えて、Open棟梁 の部品を使わない RP（SpRp_MVC2。Mvc2E2E.ps1）を回す（#762。Keycloak の回（linux-kck）と同じく -Only oidc）。
   # スタブは、MPAS の container/Stub を pwsh で起動する（MultiPurposeAuthSite#401）。MPAS の場所は環境変数 OT_MPAS_PATH。
   # **DB は使わない**（スタブは組み込みのストアで動く）。
   #

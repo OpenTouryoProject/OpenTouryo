@@ -139,8 +139,8 @@ cd root\programs\CS\Samples4SpRp\E2E
 | `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `pkce` | `pkce --no-browser` |
 | `DAG_Login_CLI (net10.0)` | `device` | `login --yes` |
 | `LIR_Login_CLI (net10.0)` | `pkce` | `login --no-browser` |
-| `SpRp_CLI2 (net10.0)`（#762） | `device`・`pkce` | `device`・`pkce --no-browser`（**スタブだけ**。CI の `linux-stub` でも回る。`-Idp KCK` では、まだ回さない） |
-| `SpRp_CLI2 (net10.0)`（既知の不適合） | `pkce` | `pkce --no-browser --par`（ライブラリの既定の PAR。MPAS が断れば OK。MultiPurposeAuthSite#507。4.6 節） |
+| `SpRp_CLI2 (net10.0)`（#762） | `device`・`pkce` | `device`・`pkce --no-browser`（`-Idp KCK` でも回る。Keycloak では、pkce の正常で refresh_token の更新まで通ることも見る） |
+| `SpRp_CLI2 (net10.0)`（既知の不適合） | `pkce` | `pkce --no-browser --par`（ライブラリの既定の PAR。MPAS が断れば OK。MultiPurposeAuthSite#507。4.6 節。**スタブだけ**） |
 | `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `cc` | `cc` |
 | `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `jwtbearer` | `jwtbearer` |
 | `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `ropc` | `ropc tanaka`（パスワードは標準入力） |
@@ -247,6 +247,8 @@ cd ..\..\E2E
 .\MvcFapi2E2E.ps1 -Idp KCK -Mtls   # FAPI 2.0（par 7 件 ＋ par_mtls 3 件。ros は回さない。下記）
 .\ExternalLoginE2E.ps1 -Idp KCK    # 外部ログイン（OIDC・SAML2 の 10 件）
 .\BrowserLoginE2E.ps1 -Idp KCK     # 外部ログインの戻りを、ヘッドレス ブラウザで（2.6 節。3 対象 × 3 件）
+.\Mvc2E2E.ps1 -Idp KCK -Only oidc  # Open棟梁 の部品を使わない RP（2.7 節。7 件。SAML2 は、まだ回さない）
+.\Spa2E2E.ps1 -Idp KCK             # Open棟梁 の部品を使わない SPA（2.8 節。React2・Blazor2 × chromium の 14 件）
 ```
 
 | 値 | 内容 |
@@ -256,7 +258,7 @@ cd ..\..\E2E
 | 証明書 | **ASP.NET Core の開発用証明書**（`dotnet dev-certs https`）を `cert\` に書き出して使う（この PC で信頼済み。`cert\` は `.gitignore` の対象） |
 | クライアント証明書（MTLS） | **常に受け付ける**（`https-client-auth=request`。求めるが、無くても通す）。信頼するのは、テスト用の `SHA256RSAClientCert.cer`（自己署名の `CN=MPAS Test Client`）だけ |
 | 利用者・クライアント | [`realm/sprp-realm.json`](container/KCK/realm/sprp-realm.json)。**クライアントは、スタブと同じ client_id・戻り先・秘密・公開鍵**で登録してある |
-| テスト利用者 | `tanaka`（`tanaka@example.com`）と、**Device の拒否に使う `deny_tanaka`**。パスワードは realm の定義（**テスト専用**） |
+| テスト利用者 | `tanaka`（`tanaka@example.com`）と、**Device の拒否に使う `deny_tanaka`**。パスワードは realm の定義（**テスト専用**）。**既定のロール（`default-roles-sprp`）を明示して付けてある**（realm の JSON で取り込む利用者には付かず、`offline_access` を求める `SpRp_MVC2` が `not_allowed`（Offline tokens not allowed for the user or client）で断られた。#762） |
 | 管理コンソール | `https://localhost:44320/admin/`（`admin` / `admin`。**テスト専用**） |
 
 **サンプルの設定は変えない。** E2E が、`SpRp_Issuer`・`SpRp_DiscoveryUri` だけを差し替えて動かす。
@@ -268,6 +270,9 @@ cd ..\..\E2E
 | MVC（`SpRp_MVC`） | 環境変数 `appSettings__SpRp_Issuer`・`appSettings__SpRp_DiscoveryUri`（ASP.NET Core の構成は、環境変数が `appsettings.json` より優先する） |
 | 外部ログイン（net48。IIS Express） | サイトのフォルダ（`obj` を除く）を `-OutputDir` に写し、写しの `app.config` の値を書き換える（IIS Express はソースのフォルダで動くため） |
 | 外部ログイン（net10.0 の `MVC_Sample`） | 環境変数 `appSettings__<キー>`（`Host.CreateDefaultBuilder` が環境変数を構成に含める） |
+| MVC2・CLI2（`SpRp_MVC2`・`SpRp_CLI2`。#762） | 環境変数 `SpRp__Authority`（IdP の issuer だけ。`SpRp_CLI2` は `Settings.Load` が読む） |
+| SPA2（`SpRp_React2`。#762） | **ビルドの mode** で選ぶ（`npm run build -- --mode kck` で `.env.kck` の `VITE_SPRP_AUTHORITY`） |
+| SPA2（`SpRp_Blazor2`。#762） | **ビルドの環境名** で選ぶ（`dotnet build -p:WasmApplicationEnvironmentName=KCK` で `wwwroot/appsettings.KCK.json` の `SpRp:Authority`）。**.NET 10 は環境名をビルドで決める**（既定は `Development`。開発サーバの `ASPNETCORE_ENVIRONMENT` は効かない） |
 
 **スタブとの違い**（E2E が IdP ごとに分けているところ）
 
@@ -278,7 +283,11 @@ cd ..\..\E2E
 | cc の対照の理由 | `invalid_client` | **`unauthorized_client`**（Keycloak の応答） |
 | ropc の対照の理由 | `invalid_grant`（MPAS#443 から。以前は `access_denied`） | `invalid_grant`（**同じ**） |
 | `jwtbearer` | 回す | **回さない**（Keycloak に、JWT Bearer の認可グラント（RFC 7523 §2.1）が無い。クライアント認証の `private_key_jwt` はある） |
-| `SpRp_CLI2`（#762） | 回す | **まだ回さない**（realm に、まだクライアントが無い。#762 で足したら、この行と `IdpCaseDiff.psd1` から消す） |
+| `SpRp_CLI2` の PAR（`pkce --par`。#762） | **既知の不適合**（MPAS が、秘密を持たないクライアントの PAR を `invalid_client` で断る。MultiPurposeAuthSite#507） | **回さない**（Keycloak は受けるので、断られることを見られない） |
+| 公開クライアントの refresh_token の更新（`SpRp_React2`・`SpRp_CLI2`。#762） | **既知の不適合**（MPAS が断る。MultiPurposeAuthSite#506。断られれば OK と数える） | **受ける**（RFC 6749 6 のとおり。E2E は、更新できることを確かめる） |
+| PKCE の対照（`code_challenge` の書き換え）の応答（`SpRp_React2`・`SpRp_Blazor2`） | 400、`invalid_grant`・`Invalid code_verifier.` | 400、`invalid_grant`・`PKCE verification failed: Code mismatch`（E2E は `invalid_grant` で見る） |
+| form_post の画面（`SpRp_MVC2`） | 小文字のタグ | **大文字のタグ**（`<FORM METHOD="POST" …>`。E2E は大文字・小文字を区別せずに読む） |
+| `private_key_jwt` の `kid`（`SpRp_MVC2`） | `kid` が登録と違っても受ける（登録の `kid` は、`SpRp_MVC` と同じ `EsH_…` で、RFC 7638 の値ではない） | **`kid` で鍵を選ぶ**（realm の `SpRp_MVC2_PKJWT` は、同じ公開鍵を、サンプルが付ける RFC 7638 の `kid` で登録した） |
 | `Device_Client` の PKCE | — | **強制しない**（Keycloak は、PKCE を強制したクライアントには、Device の要求にも `code_challenge` を求める。`pkce` は S256 を付けて送る） |
 | FAPI1 の `response_mode=query`（JARM でない認可要求） | **IdP が断ることを見る**（対照 `NonJarm`。MPAS#381 から、fapi1 の登録は JARM の認可要求だけを受ける。FAPI 1.0 Advanced §5.2.2 の 2。state・code_challenge の書き換えは省く） | 正常に通す（Keycloak は query も受ける） |
 | 同意画面の送信先 | **フォームの `action`（`<認可の口>/consent`）**（MPAS#359 から。認可の URL へ送ると `invalid_request`（A parameter is included more than once.）。E2E は `Idp.ps1` の `Get-StubConsentUrl` で読む。#710） | `kc-form-login`・`/login-actions/consent` |
@@ -297,7 +306,8 @@ cd ..\..\E2E
 |---|---|---|---|
 | `MvcFapi1E2E.ps1`（linux-stub・linux-kck） | 8 件 | 13 件 | FAPI1 の `response_mode=query`（スタブは正常 3 件を対照 `NonJarm` に替え、query の `State`・`Challenge` の対照 5 件を省く） |
 | `MvcFapi2E2E.ps1 -Mtls`（同上） | 15 件 | 10 件 | FAPI2 の `ros`（5 件。Keycloak では回さない） |
-| `CliLoginE2E.ps1`（同上。net10.0） | 14 件 | 12 件 | `jwtbearer`（2 件。Keycloak では回さない）。**この run の後、スタブの回に `SpRp_CLI2` の 5 件を足した**（#762。Keycloak ではまだ回さない） |
+| `CliLoginE2E.ps1`（同上。net10.0） | 14 件 | 12 件 | `jwtbearer`（2 件。Keycloak では回さない）。**この run の後に `SpRp_CLI2` を足した**（#762。スタブ 5 件・Keycloak 4 件。差は PAR の既知の不適合の 1 件） |
+| `Mvc2E2E.ps1 -Only oidc`（同上。この run の後に足した。#762） | 7 件 | 7 件 | 無し |
 | `ExternalLoginE2E.ps1 -Lang CS`（同上。net10.0） | 2 件 | 2 件 | 無し |
 | `ExternalLoginE2E.ps1 -Only 'net48'`（win-stub・win-kck） | 8 件 | 8 件 | 無し |
 | `CliLoginE2E.ps1 -Only 'net48'`（win-stub だけ） | 10 件 | — | win-kck では回さない（CLI の Keycloak の回は linux-kck の net10.0） |
@@ -389,6 +399,7 @@ cd ..\..\E2E
 ## 2.7 MVC2（Open棟梁 の部品を使わない RP）の E2E（[`E2E/Mvc2E2E.ps1`](E2E/Mvc2E2E.ps1)）
 
 **SpRp_MVC2（4.3 節）のサインインを、ブラウザの代わりに HTTP で辿り、MPAS（スタブ）と相互運用できるかを確かめる**（#762）。
+**`-Idp KCK` で、Keycloak でも回せる**（いまは OIDC のケースだけ。`-Only oidc`。2.5 節）。
 
 ```powershell
 cd root\programs\CS\Samples4SpRp\E2E
@@ -411,9 +422,9 @@ cd root\programs\CS\Samples4SpRp\E2E
 
 - **「既知の不適合」のケースは、断られれば OK** として数える。Open棟梁 が直って通るようになると NG になり、直ったことに気付ける（そのときは正常のケースに替え、応答の改ざん・InResponseTo の対照を戻す）
 
-**前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す）、ビルド（`DotNet\MVC2\1_Build.bat` か `CS\11_Build_SpRp_sample.bat`）、ポート 44337 が空いている。
+**前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`-Idp KCK` なら Keycloak（`KckCompose.ps1`））、ビルド（`DotNet\MVC2\1_Build.bat` か `CS\11_Build_SpRp_sample.bat`）、ポート 44337 が空いている。
 **PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762）。
-**CI の `linux-stub` は、OIDC のケースだけ（`-Only oidc`）を回す。** SAML2 のケースは、手元のスタブ（MPAS に写した部品が #763 より前）で「既知の不適合」を記録しているが、
+**CI の `linux-stub`・`linux-kck` は、OIDC のケースだけ（`-Only oidc`）を回す**（`linux-idp-compare` で比べるので、絞り方を揃える）。 SAML2 のケースは、手元のスタブ（MPAS に写した部品が #763 より前）で「既知の不適合」を記録しているが、
 CI のスタブは、いまのこのリポジトリの部品（#763 の直しを含む）で作るので、通ってしまい NG になる。SAML2 を通し直してから足す。
 
 **`-KeyRotation`** は、上のケースの代わりに、`oidc` のサインインを鍵の入れ替えの前後で 2 回（後は、通らなければもう 1 回）行う。
@@ -433,6 +444,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 .\Spa2E2E.ps1 -App Blazor2        # 1 つに絞る（React2 / Blazor2）
 .\Spa2E2E.ps1 -Browser all        # chromium・firefox
 .\Spa2E2E.ps1 -Headed             # 窓を出して見る
+.\Spa2E2E.ps1 -Idp KCK           # IdP を Keycloak に（SPA を、Keycloak を向くようにビルドし直す。2.5 節）
 ```
 
 | ケース | 確かめること |
@@ -440,16 +452,16 @@ cd root\programs\CS\Samples4SpRp\E2E
 | 対照：サインインの前 | `SIGNED_OUT` |
 | サインイン（認可コード ＋ PKCE） | IdP の画面（ログイン・同意）を通って戻り、`SIGNED_IN`。クレームに `sub`・`email`（UserInfo）、access_token がある |
 | 再読み込み | `SIGNED_IN` のまま（利用者を sessionStorage に持つ） |
-| トークンの更新（既知の不適合） | **MPAS が断る**（`invalid_client`・`Invalid credential.`。MultiPurposeAuthSite#506）。4.4 節。**Blazor2 は対象外**（更新をアプリから明示する口が無い。4.5 節） |
+| トークンの更新（既知の不適合） | **MPAS が断る**（`invalid_client`・`Invalid credential.`。MultiPurposeAuthSite#506）。4.4 節。**Keycloak は受ける（それが正常。更新できれば OK）**。**Blazor2 は対象外**（更新をアプリから明示する口が無い。4.5 節） |
 | ログアウト（RP-Initiated Logout） | `end_session` から戻り `SIGNED_OUT`。もう一度サインインすると、IdP がログインを求める（IdP のセッションも消えた） |
 | 対照：認可要求の `state` を書き換える | ライブラリが断り、**トークン要求を送らない**（React2 は `No matching state found in storage`、Blazor2 は戻り先に留まり何もしない。4.5 節）。IdP はそのまま返すので、戻りの `state` を書き換えたのと同じ |
-| 対照：認可要求の `code_challenge` を書き換える | **トークン要求を MPAS が断る**（400、`invalid_grant`・`Invalid code_verifier.`） |
+| 対照：認可要求の `code_challenge` を書き換える | **トークン要求を IdP が断る**（400、`invalid_grant`。MPAS は `Invalid code_verifier.`、Keycloak は `PKCE verification failed: Code mismatch`） |
 
 - **対照は、画面の文言ではなく、ブラウザが IdP のトークン要求に送ったものと、その応答で判定する**（Blazor 標準の認証は、失敗の理由を「There was an error signing in.」とぼかす）
 - **戻り先は IdP の 302 で着くので、そこでは書き換えられない**（Playwright のルートが掛かるのは、リダイレクトの最初の URL だけ）。対照は、認可要求の側で書き換える
 - NG の画面は `-OutputDir` に `spa_<ブラウザ>_<ケース>.png` で残る
 
-**前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す）、`JS\Samples4SpRp\SpRp_React2` の `node_modules`（`StartUp.bat` が `npm ci` する）、ポート 5177・5178 が空いている。
+**前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`-Idp KCK` なら Keycloak（`KckCompose.ps1`））、`JS\Samples4SpRp\SpRp_React2` の `node_modules`（`StartUp.bat` が `npm ci` する）、ポート 5177・5178 が空いている。
 **PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762）。
 
 ## 3. 設定（サンプルと IdP で揃える値）
@@ -874,7 +886,7 @@ cd root\programs\CS\Samples4SpRp\DotNet\CLI2
   MPAS の Discovery が PAR の口を出しているので、OidcClient は既定で PAR を使い、そこで止まる。**サンプルは PAR を止めて回避した**（`--par` で再現できる。E2E の「既知の不適合」。MultiPurposeAuthSite#507）
 - **いまの登録（`client_mode` = `device`）には、refresh_token が返らない**（React2（normal）には返る）。そのため、更新（MultiPurposeAuthSite#506）までは進まない
 - **state・PKCE・nonce・id_token の検証・UserInfo、Device の拒否（`access_denied`）は、ライブラリの既定のまま通った**
-- **`-Idp KCK` では回さない**（設定のキーが `SpRp_Issuer` ではなく `SpRp:Authority` で、E2E の差し替えに乗らない。Keycloak の realm にもクライアントが無い。#762 の後の段で足す）
+- **`-Idp KCK` でも回る**（IdP は環境変数 `SpRp__Authority` で差し替える。2.5 節）。Keycloak は PAR も refresh_token の更新も受けるので、上の 2 つは MPAS だけのことである
 
 E2E は 2.2 節。
 
@@ -920,7 +932,7 @@ E2E は 2.2 節。
   **SpRp のサンプルを足したら、このバッチに足す**（net48 と net10.0 の両方。`SpRp_MVC` は、いまは net10.0 だけ）
 - **単体テスト（`2_RunAllTests.ps1`）・疎通テスト（`3_SmokeTest.ps1`）には載っていない。**
   外部の IdP（スタブ）が要るため。
-  **CI では、Linux のジョブ `linux-kck` が、E2E の 4 本の net10.0 の対象を、IdP を Keycloak（`-Idp KCK`）にして回し、`linux-stub` が、IdP を MPAS のスタブにして回す**（スタブでだけ回る CLI の jwtbearer・FAPI2 の ros を含む。#703。[`12_BUILDING.md`](../../12_BUILDING.md) 9 節）。
+  **CI では、Linux のジョブ `linux-kck` が、E2E の 4 本（と `Mvc2E2E.ps1 -Only oidc`）の net10.0 の対象を、IdP を Keycloak（`-Idp KCK`）にして回し、`linux-stub` が、IdP を MPAS のスタブにして回す**（スタブでだけ回る CLI の jwtbearer・FAPI2 の ros を含む。#703。[`12_BUILDING.md`](../../12_BUILDING.md) 9 節）。
   **net48・WebForms のうち、外部ログインの E2E（`ExternalLoginE2E.ps1 -Idp KCK -Only net48`。C#・VB の MVC・WebForms。OIDC・SAML2）は、Windows ランナー＋WSL2 の Docker のジョブ `win-kck` が、Keycloak（`KckCompose.ps1 -Wsl2`）で回す**（#712）。
   **MPAS のスタブでの外部ログイン・CLI の E2E の net48（`ExternalLoginE2E.ps1 -Only net48`・`CliLoginE2E.ps1 -Only net48`）は、ジョブ `win-stub` が、スタブ（`StubCompose.ps1 -Wsl2`）で回す**（#713）。
   FAPI の E2E は、SpRp_MVC が net10.0 だけなので `linux-stub` が回す。`linux-idp-compare` が、`linux-stub`・`linux-kck` の結果を比べる（2.5 節。#726）。
@@ -928,9 +940,9 @@ E2E は 2.2 節。
   スタブの起動が要るので、**施主に確かめてから回す**）。**CLI は `E2E/CliLoginE2E.ps1` で確かめる**（2.2 節。スタブだけが要る。`cc`・`jwtbearer`・`ropc` は `Samples4SpRp.stub.json` を渡したスタブ）。
   **MVC（FAPI 1.0）は `E2E/MvcFapi1E2E.ps1` で確かめる**（2.3 節。スタブには `Samples4SpRp.stub.json` が要る）。
   **MVC（FAPI 2.0）は `E2E/MvcFapi2E2E.ps1`**（2.4 節。MultiPurposeAuthSite#352 が直るまで、正常の側は NG）。
-  **CLI2（Open棟梁 の部品を使わない CLI）は `E2E/CliLoginE2E.ps1` の対象 `SpRp_CLI2`**（2.2 節。#762。スタブだけ。CI の `linux-stub` でも回る）。
-  **MVC2（Open棟梁 の部品を使わない RP）は `E2E/Mvc2E2E.ps1`**（2.7 節。#762。CI の `linux-stub` が OIDC のケース（`-Only oidc`）を回す。SAML2 と `-KeyRotation` は手元だけ）。
-  **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）は `E2E/Spa2E2E.ps1`**（2.8 節。#762。CI にはまだ載せていない。ブラウザの E2E を CI に載せるのは #764）
+  **CLI2（Open棟梁 の部品を使わない CLI）は `E2E/CliLoginE2E.ps1` の対象 `SpRp_CLI2`**（2.2 節。#762。スタブ・Keycloak とも。CI の `linux-stub`・`linux-kck` でも回る）。
+  **MVC2（Open棟梁 の部品を使わない RP）は `E2E/Mvc2E2E.ps1`**（2.7 節。#762。CI の `linux-stub`・`linux-kck` が OIDC のケース（`-Only oidc`）を回す。SAML2 と `-KeyRotation` は手元だけ）。
+  **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）は `E2E/Spa2E2E.ps1`**（2.8 節。#762。`-Idp KCK` でも回る。CI にはまだ載せていない。ブラウザの E2E を CI に載せるのは #764）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
   CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）

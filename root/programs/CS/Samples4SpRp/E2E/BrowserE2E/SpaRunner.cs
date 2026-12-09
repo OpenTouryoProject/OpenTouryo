@@ -26,6 +26,7 @@
 //*  2026/12/09  玄人 幸道         新規作成（#762）
 //*  2026/12/09  玄人 幸道         SpRp_Blazor2 を足した（--kind。途中の口を種類ごとに持つ。#762）
 //*  2026/12/09  玄人 幸道         ログアウトの待ちを、IdP へ出てから戻りを待つ形にした（押した直後のアプリの URL を戻りと取り違えない。#762）
+//*  2026/12/09  玄人 幸道         Keycloak を IdP にできるようにした（--authorize・--token・--idp-kind。#762）
 //**********************************************************************************
 
 using System;
@@ -56,6 +57,11 @@ namespace BrowserE2E
     {
         private static string App;
         private static string Idp;
+        /// <summary>IdP の認可エンドポイント・トークン エンドポイント（IdP ごとに違う。--authorize・--token）</summary>
+        private static string AuthorizeUrl;
+        private static string TokenUrl;
+        /// <summary>IdP が Keycloak か（--idp-kind kck。更新・対照の期待が、MPAS と違う）</summary>
+        private static bool IsKck;
         private static string User;
         private static string Password;
         private static string OutputDir;
@@ -80,11 +86,15 @@ namespace BrowserE2E
 
         /// <summary>spa のコマンド</summary>
         /// <returns>0 = すべて OK、1 = NG あり</returns>
-        public static async Task<int> RunAsync(string[] browsers, string kind, string app, string idp, string user, string password, string outputDir, bool headed)
+        public static async Task<int> RunAsync(string[] browsers, string kind, string app, string idp, string authorizeUrl, string tokenUrl, bool isKck,
+            string user, string password, string outputDir, bool headed)
         {
             Transient = GetTransient(kind);
             App = app;
             Idp = idp;
+            AuthorizeUrl = authorizeUrl;
+            TokenUrl = tokenUrl;
+            IsKck = isKck;
             User = user;
             Password = password;
             OutputDir = outputDir;
@@ -168,9 +178,11 @@ namespace BrowserE2E
             string error = await ErrorAsync(page);
             // **既知の不適合**：MPAS は refresh_token のグラントにクライアント認証を求めるので、秘密を持たない SPA は更新できない
             //   （RFC 6749 6 は、公開クライアントの認証を求めない。MultiPurposeAuthSite#506）。MPAS が受けるようになれば、ここが NG になって気付ける
-            if (error == "Invalid credential.") { return "OK：既知の不適合：MPAS が公開クライアントの更新を断る（" + error + "）"; }
+            //   **Keycloak は、公開クライアントの更新を受ける**（RFC 6749 6 のとおり。こちらが正常）
+            if (!IsKck && error == "Invalid credential.") { return "OK：既知の不適合：MPAS が公開クライアントの更新を断る（" + error + "）"; }
             if (error != "") { return "更新できない：" + error; }
             string message = await TextAsync(page, "message");
+            if (IsKck) { return message.Contains("更新しました") ? "OK：Keycloak は公開クライアントの更新を受けた" : "更新の結果が違う：" + message; }
             return message.Contains("更新しました")
                 ? "MPAS が公開クライアントの更新を受けた（既知の不適合が直った。ケースを正常に戻す）"
                 : "更新の結果が違う：" + message;
@@ -238,7 +250,7 @@ namespace BrowserE2E
                     //   state：IdP がそのまま返すので、アプリが保存した state と合わない（戻り先は IdP の 302 で着くので、そこでは横取りできない。
                     //          ルートが掛かるのは、リダイレクトの最初の URL だけ）
                     //   code_challenge：code が別の code_challenge に結び付き、トークン要求の code_verifier と合わない
-                    await page.RouteAsync(u => u.StartsWith(Idp + "/authorize?"), async route =>
+                    await page.RouteAsync(u => u.StartsWith(AuthorizeUrl + "?"), async route =>
                     {
                         await route.ContinueAsync(new RouteContinueOptions { Url = Tamper(route.Request.Url, param) });
                     });
@@ -249,7 +261,7 @@ namespace BrowserE2E
                     string tokenResponse = null;
                     page.Response += async (_, res) =>
                     {
-                        if (!res.Url.StartsWith(Idp + "/token") || res.Request.Method != "POST") { return; }
+                        if (!res.Url.StartsWith(TokenUrl) || res.Request.Method != "POST") { return; }
                         tokenRequests++;
                         try { tokenResponse = res.Status + " " + await res.TextAsync(); } catch (PlaywrightException) { tokenResponse = res.Status + " （本文を読めない）"; }
                     };
@@ -274,10 +286,12 @@ namespace BrowserE2E
                         return "OK：state を書き換えると NG、トークン要求を送らない（" + FirstLine(error) + "）";
                     }
 
-                    // **code_challenge が合わなければ、MPAS がトークン要求を断る**（error_description は Invalid code_verifier.）
+                    // **code_challenge が合わなければ、IdP がトークン要求を断る**（400 の invalid_grant。RFC 7636 4.6。
+                    //   error_description は、MPAS が Invalid code_verifier.、Keycloak が PKCE verification failed: …）
                     if (tokenResponse == null) { return "トークン要求を送っていない（" + FirstLine(error) + "）"; }
-                    if (!tokenResponse.StartsWith("400") || !tokenResponse.Contains("code_verifier")) { return "トークン要求の断り方が違う（" + FirstLine(tokenResponse) + "）"; }
-                    return "OK：code_challenge を書き換えると、トークン要求を MPAS が断る（" + FirstLine(tokenResponse) + "。画面 : " + FirstLine(error) + "）";
+                    string expect = IsKck ? "invalid_grant" : "code_verifier";
+                    if (!tokenResponse.StartsWith("400") || !tokenResponse.Contains(expect)) { return "トークン要求の断り方が違う（" + FirstLine(tokenResponse) + "）"; }
+                    return "OK：code_challenge を書き換えると、トークン要求を IdP が断る（" + FirstLine(tokenResponse) + "。画面 : " + FirstLine(error) + "）";
                 }
             });
         }

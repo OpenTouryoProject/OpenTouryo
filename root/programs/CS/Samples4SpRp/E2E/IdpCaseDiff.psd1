@@ -32,8 +32,8 @@
     CliLoginE2E = @{
         StubOnly = @(
             @{ Pattern = '* | jwtbearer | *'; Reason = 'Keycloak に JWT Bearer の認可グラント（RFC 7523 §2.1）が無い' }
-            #   **#762 の途中の間だけ**（Keycloak の realm に SpRp_CLI2 を足したら消す）
-            @{ Pattern = 'SpRp_CLI2 (net10.0) | *'; Reason = 'Keycloak の realm に、まだ SpRp_CLI2 のクライアントが無い（#762）' }
+            #   **MPAS の既知の不適合を確かめるケース**（Keycloak は秘密を持たないクライアントの PAR を受けるので、断られることを見られない）
+            @{ Pattern = 'SpRp_CLI2 (net10.0) | pkce | 既知の不適合'; Reason = 'MPAS が、秘密を持たないクライアントの PAR を断る（MultiPurposeAuthSite#507）' }
         )
         KckOnly  = @()
     }

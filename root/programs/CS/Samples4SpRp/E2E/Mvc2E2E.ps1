@@ -76,6 +76,7 @@
      2026/12/09  玄人 幸道         新規作成（#762）
      2026/12/09  玄人 幸道         鍵の入れ替え（-KeyRotation）を足した（#762）
      2026/12/09  玄人 幸道         Linux の上で、SAML2 の署名の鍵のパスも差し替えるようにした（CI の linux-stub に載せた。#762）
+     2026/12/09  玄人 幸道         form_post の画面を、大文字・小文字を区別せずに読むようにした（Keycloak。#762）
 #>
 param(
     [string[]]$Only,
@@ -309,11 +310,12 @@ function Invoke-UntilApp($client, $res, [string]$password)
         }
 
         # **form_post**（OAuth 2.0 Form Post Response Mode）：アプリへ POST する自動送信の画面
-        $action = [regex]::Match($res.Body, '<form[^>]*method="post"[^>]*action="([^"]*)"')
+        #   **大文字・小文字を区別しない**（Keycloak は <FORM METHOD="POST" ACTION="…">・<INPUT TYPE="HIDDEN" …> と書く）
+        $action = [regex]::Match($res.Body, '(?i)<form[^>]*method="post"[^>]*action="([^"]*)"')
         if ($action.Success -and ([System.Net.WebUtility]::HtmlDecode($action.Groups[1].Value)).StartsWith($appBase))
         {
             $form = @{}
-            foreach ($m in [regex]::Matches($res.Body, '<input type="hidden" name="([^"]*)" value="([^"]*)"'))
+            foreach ($m in [regex]::Matches($res.Body, '(?i)<input type="hidden" name="([^"]*)" value="([^"]*)"'))
             {
                 $form[$m.Groups[1].Value] = [System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value)
             }

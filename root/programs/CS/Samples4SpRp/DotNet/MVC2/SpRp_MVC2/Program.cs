@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/09  玄人 幸道         新規作成（#762）
+//*  2026/12/09  玄人 幸道         client_assertion の kid の説明を直した（Keycloak は kid で鍵を選ぶ。#762）
 //**********************************************************************************
 
 using System;
@@ -205,7 +206,8 @@ namespace SpRp_MVC2
         /// <param name="cert">署名鍵を持つ証明書</param>
         /// <returns>JWT</returns>
         /// <remarks>
-        /// kid は、公開鍵の JWK Thumbprint（RFC 7638）。IdP に登録した JWK の kid と同じになる。
+        /// kid は、公開鍵の JWK Thumbprint（RFC 7638）。**Keycloak は kid で鍵を選ぶ**ので、realm（container/KCK/realm/sprp-realm.json）の JWK の kid はこの値にした。
+        /// スタブ（MPAS）の登録の JWK の kid（EsH_…。SpRp_MVC と同じ）は RFC 7638 の値ではないが、MPAS は kid が違っても受けた（#762 の ph8）。
         /// </remarks>
         public static string CreateClientAssertion(string clientId, string audience, X509Certificate2 cert)
         {

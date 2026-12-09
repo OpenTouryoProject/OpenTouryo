@@ -29,8 +29,11 @@
 
 import { UserManager, WebStorageStateStore, type UserManagerSettings } from 'oidc-client-ts';
 
-/** IdP（MPAS のスタブ） */
-export const Authority = 'https://localhost:44310';
+/**
+ * IdP（既定は MPAS のスタブ）。
+ * **ビルドの mode で差し替える**（`npm run build -- --mode kck` で、.env.kck の VITE_SPRP_AUTHORITY（Keycloak）を使う。E2E の Spa2E2E.ps1 -Idp KCK）
+ */
+export const Authority: string = import.meta.env.VITE_SPRP_AUTHORITY || 'https://localhost:44310';
 
 /** このアプリの URL（IdP に登録した戻り先の頭と同じ） */
 export const AppRootUrl = 'http://localhost:5177';

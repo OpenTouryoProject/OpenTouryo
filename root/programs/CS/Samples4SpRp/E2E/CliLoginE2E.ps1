@@ -107,6 +107,7 @@
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
      2026/12/09  玄人 幸道         Open棟梁 の部品を使わない SpRp_CLI2（Duende.IdentityModel.OidcClient）の device・pkce を足した（スタブだけ。#762）
      2026/12/09  玄人 幸道         SpRp_CLI2 を、Linux の上（CI の linux-stub）でも回すようにした（#762）
+     2026/12/09  玄人 幸道         SpRp_CLI2 を、Keycloak（-Idp KCK）でも回すようにした（PAR の既知の不適合はスタブだけ。#762）
 #>
 [CmdletBinding()]
 param(
@@ -214,9 +215,8 @@ if ($Only)
 # **Keycloak に、JWT Bearer の認可グラント（RFC 7523 §2.1）は無い**（クライアント認証の private_key_jwt はある）。回さない
 $skippedJwtBearer = ($Idp -eq 'KCK' -and @($targets | Where-Object { $_.Flow -eq 'jwtbearer' }).Count -gt 0)
 if ($Idp -eq 'KCK') { $targets = @($targets | Where-Object { $_.Flow -ne 'jwtbearer' }) }
-# **SpRp_CLI2 は、いまはスタブだけ**（設定のキーが SpRp_Issuer ではなく SpRp:Authority で、Copy-PatchedCli が差し替えない。
-#   Keycloak の realm にも、まだクライアントが無い。#762 の後の段で足す）
-if ($Idp -eq 'KCK') { $targets = @($targets | Where-Object { $_.Exe -ne $cli2 }) }
+# **SpRp_CLI2 の PAR の既知の不適合は、スタブだけ**（MPAS が、秘密を持たないクライアントの PAR を断る。MultiPurposeAuthSite#507）
+if ($Idp -eq 'KCK') { $targets = @($targets | Where-Object { -not $_.Known }) }
 
 $cases = @('正常')
 if (-not $SkipControl) { $cases += '対照' }
@@ -351,7 +351,8 @@ function Start-Cli($t, [string]$exe = '', [string]$stdin = $null)
 {
     # **IdP がスタブでなければ、issuer・Discovery を差し替えた写しで動かす**（Copy-PatchedCli。ビルドの成果物は変えない）
     #   **Linux の上で、設定に C:/root/... があるときも**（Copy-PatchedCli が読み替える。#703）
-    if (-not $exe -and ($idpInfo.Config.Count -gt 0 -or (Get-E2EPathConfig (Get-CliConfigPath $t.Exe) $here).Count -gt 0))
+    #   **SpRp_CLI2 は写さない**（設定に SpRp_Issuer が無い。IdP は下で環境変数 SpRp__Authority で差し替える。#762）
+    if (-not $exe -and $t.Exe -ne $cli2 -and ($idpInfo.Config.Count -gt 0 -or (Get-E2EPathConfig (Get-CliConfigPath $t.Exe) $here).Count -gt 0))
     {
         $exe = Copy-PatchedCli $t @{}
     }
@@ -370,6 +371,8 @@ function Start-Cli($t, [string]$exe = '', [string]$stdin = $null)
     }
     # **設定ファイルは実行ファイルの隣**（appsettings.json / SpRp_CLI.exe.config）
     $psi.WorkingDirectory = Split-Path $exe
+    # **SpRp_CLI2 は、IdP の issuer を環境変数で差し替える**（設定のキーが SpRp_Issuer ではなく SpRp:Authority で、Copy-PatchedCli は差し替えない。#762）
+    if ($t.Exe -eq $cli2 -and $Idp -ne 'Stub') { $psi.EnvironmentVariables['SpRp__Authority'] = $idpInfo.Issuer }
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $false
     $psi.RedirectStandardOutput = $true
@@ -679,8 +682,10 @@ function Test-CliResult($cli, [string]$case, [string]$controlWord, [int]$seconds
         if ($out -notmatch 'OK   UserInfo|NORMAL_END') { return "UserInfo を得た旨の行が無い（$(Get-Tail $cli)）" }
         # **SpRp_CLI2 の pkce は、refresh_token が返れば、続けて更新する**。秘密を持たないクライアントの更新は、いまは MPAS が断る
         #   （MultiPurposeAuthSite#506。いまの登録（client_mode device）には refresh_token が返らないので、更新まで進まない）。
-        #   受けるようになれば、ここで気付ける（そのときは、この行を直す）
-        if ($out -match 'OK   refresh_token で更新しました') { return "refresh_token で更新できた（MultiPurposeAuthSite#506 の既知の不適合が直った。E2E の期待を直す）" }
+        #   受けるようになれば、ここで気付ける（そのときは、この行を直す）。**Keycloak は受ける（RFC 6749 6 のとおり。更新できて正常）**
+        if ($Idp -eq 'Stub' -and $out -match 'OK   refresh_token で更新しました') { return "refresh_token で更新できた（MultiPurposeAuthSite#506 の既知の不適合が直った。E2E の期待を直す）" }
+        #   Keycloak は、refresh_token を返したなら、更新まで通ることを確かめる（SpRp_CLI2 だけが「refresh_token あり」を出す）
+        if ($Idp -eq 'KCK' -and $out -match 'refresh_token あり' -and $out -notmatch 'OK   refresh_token で更新しました') { return "Keycloak で refresh_token の更新ができない（$(Get-Tail $cli)）" }
         return ''
     }
 
