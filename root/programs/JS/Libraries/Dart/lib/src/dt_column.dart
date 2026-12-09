@@ -124,7 +124,9 @@ String? normalizeCell(DTType colType, String text) {
 
     case DTType.double_:
     case DTType.single:
-      if (!RegExp(r'^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$').hasMatch(t)) throw _notAValue(colType);
+      // **整数部と小数部を、どちらの \d に当てるかが 1 通りに決まる形にする**（\d+\.?\d* は、小数点が無いと
+      //   \d+ と \d* の分け方が入力長の数だけあり、読めない値を断るまでに入力長の 2 乗の時間がかかる。ReDoS）
+      if (!RegExp(r'^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$').hasMatch(t)) throw _notAValue(colType);
       final n = double.parse(t);
       if (!n.isFinite) throw _outOfRange(colType);
       if (colType == DTType.single && _singleMax < n.abs()) throw _outOfRange(colType);
@@ -246,11 +248,22 @@ bool cellEquals(DTType colType, String? a, String? b) {
 
 String _head(String s, int n) => s.length <= n ? s : s.substring(0, n);
 
+/// 末尾の「0」を除く（正規表現を使わない。入力長に比例する時間で終わる）
+String _trimTrailingZeros(String value) {
+  var end = value.length;
+  while (0 < end && value.codeUnitAt(end - 1) == 0x30) {
+    end--;
+  }
+  return value.substring(0, end);
+}
+
 /// Decimal の、比べるための形（小数部の末尾の 0 と、符号付きの 0 を除く）
 String _trimDecimal(String value) {
   var v = value.trim().replaceFirst(RegExp(r'^\+'), '');
   if (v.contains('.')) {
-    v = v.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+    // **末尾の 0 は、文字を数えて落とす**（0+$ は、0 の並びの各位置から照合をやり直し、入力長の 2 乗の時間がかかる。ReDoS）
+    v = _trimTrailingZeros(v);
+    if (v.endsWith('.')) v = v.substring(0, v.length - 1);
   }
   final negative = v.startsWith('-');
   v = v.replaceFirst(RegExp(r'^-'), '').replaceFirst(RegExp(r'^0+(?=\d)'), '');

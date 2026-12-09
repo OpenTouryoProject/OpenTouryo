@@ -185,6 +185,8 @@ void main() {
       (DTType.double_, '0.50', '0.5'),
       (DTType.double_, '100', '100'),
       (DTType.double_, '1e21', '1E+21'),
+      (DTType.double_, '12.', '12'),
+      (DTType.double_, '.5', '0.5'),
       (DTType.single, '-0.25', '-0.25'),
       (DTType.dateTime, '2026-12-24', '2026-12-24T00:00:00.0000000'),
       (DTType.dateTime, '2026-12-24T09:05', '2026-12-24T09:05:00.0000000'),
@@ -234,5 +236,19 @@ void main() {
     ]) {
       test('${colType.wire}：$a と $b は同じ値か → $expected', () => expect(cellEquals(colType, a, b), expected));
     }
+
+    // 根拠：#766（CodeQL の js/polynomial-redos。Dart の RegExp も同じ形で遅い）。直す前は、5 万文字で数秒かかった（入力長の 2 乗）
+    final long = '0' * 50000;
+    test('長い読めない値（0 の並び ＋ 1 文字）も、すぐに DTValueError にする', () {
+      final sw = Stopwatch()..start();
+      expect(() => normalizeCell(DTType.double_, '${long}x'), throwsA(isA<DTValueError>()));
+      expect(sw.elapsedMilliseconds, lessThan(1000));
+    });
+    test('小数部に長い 0 の並びがある Decimal も、すぐに比べられる', () {
+      final value = '1.${long}5';
+      final sw = Stopwatch()..start();
+      expect(cellEquals(DTType.decimal, value, '${value}0'), isTrue);
+      expect(sw.elapsedMilliseconds, lessThan(1000));
+    });
   });
 }

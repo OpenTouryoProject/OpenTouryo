@@ -210,6 +210,8 @@ describe("入力を JSON の形に揃える（C# の DTColumn.PrimitivetypeFromS
     [DTType.Decimal, ".5", "0.5"],
     [DTType.Double, "0.50", "0.5"],
     [DTType.Double, "1e21", "1E+21"],
+    [DTType.Double, "12.", "12"],
+    [DTType.Double, ".5", "0.5"],
     [DTType.Single, "-0.25", "-0.25"],
     [DTType.DateTime, "2026-12-24", "2026-12-24T00:00:00.0000000"],
     [DTType.DateTime, "2026-12-24T09:05", "2026-12-24T09:05:00.0000000"],
@@ -260,5 +262,19 @@ describe("入力を JSON の形に揃える（C# の DTColumn.PrimitivetypeFromS
     [DTType.String, "a", "A", false],
   ])("%s：%s と %s は同じ値か → %s", (colType, a, b, expected) => {
     expect(cellEquals(colType, a, b)).toBe(expected);
+  });
+
+  // 根拠：#766（CodeQL の js/polynomial-redos）。直す前は、5 万文字で数秒〜十数秒かかった（入力長の 2 乗）
+  const long = "0".repeat(50000);
+  it("長い読めない値（0 の並び ＋ 1 文字）も、すぐに DTValueError にする", () => {
+    const start = performance.now();
+    expect(() => normalizeCell(DTType.Double, long + "x")).toThrow(DTValueError);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+  it("小数部に長い 0 の並びがある Decimal も、すぐに比べられる", () => {
+    const value = "1." + long + "5";
+    const start = performance.now();
+    expect(cellEquals(DTType.Decimal, value, value + "0")).toBe(true);
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });

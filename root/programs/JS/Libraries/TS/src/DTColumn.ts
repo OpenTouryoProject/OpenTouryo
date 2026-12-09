@@ -140,7 +140,9 @@ export function normalizeCell(colType: DTType, text: string): string | null {
 
     case DTType.Double:
     case DTType.Single: {
-      if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(t)) throw notAValue(colType);
+      // **整数部と小数部を、どちらの \d に当てるかが 1 通りに決まる形にする**（\d+\.?\d* は、小数点が無いと
+      //   \d+ と \d* の分け方が入力長の数だけあり、読めない値を断るまでに入力長の 2 乗の時間がかかる。ReDoS）
+      if (!/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(t)) throw notAValue(colType);
       const n = Number(t);
       if (!Number.isFinite(n)) throw outOfRange(colType);
       if (colType === DTType.Single && SINGLE_MAX < Math.abs(n)) throw outOfRange(colType);
@@ -262,11 +264,20 @@ export function cellEquals(colType: DTType, a: string | null, b: string | null):
   }
 }
 
+/** 末尾の「0」を除く（正規表現を使わない。入力長に比例する時間で終わる） */
+function trimTrailingZeros(value: string): string {
+  let end = value.length;
+  while (0 < end && value.charCodeAt(end - 1) === 0x30) end--;
+  return value.substring(0, end);
+}
+
 /** Decimal の、比べるための形（小数部の末尾の 0 と、符号付きの 0 を除く） */
 function trimDecimal(value: string): string {
   let v = value.trim().replace(/^\+/, "");
   if (v.includes(".")) {
-    v = v.replace(/0+$/, "").replace(/\.$/, "");
+    // **末尾の 0 は、文字を数えて落とす**（/0+$/ は、0 の並びの各位置から照合をやり直し、入力長の 2 乗の時間がかかる。ReDoS）
+    v = trimTrailingZeros(v);
+    if (v.endsWith(".")) v = v.substring(0, v.length - 1);
   }
   const negative = v.startsWith("-");
   v = v.replace(/^-/, "").replace(/^0+(?=\d)/, "");

@@ -152,6 +152,7 @@
 ### 全般（Open棟梁 の補足）
 
 - [ ] テストが変更した分岐を通っているかは、[`COVERAGE.md`](root/programs/CS/Frameworks/Tests/COVERAGE.md) の HTML で行を見る
+- [ ] 外から受ける値に当てる正規表現に、**照合の分け方が入力長の数だけある形**が無いか（同じ文字に当たる量指定の並び `\d+\.?\d*`、先頭で固定しない `0+$` など。読めない値を断るまでに入力長の 2 乗の時間がかかる。ReDoS。JavaScript・Dart・.NET の正規表現はどれも当たる。#766）
 - レビュー役を回すのは、[`AGENTS.md`](AGENTS.md)「Issue に対応する流れ」の段 3（`fixed` の前）。回し方は `QUALITY.common.md` 4 節「サブエージェントで回す」
 - LLM とは別系統の検査（CodeQL）は [`GitHubUsage.md`](GitHubUsage.md) 1 節
 - 見つけた問題がセキュリティの弱点なら、[`AGENTS.md`](AGENTS.md)「セキュリティの指摘は、公開される前に確認を取る」による
