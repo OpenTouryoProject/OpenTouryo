@@ -3,7 +3,7 @@
 **Open棟梁 の SP / RP の部品（`Touryo.Infrastructure.Framework.Authentication`）を使って、
 外部の IdP と連携するアプリを、アプリの種類とフローごとに示す**（#649）。
 **IdP には、汎用認証サイト（MultiPurposeAuthSite、MPAS）のスタブを使う**（MPAS の `container\Stub\`）。
-**名前の末尾が `2` のサンプル（`DotNet/MVC2` など）は、Open棟梁 の部品を使わず、別の実装（ASP.NET Core の OIDC など）で MPAS と相互運用できるかを確かめる**（#762。4.3〜4.5 節）。
+**名前の末尾が `2` のサンプル（`DotNet/MVC2` など）は、Open棟梁 の部品を使わず、別の実装（ASP.NET Core の OIDC など）で MPAS と相互運用できるかを確かめる**（#762。4.3〜4.6 節）。
 
 **1 つのアプリに 1 つのプロジェクトを置き、フローは画面やコマンドで選ぶ。**
 **net48 と net10.0 の両方に出す**（WebForms は net48 だけ）。
@@ -14,6 +14,7 @@
 |---|---|---|---|---|
 | net | **EXE（CLI）** | **Device**・**PKCE** | **済** | [`DotNet/CLI/`](DotNet/CLI/) |
 | net | **EXE（CLI。サーバで動くバッチを模す）** | **Client Credentials**・**JWT Bearer**・**ROPC**（非推奨） | **済**（#668。MPAS の自己テストから移した。4 節） | 同上 |
+| net | **EXE（CLI2。net10.0 のみ。Open棟梁 の部品を使わない）** | **Device**・**PKCE**（Duende.IdentityModel.OidcClient） | **済**（#762。**PAR は MPAS が秘密を持たないクライアントに認めず通らないので、止めて回避した**。MultiPurposeAuthSite#507。4.6 節） | [`DotNet/CLI2/`](DotNet/CLI2/) |
 | net | EXE（CLI） | SAML2・AuthZCode・AuthNCode | 未（CLI には向かない。下記） | — |
 | net | EXE（CLI、旧サンプル・net10.0 のみ） | Device・PKCE（LIR） | **済**（スタブに合わせた。4 節） | `Samples4NetCore/Legacy/CLI_sample/` |
 | net | MVC | SAML2・AuthZCode・AuthNCode・PKCE・Device | **一部**：既存の `MVC_Sample`（C#・VB の net48、C# の net10.0）の外部ログイン（OIDC・SAML2）をスタブで通す（2.1 節）。専用のサンプルは未 | `Samples/`・`Samples4NetCore/` の `MVC_Sample` |
@@ -119,13 +120,13 @@ cd root\programs\CS\Samples4SpRp\E2E
 
 ## 2.2 CLI のログインの E2E（[`E2E/CliLoginE2E.ps1`](E2E/CliLoginE2E.ps1)）
 
-**CLI のサンプル（`SpRp_CLI` と、旧サンプルの `DAG_Login_CLI`・`LIR_Login_CLI`）のログインを、スタブで通す。**
+**CLI のサンプル（`SpRp_CLI`・`SpRp_CLI2` と、旧サンプルの `DAG_Login_CLI`・`LIR_Login_CLI`）のログインを、スタブで通す。**
 CLI を起動し、表示された URL を、ブラウザの代わりに HTTP で辿る。
 **ブラウザを使わないグラント（`cc`・`jwtbearer`・`ropc`。#668）は、CLI を起動して終わるのを待つだけ**である。
 
 ```powershell
 cd root\programs\CS\Samples4SpRp\E2E
-.\CliLoginE2E.ps1                                   # 12 対象 × 正常・対照（24 件）
+.\CliLoginE2E.ps1                                   # 15 対象 × 正常・対照、既知の不適合 1 件（29 件）
 .\CliLoginE2E.ps1 -Flow pkce -Only "net48"          # 絞る（-Flow は device / pkce / cc / jwtbearer / ropc / All。-SkipControl で対照を省く）
 ```
 
@@ -138,6 +139,8 @@ cd root\programs\CS\Samples4SpRp\E2E
 | `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `pkce` | `pkce --no-browser` |
 | `DAG_Login_CLI (net10.0)` | `device` | `login --yes` |
 | `LIR_Login_CLI (net10.0)` | `pkce` | `login --no-browser` |
+| `SpRp_CLI2 (net10.0)`（#762） | `device`・`pkce` | `device`・`pkce --no-browser`（**Windows の上の、スタブだけ**。`-Idp KCK` と Linux の上（CI）では、まだ回さない） |
+| `SpRp_CLI2 (net10.0)`（既知の不適合） | `pkce` | `pkce --no-browser --par`（ライブラリの既定の PAR。MPAS が断れば OK。MultiPurposeAuthSite#507。4.6 節） |
 | `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `cc` | `cc` |
 | `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `jwtbearer` | `jwtbearer` |
 | `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `ropc` | `ropc tanaka`（パスワードは標準入力） |
@@ -163,6 +166,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 - **前提（起動はしない）** : スタブ、ビルド（`CS\11_Build_SpRp_sample.bat`・`CS\5_Build_CLICore_sample.bat`）、
   **ポート 12345 が空いている**（どの CLI も同じ戻り先で待ち受けるので、**1 件ずつ動かす**）。SQL Server は要らない。
   **足りなければ終了コード 2**（0 = すべて OK、1 = NG あり）
+- **「既知の不適合」のケースは、断られれば OK** として数える（対照は回さない）。MPAS が受けるようになると NG になり、直ったことに気付ける
 - **CLI の出力は、1 件ごとに `-OutputDir`（既定 `%TEMP%\OpenTouryoE2E`）の `cli_*.log` に残す**
 - **HTTP の部品（`New-Browser` など）は `ExternalLoginE2E.ps1` と同じ作り**だが、こちらは**戻り先（12345）へのリダイレクトの手前で止まる**
 
@@ -461,6 +465,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 | MVC2（`DotNet/MVC2`。#762）の `oidc-pkjwt` | **雛形に無い**：`SpRp_MVC2_PKJWT`（同上。normal、`private_key_jwt`） | `053988dc8e0442e7a0890a074580ff0d` | `https://localhost:44337/signin-oidc-pkjwt` |
 | SPA2（`JS/Samples4SpRp/SpRp_React2`。#762） | **雛形に無い**：`SpRp_React2`（同上。normal、**秘密なし**、`post_logout_redirect_uri` = `http://localhost:5177/`） | `82380c378ee848f49fbec812a8e068aa` | `http://localhost:5177/callback` |
 | SPA2（`JS/Samples4SpRp/SpRp_Blazor2`。#762） | **雛形に無い**：`SpRp_Blazor2`（同上。normal、**秘密なし**、`post_logout_redirect_uri` = `http://localhost:5178/authentication/logout-callback`） | `6c0db9723553420c983f1785a6439a4e` | `http://localhost:5178/authentication/login-callback` |
+| CLI2（`DotNet/CLI2`。#762） | **雛形に無い**：`SpRp_CLI2`（同上。`client_mode` = `device`、**秘密なし**。雛形の `Device_Client` と同じ形） | `d121a0484fd8423eb6bf8d1df6bc0d35` | `http://localhost:12345/` |
 | MVC2（`DotNet/MVC2`。#762）の SAML2 | **雛形に無い**：`SpRp_MVC2_SAML`（同上。SP の entityID は `http://<client_id>`、AuthnRequest の署名の検証鍵は `jwk_rsa_publickey`） | `f863b821bd7d486c97a04362da74bac0` | **`redirect_uri_saml`** = `https://localhost:44337/Saml2/Acs` |
 
 **`container/Stub/Samples4SpRp.stub.json` は、雛形に無いクライアントと設定を 1 つに集めたもの**（スタブに渡せる JSON は 1 つ）。
@@ -825,6 +830,43 @@ cd root\programs\JS\Samples4SpRp\SpRp_Blazor2
 
 E2E は 2.8 節。
 
+## 4.6 CLI2（`DotNet/CLI2/SpRp_CLI2`。Open棟梁 の部品を使わない CLI）
+
+**Open棟梁 の部品を使わず、`Duende.IdentityModel.OidcClient` 7.1.x（Apache-2.0）で MPAS にサインインする**（#762）。net10.0 だけ。**秘密を持たない公開クライアント**。
+
+```powershell
+cd root\programs\CS\Samples4SpRp\DotNet\CLI2
+.\1_Build.bat        # dotnet build SpRp_CLI2.sln（CS\11_Build_SpRp_sample.bat にも入っている）
+.\2_Device.bat       # device : 表示された URL を別の端末のブラウザで開き、ログインして承認する
+.\3_Pkce.bat         # pkce   : 既定のブラウザが開く。戻りは http://localhost:12345/ で受ける
+```
+
+**前提** : **スタブには `Samples4SpRp.stub.json` が要る**（クライアント `SpRp_CLI2`。3 節）。設定は出力フォルダの `appsettings.json` の `SpRp` の節。
+
+| コマンド | 中身 |
+|---|---|
+| `pkce [--no-browser] [--par]` | 認可コード ＋ PKCE（`OidcClient.LoginAsync`）。戻りはループバック（RFC 8252。`LoopbackBrowser.cs`）。state・nonce・PKCE・UserInfo はライブラリ。refresh_token が返れば、続けて更新する |
+| `device` | Device Authorization Grant（RFC 8628）。**OidcClient に無いので、`Duende.IdentityModel` の要求の部品で組む**（デバイス認可要求・ポーリング）。id_token の検証と UserInfo（`sub` の一致）は、pkce と同じ部品 |
+
+**ライブラリの既定から変えたもの**（`Program.cs` にも書いた）
+
+| 設定 | 既定 | このサンプル | 理由 |
+|---|---|---|---|
+| `IdentityTokenValidator` | **無い**（渡さないと、id_token を受けたところで例外） | `JwtIdentityTokenValidator`（Microsoft の `JsonWebTokenHandler`。MIT） | **OidcClient 7.x は id_token の検証器を持たない**（以前の別パッケージ `IdentityModel.OidcClient.IdentityTokenValidator` は、名前空間が `Duende.` に替わる前の 6.0.0 まで） |
+| `Browser` | 無い | `LoopbackBrowser`（`HttpListener`） | OidcClient はブラウザを持たない |
+| `DisablePushedAuthorization` | false（Discovery に PAR の口があれば使う） | **true**（`--par` で既定に戻す） | **MPAS が、秘密を持たないクライアントの PAR を断る**（下記） |
+
+**MPAS を相手にして分かったこと**（#762）
+
+- **MPAS の PAR の口は、資格情報でのクライアント認証を必須にしており、秘密を持たないクライアントの要求を `invalid_client`（401）で断る。**
+  RFC 9126 2 は、PAR の口のクライアント認証を「トークン エンドポイントと同じ規則」とし、MPAS のトークン エンドポイントは秘密なし ＋ PKCE の引き換えを受けるので、口によって食い違う。
+  MPAS の Discovery が PAR の口を出しているので、OidcClient は既定で PAR を使い、そこで止まる。**サンプルは PAR を止めて回避した**（`--par` で再現できる。E2E の「既知の不適合」。MultiPurposeAuthSite#507）
+- **いまの登録（`client_mode` = `device`）には、refresh_token が返らない**（React2（normal）には返る）。そのため、更新（MultiPurposeAuthSite#506）までは進まない
+- **state・PKCE・nonce・id_token の検証・UserInfo、Device の拒否（`access_denied`）は、ライブラリの既定のまま通った**
+- **`-Idp KCK` では回さない**（設定のキーが `SpRp_Issuer` ではなく `SpRp:Authority` で、E2E の差し替えに乗らない。Keycloak の realm にもクライアントが無い。#762 の後の段で足す）
+
+E2E は 2.2 節。
+
 ## 5. サンプルを足すとき
 
 1. **MPAS の雛形から、使うクライアントを選ぶ**（3 節の表に足す）。**無ければ、`container/Stub/Samples4SpRp.stub.json` に足す**
@@ -850,6 +892,7 @@ E2E は 2.8 節。
   スタブの起動が要るので、**施主に確かめてから回す**）。**CLI は `E2E/CliLoginE2E.ps1` で確かめる**（2.2 節。スタブだけが要る。`cc`・`jwtbearer`・`ropc` は `Samples4SpRp.stub.json` を渡したスタブ）。
   **MVC（FAPI 1.0）は `E2E/MvcFapi1E2E.ps1` で確かめる**（2.3 節。スタブには `Samples4SpRp.stub.json` が要る）。
   **MVC（FAPI 2.0）は `E2E/MvcFapi2E2E.ps1`**（2.4 節。MultiPurposeAuthSite#352 が直るまで、正常の側は NG）。
+  **CLI2（Open棟梁 の部品を使わない CLI）は `E2E/CliLoginE2E.ps1` の対象 `SpRp_CLI2`**（2.2 節。#762。Windows の上のスタブだけ。CI にはまだ載せていない）。
   **MVC2（Open棟梁 の部品を使わない RP）は `E2E/Mvc2E2E.ps1`**（2.7 節。#762。CI にはまだ載せていない）。
   **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）は `E2E/Spa2E2E.ps1`**（2.8 節。#762。CI にはまだ載せていない）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。

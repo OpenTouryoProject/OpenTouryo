@@ -137,6 +137,14 @@
         "post_logout_redirect_uri": "http://localhost:5178/authentication/logout-callback"
       },
 
+      // ======== SpRp_CLI2（DotNet/CLI2。Open棟梁 の部品を使わない CLI。Duende.IdentityModel.OidcClient。#762） ========
+      // **秘密を持たない**。雛形の Device_Client と同じく、device（client_mode）と、ループバックの戻り先での pkce の両方に使う
+      "d121a0484fd8423eb6bf8d1df6bc0d35": {
+        "client_name": "SpRp_CLI2",
+        "client_mode": "device",
+        "redirect_uri_code": "http://localhost:12345/"
+      },
+
       // ======== 外部ログインのサンプル（MVC_Sample・WebForms_Sample）の戻り先に、127.0.0.1 を足す（#745） ========
       // **ブラウザの E2E（E2E\BrowserLoginE2E.ps1）は、アプリを https://127.0.0.1:<ポート> で開く**（IdP が別のサイトにある形。#743）。
       //   **redirect_uri_code・redirect_uri_saml だけを上書きする**（雛形の残りの項目は残る）。空白区切りで、localhost（既存の E2E）と 127.0.0.1 の両方を登録する

@@ -46,6 +46,13 @@ rem --------------------------------------------------
 dotnet restore "Samples4SpRp\DotNet\MVC2\SpRp_MVC2.sln"
 dotnet msbuild %COMMANDLINE% "Samples4SpRp\DotNet\MVC2\SpRp_MVC2.sln"
 
+rem --------------------------------------------------
+rem SpRp_CLI2 (net10.0 only, #762). Does not use the OpenTouryo parts
+rem (Duende.IdentityModel.OidcClient), so it needs no framework build.
+rem --------------------------------------------------
+dotnet restore "Samples4SpRp\DotNet\CLI2\SpRp_CLI2.sln"
+dotnet msbuild %COMMANDLINE% "Samples4SpRp\DotNet\CLI2\SpRp_CLI2.sln"
+
 pause
 
 rem -------------------------------------------------------
