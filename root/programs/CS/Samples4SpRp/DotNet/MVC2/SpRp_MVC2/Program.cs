@@ -84,6 +84,10 @@ namespace SpRp_MVC2
 
             builder.Services.AddControllersWithViews();
 
+            // SAML2（ITfoxtec）。IdP のメタデータは、初めて使うときに読む（Saml2Settings）
+            builder.Services.AddHttpClient();
+            builder.Services.AddSingleton<SpRp_MVC2.Saml2.Saml2Settings>();
+
             builder.Services
                 .AddAuthentication(options =>
                 {

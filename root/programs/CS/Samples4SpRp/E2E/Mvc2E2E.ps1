@@ -13,6 +13,7 @@
       | oidc-pkjwt（private_key_jwt。PAR） | 同上（PAR の要求・トークン要求の両方を private_key_jwt で認証する） | — |
       | oidc-nopar（client_secret_post。PAR なし） | 認可要求に code_challenge（S256）が載り、サインインする | code_challenge を書き換える |
       | oidc のログアウト | RP-Initiated Logout（end_session）で IdP から戻り、アプリの Cookie が消える | — |
+      | saml2（ITfoxtec。SP 起点） | 署名した AuthnRequest（HTTP-Redirect）を送り、HTTP-POST の応答を検証して、サインインする（**いまは既知の不適合で通らない**。README の 4.3 節） | 署名しない要求（IdP が断る）/ 応答の改ざん / 要求の ID の Cookie を消す（InResponseTo。後の 2 つは、通るようになってから） |
 
       **PAR はライブラリの既定である**（.NET 9 以降の PushedAuthorizationBehavior.UseIfAvailable。MPAS の Discovery に PAR の口があるので使う）。
       PAR では PKCE は PAR の要求（裏の通信）に載るので、ブラウザ側から code_challenge を書き換えられない。**書き換えの対照は、PAR を止めた版（oidc-nopar）で行う。**
@@ -101,6 +102,7 @@ $callbacks = @{
     'oidc'       = "$appBase/signin-oidc"
     'oidc-pkjwt' = "$appBase/signin-oidc-pkjwt"
     'oidc-nopar' = "$appBase/signin-oidc-nopar"
+    'saml2'      = "$appBase/Saml2/Acs"
 }
 $signedOutCallbacks = @{
     'oidc'       = "$appBase/signout-callback-oidc"
@@ -122,12 +124,27 @@ $cases = @(
     @{ Scheme = 'oidc-pkjwt'; Par = $true;  Tamper = 'None' }
     @{ Scheme = 'oidc-nopar'; Par = $false; Tamper = 'None' }
     @{ Scheme = 'oidc-nopar'; Par = $false; Tamper = 'Challenge';  Expect = 'invalid_grant' }
+    #   SAML2（ITfoxtec）。Unsigned（署名しない要求。MPAS はメタデータで WantAuthnRequestsSigned="true" を広告し、断る）
+    #   / Response（応答の属性の値を書き換える。署名の検証で落ちる）/ InResponseTo（要求の ID を控えた Cookie を消す。アプリの照合で落ちる）
+    #
+    #   **いまは、正常のサインインが通らない**（Open棟梁 の SignedXml2 の応答の署名は、SignedInfo の正規化が Inclusive C14N で、
+    #   ITfoxtec は Exclusive C14N しか受けない。SAML 2.0 Core 5.4.3。README の 4.3 節）。**その断りを「既知の不適合（C14N）」として記録する。**
+    #   **直ったら**：KnownC14n を None（正常）に替え、下の 2 つの対照（Response・InResponseTo）の # を外す（応答の検証まで進めないと、狙いを確かめられない）
+    @{ Scheme = 'saml2';      Tamper = 'KnownC14n';    Expect = 'canonicalization' }
+    @{ Scheme = 'saml2';      Tamper = 'Unsigned';     Expect = 'Requester' }
+    # @{ Scheme = 'saml2';      Tamper = 'Response';     Expect = 'ignature' }
+    # @{ Scheme = 'saml2';      Tamper = 'InResponseTo'; Expect = 'InResponseTo' }
+    #   **既知の不適合**（NoNameIdPolicy）：NameIDPolicy の無い AuthnRequest（SAML 2.0 Core 3.4.1 では任意）を、MPAS（Open棟梁 の
+    #   SAML2Bindings.VerifyByXPath）が断る。**断られることを記録する**（Open棟梁 が直れば、このケースは NG になり、直ったことに気付ける）
+    @{ Scheme = 'saml2';      Tamper = 'NoNameIdPolicy'; Expect = 'Requester' }
 )
 
 foreach ($c in $cases)
 {
     $c.Name = $c.Scheme + $(if ($c.Tamper -eq 'Logout') { ' / logout' } else { '' })
-    $c.Kind = if ($c.Tamper -eq 'None' -or $c.Tamper -eq 'Logout') { '正常' } else { '対照（' + $c.Tamper + '）' }
+    $c.Kind = if ($c.Tamper -eq 'None' -or $c.Tamper -eq 'Logout') { '正常' }
+        elseif ($c.Tamper -eq 'NoNameIdPolicy' -or $c.Tamper -eq 'KnownC14n') { '既知の不適合' }
+        else { '対照（' + $c.Tamper + '）' }
 }
 
 if ($SkipControl) { $cases = @($cases | Where-Object { $_.Tamper -eq 'None' -or $_.Tamper -eq 'Logout' }) }
@@ -358,11 +375,94 @@ function Get-TableValue([string]$body, [string]$tableId, [string]$key)
 }
 
 # ------------------------------------------------------------------
+# 1 件（SAML2）
+# ------------------------------------------------------------------
+# SAMLResponse（base64）の中の 1 文字を変える（XML の構造は壊さず、署名の対象だけを変える）
+function Edit-SamlResponse([string]$b64)
+{
+    $xml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))
+    $m = [regex]::Match($xml, '(<(?:saml2?:)?AttributeValue[^>]*>)([^<])')
+    if (-not $m.Success) { $m = [regex]::Match($xml, '(<(?:saml2?:)?NameID[^>]*>)([^<])') }
+    if (-not $m.Success) { return $null }
+    $c = if ($m.Groups[2].Value -eq 'x') { 'y' } else { 'x' }
+    $xml = $xml.Substring(0, $m.Groups[2].Index) + $c + $xml.Substring($m.Groups[2].Index + 1)
+    return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($xml))
+}
+
+function Invoke-Saml2Case($c, [string]$password)
+{
+    $client = New-Browser
+    try
+    {
+        $signed = if ($c.Tamper -eq 'Unsigned') { 'false' } else { 'true' }
+        $nameIdPolicy = if ($c.Tamper -eq 'NoNameIdPolicy') { 'false' } else { 'true' }
+        $r = Send-Http $client 'GET' "$appBase/Saml2/Login?signed=$signed&nameIdPolicy=$nameIdPolicy" $null
+        if ($r.Status -lt 300 -or $r.Status -ge 400 -or -not $r.Location.StartsWith($idpInfo.Saml2Path))
+        {
+            return @{ Ng = "Login の後が $($r.Status)（$($idpInfo.Saml2Path) へのリダイレクトではない : $(($r.Location -split '\?')[0])）" }
+        }
+        $hasSig = [bool](Get-QueryValue $r.Location 'Signature')
+        if ($hasSig -ne ($signed -eq 'true')) { return @{ Ng = "AuthnRequest の署名（Signature）が$(if ($hasSig) { 'ある' } else { '無い' })" } }
+
+        $u = Invoke-UntilApp $client $r $password
+        if ($u.ContainsKey('Error'))
+        {
+            if ($c.Tamper -eq 'Unsigned' -or $c.Tamper -eq 'NoNameIdPolicy') { return @{ Ng = ''; Detail = "$($c.Tamper) の AuthnRequest を、IdP が断る（$($u.Error.Substring(0, [Math]::Min(50, $u.Error.Length)))…）" } }
+            return @{ Ng = $u.Error }
+        }
+        if (-not $u.Url.StartsWith($callbacks['saml2']) -or -not $u.Form -or -not $u.Form['SAMLResponse'])
+        {
+            return @{ Ng = "ACS への HTTP-POST ではない（$(($u.Url -split '\?')[0])）" }
+        }
+
+        if ($c.Tamper -eq 'Response')
+        {
+            $edited = Edit-SamlResponse $u.Form['SAMLResponse']
+            if (-not $edited) { return @{ Ng = '応答に、書き換える値（AttributeValue・NameID）が無い' } }
+            $u.Form['SAMLResponse'] = $edited
+        }
+        if ($c.Tamper -eq 'InResponseTo')
+        {
+            # 要求の ID を控えた Cookie を消す（別のブラウザから応答だけを届けた・応答を使い回したのと同じ）
+            foreach ($ck in $client.Cookies.GetCookies((New-Object Uri("$appBase/Saml2/Acs")))) { $ck.Expired = $true }
+        }
+
+        $res = Invoke-AppFollow $client (Send-Http $client 'POST' $u.Url $u.Form)
+        $a = Read-AppResult $res
+        if (-not $a) { return @{ Ng = "結果の画面ではない（$($res.Status) $(($res.Url -split '\?')[0])）" } }
+
+        if ($c.Tamper -ne 'None')
+        {
+            if ($a.Result -eq 'OK')
+            {
+                if ($c.Tamper -eq 'NoNameIdPolicy') { return @{ Ng = 'NameIDPolicy の無い要求が通った（不適合が直った？ README の 4.3 節を見直し、このケースを正常に替える）' } }
+                if ($c.Tamper -eq 'KnownC14n') { return @{ Ng = 'SAML2 のサインインが通った（不適合が直った？ README の 4.3 節を見直し、このケースを正常に替え、対照の # を外す）' } }
+                return @{ Ng = "書き換えたのに OK になった（$($c.Tamper)）" }
+            }
+            if (-not $a.Message.Contains($c.Expect)) { return @{ Ng = "NG だが、理由が違う（期待 : $($c.Expect)。実際 : $($a.Message)）" } }
+            return @{ Ng = ''; Detail = "$($c.Tamper) で NG（$($a.Message.Substring(0, [Math]::Min(60, $a.Message.Length)))…）" }
+        }
+
+        if ($a.Result -ne 'OK') { return @{ Ng = "サインインできない : $($a.Message)" } }
+        $nameId = Get-TableValue $a.Body 'claims' 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'
+        if (-not $nameId) { return @{ Ng = 'クレームに NameID が無い' } }
+        $count = ([regex]::Matches(([regex]::Match($a.Body, '(?s)<table id="claims"[^>]*>(.*?)</table>')).Groups[1].Value, '<tr>')).Count
+        return @{ Ng = ''; Detail = "NameID $nameId、クレーム $count 個（署名・Issuer・Audience・有効期限・Destination はライブラリ、InResponseTo はアプリが確かめた）" }
+    }
+    finally
+    {
+        $client.Dispose()
+    }
+}
+
+# ------------------------------------------------------------------
 # 1 件
 # ------------------------------------------------------------------
 # 戻り値 : @{ Ng = <NG の理由（OK なら空）>; Detail = <OK のときの内容> }
 function Invoke-Case($c, [string]$password)
 {
+    if ($c.Scheme -eq 'saml2') { return Invoke-Saml2Case $c $password }
+
     $client = New-Browser
     try
     {

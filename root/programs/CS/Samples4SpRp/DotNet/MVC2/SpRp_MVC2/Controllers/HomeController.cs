@@ -82,6 +82,13 @@ namespace SpRp_MVC2.Controllers
             AuthenticateResult auth = await this.HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             string scheme = auth.Properties.Items.TryGetValue(Program.SchemeItemKey, out string s) ? s : Program.OidcScheme;
 
+            // **SAML2 は、アプリの Cookie だけを消す**（SLO は扱っていない。README の 4.3 節）
+            if (scheme == Saml2Controller.Saml2Scheme)
+            {
+                await this.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                return this.Redirect("/Home/SignedOut");
+            }
+
             // Cookie を消し、サインインしたスキームの end_session へ（id_token_hint・post_logout_redirect_uri はライブラリが付ける）
             return this.SignOut(new AuthenticationProperties { RedirectUri = "/Home/SignedOut" },
                 CookieAuthenticationDefaults.AuthenticationScheme, scheme);

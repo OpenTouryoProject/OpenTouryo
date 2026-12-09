@@ -108,6 +108,17 @@
         "jwk_rsa_publickey": "eyJrdHkiOiJSU0EiLCJhbGciOiJSUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ"
       },
 
+      // ---- SpRp_MVC2_SAML（SAML2 の SP。ITfoxtec.Identity.Saml2。#762 の 2 段目）
+      //   **SP の entityID（AuthnRequest の Issuer）は http://f863b821bd7d486c97a04362da74bac0**（MPAS は「http://」を除いた値で、この登録を引く）。
+      //   **AuthnRequest の署名は jwk_rsa_publickey で確かめる**（鍵は OIDC の SpRp_MVC2_PKJWT と同じ）。ACS は redirect_uri_saml
+      "f863b821bd7d486c97a04362da74bac0": {
+        "client_name": "SpRp_MVC2_SAML",
+        "redirect_uri_code": "-",
+        "redirect_uri_token": "-",
+        "redirect_uri_saml": "https://localhost:44337/Saml2/Acs",
+        "jwk_rsa_publickey": "eyJrdHkiOiJSU0EiLCJhbGciOiJSUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ"
+      },
+
       // ======== 外部ログインのサンプル（MVC_Sample・WebForms_Sample）の戻り先に、127.0.0.1 を足す（#745） ========
       // **ブラウザの E2E（E2E\BrowserLoginE2E.ps1）は、アプリを https://127.0.0.1:<ポート> で開く**（IdP が別のサイトにある形。#743）。
       //   **redirect_uri_code・redirect_uri_saml だけを上書きする**（雛形の残りの項目は残る）。空白区切りで、localhost（既存の E2E）と 127.0.0.1 の両方を登録する

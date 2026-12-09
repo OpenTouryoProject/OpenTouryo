@@ -18,7 +18,7 @@
 | net | EXE（CLI、旧サンプル・net10.0 のみ） | Device・PKCE（LIR） | **済**（スタブに合わせた。4 節） | `Samples4NetCore/Legacy/CLI_sample/` |
 | net | MVC | SAML2・AuthZCode・AuthNCode・PKCE・Device | **一部**：既存の `MVC_Sample`（C#・VB の net48、C# の net10.0）の外部ログイン（OIDC・SAML2）をスタブで通す（2.1 節）。専用のサンプルは未 | `Samples/`・`Samples4NetCore/` の `MVC_Sample` |
 | net | **MVC（net10.0 のみ）** | **FAPI 1.0**（認可コード ＋ `private_key_jwt` ＋ PKCE / PKCE だけ、JARM）、**FAPI 2.0**（PAR・`/ros` ＋ `private_key_jwt` ＋ PKCE、PAR ＋ `tls_client_auth`（MTLS）＋ PKCE、JARM） | **済**（#668。MPAS の自己テストから移した。`private_key_jwt` と PKCE の併用は #670。FAPI 2.0 は #668 の追加。4.2 節）。net48 は未 | [`DotNet/MVC/`](DotNet/MVC/) |
-| net | **MVC2（net10.0 のみ。Open棟梁 の部品を使わない）** | **OIDC**（ASP.NET Core の OpenIdConnect。PAR ＋ PKCE、`client_secret`・`private_key_jwt`、RP-Initiated Logout） | **一部**（#762 の 1 段目。SAML2（ITfoxtec）は次の段。4.3 節） | [`DotNet/MVC2/`](DotNet/MVC2/) |
+| net | **MVC2（net10.0 のみ。Open棟梁 の部品を使わない）** | **OIDC**（ASP.NET Core の OpenIdConnect。PAR ＋ PKCE、`client_secret`・`private_key_jwt`、RP-Initiated Logout）・**SAML2**（ITfoxtec。SP 起点） | **一部**（#762。OIDC は済。**SAML2 は、Open棟梁 の部品の不適合で通らない**。4.3 節） | [`DotNet/MVC2/`](DotNet/MVC2/) |
 | net | WebForms（net48 のみ） | 同上 | **一部**：既存の `WebForms_Sample`（C#・VB）の外部ログイン（OIDC・SAML2）をスタブで通す（2.1 節）。専用のサンプルは未 | `Samples/` の `WebForms_Sample` |
 | net | WinForms | 同上 | **一部**：既存の WS クライアント（`WSClientWin_sample`・`WSClientWinCone_sample`、VB・.NET 10 版）の外部ログインを、ROPC から PKCE（LIR）に替えた。専用のサンプルは未 | `Samples/WS_sample/WSClient_sample/` ほか |
 | browser | SPA（React・Blazor） | PKCE | **済**（Bearer でのリソース アクセスを含む。4.1 節） | [`JS/Samples4SpRp/`](../../JS/Samples4SpRp/) |
@@ -397,6 +397,11 @@ cd root\programs\CS\Samples4SpRp\E2E
 | `oidc / logout` | RP-Initiated Logout：`end_session` に `id_token_hint`・`post_logout_redirect_uri` が付き、IdP から戻ると、アプリの Cookie が消える |
 | `oidc-pkjwt`（正常） | `private_key_jwt` で、PAR の要求とトークン要求を認証して、サインインする |
 | `oidc-nopar`（正常・対照：Challenge） | 認可要求に `code_challenge`（S256）が載る。それを書き換えると、トークン要求が `invalid_grant` で断られる |
+| `saml2`（既知の不適合：KnownC14n） | **いまは、正常のサインインが通らない。** 署名した AuthnRequest は受け付けられるが、応答の署名の正規化（Inclusive C14N）を ITfoxtec が断ることを記録する（4.3 節） |
+| `saml2`（対照：Unsigned） | 署名しない AuthnRequest を、MPAS が断る（Requester。メタデータで `WantAuthnRequestsSigned="true"` を広告している） |
+| `saml2`（既知の不適合：NoNameIdPolicy） | `NameIDPolicy` の無い AuthnRequest を、MPAS が断ることを記録する（4.3 節） |
+
+- **「既知の不適合」のケースは、断られれば OK** として数える。Open棟梁 が直って通るようになると NG になり、直ったことに気付ける（そのときは正常のケースに替え、応答の改ざん・InResponseTo の対照を戻す）
 
 **前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す）、ビルド（`DotNet\MVC2\1_Build.bat` か `CS\11_Build_SpRp_sample.bat`）、ポート 44337 が空いている。
 **PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762）。
@@ -420,6 +425,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 | SPA（`JS/Samples4SpRp/`）の Hybrid | **雛形に無い**：`SPA_Hybrid`（同上。normal、秘密なし） | `2ee77c67c8624f39a423c9b6c319c106` | **`redirect_uri_token`** = `http://localhost:5173/RedirectEndpoint`（Hybrid はこちらを使う） |
 | MVC2（`DotNet/MVC2`。#762）の `oidc`・`oidc-nopar` | **雛形に無い**：`SpRp_MVC2_OIDC`（同上。normal、`client_secret`、`post_logout_redirect_uri`） | `451b773771194b45a06f251ff7f99e07` | `https://localhost:44337/signin-oidc`・`https://localhost:44337/signin-oidc-nopar`（2 つ） |
 | MVC2（`DotNet/MVC2`。#762）の `oidc-pkjwt` | **雛形に無い**：`SpRp_MVC2_PKJWT`（同上。normal、`private_key_jwt`） | `053988dc8e0442e7a0890a074580ff0d` | `https://localhost:44337/signin-oidc-pkjwt` |
+| MVC2（`DotNet/MVC2`。#762）の SAML2 | **雛形に無い**：`SpRp_MVC2_SAML`（同上。SP の entityID は `http://<client_id>`、AuthnRequest の署名の検証鍵は `jwk_rsa_publickey`） | `f863b821bd7d486c97a04362da74bac0` | **`redirect_uri_saml`** = `https://localhost:44337/Saml2/Acs` |
 
 **`container/Stub/Samples4SpRp.stub.json` は、雛形に無いクライアントと設定を 1 つに集めたもの**（スタブに渡せる JSON は 1 つ）。
 **ROPC も、ここで開けている**（雛形は `EnableResourceOwnerPasswordCredentialsGrantType` = false）。
@@ -652,6 +658,7 @@ cd root\programs\CS\Samples4SpRp\DotNet\MVC
 | 種別 | ライブラリ | ライセンス |
 |---|---|---|
 | OIDC（コンフィデンシャル クライアント） | ASP.NET Core の `Microsoft.AspNetCore.Authentication.OpenIdConnect`（10.0.x） | MIT |
+| SAML2（SP） | `ITfoxtec.Identity.Saml2.MvcCore`（4.23.x。依存の `Microsoft.IdentityModel.Tokens.Saml` は MIT） | BSD-3-Clause |
 
 ```powershell
 cd root\programs\CS\Samples4SpRp\DotNet\MVC2
@@ -687,6 +694,24 @@ cd root\programs\CS\Samples4SpRp\DotNet\MVC2
 - `offline_access` は MPAS の Discovery の `scopes_supported` に無いが、求めても断られず、refresh_token が返る
 - **E2E を PowerShell 5.1 で回すと、相関の Cookie が捨てられる**（.NET Framework の `CookieContainer` は、Path が要求の URL の頭と一致しない Cookie を捨てる。
   ASP.NET Core の相関・nonce の Cookie は Path が戻り先）。アプリの既定は変えず、E2E の側で `Set-Cookie` を読んで足している（`E2E/Mvc2E2E.ps1`）
+
+**SAML2（`Saml2Controller`。ITfoxtec）**：SP 起点で、AuthnRequest を HTTP-Redirect Binding で送り（署名は `SigAlg`・`Signature` のクエリ）、応答を HTTP-POST Binding で受ける（ACS は `/Saml2/Acs`）。
+
+- **SP の entityID は `http://<client_id>`**（`SpRp:Saml2:Issuer`。MPAS は「http://」を除いた値で登録を引く）。AuthnRequest の署名鍵は、OIDC の `private_key_jwt` と同じテスト用の鍵（登録の `jwk_rsa_publickey`）
+- **応答の検証（署名・Issuer・Audience・有効期限・Destination）はライブラリ**、**InResponseTo（どの要求への応答か）はアプリ**（要求の ID を Cookie に控えて照合する）
+- ライブラリの既定から変えたもの：**`SignAuthnRequest = true`**（署名の鍵を渡しただけでは署名しない）、
+  **`CertificateValidationMode = None`・`RevocationMode = NoCheck`**（IdP の署名の証明書はテスト用の自己署名で、信頼はメタデータに載った証明書そのもので決める。本番では配り方に合わせて決める）
+- **SLO は扱っていない**（ログアウトは、アプリの Cookie を消すだけ）
+
+**MPAS を相手にして見つけた、Open棟梁 の部品の不適合**（#762。**SAML2 のサインインは、いまは通らない**）
+
+| 不適合 | 部品 | 原典 | サンプルの扱い |
+|---|---|---|---|
+| **AuthnRequest の `NameIDPolicy` を必須にしている**（無い要求は、署名が正しくても断る） | `Framework/Authentication/SAML2Bindings.cs` の `VerifyByXPath` | SAML 2.0 Core 3.4.1（`NameIDPolicy` は任意） | **回避した**：`NameIDPolicy` を付けて送る（`Saml2Controller.Login` の `nameIdPolicy`。`false` で再現できる） |
+| **応答の署名の `SignedInfo` の正規化が Inclusive C14N**（.NET の `SignedXml` の既定のまま） | `Public/Security/Xml/SignedXml2.cs` の `Create` | SAML 2.0 Core 5.4.3（Exclusive C14N を SHOULD） | **回避できない**：ITfoxtec は Exclusive C14N しか受けず、広げる設定も無い。応答の検証で断る |
+
+- **どちらも、Open棟梁 の部品どうし（MPAS と、Open棟梁 の SP）では気付けない。** 別の実装を相手にして、初めて見つかった
+- **直ったら**：MPAS の `OpenTouryoAssemblies` に DLL を写してスタブを作り直し、`E2E/Mvc2E2E.ps1` の「既知の不適合」のケースを正常に替える（スクリプトの中のコメント）
 
 E2E は 2.7 節。
 
