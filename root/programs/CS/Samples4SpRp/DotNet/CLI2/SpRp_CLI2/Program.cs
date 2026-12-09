@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/09  玄人 幸道         新規作成（#762）
+//*  2026/12/10  玄人 幸道         PAR を止める回避をやめ、ライブラリの既定に戻した。更新の失敗を NG にした（MPAS が直した。MultiPurposeAuthSite#506・#507。#762）
 //**********************************************************************************
 
 using System;
@@ -45,8 +46,8 @@ namespace SpRp_CLI2
     /// <remarks>
     /// MPAS も Open棟梁 の部品を使っているので、同じ部品どうしでは仕様の読み違いを共有しうる。別の実装を相手にして、相互運用を確かめる。
     /// コマンド：
-    ///   pkce [--no-browser] [--par] : 認可コード ＋ PKCE（OidcClient）。戻りはループバック（RFC 8252）。
-    ///                         **PAR は止めている**（下の CreateOptions）。--par で、ライブラリの既定（Discovery に PAR の口があれば使う）に戻す
+    ///   pkce [--no-browser] : 認可コード ＋ PKCE（OidcClient）。戻りはループバック（RFC 8252）。
+    ///                         PAR はライブラリの既定のまま（Discovery に PAR の口があれば使う。RFC 9126）
     ///   device              : Device Authorization Grant（RFC 8628。OidcClient に無いので、Duende.IdentityModel の要求の部品で組む）
     /// どちらも、id_token を検証し（JwtIdentityTokenValidator）、UserInfo を得る。pkce は、続けて refresh_token で更新する。
     /// 終了コード：0 = 成功、1 = 失敗（理由を NG の行に出す）、2 = 引数の誤り。
@@ -60,7 +61,7 @@ namespace SpRp_CLI2
             Console.OutputEncoding = new System.Text.UTF8Encoding(false);
             if (args.Length == 0 || (args[0] != "pkce" && args[0] != "device"))
             {
-                Console.Error.WriteLine("使い方：SpRp_CLI2 pkce [--no-browser] [--par] | device");
+                Console.Error.WriteLine("使い方：SpRp_CLI2 pkce [--no-browser] | device");
                 return 2;
             }
 
@@ -69,7 +70,7 @@ namespace SpRp_CLI2
             try
             {
                 return args[0] == "pkce"
-                    ? await PkceAsync(settings, !args.Contains("--no-browser"), args.Contains("--par"))
+                    ? await PkceAsync(settings, !args.Contains("--no-browser"))
                     : await DeviceAsync(settings);
             }
             catch (Exception ex)
@@ -79,11 +80,10 @@ namespace SpRp_CLI2
             }
         }
 
-        /// <summary>OidcClient の設定（ライブラリの既定のまま。検証器を渡し、PAR を止める）</summary>
+        /// <summary>OidcClient の設定（ライブラリの既定のまま。検証器を渡す）</summary>
         /// <param name="s">設定</param>
         /// <param name="openBrowser">既定のブラウザで開くか</param>
-        /// <param name="par">PAR を使うか（ライブラリの既定は、使う）</param>
-        private static OidcClientOptions CreateOptions(Settings s, bool openBrowser, bool par = false)
+        private static OidcClientOptions CreateOptions(Settings s, bool openBrowser)
         {
             return new OidcClientOptions
             {
@@ -94,19 +94,16 @@ namespace SpRp_CLI2
                 Browser = new LoopbackBrowser(openBrowser),
                 // **既定では検証器が無い**（渡さないと、id_token を受けたところで例外）
                 IdentityTokenValidator = new JwtIdentityTokenValidator(),
-                // **既定（false）では、Discovery に PAR の口があれば PAR を使う。** MPAS は、秘密を持たないクライアントの PAR の要求を
-                //   invalid_client（401）で断る（既知の不適合。RFC 9126 2 はトークン エンドポイントと同じ規則で認証するとし、
-                //   MPAS のトークン エンドポイントは秘密なし ＋ PKCE を受ける。MultiPurposeAuthSite#507）。サンプルは PAR を止めて回避する（--par で再現できる）
-                DisablePushedAuthorization = !par,
+                // DisablePushedAuthorization は既定（false）のまま：Discovery に PAR の口があれば PAR を使う。
+                //   秘密を持たないクライアントの PAR（RFC 9126 2）は、MPAS が MultiPurposeAuthSite#507 で受けるようになった
             };
         }
 
         #region pkce
 
-        private static async Task<int> PkceAsync(Settings s, bool openBrowser, bool par)
+        private static async Task<int> PkceAsync(Settings s, bool openBrowser)
         {
-            Console.WriteLine("PAR : " + (par ? "使う（ライブラリの既定）" : "使わない（MPAS が、秘密を持たないクライアントの PAR を断るため）"));
-            OidcClient client = new OidcClient(CreateOptions(s, openBrowser, par));
+            OidcClient client = new OidcClient(CreateOptions(s, openBrowser));
 
             // 認可コード ＋ PKCE（S256）。state・nonce・PKCE・id_token の検証・UserInfo（LoadProfile）は、ライブラリが行う
             LoginResult login = await client.LoginAsync();
@@ -134,9 +131,9 @@ namespace SpRp_CLI2
                 RefreshTokenResult refresh = await client.RefreshTokenAsync(login.RefreshToken);
                 if (refresh.IsError)
                 {
-                    // **既知の不適合**：MPAS は refresh_token のグラントにクライアント認証を求める（MultiPurposeAuthSite#506）。
-                    //   終了コードには数えない（E2E が、この行で、直ったかを見る）
-                    Console.WriteLine("KNOWN refresh_token の更新を MPAS が断った（" + refresh.Error + "。MultiPurposeAuthSite#506）");
+                    // MPAS は、MultiPurposeAuthSite#506 で、秘密を持たないクライアントの更新を受けるようになった
+                    Console.WriteLine("NG   refresh_token の更新 : " + refresh.Error);
+                    return 1;
                 }
                 else
                 {

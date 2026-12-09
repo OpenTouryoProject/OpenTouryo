@@ -27,6 +27,7 @@
 //*  2026/12/09  玄人 幸道         SpRp_Blazor2 を足した（--kind。途中の口を種類ごとに持つ。#762）
 //*  2026/12/09  玄人 幸道         ログアウトの待ちを、IdP へ出てから戻りを待つ形にした（押した直後のアプリの URL を戻りと取り違えない。#762）
 //*  2026/12/09  玄人 幸道         Keycloak を IdP にできるようにした（--authorize・--token・--idp-kind。#762）
+//*  2026/12/10  玄人 幸道         トークンの更新を、スタブでも更新できて正常にした（MultiPurposeAuthSite#506 が直った。#762）
 //**********************************************************************************
 
 using System;
@@ -47,7 +48,7 @@ namespace BrowserE2E
     ///   1. 対照：サインインの前は SIGNED_OUT
     ///   2. 正常：サインイン（IdP の画面を通る）→ 戻り先で SIGNED_IN、id_token・UserInfo のクレーム（sub・email）、access_token
     ///   3. 正常：再読み込みしても SIGNED_IN（利用者を sessionStorage に持つ）
-    ///   4. 既知の不適合：トークンの更新（refresh_token）を MPAS が断る（公開クライアントにクライアント認証を求める）。更新のボタンが無い SPA は対象外
+    ///   4. 正常：トークンの更新（refresh_token。公開クライアントの更新は認証を求めない。RFC 6749 6）。更新のボタンが無い SPA は対象外
     ///   5. 正常：ログアウト（RP-Initiated Logout）→ SIGNED_OUT。もう一度サインインすると、IdP がログインを求める
     ///   6. 対照：認可要求の state を書き換えると（IdP はそのまま返す）、ライブラリが断る
     ///   7. 対照：認可要求の code_challenge を書き換えると、トークン要求が断られる
@@ -117,7 +118,7 @@ namespace BrowserE2E
                             if (signedIn)
                             {
                                 allOk &= await CaseAsync(page, name, "再読み込み", () => ReloadAsync(page));
-                                allOk &= await CaseAsync(page, name, "トークンの更新（refresh_token。既知の不適合）", () => RenewAsync(page));
+                                allOk &= await CaseAsync(page, name, "トークンの更新（refresh_token）", () => RenewAsync(page));
                                 allOk &= await CaseAsync(page, name, "ログアウト（RP-Initiated Logout）", () => SignOutAsync(page));
                             }
                         }
@@ -176,16 +177,11 @@ namespace BrowserE2E
             await page.GetByTestId("renew").ClickAsync();
             await page.WaitForSelectorAsync("[data-testid=message], [data-testid=error]", new PageWaitForSelectorOptions { Timeout = 30000 });
             string error = await ErrorAsync(page);
-            // **既知の不適合**：MPAS は refresh_token のグラントにクライアント認証を求めるので、秘密を持たない SPA は更新できない
-            //   （RFC 6749 6 は、公開クライアントの認証を求めない。MultiPurposeAuthSite#506）。MPAS が受けるようになれば、ここが NG になって気付ける
-            //   **Keycloak は、公開クライアントの更新を受ける**（RFC 6749 6 のとおり。こちらが正常）
-            if (!IsKck && error == "Invalid credential.") { return "OK：既知の不適合：MPAS が公開クライアントの更新を断る（" + error + "）"; }
+            // 秘密を持たない SPA の更新は、クライアント認証を求めない（RFC 6749 6）。
+            //   MPAS は MultiPurposeAuthSite#506 で受けるようになった（以前は Invalid credential. で断った）。Keycloak は受ける
             if (error != "") { return "更新できない：" + error; }
             string message = await TextAsync(page, "message");
-            if (IsKck) { return message.Contains("更新しました") ? "OK：Keycloak は公開クライアントの更新を受けた" : "更新の結果が違う：" + message; }
-            return message.Contains("更新しました")
-                ? "MPAS が公開クライアントの更新を受けた（既知の不適合が直った。ケースを正常に戻す）"
-                : "更新の結果が違う：" + message;
+            return message.Contains("更新しました") ? "OK：公開クライアントの更新を受けた" : "更新の結果が違う：" + message;
         }
 
         private static async Task<string> SignOutAsync(IPage page)

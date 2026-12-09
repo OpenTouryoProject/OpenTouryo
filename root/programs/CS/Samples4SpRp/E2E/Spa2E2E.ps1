@@ -18,7 +18,7 @@
       | 対照：サインインの前 | SIGNED_OUT |
       | サインイン（認可コード ＋ PKCE） | IdP の画面を通って戻り、SIGNED_IN。クレームに sub・email（UserInfo）、access_token がある |
       | 再読み込み | SIGNED_IN のまま（利用者を sessionStorage に持つ） |
-      | トークンの更新（既知の不適合） | **MPAS が断る**（refresh_token のグラントにクライアント認証を求める。公開クライアントは更新できない。MultiPurposeAuthSite#506）。受けるようになれば NG になって気付ける。**Keycloak は受ける（それが正常）**。**SpRp_Blazor2 は対象外**（更新をアプリから明示する口が無い） |
+      | トークンの更新（refresh_token） | 公開クライアントの更新（RFC 6749 6。クライアント認証を求めない）を、IdP が受ける（MPAS は MultiPurposeAuthSite#506 で受けるようになった）。**SpRp_Blazor2 は対象外**（更新をアプリから明示する口が無い） |
       | ログアウト（RP-Initiated Logout） | end_session から戻り SIGNED_OUT。もう一度サインインすると、IdP がログインを求める |
       | 対照：認可要求の state を書き換える | ライブラリが断り、トークン要求を送らない（SpRp_Blazor2 は、戻り先に留まって何もしない） |
       | 対照：認可要求の code_challenge を書き換える | トークン要求を IdP が断る（400。code_verifier と合わない。ブラウザが受けた応答で見る） |
@@ -74,6 +74,7 @@
      2026/12/09  玄人 幸道         新規作成（#762）
      2026/12/09  玄人 幸道         SpRp_Blazor2 を足した（-App。#762）
      2026/12/09  玄人 幸道         Keycloak を IdP にできるようにした（-Idp。#762）
+     2026/12/10  玄人 幸道         トークンの更新を、スタブでも更新できて正常にした（MultiPurposeAuthSite#506 が直った。#762）
 #>
 param(
     [ValidateSet('React2', 'Blazor2', 'All')]

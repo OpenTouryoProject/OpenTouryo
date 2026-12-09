@@ -484,7 +484,7 @@ Dependabot が起こしたイベントでは `GITHUB_TOKEN` が既定で read-on
 | `2_RunAllTests.ps1 -CrossDb -Wsl2`（net48 と net10.0） | `win-crossdb` | Windows ランナー＋WSL2 の Docker（#712）。SQL Server に Oracle・MySQL（net48・net10.0）・PostgreSQL（net10.0）を 1 つずつ足す |
 | SpRp の外部ログインの E2E（`ExternalLoginE2E.ps1 -Idp KCK -Only net48`）の net48・WebForms | `win-kck` | Windows ランナー＋WSL2 の Docker（#712）。IdP は Keycloak（`KckCompose.ps1 -Wsl2`）。C#・VB の MVC・WebForms（OIDC・SAML2 の 8 件） |
 | SpRp の外部ログインの E2E（`ExternalLoginE2E.ps1 -Only net48`）と、CLI の E2E（`CliLoginE2E.ps1 -Only net48`）。IdP は MPAS のスタブ | `win-stub` | Windows ランナー＋WSL2 の Docker（#713）。スタブは `StubCompose.ps1 -Wsl2`。外部ログイン 8 件・CLI（SpRp_CLI の device・pkce・cc・jwtbearer・ropc）10 件 |
-| SpRp のサンプルの E2E（`Samples4SpRp\E2E`）の net10.0 | `linux-kck`・`linux-stub` | IdP（STS）は、`linux-kck` が Keycloak、`linux-stub` が MPAS のスタブ（Keycloak で回らない CLI の jwtbearer・FAPI2 の ros は、スタブの回で回る）。**Open棟梁 の部品を使わない MVC2（`Mvc2E2E.ps1 -Only oidc`）・CLI2 も、両方で回す**（#762。CLI2 の PAR の既知の不適合は、スタブの回だけ）。DB は使わない |
+| SpRp のサンプルの E2E（`Samples4SpRp\E2E`）の net10.0 | `linux-kck`・`linux-stub` | IdP（STS）は、`linux-kck` が Keycloak、`linux-stub` が MPAS のスタブ（Keycloak で回らない CLI の jwtbearer・FAPI2 の ros は、スタブの回で回る）。**Open棟梁 の部品を使わない MVC2（`Mvc2E2E.ps1`）・CLI2 も、両方で回す**（#762。MVC2 の SAML2 のケースは、スタブの回だけ）。DB は使わない |
 | IdP どうしの E2E の結果の比較（`Samples4SpRp\E2E\CompareIdpE2E.ps1`） | `linux-idp-compare` | `linux-stub`・`linux-kck` の結果（`e2e_*.json`）を比べ、回すケースの顔ぶれが `IdpCaseDiff.psd1` に決めた違いから変わったら警告する（#726。ジョブは落とさない） |
 | `2_RunAllTests.ps1 -Coverage` | × | NUnit の全部とクロス DB を 1 回の実行で回して合算する作りなので、ジョブに分けられない。手元で取る |
 
