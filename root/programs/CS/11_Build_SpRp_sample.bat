@@ -39,6 +39,13 @@ rem --------------------------------------------------
 dotnet restore "Samples4SpRp\DotNet\MVC\SpRp_MVC.sln"
 dotnet msbuild %COMMANDLINE% "Samples4SpRp\DotNet\MVC\SpRp_MVC.sln"
 
+rem --------------------------------------------------
+rem SpRp_MVC2 (net10.0 only, #762). Does not use the OpenTouryo parts
+rem (ASP.NET Core OpenIdConnect, ITfoxtec SAML2), so it needs no framework build.
+rem --------------------------------------------------
+dotnet restore "Samples4SpRp\DotNet\MVC2\SpRp_MVC2.sln"
+dotnet msbuild %COMMANDLINE% "Samples4SpRp\DotNet\MVC2\SpRp_MVC2.sln"
+
 pause
 
 rem -------------------------------------------------------

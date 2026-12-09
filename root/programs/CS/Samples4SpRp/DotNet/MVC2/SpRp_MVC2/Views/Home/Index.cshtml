@@ -1,0 +1,19 @@
+﻿@{
+    // サインインの方式を選ぶ画面（#762）。リンクは HomeController.Login へ行く。
+}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8" />
+    <title>SpRp_MVC2</title>
+</head>
+<body>
+    <h1>SpRp_MVC2（Open棟梁 の部品を使わない RP）</h1>
+    <p>OIDC は ASP.NET Core の Microsoft.AspNetCore.Authentication.OpenIdConnect。IdP は MPAS のスタブ（クライアントの登録は Samples4SpRp\container\Stub\Samples4SpRp.stub.json）。</p>
+    <ul id="flows">
+        <li><a id="login-oidc" href="@Url.Action("Login", "Home", new { scheme = Program.OidcScheme })">OIDC : 認可コード ＋ PKCE ＋ client_secret（client_secret_post）、PAR（ライブラリの既定）</a></li>
+        <li><a id="login-oidc-pkjwt" href="@Url.Action("Login", "Home", new { scheme = Program.OidcPrivateKeyJwtScheme })">OIDC : 認可コード ＋ PKCE ＋ private_key_jwt、PAR（ライブラリの既定）</a></li>
+        <li><a id="login-oidc-nopar" href="@Url.Action("Login", "Home", new { scheme = Program.OidcNoParScheme })">OIDC : 認可コード ＋ PKCE ＋ client_secret（client_secret_post）、PAR を使わない</a></li>
+    </ul>
+</body>
+</html>

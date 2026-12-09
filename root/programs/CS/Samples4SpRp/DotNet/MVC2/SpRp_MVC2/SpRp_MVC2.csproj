@@ -1,0 +1,36 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+  **********************************************************************************
+  * ファイル名      ：SpRp_MVC2.csproj
+  * ファイル日本語名：SpRp サンプル（MVC2）。Open棟梁 の部品を使わない RP・SP
+  *
+  * 作成者          ：玄人 幸道
+  * 更新履歴        ：
+  *
+  *  日時        更新者            内容
+  *  2026/12/09  玄人 幸道         新規作成（#762）
+  **********************************************************************************
+
+  ■ Open棟梁 の部品（Touryo.Infrastructure.Framework.Authentication）を使わない
+    MPAS（汎用認証サイト）は同じ部品を使っているので、同じ部品どうしでは仕様の読み違いを共有しうる。
+    **別の実装を相手にして、相互運用を確かめる**（#762）。
+      OIDC  : ASP.NET Core の Microsoft.AspNetCore.Authentication.OpenIdConnect（MIT）
+      SAML2 : ITfoxtec.Identity.Saml2.MvcCore（BSD-3-Clause。#762 の 2 段目で足す）
+
+  ■ net10.0 だけ
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>SpRp_MVC2</RootNamespace>
+    <AssemblyName>SpRp_MVC2</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
+  </ItemGroup>
+
+</Project>
