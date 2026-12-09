@@ -3,6 +3,8 @@
 //   サインインは、認可要求の URL へ移るだけ（応答は RedirectOfAuth が受ける）。
 //   **表示名は UserInfo の email**（識別子は sub。WebApp のサンプルと同じ）。
 //   **Hybrid（code id_token）のボタンを足した**（#668。クライアントは SPA_Hybrid）。**新しく使わない**（PKCE ＋ openid で代替できる）。
+//   **E2E（Samples4SpRp/E2E/Spa2E2E.ps1）が読む目印（data-testid）と、状態の表示を足した**（#752）。
+//   目印の名前は SpRp_React2 と同じ（state・claim-sub・claim-email・has-access-token・signin・signout）。
 // ---------------------------------------------------------------
 
 import { useState } from 'react';
@@ -29,12 +31,21 @@ export default function SignIn() {
   return (
     <div>
       {userInfo
-        ? <button type="button" onClick={signOut}>Sign Out（{userInfo.email ?? userInfo.sub}）</button>
+        ? <button type="button" data-testid="signout" onClick={signOut}>Sign Out（{userInfo.email ?? userInfo.sub}）</button>
         : <>
-            <button type="button" onClick={() => signIn('pkce')}>Sign In</button>{' '}
-            <button type="button" onClick={() => signIn('hybrid')}>Sign In（Hybrid : code id_token。非推奨）</button>
+            <button type="button" data-testid="signin" onClick={() => signIn('pkce')}>Sign In</button>{' '}
+            <button type="button" data-testid="signin-hybrid" onClick={() => signIn('hybrid')}>Sign In（Hybrid : code id_token。非推奨）</button>
           </>}
-      {message && <p>{message}</p>}
+      {/* 状態（E2E が読む。#752） */}
+      <p>
+        状態 : <span data-testid="state">{userInfo ? 'SIGNED_IN' : 'SIGNED_OUT'}</span>
+        {userInfo && <>
+          {' '}・ sub : <span data-testid="claim-sub">{userInfo.sub}</span>
+          {' '}・ email : <span data-testid="claim-email">{userInfo.email ?? ''}</span>
+          {' '}・ access_token : <span data-testid="has-access-token">{oauth_oidc.getAccessToken() ? 'あり' : 'なし'}</span>
+        </>}
+      </p>
+      {message && <p data-testid="error">{message}</p>}
     </div>
   );
 }

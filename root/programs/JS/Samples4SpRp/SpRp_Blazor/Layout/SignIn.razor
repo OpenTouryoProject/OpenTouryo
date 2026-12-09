@@ -3,6 +3,8 @@
       サインインは、認可要求の URL へ移るだけ（応答は Pages/RedirectEndpoint.razor が受ける）。
       **表示名は UserInfo の email**（識別子は sub。WebApp のサンプルと同じ）。
       **Hybrid（code id_token）のボタンを足した**（#668。クライアントは SPA_Hybrid）。**新しく使わない**（PKCE ＋ openid で代替できる）。
+      **E2E（Samples4SpRp/E2E/Spa2E2E.ps1）が読む目印（data-testid）と、状態の表示を足した**（#752）。
+      目印の名前は SpRp_Blazor2 と同じ（state・claim-sub・claim-email・has-access-token・signin・signout）。
 *@
 @using System.Text.Json
 @using SpRp_Blazor.Touryo
@@ -11,25 +13,40 @@
 
 @if (_userInfo is JsonElement userInfo)
 {
-    <button type="button" class="btn btn-link" @onclick="SignOutAsync">Sign Out（@DisplayName(userInfo)）</button>
+    <button type="button" class="btn btn-link" data-testid="signout" @onclick="SignOutAsync">Sign Out（@DisplayName(userInfo)）</button>
 }
 else
 {
-    <button type="button" class="btn btn-link" @onclick="() => SignInAsync(OAuthOidc.FlowPkce)">Sign In</button>
-    <button type="button" class="btn btn-link" @onclick="() => SignInAsync(OAuthOidc.FlowHybrid)">Sign In（Hybrid : code id_token。非推奨）</button>
+    <button type="button" class="btn btn-link" data-testid="signin" @onclick="() => SignInAsync(OAuthOidc.FlowPkce)">Sign In</button>
+    <button type="button" class="btn btn-link" data-testid="signin-hybrid" @onclick="() => SignInAsync(OAuthOidc.FlowHybrid)">Sign In（Hybrid : code id_token。非推奨）</button>
+}
+@* 状態（E2E が読む。#752）。**初期化が済むまでは出さない**（E2E は state が出たら描き終えたとみなす） *@
+@if (_loaded)
+{
+    <span>状態 : <span data-testid="state">@(_userInfo is null ? "SIGNED_OUT" : "SIGNED_IN")</span></span>
+    @if (_userInfo is JsonElement u)
+    {
+        <span>&nbsp;・ sub : <span data-testid="claim-sub">@Claim(u, "sub")</span></span>
+        <span>&nbsp;・ email : <span data-testid="claim-email">@Claim(u, "email")</span></span>
+        <span>&nbsp;・ access_token : <span data-testid="has-access-token">@(_hasAccessToken ? "あり" : "なし")</span></span>
+    }
 }
 @if (!string.IsNullOrEmpty(_message))
 {
-    <span class="text-danger">@_message</span>
+    <span class="text-danger" data-testid="error">@_message</span>
 }
 
 @code {
     private JsonElement? _userInfo;
+    private bool _hasAccessToken;
+    private bool _loaded;
     private string _message = "";
 
     protected override async Task OnInitializedAsync()
     {
         _userInfo = await OAuthOidc.GetUserInfoAsync();
+        _hasAccessToken = !string.IsNullOrEmpty(await OAuthOidc.GetAccessTokenAsync());
+        _loaded = true;
     }
 
     // flow : pkce（認可コード ＋ PKCE）/ hybrid（code id_token ＋ PKCE。#668）
@@ -49,7 +66,11 @@ else
     {
         await OAuthOidc.ClearSignInStatusAsync();
         _userInfo = null;
+        _hasAccessToken = false;
     }
+
+    private static string Claim(JsonElement userInfo, string name)
+        => userInfo.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
 
     private static string DisplayName(JsonElement userInfo)
         => userInfo.TryGetProperty("email", out JsonElement email) ? email.GetString() ?? ""

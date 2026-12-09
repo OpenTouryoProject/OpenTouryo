@@ -246,7 +246,7 @@ cd ..\..\E2E
 .\ExternalLoginE2E.ps1 -Idp KCK    # 外部ログイン（OIDC・SAML2 の 10 件）
 .\BrowserLoginE2E.ps1 -Idp KCK     # 外部ログインの戻りを、ヘッドレス ブラウザで（2.6 節。3 対象 × 3 件）
 .\Mvc2E2E.ps1 -Idp KCK            # Open棟梁 の部品を使わない RP（2.7 節。OIDC の 7 件。SAML2 は回さない）
-.\Spa2E2E.ps1 -Idp KCK             # Open棟梁 の部品を使わない SPA（2.8 節。React2・Blazor2 × chromium の 14 件）
+.\Spa2E2E.ps1 -Idp KCK             # SPA（2.8 節。React2・Blazor2・React・Blazor × chromium の 34 件。リソース サーバも起動する）
 ```
 
 | 値 | 内容 |
@@ -271,6 +271,9 @@ cd ..\..\E2E
 | MVC2・CLI2（`SpRp_MVC2`・`SpRp_CLI2`。#762） | 環境変数 `SpRp__Authority`（IdP の issuer だけ。`SpRp_CLI2` は `Settings.Load` が読む） |
 | SPA2（`SpRp_React2`。#762） | **ビルドの mode** で選ぶ（`npm run build -- --mode kck` で `.env.kck` の `VITE_SPRP_AUTHORITY`） |
 | SPA2（`SpRp_Blazor2`。#762） | **ビルドの環境名** で選ぶ（`dotnet build -p:WasmApplicationEnvironmentName=KCK` で `wwwroot/appsettings.KCK.json` の `SpRp:Authority`）。**.NET 10 は環境名をビルドで決める**（既定は `Development`。開発サーバの `ASPNETCORE_ENVIRONMENT` は効かない） |
+| SPA（`SpRp_React`。#752） | **ビルドの mode** で選ぶ（`npm run build -- --mode kck` で `.env.kck`。**口の URL ごと**：`VITE_SPRP_ISSUER`・`VITE_SPRP_AUTHORIZE`・`VITE_SPRP_TOKEN`・`VITE_SPRP_USERINFO`。Keycloak は口の形が MPAS と違う） |
+| SPA（`SpRp_Blazor`。#752） | **ビルドの環境名** で選ぶ（`-p:WasmApplicationEnvironmentName=KCK` で `wwwroot/appsettings.KCK.json` の `SpRp` 節。口の URL ごと。`Constants.Configure` が読む） |
+| リソース サーバ（`ASPNETWebService`。SPA が Bearer で呼ぶ。#752） | 環境変数 `appSettings__SpRp_Issuer`・`appSettings__SpRp_JwkSetUri`（`Spa2E2E.ps1` が起動するときに渡す） |
 
 **スタブとの違い**（E2E が IdP ごとに分けているところ）
 
@@ -283,7 +286,9 @@ cd ..\..\E2E
 | ropc の refresh_token（#752） | **出さない**（MPAS の ROPC の応答は refresh_token を付けない。RFC 6749 §4.3.3 で任意。更新は確かめない） | **出す**（E2E は、Open棟梁 の部品の `UpdateAccessTokenByRefreshTokenAsync`（Basic）で更新し、UserInfo まで呼べることを確かめる） |
 | `jwtbearer` | 回す | **回さない**（Keycloak に、JWT Bearer の認可グラント（RFC 7523 §2.1）が無い。クライアント認証の `private_key_jwt` はある） |
 | `SpRp_MVC2` の SAML2（#762） | 回す | **回さない**（realm に、`SpRp_MVC2` の SAML2 の client を登録していない） |
-| PKCE の対照（`code_challenge` の書き換え）の応答（`SpRp_React2`・`SpRp_Blazor2`） | 400、`invalid_grant`・`Invalid code_verifier.` | 400、`invalid_grant`・`PKCE verification failed: Code mismatch`（E2E は `invalid_grant` で見る） |
+| PKCE の対照（`code_challenge` の書き換え）の応答（`SpRp_React2`・`SpRp_Blazor2`・`SpRp_React`・`SpRp_Blazor`） | 400、`invalid_grant`・`Invalid code_verifier.` | 400、`invalid_grant`・`PKCE verification failed: Code mismatch`（E2E は `invalid_grant` で見る） |
+| SPA の access_token の `aud`（`SPA_Application`・`SPA_Hybrid`。#752） | client_id が入る（リソース サーバは `aud` を `OAuth2AndOidcClientIDs` と照合する） | **既定では入らない**ので、realm の 2 つのクライアントに audience mapper（`aud` ＝ client_id）を足した |
+| SPA の Hybrid（`SPA_Hybrid`。#752） | `redirect_uri_token` に戻り先を登録（`Samples4SpRp.stub.json`） | **Implicit を開ける**（`implicitFlowEnabled`。Keycloak は、`response_type` に `id_token` を含む要求に、それを求める） |
 | form_post の画面（`SpRp_MVC2`） | 小文字のタグ | **大文字のタグ**（`<FORM METHOD="POST" …>`。E2E は大文字・小文字を区別せずに読む） |
 | `private_key_jwt` の `kid`（`SpRp_MVC2`） | `kid` が登録と違っても受ける（登録の `kid` は、`SpRp_MVC` と同じ `EsH_…` で、RFC 7638 の値ではない） | **`kid` で鍵を選ぶ**（realm の `SpRp_MVC2_PKJWT` は、同じ公開鍵を、サンプルが付ける RFC 7638 の `kid` で登録した） |
 | `Device_Client` の PKCE | — | **強制しない**（Keycloak は、PKCE を強制したクライアントには、Device の要求にも `code_challenge` を求める。`pkce` は S256 を付けて送る） |
@@ -428,7 +433,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 **このときだけ、スタブを止めて起こし直す**（`StubCompose.ps1` を別のプロセスで動かす。ログは `-OutputDir` の `stub_KeyRotation_*`）。
 新しい鍵の作り方と、分かったことは 4.7 節。`-Idp Stub` だけ。
 
-## 2.8 SPA2（Open棟梁 の部品を使わない SPA）の E2E（[`E2E/Spa2E2E.ps1`](E2E/Spa2E2E.ps1)）
+## 2.8 SPA の E2E（[`E2E/Spa2E2E.ps1`](E2E/Spa2E2E.ps1)。SPA2 と、Open棟梁 の形の SPA）
 
 **SpRp_React2（4.4 節）・SpRp_Blazor2（4.5 節）のサインインを、ヘッドレス ブラウザ（Playwright）で通し、MPAS（スタブ）と相互運用できるかを確かめる**（#762）。
 **SPA はトークンをブラウザの中で扱う**（CORS・sessionStorage・画面のスクリプト）ので、2.7 節のような HttpClient の E2E では辿れない。
@@ -437,8 +442,8 @@ cd root\programs\CS\Samples4SpRp\E2E
 
 ```powershell
 cd root\programs\CS\Samples4SpRp\E2E
-.\Spa2E2E.ps1                     # React2・Blazor2、chromium
-.\Spa2E2E.ps1 -App Blazor2        # 1 つに絞る（React2 / Blazor2）
+.\Spa2E2E.ps1                     # React2・Blazor2・React・Blazor、chromium
+.\Spa2E2E.ps1 -App Blazor2        # 1 つに絞る（React2 / Blazor2 / React / Blazor）
 .\Spa2E2E.ps1 -Browser all        # chromium・firefox
 .\Spa2E2E.ps1 -Headed             # 窓を出して見る
 .\Spa2E2E.ps1 -Idp KCK           # IdP を Keycloak に（SPA を、Keycloak を向くようにビルドし直す。2.5 節）
@@ -458,8 +463,34 @@ cd root\programs\CS\Samples4SpRp\E2E
 - **戻り先は IdP の 302 で着くので、そこでは書き換えられない**（Playwright のルートが掛かるのは、リダイレクトの最初の URL だけ）。対照は、認可要求の側で書き換える
 - NG の画面は `-OutputDir` に `spa_<ブラウザ>_<ケース>.png` で残る
 
-**前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`-Idp KCK` なら Keycloak（`KckCompose.ps1`））、`JS\Samples4SpRp\SpRp_React2` の `node_modules`（`StartUp.bat` が `npm ci` する）、ポート 5177・5178 が空いている。
+**前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`-Idp KCK` なら Keycloak（`KckCompose.ps1`））、`JS\Samples4SpRp\SpRp_React2` の `node_modules`（`StartUp.bat` が `npm ci` する）、ポート 5177・5178 が空いている（React・Blazor は 2.8.1 節）。
 **PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762）。
+
+### 2.8.1 Open棟梁 の形の SPA（`SpRp_React`・`SpRp_Blazor`。#752）
+
+**サンプルの中の部品（`src/touryo`・`Touryo/`。4.1 節）で、サインインからリソース サーバの呼び出しまでを確かめる**（`--kind react|blazor`）。
+**部品は、トークンの更新と RP-Initiated Logout を持たず、Hybrid とリソース サーバの呼び出しを持つ**ので、ケースが上と違う。
+
+| ケース | 確かめること |
+|---|---|
+| 対照：サインインの前 | `SIGNED_OUT` |
+| 対照：トークン無しで API を呼ぶ | リソース サーバの `UserName` が「未認証」 |
+| サインイン（認可コード ＋ PKCE） | IdP の画面を通って戻り、`SIGNED_IN`。`sub`・`email`（UserInfo）、access_token がある |
+| 再読み込み | `SIGNED_IN` のまま（利用者を sessionStorage に持つ） |
+| API を Bearer で呼ぶ | リソース サーバ（`ASPNETWebService` の `GET api/json/claims`）が Bearer を受け付け、`UserName` が `sub` と同じ |
+| サインアウト（アプリだけ） | `SIGNED_OUT`。再読み込みしても `SIGNED_OUT`（部品は sessionStorage を消すだけ。IdP のセッションは残る） |
+| サインイン（Hybrid : `code id_token`） | `SIGNED_IN`（認可応答の id_token の署名・`c_hash` を部品が確かめる）。**IdP のセッションが残るので、IdP は 302 ですぐ戻す**（E2E は、戻り先を開いたことで見る） |
+| API を Bearer で呼ぶ（Hybrid） | 同上（client_id は `SPA_Hybrid`） |
+| 対照（`state`・`code_challenge`） | 上と同じ（`state` は部品が「state が一致しません」で断り、トークン要求を送らない） |
+
+- **画面に、E2E が読む目印（`data-testid`）と状態の行を足した**（`state`・`claim-sub`・`claim-email`・`has-access-token`・`signin`・`signin-hybrid`・`signout`・`callapi`・`api-result`・`error`）。名前は SPA2 と揃えた
+- **リソース サーバは、スクリプトが起動し、終わったら止める**（ビルドしてから `dotnet ASPNETWebService.dll --urls https://localhost:44335`）。
+  `-Idp KCK` なら、Bearer を確かめる発行者と鍵を、環境変数 `appSettings__SpRp_Issuer`・`appSettings__SpRp_JwkSetUri` で Keycloak に替える
+- **React と Blazor は同じポート（5173）なので、順に動かす**（React は `vite preview`。`vite.config.ts` で 5173 に固定した）
+
+**前提** : 上の前提に加えて、**ポート 5173・44335 が空いている**、`JS\Samples4SpRp\SpRp_React` の `node_modules`、
+**リソース サーバが参照する DLL**（`root\programs` で `1_BuildAll.ps1`。基盤と `WSServer_sample`）、開発用の HTTPS の証明書（`dotnet dev-certs https`）。
+**PowerShell 5.1 と 7 の両方で、スタブ・Keycloak とも通ることを確かめた**（#752）。
 
 ## 3. 設定（サンプルと IdP で揃える値）
 
@@ -595,11 +626,12 @@ Discovery から引く・`scope` を送る・`verification_uri` をそのまま�
 **簡素なサンプルである。** 正式なものは [FrontendTemplates](https://github.com/OpenTouryoProject/FrontendTemplates) にある。
 
 **動かし方と確かめ方は [`JS/Samples4SpRp/README.md`](../../JS/Samples4SpRp/README.md)。** 起動は各フォルダの `StartUp.bat`（どちらも `http://localhost:5173`）。
+**E2E は 2.8.1 節**（`E2E/Spa2E2E.ps1 -App React|Blazor`。スタブ・Keycloak。#752）。
 
 | | React | Blazor（WebAssembly スタンドアロン） |
 |---|---|---|
 | 認証の部品 | `src/touryo/`（FrontendTemplates の `vite-react-ts/src/touryo` を取り込み、手を入れた） | `Touryo/OAuthOidc.cs`（React 版を C# に移した） |
-| 接続先 | `src/const.ts` | `Constants.cs` |
+| 接続先 | `src/const.ts`（**Keycloak は `.env.kck`**。#752） | `Constants.cs`（**Keycloak は `wwwroot/appsettings.KCK.json`**。#752） |
 | 戻り先の画面 | `src/components/RedirectOfAuth.tsx` | `Pages/RedirectEndpoint.razor` |
 
 **確かめていること** : state、応答の `iss`（在れば。RFC 9207）、**id_token の `iss`・`aud`・`exp`・`nonce`**、
@@ -938,7 +970,7 @@ E2E は 2.2 節。
   **MVC（FAPI 2.0）は `E2E/MvcFapi2E2E.ps1`**（2.4 節。MultiPurposeAuthSite#352 が直るまで、正常の側は NG）。
   **CLI2（Open棟梁 の部品を使わない CLI）は `E2E/CliLoginE2E.ps1` の対象 `SpRp_CLI2`**（2.2 節。#762。スタブ・Keycloak とも。CI の `linux-stub`・`linux-kck` でも回る）。
   **MVC2（Open棟梁 の部品を使わない RP）は `E2E/Mvc2E2E.ps1`**（2.7 節。#762。CI の `linux-stub` が OIDC・SAML2 のケースを、`linux-kck` が OIDC のケースを回す。`-KeyRotation` は手元だけ）。
-  **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）は `E2E/Spa2E2E.ps1`**（2.8 節。#762。`-Idp KCK` でも回る。CI にはまだ載せていない。ブラウザの E2E を CI に載せるのは #764）
+  **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）と、Open棟梁 の形の SPA（React・Blazor）は `E2E/Spa2E2E.ps1`**（2.8 節。#762・#752。`-Idp KCK` でも回る。CI にはまだ載せていない。ブラウザの E2E を CI に載せるのは #764）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
   CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）

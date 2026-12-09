@@ -28,6 +28,8 @@
 //*  2026/12/09  玄人 幸道         ログアウトの待ちを、IdP へ出てから戻りを待つ形にした（押した直後のアプリの URL を戻りと取り違えない。#762）
 //*  2026/12/09  玄人 幸道         Keycloak を IdP にできるようにした（--authorize・--token・--idp-kind。#762）
 //*  2026/12/10  玄人 幸道         トークンの更新を、スタブでも更新できて正常にした（MultiPurposeAuthSite#506 が直った。#762）
+//*  2026/12/10  玄人 幸道         Open棟梁 の形の SPA（SpRp_React・SpRp_Blazor。--kind react・blazor）を足した。
+//*                                Hybrid のサインイン、リソース サーバを Bearer で呼ぶ、アプリだけのサインアウトを見る（#752）
 //**********************************************************************************
 
 using System;
@@ -53,6 +55,15 @@ namespace BrowserE2E
     ///   6. 対照：認可要求の state を書き換えると（IdP はそのまま返す）、ライブラリが断る
     ///   7. 対照：認可要求の code_challenge を書き換えると、トークン要求が断られる
     /// 標準出力の "RESULT\t..." の行が結果（呼び出し役の Spa2E2E.ps1 が読む）。
+    ///
+    /// **Open棟梁 の形の SPA（SpRp_React・SpRp_Blazor。サンプルの中の部品 src/touryo・Touryo/。#752）は、確かめることが違う**（RunTouryoAsync）：
+    ///   1. 対照：サインインの前は SIGNED_OUT。トークン無しでリソース サーバを呼ぶと「未認証」
+    ///   2. 正常：サインイン（認可コード ＋ PKCE）→ SIGNED_IN、sub・email、access_token
+    ///   3. 正常：再読み込みしても SIGNED_IN
+    ///   4. 正常：リソース サーバ（ASPNETWebService の api/json/claims）を Bearer で呼ぶと、UserName が sub
+    ///   5. 正常：サインアウト（**アプリの状態を消すだけ**。IdP のセッションは残る）→ SIGNED_OUT。再読み込みしても SIGNED_OUT
+    ///   6. 正常：サインイン（Hybrid : code id_token）→ SIGNED_IN（IdP のセッションが残るので、ログインは求められない）。Bearer で呼べる
+    ///   7・8. 対照：上の 6・7 と同じ（認可コード ＋ PKCE のボタンで）
     /// </remarks>
     public static class SpaRunner
     {
@@ -70,6 +81,9 @@ namespace BrowserE2E
         /// <summary>途中の口（SPA の種類ごと。--kind）</summary>
         private static string[] Transient;
 
+        /// <summary>Open棟梁 の形の SPA（SpRp_React・SpRp_Blazor。#752）か</summary>
+        private static bool IsTouryo(string kind) => kind == "react" || kind == "blazor";
+
         /// <summary>
         /// SPA の種類（--kind の値）ごとの、途中の口（ライブラリが IdP とのやり取りを進める口。知らない値なら null）
         /// </summary>
@@ -81,6 +95,9 @@ namespace BrowserE2E
                 case "react2": return new[] { "/callback" };
                 // SpRp_Blazor2（Blazor 標準の認証）：ライブラリの既定の口（ログアウトの後の logged-out は、画面を出すので含めない）
                 case "blazor2": return new[] { "/authentication/login", "/authentication/login-callback", "/authentication/logout", "/authentication/logout-callback" };
+                // SpRp_React・SpRp_Blazor（Open棟梁 の形。#752）：戻り先（応答を処理して、トップへ移る。失敗なら理由を出して留まる）
+                case "react":
+                case "blazor": return new[] { "/RedirectEndpoint" };
                 default: return null;
             }
         }
@@ -108,6 +125,12 @@ namespace BrowserE2E
                     IBrowserType type = name == "firefox" ? pw.Firefox : pw.Chromium;
                     await using (IBrowser browser = await type.LaunchAsync(new BrowserTypeLaunchOptions { Headless = !headed }))
                     {
+                        if (IsTouryo(kind))
+                        {
+                            allOk &= await RunTouryoAsync(browser, name);
+                            continue;
+                        }
+
                         // ---- 正常の流れ（1〜5）を、1 つの文脈で続けて回す
                         await using (IBrowserContext context = await browser.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true }))
                         {
@@ -134,6 +157,89 @@ namespace BrowserE2E
 
         #region ケース
 
+        /// <summary>Open棟梁 の形の SPA（SpRp_React・SpRp_Blazor）の流れ（#752。クラスの remarks の 1〜8）</summary>
+        private static async Task<bool> RunTouryoAsync(IBrowser browser, string name)
+        {
+            bool allOk = true;
+            await using (IBrowserContext context = await browser.NewContextAsync(new BrowserNewContextOptions { IgnoreHTTPSErrors = true }))
+            {
+                IPage page = await context.NewPageAsync();
+                allOk &= await CaseAsync(page, name, "対照：サインインの前", () => SignedOutAsync(page));
+                allOk &= await CaseAsync(page, name, "対照：トークン無しで API を呼ぶ", () => CallApiAsync(page, null));
+                bool signedIn = await CaseAsync(page, name, "サインイン（認可コード ＋ PKCE）", () => SignInAsync(page, true));
+                allOk &= signedIn;
+                if (signedIn)
+                {
+                    allOk &= await CaseAsync(page, name, "再読み込み", () => ReloadAsync(page));
+                    allOk &= await CaseAsync(page, name, "API を Bearer で呼ぶ", async () => await CallApiAsync(page, await TextAsync(page, "claim-sub")));
+                    bool signedOut = await CaseAsync(page, name, "サインアウト（アプリだけ）", () => LocalSignOutAsync(page));
+                    allOk &= signedOut;
+                    if (signedOut)
+                    {
+                        // **IdP のセッションは残っている**（アプリだけのサインアウト）ので、ログインの画面は出ない
+                        bool hybrid = await CaseAsync(page, name, "サインイン（Hybrid : code id_token）", () => SignInAsync(page, false, "signin-hybrid"));
+                        allOk &= hybrid;
+                        if (hybrid)
+                        {
+                            allOk &= await CaseAsync(page, name, "API を Bearer で呼ぶ（Hybrid）", async () => await CallApiAsync(page, await TextAsync(page, "claim-sub")));
+                        }
+                    }
+                }
+            }
+
+            allOk &= await ControlAsync(browser, name, "対照：認可要求の state を書き換える", "state");
+            allOk &= await ControlAsync(browser, name, "対照：認可要求の code_challenge を書き換える", "code_challenge");
+            return allOk;
+        }
+
+        /// <summary>
+        /// リソース サーバを呼ぶボタンを押し、結果の UserName を見る（#752）。
+        /// sub が null なら、トークン無しで「未認証」になること（対照）。
+        /// </summary>
+        private static async Task<string> CallApiAsync(IPage page, string sub)
+        {
+            await page.GetByTestId("callapi").ClickAsync();
+
+            // 押すと "..." が出て、応答で置き換わる
+            string result = "";
+            DateTime until = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < until)
+            {
+                result = await TextAsync(page, "api-result");
+                if (result != "" && result != "...") { break; }
+                await Task.Delay(200);
+            }
+            if (result == "" || result == "...") { return "リソース サーバの応答が出ない"; }
+
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(result,
+                "\"UserName\"\\s*:\\s*\"([^\"]*)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!m.Success) { return "リソース サーバを呼べない（" + FirstLine(result) + "）"; }
+            string userName = m.Groups[1].Value;
+
+            if (sub == null)
+            {
+                return userName == "未認証" ? "OK：UserName は「未認証」" : "トークン無しなのに UserName が " + userName;
+            }
+            if (userName != sub) { return "UserName（" + userName + "）が sub（" + sub + "）と違う（Bearer が受け付けられていない）"; }
+            return "OK：Bearer が受け付けられ、UserName が sub と同じ";
+        }
+
+        /// <summary>アプリだけのサインアウト（#752。サンプルの部品は、サインインの状態を sessionStorage から消すだけ）</summary>
+        private static async Task<string> LocalSignOutAsync(IPage page)
+        {
+            await page.GetByTestId("signout").ClickAsync();
+            DateTime until = DateTime.UtcNow.AddSeconds(15);
+            while (DateTime.UtcNow < until && await TextAsync(page, "state") != "SIGNED_OUT") { await Task.Delay(200); }
+            string state = await TextAsync(page, "state");
+            if (state != "SIGNED_OUT") { return "サインアウトの後が " + state; }
+
+            // **保存した状態が消えたこと**：読み込み直しても SIGNED_OUT
+            await page.ReloadAsync();
+            await page.WaitForSelectorAsync("[data-testid=state], [data-testid=error]", new PageWaitForSelectorOptions { Timeout = 30000 });
+            state = await TextAsync(page, "state");
+            return state == "SIGNED_OUT" ? "OK：SIGNED_OUT。再読み込みしても SIGNED_OUT" : "再読み込みの後が " + state;
+        }
+
         private static async Task<string> SignedOutAsync(IPage page)
         {
             await OpenAsync(page, "/");
@@ -141,10 +247,10 @@ namespace BrowserE2E
             return state == "SIGNED_OUT" ? "OK" : "サインインの前から " + state;
         }
 
-        private static async Task<string> SignInAsync(IPage page, bool expectIdpLogin)
+        private static async Task<string> SignInAsync(IPage page, bool expectIdpLogin, string button = "signin")
         {
             await OpenAsync(page, "/");
-            string problem = await ClickSignInAsync(page);
+            string problem = await ClickSignInAsync(page, button, !expectIdpLogin);
             if (problem != null) { return problem; }
 
             problem = await PassIdpAsync(page, expectIdpLogin);
@@ -158,6 +264,8 @@ namespace BrowserE2E
             if (string.IsNullOrEmpty(sub)) { return "クレームに sub が無い"; }
             if (string.IsNullOrEmpty(email)) { return "クレームに email が無い（UserInfo を得ていない）"; }
             if (await TextAsync(page, "has-access-token") != "あり") { return "access_token が無い"; }
+            // Open棟梁 の形の SPA は、refresh_token・scope を出さない（#752）
+            if (await page.GetByTestId("has-refresh-token").CountAsync() == 0) { return "OK：sub・email・access_token を得た"; }
             return "OK：sub・email を得た、refresh_token " + await TextAsync(page, "has-refresh-token") + "、scope " + await TextAsync(page, "scope");
         }
 
@@ -325,12 +433,19 @@ namespace BrowserE2E
         /// サインインのボタンを押し、IdP へ移るのを待つ（問題があれば理由、無ければ null）。
         /// **押した直後は、まだアプリの画面にいる**（ライブラリが Discovery を読んでから、認可エンドポイントへ移す）。
         /// </summary>
-        private static async Task<string> ClickSignInAsync(IPage page)
+        /// <param name="allowDirect">
+        /// IdP の画面を経ずに戻ってよいか（#752。IdP のセッションが残っていれば、認可エンドポイントは 302 ですぐ戻し、
+        /// ブラウザは IdP の URL を開かない（リダイレクトの途中は、ページの移動として残らない）。そのときは戻り先（途中の口）を開いたことで見る）
+        /// </param>
+        private static async Task<string> ClickSignInAsync(IPage page, string button = "signin", bool allowDirect = false)
         {
-            await page.GetByTestId("signin").ClickAsync();
+            // **押す前に待ち始める**（押した後では、すぐ戻る移動を見逃すことがある）
+            Task wait = page.WaitForURLAsync(u => u.StartsWith(Idp) || (allowDirect && IsTransient(u)),
+                new PageWaitForURLOptions { Timeout = 15000, WaitUntil = WaitUntilState.Commit });
+            await page.GetByTestId(button).ClickAsync();
             try
             {
-                await page.WaitForURLAsync(u => u.StartsWith(Idp), new PageWaitForURLOptions { Timeout = 15000, WaitUntil = WaitUntilState.Commit });
+                await wait;
                 return null;
             }
             catch (TimeoutException)

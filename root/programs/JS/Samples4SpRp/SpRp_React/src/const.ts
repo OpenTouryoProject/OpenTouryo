@@ -7,10 +7,17 @@
 //   **Hybrid（code id_token）は、別のクライアント SPA_Hybrid で送る**（#668）。
 //   MPAS は Hybrid の戻り先を redirect_uri_token から引き、雛形の SPA_Application はそこが空のため。
 //   登録は Samples4SpRp/container/Stub/Samples4SpRp.stub.json（StubCompose.ps1 が既定で渡す）。
+//
+//   **IdP は、ビルドの mode で Keycloak に替えられる**（#752。npm run build -- --mode kck で .env.kck を読む）。
+//   Keycloak は口の URL の形が MPAS と違う（/protocol/openid-connect/auth など）ので、口ごとに替える。
+//   Discovery は issuer ＋ /.well-known/openid-configuration（OpenID Connect Discovery 1.0 §4。IdP によらない）。
+//   クライアントは、Keycloak の realm（container/KCK/realm/sprp-realm.json）にも同じ client_id で登録してある。
 // ---------------------------------------------------------------
 
+const env = import.meta.env;
+
 export const FrontendHostRootUrl = 'http://localhost:5173';
-export const AuthServerRootUrl = 'https://localhost:44310';
+export const AuthServerRootUrl: string = env.VITE_SPRP_ISSUER || 'https://localhost:44310';
 
 // リソース サーバ（Samples4NetCore/Backend/ASPNETWebService）。アクセス トークンを Bearer で送る
 export const ResourcesServerRootUrl = 'https://localhost:44335';
@@ -22,9 +29,9 @@ const constants = Object.freeze({
     FrontendHostRootUrl,
     RedirectUri: `${FrontendHostRootUrl}/RedirectEndpoint`,
     Issuer: AuthServerRootUrl,
-    AuthRequestUrl: `${AuthServerRootUrl}/authorize`,
-    TokenRequestUrl: `${AuthServerRootUrl}/token`,
-    UserInfoRequestUrl: `${AuthServerRootUrl}/userinfo`,
+    AuthRequestUrl: (env.VITE_SPRP_AUTHORIZE || `${AuthServerRootUrl}/authorize`) as string,
+    TokenRequestUrl: (env.VITE_SPRP_TOKEN || `${AuthServerRootUrl}/token`) as string,
+    UserInfoRequestUrl: (env.VITE_SPRP_USERINFO || `${AuthServerRootUrl}/userinfo`) as string,
     // Hybrid の id_token（フロント チャネル）の署名を確かめる鍵は、Discovery の jwks_uri から引く
     DiscoveryUrl: `${AuthServerRootUrl}/.well-known/openid-configuration`,
     ResourcesServerRootUrl,
