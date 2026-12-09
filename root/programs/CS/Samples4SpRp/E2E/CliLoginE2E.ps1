@@ -106,6 +106,7 @@
      2026/11/29  玄人 幸道         結果を -OutputDir の e2e_CliLoginE2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
      2026/12/09  玄人 幸道         Open棟梁 の部品を使わない SpRp_CLI2（Duende.IdentityModel.OidcClient）の device・pkce を足した（スタブだけ。#762）
+     2026/12/09  玄人 幸道         SpRp_CLI2 を、Linux の上（CI の linux-stub）でも回すようにした（#762）
 #>
 [CmdletBinding()]
 param(
@@ -216,9 +217,6 @@ if ($Idp -eq 'KCK') { $targets = @($targets | Where-Object { $_.Flow -ne 'jwtbea
 # **SpRp_CLI2 は、いまはスタブだけ**（設定のキーが SpRp_Issuer ではなく SpRp:Authority で、Copy-PatchedCli が差し替えない。
 #   Keycloak の realm にも、まだクライアントが無い。#762 の後の段で足す）
 if ($Idp -eq 'KCK') { $targets = @($targets | Where-Object { $_.Exe -ne $cli2 }) }
-# **Linux の上（CI の linux-stub・linux-kck）でも、いまは回さない**（CI がビルドした出力を Linux のジョブへ渡す成果物 linux-sts-input に、
-#   まだ SpRp_CLI2 が無い。在ると「ビルドされていません」で止まる。#762 の後の段で、成果物に足してから外す）
-if (Test-E2EOnLinux) { $targets = @($targets | Where-Object { $_.Exe -ne $cli2 }) }
 
 $cases = @('正常')
 if (-not $SkipControl) { $cases += '対照' }

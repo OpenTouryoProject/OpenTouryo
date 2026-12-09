@@ -75,6 +75,7 @@
     更新履歴        ：
      2026/12/09  玄人 幸道         新規作成（#762）
      2026/12/09  玄人 幸道         鍵の入れ替え（-KeyRotation）を足した（#762）
+     2026/12/09  玄人 幸道         Linux の上で、SAML2 の署名の鍵のパスも差し替えるようにした（CI の linux-stub に載せた。#762）
 #>
 param(
     [string[]]$Only,
@@ -807,6 +808,7 @@ try
     if (Test-E2EOnLinux)
     {
         $envConfig['SpRp__OidcPrivateKeyJwt__RsaPfxFilePath'] = Convert-E2EPath 'C:/root/files/resource/X509/SHA256RSA_Client.pfx' $here
+        $envConfig['SpRp__Saml2__SigningPfxFilePath'] = Convert-E2EPath 'C:/root/files/resource/X509/SHA256RSA_Client.pfx' $here
     }
     foreach ($k in $envConfig.Keys) { [Environment]::SetEnvironmentVariable($k, $envConfig[$k]) }
     try
