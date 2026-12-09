@@ -20,7 +20,9 @@
 //
 // **ライブラリの既定のまま通すことを先に確かめる。** 既定から変えたものは、ここに理由を書く（Samples4SpRp/README.md 4.4 節にも）。
 //   - 認可コード ＋ PKCE（S256）は既定。応答は query（既定）。状態（state・code_verifier）は sessionStorage（既定）
-//   - id_token の検証（iss・aud・nonce・署名・有効期限）・UserInfo の sub の照合は、ライブラリが行う
+//   - ライブラリが確かめるのは、state・id_token の nonce と sub の有無・UserInfo の sub の照合（#762 の ph6 でソースを読んで確かめた）。
+//     **id_token の署名・iss・aud・exp は確かめない**（デコードするだけ。トークン エンドポイントから TLS で直に受けるので、
+//     署名の検証は省いてよい（OIDC Core 3.1.3.7 の 6）が、iss・aud・exp は省けない（同 2・3・9）。Samples4SpRp/README.md 4.4 節）
 //   - 変えたもの：loadUserInfo（既定は false。UserInfo を引いて、クレームに足すため、true にする）
 //                 automaticSilentRenew（既定は true。E2E で更新を明示して確かめるため、false にする）
 // ---------------------------------------------------------------

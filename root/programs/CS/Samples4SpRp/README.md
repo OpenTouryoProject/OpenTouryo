@@ -3,7 +3,7 @@
 **Open棟梁 の SP / RP の部品（`Touryo.Infrastructure.Framework.Authentication`）を使って、
 外部の IdP と連携するアプリを、アプリの種類とフローごとに示す**（#649）。
 **IdP には、汎用認証サイト（MultiPurposeAuthSite、MPAS）のスタブを使う**（MPAS の `container\Stub\`）。
-**名前の末尾が `2` のサンプル（`DotNet/MVC2` など）は、Open棟梁 の部品を使わず、別の実装（ASP.NET Core の OIDC など）で MPAS と相互運用できるかを確かめる**（#762。4.3〜4.6 節）。
+**名前の末尾が `2` のサンプル（`DotNet/MVC2` など）は、Open棟梁 の部品を使わず、別の実装（ASP.NET Core の OIDC など）で MPAS と相互運用できるかを確かめる**（#762。4.3〜4.7 節）。
 
 **1 つのアプリに 1 つのプロジェクトを置き、フローは画面やコマンドで選ぶ。**
 **net48 と net10.0 の両方に出す**（WebForms は net48 だけ）。
@@ -394,6 +394,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 .\Mvc2E2E.ps1                     # 全ケース
 .\Mvc2E2E.ps1 -Only pkjwt         # 部分一致で絞る
 .\Mvc2E2E.ps1 -SkipControl        # 対照を省く
+.\Mvc2E2E.ps1 -KeyRotation        # 鍵の入れ替え（スタブを止めて、新しい鍵で起こし直す。終われば元の鍵に戻す。4.7 節）
 ```
 
 | ケース | 確かめること |
@@ -411,6 +412,10 @@ cd root\programs\CS\Samples4SpRp\E2E
 
 **前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す）、ビルド（`DotNet\MVC2\1_Build.bat` か `CS\11_Build_SpRp_sample.bat`）、ポート 44337 が空いている。
 **PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762）。
+
+**`-KeyRotation`** は、上のケースの代わりに、`oidc` のサインインを鍵の入れ替えの前後で 2 回（後は、通らなければもう 1 回）行う。
+**このときだけ、スタブを止めて起こし直す**（`StubCompose.ps1` を別のプロセスで動かす。ログは `-OutputDir` の `stub_KeyRotation_*`）。
+新しい鍵の作り方と、分かったことは 4.7 節。`-Idp Stub` だけ。
 
 ## 2.8 SPA2（Open棟梁 の部品を使わない SPA）の E2E（[`E2E/Spa2E2E.ps1`](E2E/Spa2E2E.ps1)）
 
@@ -791,7 +796,10 @@ cd root\programs\JS\Samples4SpRp\SpRp_React2
 - **MPAS は、公開クライアントにも refresh_token を出すが、refresh_token のグラントにはクライアント認証を求める**ので、SPA は更新できない（`invalid_client`・`Invalid credential.`）。
   RFC 6749 6 は、秘密を持たないクライアントの更新に認証を求めない。MPAS の `GrantRefreshTokenCredentials` の注記にも「いまは資格情報の認証を必須にしている」とある（**MultiPurposeAuthSite#506 に起票した**）。
   **E2E では「既知の不適合」として、断られれば OK と数える**（MPAS が受けるようになれば NG になって気付ける）。`scope` に `offline_access` を入れなくても refresh_token が返る
-- **PKCE（S256）・`state`・`nonce`・id_token の検証・UserInfo・RP-Initiated Logout は、既定のまま通った**
+- **PKCE（S256）・`state`・`nonce`・UserInfo・RP-Initiated Logout は、既定のまま通った**
+- **oidc-client-ts は、id_token の署名・`iss`・`aud`・`exp` を確かめない**（3.5 のソースで確かめた。id_token はデコードするだけで、確かめるのは `nonce`・`sub` の有無と、UserInfo の `sub` の照合）。
+  トークン エンドポイントから TLS で直に受けるので、署名の検証は省いてよい（OIDC Core 3.1.3.7 の 6）が、`iss`・`aud`・`exp` は省けない（同 2・3・9）。
+  **そのため、MPAS の鍵を入れ替えても、このサンプルには影響が無い**（4.7 節）。以前の版のこの節は「id_token の検証」が通ったと書いていたが、誤りだった
 
 E2E は 2.8 節。
 
@@ -866,6 +874,31 @@ cd root\programs\CS\Samples4SpRp\DotNet\CLI2
 - **`-Idp KCK` では回さない**（設定のキーが `SpRp_Issuer` ではなく `SpRp:Authority` で、E2E の差し替えに乗らない。Keycloak の realm にもクライアントが無い。#762 の後の段で足す）
 
 E2E は 2.2 節。
+
+## 4.7 鍵の入れ替え（Open棟梁 の部品を使わないサンプル）
+
+**MPAS が id_token の署名の鍵を入れ替えたとき、RP が `jwks_uri` を読み直して受けるか**を確かめた（#762）。
+
+**新しい鍵の作り方**（MPAS のファイルは変えない）：スタブが読むリソース（`STUB_RESOURCE_DIR`。既定は `C:/root/files/resource`）の `X509` と `MultiPurposeAuthSite`（`Log` を除く）を `-OutputDir` に写し、
+
+| 差し替えるファイル | 差し替える元 |
+|---|---|
+| `X509\SHA256RSA_Server.pfx`・`.cer`（署名の鍵） | `X509\SHA256RSA_Upstream.pfx`・`.cer`（kid `ZB2dUcdK…`） |
+| `MultiPurposeAuthSite\JwkSet.json`（`jwks_uri` の中身） | `MultiPurposeAuthSite\JwkSet_Upstream.json`（**新しい鍵と、元の鍵（kid `W8YPrSZD…`）を並べた**もの） |
+
+その写しを `STUB_RESOURCE_DIR` にして、スタブを起こし直す。**利用者などの状態は、起こし直すと消える**（スタブはメモリに持つ）。
+
+| サンプル | 結果 | 分かったこと |
+|---|---|---|
+| MVC2（ASP.NET Core の OIDC。`Mvc2E2E.ps1 -KeyRotation`） | **入れ替えの直後の 1 回目は断り、2 回目で通る** | 知らない kid の id_token を `IDX10503`（署名の検証の失敗）で断り、そのとき JWK Set の読み直しを頼む（`RefreshOnIssuerKeyNotFound`。既定で true）。**その回のサインインは失敗し、次から通る**。PowerShell 5.1・7 で確かめた |
+| Blazor2（oidc-client-js 1.x） | 新しい鍵のスタブで、全ケースが通る（chromium・firefox） | **画面を読み込むたびに JWK Set を取る**ので、入れ替えの影響を受けない（署名は検証している） |
+| React2（oidc-client-ts） | 同上 | **id_token の署名を検証しない**ので、もともと鍵に依らない（4.4 節） |
+| CLI2（Duende.IdentityModel.OidcClient） | 新しい鍵のスタブで、全ケースが通る | 起動するたびに Discovery と JWK Set を取る |
+
+- **ASP.NET Core の RP を相手にするなら、新しい鍵を JWK Set に先に並べ、RP が読み直した後に、署名の鍵を替える**（MPAS の `appsettings.json` の `PreviousSigningCerFilePaths` の説明と同じ順）。
+  RP が JWK Set を自分から読み直す間隔は、ライブラリの既定（`ConfigurationManager` の `AutomaticRefreshInterval`）による。**一度に替えると、RP ごとに 1 回、サインインが失敗する**
+- **SAML2（ITfoxtec）の鍵の入れ替えは、まだ確かめていない**（SAML2 のサインインが通るようになってから。#763 を MPAS に反映した後）
+- Blazor2・React2・CLI2 は、E2E のスクリプトに入れ替えの手順を持たない（新しい鍵のスタブを手で起こし、`Spa2E2E.ps1`・`CliLoginE2E.ps1` を回した）
 
 ## 5. サンプルを足すとき
 

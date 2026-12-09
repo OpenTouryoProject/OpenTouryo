@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/09  玄人 幸道         新規作成（#762）
 //*  2026/12/09  玄人 幸道         SpRp_Blazor2 を足した（--kind。途中の口を種類ごとに持つ。#762）
+//*  2026/12/09  玄人 幸道         ログアウトの待ちを、IdP へ出てから戻りを待つ形にした（押した直後のアプリの URL を戻りと取り違えない。#762）
 //**********************************************************************************
 
 using System;
@@ -178,19 +179,44 @@ namespace BrowserE2E
         private static async Task<string> SignOutAsync(IPage page)
         {
             await page.GetByTestId("signout").ClickAsync();
+
+            // **押した直後は、まだアプリの URL のまま。** それを「戻った」と取り違えると、待ちがずれる
+            //   （#762 の ph6 で、ログアウトは済んで SIGNED_OUT の画面なのに、待ちが切れて NG になったことが 1 回あった）。
+            //   先に IdP（end_session）へ出るのを待ち、それから戻りを待つ。出たのを見逃した（もう戻った）ときは、下の状態で見る
             try
             {
-                // IdP の end_session を通って、アプリへ戻る
-                await page.WaitForURLAsync(u => u.StartsWith(App) && !IsTransient(u),
-                    new PageWaitForURLOptions { Timeout = 30000, WaitUntil = WaitUntilState.Load });
-                await page.WaitForSelectorAsync("[data-testid=state], [data-testid=error]", new PageWaitForSelectorOptions { Timeout = 30000 });
+                await page.WaitForURLAsync(u => !u.StartsWith(App),
+                    new PageWaitForURLOptions { Timeout = 15000, WaitUntil = WaitUntilState.Commit });
             }
             catch (TimeoutException)
             {
-                return "ログアウトの後、アプリへ戻らない（" + page.Url + "）";
             }
 
-            string state = await TextAsync(page, "state");
+            // IdP の end_session を通ってアプリへ戻り、SIGNED_OUT（かエラー）になるまで待つ
+            string state = "";
+            DateTime until = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < until)
+            {
+                try
+                {
+                    if (page.Url.StartsWith(App) && !IsTransient(page.Url))
+                    {
+                        if (await page.GetByTestId("error").CountAsync() > 0) { state = "ERROR（" + await ErrorAsync(page) + "）"; break; }
+                        if (await page.GetByTestId("state").CountAsync() > 0)
+                        {
+                            state = await TextAsync(page, "state");
+                            if (state == "SIGNED_OUT") { break; }
+                        }
+                    }
+                }
+                catch (PlaywrightException)
+                {
+                    // 画面の移り変わりの最中（文脈が壊れた）。次で見直す
+                }
+                await Task.Delay(200);
+            }
+
+            if (state == "") { return "ログアウトの後、アプリへ戻らない（" + page.Url + "）"; }
             if (state != "SIGNED_OUT") { return "ログアウトの後が " + state; }
 
             // **IdP のセッションも消えたこと**：もう一度サインインすると、IdP がログインを求める

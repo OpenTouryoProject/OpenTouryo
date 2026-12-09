@@ -18,6 +18,11 @@
       **PAR はライブラリの既定である**（.NET 9 以降の PushedAuthorizationBehavior.UseIfAvailable。MPAS の Discovery に PAR の口があるので使う）。
       PAR では PKCE は PAR の要求（裏の通信）に載るので、ブラウザ側から code_challenge を書き換えられない。**書き換えの対照は、PAR を止めた版（oidc-nopar）で行う。**
 
+      **鍵の入れ替え（-KeyRotation）**：SpRp_MVC2 を動かしたまま、スタブを**新しい署名の鍵**で起こし直し、もう一度サインインできるか
+      （jwks_uri を読み直して、新しい kid の id_token を受けるか）を見る。**このときだけ、スタブを止めて起こし直す**（終われば元の鍵で起こし直す）。
+      新しい鍵は、リソース（STUB_RESOURCE_DIR）を OutputDir に写し、SHA256RSA_Server.pfx・.cer と JwkSet.json を、
+      SHA256RSA_Upstream.pfx・.cer と JwkSet_Upstream.json（新旧の鍵を並べた JWK Set）に差し替えて渡す（MPAS のファイルは変えない）。
+
       **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**（MvcFapi1E2E.ps1 と同じ考え方）。
       **戻り（IdP → アプリ。form_post）の手前で止め、値を書き換えてからアプリへ届ける。**
 
@@ -38,6 +43,9 @@
 .PARAMETER SkipControl
     対照のケースを省く
 
+.PARAMETER KeyRotation
+    鍵の入れ替えのケースだけを回す（スタブを止めて起こし直す。上の「鍵の入れ替え」。-Idp Stub だけ）
+
 .PARAMETER Idp
     Stub（MPAS のスタブ。既定）/ KCK（Keycloak。..\container\KCK）。
     KCK では、SpRp_MVC2 の Authority を環境変数（SpRp__Authority）で差し替える（ASP.NET Core の構成は、環境変数が appsettings.json より優先する）
@@ -57,16 +65,21 @@
 .EXAMPLE
     .\Mvc2E2E.ps1 -Only "pkjwt" -SkipControl
 
+.EXAMPLE
+    .\Mvc2E2E.ps1 -KeyRotation
+
 .NOTES
     終了コード : 0 = すべて OK、1 = NG あり、2 = 前提が足りない
 
     作成者          ：玄人 幸道
     更新履歴        ：
      2026/12/09  玄人 幸道         新規作成（#762）
+     2026/12/09  玄人 幸道         鍵の入れ替え（-KeyRotation）を足した（#762）
 #>
 param(
     [string[]]$Only,
     [switch]$SkipControl,
+    [switch]$KeyRotation,
     [ValidateSet('Stub', 'KCK')]
     [string]$Idp = 'Stub',
     [string]$MpasRoot,
@@ -543,7 +556,7 @@ function Invoke-Case($c, [string]$password)
         $refresh = Get-TableValue $a.Body 'tokens' 'refresh_token'
         $detail = "response_mode=$mode、sub・email を得た、refresh_token $(if ($refresh) { 'あり' } else { 'なし' })"
 
-        if ($c.Tamper -ne 'Logout') { return @{ Ng = ''; Detail = $detail } }
+        if ($c.Tamper -ne 'Logout') { return @{ Ng = ''; Detail = $detail; IdToken = (Get-TableValue $a.Body 'tokens' 'id_token') } }
 
         # ---- RP-Initiated Logout：アプリ → IdP の end_session → アプリ（SignedOutCallbackPath）→ SignedOut
         $r = Send-Http $client 'GET' "$appBase/Home/Logout" $null
@@ -571,6 +584,138 @@ function Invoke-Case($c, [string]$password)
     {
         $client.Dispose()
     }
+}
+
+# ------------------------------------------------------------------
+# 鍵の入れ替え（-KeyRotation）
+# ------------------------------------------------------------------
+# JWT のヘッダの kid
+function Get-JwtKid([string]$jwt)
+{
+    if (-not $jwt) { return $null }
+    $h = ($jwt -split '\.')[0].Replace('-', '+').Replace('_', '/')
+    switch ($h.Length % 4) { 2 { $h += '==' } 3 { $h += '=' } }
+    $json = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($h))
+    $m = [regex]::Match($json, '"kid"\s*:\s*"([^"]*)"')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return $null
+}
+
+# 新しい鍵のリソースを作る（元のリソースから、スタブが読むフォルダだけを写し、RSA の署名の鍵と JWK Set を差し替える）
+function New-RotatedResource([string]$source, [string]$dest)
+{
+    if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+    New-Item -ItemType Directory -Force (Join-Path $dest 'X509') | Out-Null
+    Copy-Item (Join-Path $source 'X509\*') (Join-Path $dest 'X509') -Force
+    # MultiPurposeAuthSite の下は、Log（大きい）を除いて写す
+    $mpas = Join-Path $dest 'MultiPurposeAuthSite'
+    New-Item -ItemType Directory -Force (Join-Path $mpas 'Log') | Out-Null
+    Get-ChildItem (Join-Path $source 'MultiPurposeAuthSite') | Where-Object { $_.Name -ne 'Log' } |
+        ForEach-Object { Copy-Item $_.FullName $mpas -Recurse -Force }
+
+    Copy-Item (Join-Path $source 'X509\SHA256RSA_Upstream.pfx') (Join-Path $dest 'X509\SHA256RSA_Server.pfx') -Force
+    Copy-Item (Join-Path $source 'X509\SHA256RSA_Upstream.cer') (Join-Path $dest 'X509\SHA256RSA_Server.cer') -Force
+    Copy-Item (Join-Path $source 'MultiPurposeAuthSite\JwkSet_Upstream.json') (Join-Path $mpas 'JwkSet.json') -Force
+}
+
+# スタブを、指定したリソース（空なら元のまま）で起こし直し、Discovery が応答するまで待つ
+function Restart-Stub([string]$resourceDir, [string]$log)
+{
+    $compose = (Resolve-Path (Join-Path $here '..\container\Stub\StubCompose.ps1')).Path
+    # **別のプロセスで動かし、出力はファイルに受ける**（このスクリプトの中で & で呼ぶと、5.1 では ErrorActionPreference = Stop の下で、
+    #   docker が標準エラーに書く進み具合がエラーとして扱われ、止まる）。PowerShell は、このスクリプトと同じもの（5.1 か 7）
+    $shell = (Get-Process -Id $PID).Path
+    $hidden = Get-E2EHiddenWindow
+    $saved = $env:STUB_RESOURCE_DIR
+    try
+    {
+        foreach ($action in 'Down', 'Up')
+        {
+            if ($action -eq 'Up' -and $resourceDir) { $env:STUB_RESOURCE_DIR = $resourceDir }
+            $p = Start-Process $shell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$compose`"", '-Action', $action `
+                -PassThru -Wait @hidden -RedirectStandardOutput "$log.$action.txt" -RedirectStandardError "$log.$action.err.txt"
+            if ($p.ExitCode -ne 0) { return $false }
+        }
+    }
+    finally
+    {
+        # Remove-Item で消す（PowerShell 7 で $null を設定すると空の値で残る。#744）
+        if ($saved) { $env:STUB_RESOURCE_DIR = $saved } else { Remove-Item Env:\STUB_RESOURCE_DIR -ErrorAction SilentlyContinue }
+    }
+
+    $probe = New-Browser
+    try
+    {
+        for ($i = 0; $i -lt 120; $i++)
+        {
+            Start-Sleep -Seconds 1
+            try { if ((Send-Http $probe 'GET' $idpInfo.Discovery $null).Status -eq 200) { return $true } } catch { }
+        }
+    }
+    finally { $probe.Dispose() }
+    return $false
+}
+
+# 入れ替えの前に 1 回サインインし（RP が古い鍵の JWK Set を持つ）、スタブを新しい鍵で起こし直して、もう一度サインインする
+#   **入れ替えの後の 1 回目で通らなければ、もう 1 回だけ試す**（RP が、知らない kid で JWK Set の読み直しを頼み、その回は断る作りもある）。
+#   どちらで通ったかを、結果に書く
+function Invoke-KeyRotation([string]$password)
+{
+    $c = @{ Scheme = 'oidc'; Par = $true; Tamper = 'None' }
+    $stubLog = Join-Path $OutputDir 'stub_KeyRotation_rotated'
+    $rotated = Join-Path $OutputDir 'rotated-resource'
+
+    $add = {
+        param($name, $ok, $detail)
+        $script:krOut += [pscustomobject]@{ ケース = $name; 種別 = '正常'; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }
+        Write-Output ("  {0,-4}{1,-16}{2,-20}{3}" -f $(if ($ok) { 'OK' } else { 'NG' }), '正常', $name, $detail) | Out-Host
+    }
+    $script:krOut = @()
+
+    $r = try { Invoke-Case $c $password } catch { @{ Ng = $_.Exception.Message } }
+    $kid1 = Get-JwtKid $r.IdToken
+    if ($r.Ng) { & $add 'oidc / 鍵の入れ替えの前' $false $r.Ng; return $script:krOut }
+    & $add 'oidc / 鍵の入れ替えの前' $true "kid $kid1"
+
+    try
+    {
+        New-RotatedResource $resourceSource $rotated
+        $newKids = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $rotated 'MultiPurposeAuthSite\JwkSet.json')), '"kid"\s*:\s*"([^"]*)"') | ForEach-Object { $_.Groups[1].Value })
+        if (-not (Restart-Stub $rotated $stubLog))
+        {
+            & $add 'oidc / 鍵の入れ替えの後' $false "スタブが新しい鍵で起動しない（ログ : $stubLog.*.txt）"
+            return $script:krOut
+        }
+
+        $try = 0
+        $first = $null
+        do
+        {
+            $try++
+            $r = try { Invoke-Case $c $password } catch { @{ Ng = $_.Exception.Message } }
+            if ($try -eq 1) { $first = $r }
+        } while ($r.Ng -and $try -lt 2)
+
+        $kid2 = Get-JwtKid $r.IdToken
+        if ($r.Ng) { & $add 'oidc / 鍵の入れ替えの後' $false "2 回とも通らない（1 回目 : $($first.Ng)。2 回目 : $($r.Ng)）" }
+        elseif ($kid2 -eq $kid1) { & $add 'oidc / 鍵の入れ替えの後' $false "id_token の kid が変わっていない（$kid2。スタブが新しい鍵で署名していない）" }
+        elseif ($newKids -notcontains $kid2) { & $add 'oidc / 鍵の入れ替えの後' $false "id_token の kid（$kid2）が、新しい JWK Set に無い" }
+        elseif ($try -eq 1) { & $add 'oidc / 鍵の入れ替えの後' $true "kid $kid2。JWK Set を読み直し、1 回目で通った" }
+        else
+        {
+            # 断りの理由は、IdentityModel のエラーの番号（IDX10503 など）だけを出す（本文は長く、PII を伏せた文言が続く）
+            $idx = @([regex]::Matches([string]$first.Ng, 'IDX\d+') | ForEach-Object { $_.Value } | Select-Object -Unique) -join '・'
+            $why = if ($idx) { $idx } else { ([string]$first.Ng).Substring(0, [Math]::Min(60, ([string]$first.Ng).Length)) }
+            & $add 'oidc / 鍵の入れ替えの後' $true "kid $kid2。1 回目は断り（$why）、JWK Set を読み直して 2 回目で通った"
+        }
+    }
+    finally
+    {
+        # **元の鍵で起こし直す**（後の E2E が、元の鍵の前提で動くため）
+        $stubLog = Join-Path $OutputDir 'stub_KeyRotation_restored'
+        if (-not (Restart-Stub '' $stubLog)) { & $add 'スタブを元の鍵に戻す' $false "スタブが起動しない（ログ : $stubLog.*.txt）" }
+    }
+    return $script:krOut
 }
 
 function Test-PortInUse([int]$port)
@@ -622,7 +767,19 @@ else
 }
 if (-not $password) { $lack += "テスト利用者のパスワードを読めません（$appSettings。-MpasRoot か -StubAppSettings で場所を指定する）" }
 
-if ($cases.Count -eq 0) { $lack += 'ケースがありません（-Only を確かめる）' }
+if ($KeyRotation)
+{
+    #   **元のリソース**：スタブに渡しているもの（STUB_RESOURCE_DIR）。無ければ、Linux の上は MPAS の root/files/resource、Windows は C:/root/files/resource
+    $resourceSource = if ($env:STUB_RESOURCE_DIR) { $env:STUB_RESOURCE_DIR }
+                      elseif ((Test-E2EOnLinux) -and $MpasRoot) { Join-Path $MpasRoot 'root/files/resource' }
+                      else { 'C:/root/files/resource' }
+    if ($Idp -ne 'Stub') { $lack += '-KeyRotation は、-Idp Stub だけ（スタブを起こし直す）' }
+    foreach ($f in 'X509\SHA256RSA_Upstream.pfx', 'X509\SHA256RSA_Upstream.cer', 'MultiPurposeAuthSite\JwkSet_Upstream.json')
+    {
+        if (-not (Test-Path (Join-Path $resourceSource $f))) { $lack += "新しい鍵がありません : $(Join-Path $resourceSource $f)" }
+    }
+}
+elseif ($cases.Count -eq 0) { $lack += 'ケースがありません（-Only を確かめる）' }
 
 if ($lack.Count -gt 0)
 {
@@ -685,6 +842,12 @@ try
 
     Write-Output ''
     Write-Output "=== SpRp_MVC2（$appBase） ==="
+
+    if ($KeyRotation)
+    {
+        $results += Invoke-KeyRotation $password
+        $cases = @()
+    }
 
     foreach ($c in $cases)
     {
