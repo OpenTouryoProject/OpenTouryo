@@ -26,6 +26,7 @@
 //*  2026/12/03  玄人 幸道         新規作成（#743）
 //*  2026/12/03  玄人 幸道         net48 の MVC_Sample・WebForms_Sample を足した（--kind。画面の違いは AppKind。#743）
 //*  2026/12/04  玄人 幸道         MPAS のスタブの画面（ログイン・同意）を操作するようにした（#745）
+//*  2026/12/09  玄人 幸道         SPA（Open棟梁 の部品を使わない SpRp_React2 など）を確かめる spa のコマンドを足した（SpaRunner。#762）
 //**********************************************************************************
 
 using System;
@@ -70,6 +71,7 @@ namespace BrowserE2E
         /// <param name="args">
         /// install [--browser chromium|firefox|all]
         /// run --app URL --idp URL --user USER --password PWD [--kind mvc|webforms] [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]
+        /// spa --app URL --idp URL --user USER --password PWD [--browser chromium|firefox|all] [--out DIR] [--headed]（#762。SpaRunner）
         /// </param>
         public static async Task<int> Main(string[] args)
         {
@@ -84,6 +86,19 @@ namespace BrowserE2E
             {
                 // **ブラウザ本体を取得する**（%LOCALAPPDATA%\ms-playwright。在れば何もしない）。playwright.ps1 は使わない（PowerShell 7 が要る）
                 return Microsoft.Playwright.Program.Main(new[] { "install" }.Concat(browsers).ToArray());
+            }
+
+            if (args[0] == "spa")
+            {
+                // **SPA（SpRp_React2 など。Open棟梁 の部品を使わない）のサインイン**（#762。SpaRunner。呼び出し役は ..\Spa2E2E.ps1）
+                string spaApp = Get(opt, "app", "").TrimEnd('/');
+                string spaIdp = Get(opt, "idp", "").TrimEnd('/');
+                string spaUser = Get(opt, "user", "");
+                string spaPassword = Get(opt, "password", "");
+                if (spaApp == "" || spaIdp == "" || spaUser == "" || spaPassword == "") { return Usage(); }
+                string spaOut = Get(opt, "out", Path.GetTempPath());
+                Directory.CreateDirectory(spaOut);
+                return await SpaRunner.RunAsync(browsers, spaApp, spaIdp, spaUser, spaPassword, spaOut, opt.ContainsKey("headed"));
             }
 
             if (args[0] != "run") { return Usage(); }
@@ -384,6 +399,7 @@ namespace BrowserE2E
             Console.Error.WriteLine("使い方：");
             Console.Error.WriteLine("  BrowserE2E install [--browser chromium|firefox|all]");
             Console.Error.WriteLine("  BrowserE2E run --app URL --idp URL --user USER --password PWD [--kind mvc|webforms] [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]");
+            Console.Error.WriteLine("  BrowserE2E spa --app URL --idp URL --user USER --password PWD [--browser chromium|firefox|all] [--out DIR] [--headed]");
             return 2;
         }
 
