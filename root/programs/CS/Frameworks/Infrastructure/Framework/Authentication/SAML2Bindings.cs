@@ -44,6 +44,7 @@
 //*  2026/10/22  玄人 幸道         処理区分（共通・SP 側・IdP 側）ごとに partial クラスへ分割した（SAML2Bindings.*.cs）
 //*  2026/10/22  玄人 幸道         属性名・XPath・要素名・ID の接頭辞の直書きを SAML2Const に寄せた
 //*  2026/10/30  玄人 幸道         VerifyByXPath の remarks の節番号を直した（4.1.4.2 は Core ではなく Profiles。#640）
+//*  2026/12/09  玄人 幸道         VerifyByXPath（Request）が NameIDPolicy を必須にしていたのを、任意にした（SAML 2.0 Core 3.4.1。#763）
 //**********************************************************************************
 
 using System;
@@ -135,6 +136,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// そのため、Response で true が返っても Assertion があるとは限らない。
         /// Assertion を読む前に、StatusCode が Success であることを確かめること。
+        ///
+        /// Request の NameIDPolicy は任意（無いか 1 つ。SAML 2.0 Core 3.4.1。#763）。
         /// </remarks>
         public static bool VerifyByXPath(
             XmlDocument saml, SAML2Enum.SamlSchema schema, XmlNamespaceManager samlNsMgr)
@@ -159,9 +162,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
                         if (xmlNodeList != null && xmlNodeList.Count == 1)
                         {
                             // NameIDPolicy
+                            //   **任意（無いか 1 つ）。**（SAML 2.0 Core 3.4.1。#763）
+                            //   以前は「ちょうど 1 つ」を求めており、NameIDPolicy を付けない SP（ITfoxtec.Identity.Saml2 の既定など）の
+                            //   AuthnRequest は、署名が正しくても検証に失敗していた。無いときの NameID の形式は、IdP が決める
+                            //   （GetNameIDPolicyFormatInRequest は空文字を返す）。
                             xmlNodeList = saml.SelectNodes(
                                 SAML2Const.XPathNameIDPolicyInRequest, samlNsMgr);
-                            if (xmlNodeList != null && xmlNodeList.Count == 1)
+                            if (xmlNodeList != null && xmlNodeList.Count <= 1)
                             {
                                 result = true;
                             }

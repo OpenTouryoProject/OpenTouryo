@@ -28,6 +28,7 @@
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
 //*  2026/12/02  玄人 幸道         接頭辞の付いた署名（Keycloak の <dsig:Signature>）を検証できるケースを追加（#739）
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+//*  2026/12/09  玄人 幸道         署名の SignedInfo の正規化が Exclusive C14N になること、以前の Inclusive C14N の署名も検証できることのテストを足した（#763）
 //**********************************************************************************
 
 using System;
@@ -316,6 +317,66 @@ namespace TestPublic.Security.Xml
                 Assert.That(signed.IndexOf("urn:example:other"), Is.LessThan(signed.IndexOf("http://www.w3.org/2000/09/xmldsig#\"")));
                 Assert.That(sx.Verify(signed, "b"), Is.True);
                 Assert.That(sx.Verify(signed.Replace(">value<", ">evil<"), "b"), Is.False);
+            }
+        }
+
+        #endregion
+
+        #region 正規化（#763）
+
+        /// <summary>Exclusive C14N の URI</summary>
+        private const string ExcC14N = "http://www.w3.org/2001/10/xml-exc-c14n#";
+
+        /// <summary>Inclusive C14N の URI（SignedXml の既定）</summary>
+        private const string C14N = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
+
+        /// <summary>
+        /// **作る署名の SignedInfo の正規化は Exclusive C14N**（#763）。
+        /// 以前は SignedXml の既定（Inclusive C14N）のままで、Exclusive C14N しか受けない SAML の SP（ITfoxtec.Identity.Saml2）が検証できなかった。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 5.4.3（SAML のメッセージの署名は Exclusive Canonicalization を使うべき）")]
+        [Basis("#763")]
+        public void Create_SignedInfoIsExclusiveC14N()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                XmlDocument signed = new SignedXml2(rsa).Create(Xml, "b");
+
+                XmlNamespaceManager ns = new XmlNamespaceManager(signed.NameTable);
+                ns.AddNamespace("ds", "http://www.w3.org/2000/09/xmldsig#");
+                Assert.That(signed.SelectSingleNode("//ds:SignedInfo/ds:CanonicalizationMethod/@Algorithm", ns).Value, Is.EqualTo(ExcC14N));
+                Assert.That(signed.SelectSingleNode("//ds:Reference/ds:Transforms/ds:Transform[2]/@Algorithm", ns).Value, Is.EqualTo(ExcC14N));
+            }
+        }
+
+        /// <summary>
+        /// **以前に作った署名（SignedInfo が Inclusive C14N）も、検証できる**（#763 の前後の互換性）。
+        /// 以前の Create と同じ手順で、SignedXml の既定の正規化のまま署名する。
+        /// </summary>
+        [Test]
+        [Basis("#763（検証は署名に書かれた正規化の方式に従うので、以前の署名も検証できる）")]
+        public void Verify_InclusiveC14NSignature_True()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                XmlDocument doc = new XmlDocument();
+                doc.LoadXml(Xml);
+
+                System.Security.Cryptography.Xml.SignedXml old = new System.Security.Cryptography.Xml.SignedXml(doc) { SigningKey = rsa };
+                System.Security.Cryptography.Xml.Reference reference = new System.Security.Cryptography.Xml.Reference("#b");
+                reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigEnvelopedSignatureTransform());
+                reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigExcC14NTransform());
+                old.AddReference(reference);
+                old.ComputeSignature();
+                Assert.That(old.SignedInfo.CanonicalizationMethod, Is.EqualTo(C14N), "以前の署名の形");
+
+                XmlNode b = doc.SelectSingleNode("//b");
+                b.AppendChild(doc.ImportNode(old.GetXml(), true));
+
+                SignedXml2 sx = new SignedXml2(rsa);
+                Assert.That(sx.Verify(doc.OuterXml, "b"), Is.True);
+                Assert.That(sx.Verify(doc.OuterXml.Replace(">value<", ">evil<"), "b"), Is.False);
             }
         }
 

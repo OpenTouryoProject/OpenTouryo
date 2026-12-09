@@ -28,6 +28,8 @@
       Public が使うパッケージは、テストで通る範囲だけここにも並べる。-->
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <Reference Include="Microsoft.VisualBasic" />
+    <!-- SignedXml2Tests が、以前の形の署名を System.Security.Cryptography.Xml.SignedXml で作る（#763） -->
+    <Reference Include="System.Security" />
     <Reference Include="OpenTouryo.Public">
       <HintPath>..\..\..\Infrastructure\Build_net48\OpenTouryo.Public.dll</HintPath>
     </Reference>

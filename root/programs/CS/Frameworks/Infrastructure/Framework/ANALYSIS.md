@@ -467,7 +467,11 @@ DCR の口の認可、クライアント登録の持ち方。
 ### 8.3 SAML2
 
 `SAML2Client`（`CreateRedirectRequest` / `CreatePostRequest` / `VerifyResponse`）、`SAML2Bindings` `SAML2Const` `SAML2Enum` `SAML2Params`。
-XML 署名は `Public.Security` の `SignedXml2`。
+XML 署名は `Public.Security` の `SignedXml2`（正規化は Exclusive C14N。#763）。
+
+- **IdP 側の要求の検証（`VerifyByXPath` の Request）は、`NameIDPolicy` を任意とする**（無いか 1 つ。SAML 2.0 Core 3.4.1。#763）。
+  以前は必須で、`NameIDPolicy` を付けない SP（`ITfoxtec.Identity.Saml2` の既定など）の要求を、署名が正しくても断っていた。
+  無いときは `GetNameIDPolicyFormatInRequest` が空を返し、NameID の形式は IdP が決める（MPAS は Unspecified）
 
 **`SAML2Client` は処理区分ごとに `partial` クラスのファイルへ分けている**（公開 API は 1 つの型のまま）。
 各ファイルの Region は「**設定を読む版 → 引数で受ける版 → private**」の順に並べる。

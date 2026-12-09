@@ -117,6 +117,8 @@
 ### SAML2・OAuth2 / OIDC のクライアント（`Framework.Authentication`）
 
 - [ ] SAML2：署名の対象と消費する要素の一致、`InResponseTo`・リプレイ、`Audience`、`NotBefore` / `NotOnOrAfter`、アルゴリズム
+- [ ] SAML2：**仕様で任意の要素を必須にしていないか**（AuthnRequest の `NameIDPolicy` など）、**作る署名の正規化が Exclusive C14N か**（SAML 2.0 Core 5.4.3）。
+      **Open棟梁 の部品どうし（MPAS と Open棟梁 の SP）では気付けない。** 別の実装（`Samples4SpRp/DotNet/MVC2` の ITfoxtec）を相手に確かめる（#763）
 - [ ] OIDC / OAuth2：`state`・`nonce`、`redirect_uri` の完全一致、PKCE、トークンの紐付け（mTLS・DPoP）、`alg` の固定（`none` を受けない）
 - [ ] トークン要求などで、**受けた資格情報（`client_secret` など）を黙って捨てていないか**。秘密を持つクライアントは、PKCE を併用しても認証する（RFC 6749 3.2.1）。
       MPAS は PKCE だけの引き換えを許すことがあるので、MPAS 同士の E2E では気付けない。単体テストで本文・ヘッダを確かめる（#758）

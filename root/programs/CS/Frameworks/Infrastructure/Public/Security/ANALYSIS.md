@@ -209,6 +209,9 @@ net48 はこのパッケージを参照しない（BCL を使う）。
 10. **XML の要素は、名前空間と局所名で探す**（`XmlNode` の `["Signature"]` のように名前だけで探すと、接頭辞の付いた要素が見つからない）。
     `SignedXml2.Verify` は、Keycloak の `<dsig:Signature>` を見つけられず、正しい署名でも false だった。#739 から `["Signature", SignedXml.XmlDsigNamespaceUrl]` で探す。
     SAML2 の HTTP-POST Binding の検証（`SAML2Bindings.VerifyPost`）はすべてこれを通る（Redirect Binding はクエリの署名なので通らない）
+11. **`SignedXml2.Create` の正規化は、`SignedInfo` も Exclusive C14N にする**（SAML 2.0 Core 5.4.3。#763）。`SignedXml` の既定は Inclusive C14N で、
+    以前は参照の変換だけが Exclusive だった。**Exclusive C14N しか受けない SAML の SP（`ITfoxtec.Identity.Saml2`）が、MPAS の応答を検証できなかった**
+    （Open棟梁 の部品どうしでは気付けない。#762 で別の実装を相手にして見つけた）。検証は署名に書かれた方式に従うので、以前の署名も検証できる
 
 ---
 

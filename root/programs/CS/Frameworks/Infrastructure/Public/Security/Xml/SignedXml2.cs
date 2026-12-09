@@ -32,6 +32,7 @@
 //*                                署名の付け替えが通りえたのを修正。
 //*  2026/12/02  玄人 幸道         Verifyが署名の要素を名前（Signature）だけで探しており、接頭辞の付いた
 //*                                署名（<dsig:Signature> など）を見つけられなかったのを修正（#739）。
+//*  2026/12/09  玄人 幸道         Createの署名のSignedInfoの正規化を、Exclusive C14Nにした（SAML 2.0 Core 5.4.3。#763）。
 //**********************************************************************************
 
 using System.Xml;
@@ -65,6 +66,7 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// <param name="referenceId">署名対象ノードのID値（「#」は含まない）</param>
         /// <param name="preserveWhitespace">SignedXmlの空白・改行を保持する()・しない(false)</param>
         /// <returns>Signed XmlDocument</returns>
+        /// <remarks>正規化の方式は、XmlDocument を受ける版の remarks（Exclusive C14N。#763）。</remarks>
         public XmlDocument Create(string xmlString, string referenceId, bool preserveWhitespace = false)
         {
             // - XmlDocument
@@ -80,11 +82,23 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// <param name="referenceId">署名対象ノードのID値（「#」は含まない）</param>
         /// <param name="preserveWhitespace">SignedXmlの空白・改行を保持する()・しない(false)</param>
         /// <returns>Signed XmlDocument</returns>
+        /// <remarks>
+        /// **正規化は、SignedInfo・参照の変換とも Exclusive C14N（http://www.w3.org/2001/10/xml-exc-c14n#）。**
+        /// SAML 2.0 Core 5.4.3 のとおり（#763）。**2026/12/09 より前は、SignedInfo だけが Inclusive C14N だった**
+        /// （SAML2 の応答・POST の要求の署名も同じ）。Exclusive C14N を受けない検証の側は、まず無いが、そうであれば署名を検証できなくなる。
+        /// **検証（Verify）は署名に書かれた方式で正規化するので、以前に作った署名も検証できる。**
+        /// </remarks>
         public XmlDocument Create(XmlDocument xmlDoc, string referenceId, bool preserveWhitespace = false)
         {
             // - SignedXml
             SignedXml signedXml = new SignedXml(xmlDoc);
             signedXml.SigningKey = this._rsa;
+
+            // **SignedInfo の正規化は Exclusive C14N にする。**（SAML 2.0 Core 5.4.3。#763）
+            //   以前は SignedXml の既定（Inclusive C14N）のままで、Exclusive C14N しか受けない検証の側
+            //   （ITfoxtec.Identity.Saml2 など）が、SAML2 の応答の署名を検証できなかった。
+            //   検証の側（Verify・CheckSignature）は、署名に書かれた方式で正規化するので、以前に作った署名も検証できる。
+            signedXml.SignedInfo.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
 
             // Reference要素
             // - 署名対象ノードをポイント
