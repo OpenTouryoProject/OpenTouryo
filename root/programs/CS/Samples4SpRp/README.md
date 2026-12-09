@@ -88,6 +88,7 @@ cd root\programs\CS\Samples4SpRp\container\Stub
 cd root\programs\CS\Samples4SpRp\E2E
 .\ExternalLoginE2E.ps1                              # 5 対象 × 2 フロー（10 件）
 .\ExternalLoginE2E.ps1 -Lang CS -Flow OIDC          # 絞る（-Only "net10.0" のように対象名の部分一致でも）
+.\ExternalLoginE2E.ps1 -KeyRotation                 # 鍵の入れ替え（MVC_Sample net10.0 の OIDC。スタブを起こし直す。4.7 節）
 ```
 
 | 対象 | 待ち受け | ホスト |
@@ -447,6 +448,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 .\Spa2E2E.ps1 -Browser all        # chromium・firefox
 .\Spa2E2E.ps1 -Headed             # 窓を出して見る
 .\Spa2E2E.ps1 -Idp KCK           # IdP を Keycloak に（SPA を、Keycloak を向くようにビルドし直す。2.5 節）
+.\Spa2E2E.ps1 -KeyRotation       # 鍵の入れ替え（SpRp_React の 2.8.1 節のケースを、入れ替えの前後で。リソース サーバは動かしたまま。4.7 節）
 ```
 
 | ケース | 確かめること |
@@ -927,18 +929,34 @@ cd root\programs\CS\Samples4SpRp\DotNet\CLI2
 
 E2E は 2.2 節。
 
-## 4.7 鍵の入れ替え（Open棟梁 の部品を使わないサンプル）
+## 4.7 鍵の入れ替え
 
-**MPAS が id_token の署名の鍵を入れ替えたとき、RP が `jwks_uri` を読み直して受けるか**を確かめた（#762）。
+**MPAS が id_token・access_token の署名の鍵を入れ替えたとき、RP が `jwks_uri` を読み直して受けるか**を確かめた（Open棟梁 の部品を使わないサンプルは #762、Open棟梁 の部品は #752）。
 
-**新しい鍵の作り方**（MPAS のファイルは変えない）：スタブが読むリソース（`STUB_RESOURCE_DIR`。既定は `C:/root/files/resource`）の `X509` と `MultiPurposeAuthSite`（`Log` を除く）を `-OutputDir` に写し、
+**新しい鍵の作り方**（MPAS のファイルは変えない。手順は `E2E/StubKeyRotation.ps1` にまとめた）：スタブが読むリソース（`STUB_RESOURCE_DIR`。既定は `C:/root/files/resource`）の `X509` と `MultiPurposeAuthSite`（`Log` を除く）を `-OutputDir` に写し、
 
 | 差し替えるファイル | 差し替える元 |
 |---|---|
 | `X509\SHA256RSA_Server.pfx`・`.cer`（署名の鍵） | `X509\SHA256RSA_Upstream.pfx`・`.cer`（kid `ZB2dUcdK…`） |
 | `MultiPurposeAuthSite\JwkSet.json`（`jwks_uri` の中身） | `MultiPurposeAuthSite\JwkSet_Upstream.json`（**新しい鍵と、元の鍵（kid `W8YPrSZD…`）を並べた**もの） |
 
-その写しを `STUB_RESOURCE_DIR` にして、スタブを起こし直す。**利用者などの状態は、起こし直すと消える**（スタブはメモリに持つ）。
+その写しを `STUB_RESOURCE_DIR` にして、スタブを起こし直す。**利用者などの状態は、起こし直すと消える**（スタブはメモリに持つ）。**終われば、元の鍵で起こし直す。**
+**`-KeyRotation` は `-Idp Stub` だけ**（手元だけ。CI では回さない）。
+
+### Open棟梁 の部品（#752）
+
+**長く動き、鍵をキャッシュする RP で確かめた。** 起動のたびに取り直す RP（`SpRp_CLI`）と、サインインのたびに取り直す SPA の部品（Hybrid の id_token）は、入れ替えの影響を受けない。
+
+| RP（部品） | E2E | 結果 | 分かったこと |
+|---|---|---|---|
+| リソース サーバ `ASPNETWebService`（access_token。`JwkSetStore`） | `Spa2E2E.ps1 -KeyRotation`（`SpRp_React` の 2.8.1 節のケースを、入れ替えの前後で。**リソース サーバは動かしたまま**） | **入れ替えの後も、すべて通る** | 知らない kid が来て、前の取得から `JwkSetUpdateIntervalInSeconds`（既定 10 秒）を過ぎていれば、`jwks_uri` を取り直す。**送った access_token の kid が、前 `W8YPrSZD…` → 後 `ZB2dUcdK…` に替わった**ことも見る |
+| 外部ログインの `MVC_Sample`（net10.0。id_token。`RemoteJwkSetStore`） | `ExternalLoginE2E.ps1 -KeyRotation`（OIDC） | **前の取得から 1 分以内なら断り、過ぎれば通る** | 同じ URL の取り直しを `MinRefetchInterval`（既定 1 分）に 1 回までに抑える（取り直しを使った負荷を避けるため）。E2E は、入れ替えの直後（前のログインから 10 秒ほど）の 1 回目が断られ、65 秒後の 2 回目で通ったことを記録する |
+
+- **E2E の入れ替えは、前の取得の直後に行う**ので、`MVC_Sample` の 1 回目が断られる。**実際の入れ替えは、前の取得から 1 分より後になることが多く、そのときは最初のサインインで取り直して通る**
+- それでも、**新しい鍵を JWK Set に先に並べ、RP が読み直した後に、署名の鍵を替える**のが安全である（下の MVC2 と同じ）
+- PowerShell 5.1・7 で確かめた。**net48 の外部ログインのサンプルは、まだ確かめていない**
+
+### Open棟梁 の部品を使わないサンプル（#762）
 
 | サンプル | 結果 | 分かったこと |
 |---|---|---|

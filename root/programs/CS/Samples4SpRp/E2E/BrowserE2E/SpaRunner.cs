@@ -32,6 +32,7 @@
 //*                                Hybrid のサインイン、リソース サーバを Bearer で呼ぶ、アプリだけのサインアウトを見る（#752）
 //*  2026/12/10  玄人 幸道         Open棟梁 の形の SPA の、トークンの更新と、更新した access_token での呼び出しを足した。
 //*                                リソース サーバの応答は、画面ではなくブラウザが受けた応答で読む（#752）
+//*  2026/12/10  玄人 幸道         Bearer の結果に access_token の kid を出す（鍵の入れ替えの E2E。#752）
 //**********************************************************************************
 
 using System;
@@ -247,7 +248,8 @@ namespace BrowserE2E
             string shown = await TextAsync(page, "access-token-hash");
             if (sent != shown) { return "送った Bearer（指紋 " + sent + "）が、画面の access_token（指紋 " + shown + "）と違う"; }
             if (userName != sub) { return "UserName（" + userName + "）が sub（" + sub + "）と違う（Bearer が受け付けられていない）"; }
-            return "OK：Bearer（指紋 " + sent + "）が受け付けられ、UserName が sub と同じ";
+            // **kid も出す**（鍵の入れ替えの E2E が、新しい鍵で署名された access_token かを見る。Spa2E2E.ps1 -KeyRotation。#752）
+            return "OK：Bearer（指紋 " + sent + "・kid " + JwtKid(auth.Substring("Bearer ".Length)) + "）が受け付けられ、UserName が sub と同じ";
         }
 
         /// <summary>
@@ -269,6 +271,20 @@ namespace BrowserE2E
             while (DateTime.UtcNow < until && after == before) { after = await TextAsync(page, "access-token-hash"); if (after == before) { await Task.Delay(200); } }
             if (after == before || after == "") { return "access_token が入れ替わっていない（指紋 " + before + "）"; }
             return "OK：" + await TextAsync(page, "message") + "。access_token の指紋 " + before + " → " + after;
+        }
+
+        /// <summary>JWT のヘッダの kid（読めなければ "-"。#752）</summary>
+        private static string JwtKid(string jwt)
+        {
+            try
+            {
+                string h = jwt.Split('.')[0].Replace('-', '+').Replace('_', '/');
+                h = h.PadRight(h.Length + (4 - h.Length % 4) % 4, '=');
+                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+                    Encoding.UTF8.GetString(Convert.FromBase64String(h)), "\"kid\"\\s*:\\s*\"([^\"]*)\"");
+                return m.Success ? m.Groups[1].Value : "-";
+            }
+            catch (FormatException) { return "-"; }
         }
 
         /// <summary>トークンの指紋（SHA-256 の先頭 4 バイトの 16 進。SPA の画面の access-token-hash と同じ作り）</summary>

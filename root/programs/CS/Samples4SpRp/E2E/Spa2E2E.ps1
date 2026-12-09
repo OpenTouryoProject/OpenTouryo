@@ -81,6 +81,10 @@
 .PARAMETER Headed
     ブラウザの窓を出す（見ながら確かめる）
 
+.PARAMETER KeyRotation
+    鍵の入れ替え（#752）。SpRp_React のケースを、スタブを新しい署名の鍵で起こし直す前と後で回し（リソース サーバは動かしたまま）、
+    後の access_token の kid が新しい JWK Set のものに替わったかを見る。-Idp Stub だけ。終われば元の鍵で起こし直す（..\README.md 4.7 節）
+
 .EXAMPLE
     .\Spa2E2E.ps1
 
@@ -101,6 +105,7 @@
      2026/12/10  玄人 幸道         トークンの更新を、スタブでも更新できて正常にした（MultiPurposeAuthSite#506 が直った。#762）
      2026/12/10  玄人 幸道         Open棟梁 の形の SpRp_React・SpRp_Blazor を足した。リソース サーバを起動・停止する（#752）
      2026/12/10  玄人 幸道         SpRp_React・SpRp_Blazor のトークンの更新と、更新した access_token での呼び出しを足した（#752）
+     2026/12/10  玄人 幸道         鍵の入れ替え（-KeyRotation。リソース サーバを動かしたまま、SpRp_React で前後を見る）を足した（#752）
 #>
 param(
     [ValidateSet('React2', 'Blazor2', 'React', 'Blazor', 'All')]
@@ -112,7 +117,8 @@ param(
     [string]$MpasRoot,
     [string]$StubAppSettings,
     [string]$OutputDir = (Join-Path ([IO.Path]::GetTempPath()) 'OpenTouryoSpRpSpa2E2E'),
-    [switch]$Headed
+    [switch]$Headed,
+    [switch]$KeyRotation
 )
 
 $ErrorActionPreference = 'Stop'
@@ -128,6 +134,7 @@ $progRoot = (Resolve-Path (Join-Path $here '..\..\..')).Path   # root\programs�
 New-Item -ItemType Directory -Force $OutputDir | Out-Null
 
 . (Join-Path $here 'Idp.ps1')
+. (Join-Path $here 'StubKeyRotation.ps1')
 $idpInfo = Get-E2EIdp $Idp $here
 
 $e2eProj = Join-Path $here 'BrowserE2E\BrowserE2E.csproj'
@@ -143,6 +150,8 @@ $allTargets = @(
     @{ Name = 'Blazor';  Kind = 'blazor';  Port = 5173; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_Blazor');  Callback = '/RedirectEndpoint'; Node = $false; Api = $true }
 )
 $targets = @($allTargets | Where-Object { $App -eq 'All' -or $_.Name -eq $App })
+# **-KeyRotation は SpRp_React だけ**（リソース サーバを動かしたまま、スタブの鍵を入れ替える。#752）
+if ($KeyRotation -and $App -eq 'All') { $targets = @($allTargets | Where-Object { $_.Name -eq 'React' }) }
 $needApi = @($targets | Where-Object { $_.Api }).Count -gt 0
 
 # リソース サーバ（#752。SpRp_React・SpRp_Blazor が Bearer で呼ぶ）
@@ -310,6 +319,14 @@ if (-not $password -and $pwdFile -and (Test-Path $pwdFile))
 }
 if (-not $password) { $lack += "テスト利用者のパスワードを読めません（$pwdFile。-MpasRoot か -StubAppSettings で場所を指定する）" }
 
+if ($KeyRotation)
+{
+    if ($Idp -ne 'Stub') { $lack += '-KeyRotation は、-Idp Stub だけ（スタブを起こし直す）' }
+    if (@($targets | Where-Object { -not $_.Api }).Count -gt 0) { $lack += '-KeyRotation は、-App React か Blazor（リソース サーバを呼ぶ SPA）' }
+    $resourceSource = Get-StubResourceSource $MpasRoot
+    $lack += @(Test-StubRotationResource $resourceSource)
+}
+
 if ($lack.Count -gt 0)
 {
     foreach ($l in $lack) { Write-Output "  NG  $l" }
@@ -361,17 +378,39 @@ if ($needApi)
 # 実行
 # ------------------------------------------------------------------
 $rows = @()
+# **-KeyRotation なら、同じケースを、鍵の入れ替えの前と後で 2 回回す**（#752。リソース サーバは動かしたまま）
+$phases = $(if ($KeyRotation) { @('前', '後') } else { @('') })
+$rotatedStub = $false
+$newKids = @()
 try {
+foreach ($phase in $phases)
+{
+if ($phase -eq '後')
+{
+    Write-Output ''
+    Write-Output '=== 鍵の入れ替え（スタブを新しい署名の鍵で起こし直す。リソース サーバは動かしたまま） ==='
+    $rotated = Join-Path $OutputDir 'rotated-resource'
+    $newKids = @(New-RotatedResource $resourceSource $rotated)
+    $rotatedStub = $true
+    if (-not (Restart-Stub $here $idpInfo.Discovery $rotated (Join-Path $OutputDir 'stub_KeyRotation_rotated')))
+    {
+        $rows += [pscustomobject]@{ 対象 = '鍵の入れ替え'; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = "スタブが新しい鍵で起動しない（ログ : $OutputDir\stub_KeyRotation_rotated.*）" }
+        Write-Output '  NG  スタブが新しい鍵で起動しない'
+        break
+    }
+    Write-Output "  OK  新しい JWK Set の kid : $($newKids -join '・')"
+}
 foreach ($t in $targets)
 {
     $appBase = Get-AppBase $t
+    $label = $(if ($phase) { "$($t.Name)（入れ替えの$phase）" } else { $t.Name })
     Write-Output ''
-    Write-Output "=== SpRp_$($t.Name)（$appBase。IdP は $($idpInfo.Base)） ==="
+    Write-Output "=== SpRp_$label（$appBase。IdP は $($idpInfo.Base)） ==="
 
     $problem = Invoke-Build $t
     if ($problem)
     {
-        $rows += [pscustomobject]@{ 対象 = $t.Name; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = $problem }
+        $rows += [pscustomobject]@{ 対象 = $label; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = $problem }
         Write-Output "  NG  $problem"
         continue
     }
@@ -389,7 +428,7 @@ foreach ($t in $targets)
 
         if (-not $up)
         {
-            $rows += [pscustomobject]@{ 対象 = $t.Name; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = "起動しない（ログ : $OutputDir）" }
+            $rows += [pscustomobject]@{ 対象 = $label; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = "起動しない（ログ : $OutputDir）" }
             Write-Output '  NG  起動しない'
             continue
         }
@@ -409,7 +448,7 @@ foreach ($t in $targets)
             if ($f.Count -ge 5 -and $f[0] -eq 'RESULT')
             {
                 $count++
-                $rows += [pscustomobject]@{ 対象 = $t.Name; ブラウザ = $f[1]; ケース = $f[2]; 結果 = $f[3]; 内容 = $f[4] }
+                $rows += [pscustomobject]@{ 対象 = $label; ブラウザ = $f[1]; ケース = $f[2]; 結果 = $f[3]; 内容 = $f[4] }
                 Write-Output ("  {0,-4}{1,-10}{2}  {3}" -f $f[3], $f[1], $f[2], $f[4])
             }
             else
@@ -419,13 +458,13 @@ foreach ($t in $targets)
         }
         if ($count -eq 0)
         {
-            $rows += [pscustomobject]@{ 対象 = $t.Name; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = "BrowserE2E が結果を返さない（終了コード $e2eExit）" }
+            $rows += [pscustomobject]@{ 対象 = $label; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = "BrowserE2E が結果を返さない（終了コード $e2eExit）" }
             Write-Output "  NG  BrowserE2E が結果を返さない（終了コード $e2eExit）"
         }
     }
     catch
     {
-        $rows += [pscustomobject]@{ 対象 = $t.Name; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = $_.Exception.Message }
+        $rows += [pscustomobject]@{ 対象 = $label; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = $_.Exception.Message }
         Write-Output "  NG  $($_.Exception.Message)"
     }
     finally
@@ -434,11 +473,42 @@ foreach ($t in $targets)
     }
 }
 }
+}
 finally
 {
     # リソース サーバを止める（#752）
     Stop-Spa $rsProc
+    # **スタブを元の鍵で起こし直す**（後の E2E が、元の鍵の前提で動くため）
+    if ($rotatedStub)
+    {
+        if (-not (Restart-Stub $here $idpInfo.Discovery '' (Join-Path $OutputDir 'stub_KeyRotation_restored')))
+        {
+            $rows += [pscustomobject]@{ 対象 = '鍵の入れ替え'; ブラウザ = '-'; ケース = 'スタブを元の鍵に戻す'; 結果 = 'NG'; 内容 = "スタブが起動しない（ログ : $OutputDir\stub_KeyRotation_restored.*）" }
+        }
+    }
 }
+
+# **入れ替えの後の access_token が、新しい鍵で署名されていたこと**（リソース サーバが jwks_uri を読み直して受けた。#752）
+if ($KeyRotation -and $newKids.Count -gt 0)
+{
+    $kidOf = {
+        param($ph)
+        $r = @($rows | Where-Object { $_.対象 -like "*（入れ替えの$ph）" -and $_.ケース -eq 'API を Bearer で呼ぶ' -and $_.結果 -eq 'OK' } | Select-Object -First 1)
+        if ($r.Count -eq 0) { return $null }
+        $m = [regex]::Match([string]$r[0].内容, 'kid ([^）\s]+)')
+        if ($m.Success) { return $m.Groups[1].Value }
+        return $null
+    }
+    $kidBefore = & $kidOf '前'
+    $kidAfter = & $kidOf '後'
+    $detail = "前 $kidBefore → 後 $kidAfter"
+    $ok = $kidBefore -and $kidAfter -and $kidBefore -ne $kidAfter -and ($newKids -contains $kidAfter)
+    if (-not $ok) { $detail += "（入れ替わっていないか、新しい JWK Set に無い。新しい kid : $($newKids -join '・')）" }
+    $rows += [pscustomobject]@{ 対象 = '鍵の入れ替え'; ブラウザ = '-'; ケース = 'access_token の kid'; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }
+    Write-Output ''
+    Write-Output ("  {0,-4}鍵の入れ替え  access_token の kid  {1}" -f $(if ($ok) { 'OK' } else { 'NG' }), $detail)
+}
+
 
 Write-Output ''
 Write-Output '================ サマリ ================'

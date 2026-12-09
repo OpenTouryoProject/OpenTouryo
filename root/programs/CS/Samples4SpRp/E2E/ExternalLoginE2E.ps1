@@ -44,6 +44,16 @@
           **サンプルの既定値も同じ値**にしてあるので、スタブでは差し替えず、その値で通る（差し替えは -Idp KCK のときだけ）
         - 要求の Destination（SAML 2.0 Bindings §3.4.5.2）は、サンプルが常に入れる（Keycloak は、無いと missing_required_destination で断る）
 
+    ＜鍵の入れ替え（-KeyRotation。#752）＞
+      **MPAS が id_token の署名の鍵を入れ替えた後も、Open棟梁 の部品で id_token を検証する RP が受けるか**を確かめる。
+      対象は MVC_Sample（net10.0）の OIDC だけ（長く動き、部品の RemoteJwkSetStore が jwks_uri の鍵をキャッシュする）。
+        1. アプリを起動し、OIDC でログインする（入れ替えの前。RP が元の鍵の JWK Set を持つ）
+        2. アプリは動かしたまま、スタブを新しい署名の鍵で起こし直す（StubKeyRotation.ps1）
+        3. もう一度ログインする。**断られたら、前のログインの後の取得から 65 秒たつまで待って、もう 1 回だけ試す**
+           （RemoteJwkSetStore は、同じ URL の取り直しを MinRefetchInterval（既定 1 分）に 1 回までに抑える。その振る舞いを記録する）
+        4. 終わったら、スタブを元の鍵で起こし直す
+      -Idp Stub だけ。結果の「内容」に、どちらで通ったかを書く。
+
     ＜ブラウザの代わり＞
       HttpClient（リダイレクトは自分で辿る。Cookie の入れ物は 1 つ）。
       **スタブとアプリは同じ localhost なので、Cookie はポートを問わず共有される**（ブラウザと同じ）。
@@ -71,6 +81,9 @@
 .PARAMETER OutputDir
     アプリのログと、生成した IIS Express の構成を置く場所（-Idp KCK では、net48 のサイトの写しも）
 
+.PARAMETER KeyRotation
+    鍵の入れ替え（#752）。MVC_Sample（net10.0）の OIDC を、スタブを新しい署名の鍵で起こし直す前と後で回す（説明の「鍵の入れ替え」）。-Idp Stub だけ
+
 .EXAMPLE
     .\ExternalLoginE2E.ps1
 
@@ -79,6 +92,9 @@
 
 .EXAMPLE
     .\ExternalLoginE2E.ps1 -Idp KCK
+
+.EXAMPLE
+    .\ExternalLoginE2E.ps1 -KeyRotation
 
 .NOTES
     終了コード : 0 = すべて OK、1 = NG あり、2 = 前提が足りない
@@ -100,6 +116,7 @@
      2026/12/02  玄人 幸道         途中の状態の Cookie（exlogin_state）の SameSite=None; Secure を確かめ、ボタンの後にアプリのセッションの Cookie を捨てる（IdP が別のサイトの形。#738）
      2026/12/03  玄人 幸道         設定の環境変数を Remove-Item で消す（PowerShell 7 では SetEnvironmentVariable(<名前>, $null) で空の値が残る。#744）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+     2026/12/10  玄人 幸道         鍵の入れ替え（-KeyRotation。MVC_Sample net10.0 の OIDC）を足した（#752）
 #>
 [CmdletBinding()]
 param(
@@ -119,7 +136,9 @@ param(
     [string] $StubAppSettings = '',
 
     # Linux には TEMP が無い（#703）
-    [string] $OutputDir = (Join-Path $(if ($env:TEMP) { $env:TEMP } else { [IO.Path]::GetTempPath() }) 'OpenTouryoE2E')
+    [string] $OutputDir = (Join-Path $(if ($env:TEMP) { $env:TEMP } else { [IO.Path]::GetTempPath() }) 'OpenTouryoE2E'),
+
+    [switch] $KeyRotation
 )
 
 $ErrorActionPreference = 'Stop'
@@ -143,6 +162,7 @@ Add-Type -AssemblyName System.Net.Http
 
 # **IdP の違い（URL・画面・サンプルの設定の差し替え）は Idp.ps1 にまとめてある**
 . (Join-Path $here 'Idp.ps1')
+. (Join-Path $here 'StubKeyRotation.ps1')
 $idpInfo = Get-E2EIdp $Idp $here
 $stubBase = $idpInfo.Base   # IdP の画面の URL の頭（KCK でも、この名前のまま使う）
 $testUser = $idpInfo.User
@@ -177,6 +197,13 @@ if ($Only)
 }
 
 $flows = @(if ($Flow -eq 'Both') { 'OIDC', 'SAML2' } else { $Flow })
+
+# **-KeyRotation は、MVC_Sample（net10.0）の OIDC だけ**（#752。クラスの説明の「鍵の入れ替え」）
+if ($KeyRotation)
+{
+    $targets = @($targets | Where-Object { $_.Name -eq 'MVC_Sample (net10.0)' })
+    $flows = @('OIDC')
+}
 
 # アプリの設定の差し替え（IdP がスタブなら空）。**SP の entityID は対象ごと**なので、ここで足す（#693）
 function Get-AppConfig($t)
@@ -582,6 +609,62 @@ function Stop-App($proc)
 }
 
 # ------------------------------------------------------------------
+# 鍵の入れ替え（-KeyRotation。#752）
+# ------------------------------------------------------------------
+# 入れ替えの前に 1 回ログインし、スタブを新しい鍵で起こし直して、もう一度ログインする（アプリは動かしたまま）。
+#   **入れ替えの後の 1 回目で通らなければ、前のログインから 65 秒たつまで待って、もう 1 回だけ試す**
+#   （RemoteJwkSetStore の取り直しの下限 MinRefetchInterval（既定 1 分）を越える）。どちらで通ったかを、結果に書く
+function Invoke-KeyRotationCase($t, [string]$password)
+{
+    $add = {
+        param($name, $ok, $detail)
+        $script:krRows += [pscustomobject]@{ 対象 = $t.Name; フロー = $name; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }
+        Write-Output ("  {0,-4}{1,-24}{2}" -f $(if ($ok) { 'OK' } else { 'NG' }), $name, $detail) | Out-Host
+    }
+    $script:krRows = @()
+
+    $ng = Invoke-Case $t 'OIDC' $password
+    $firstAt = Get-Date
+    if ($ng) { & $add 'OIDC / 入れ替えの前' $false $ng; return $script:krRows }
+    & $add 'OIDC / 入れ替えの前' $true 'ログイン後、認証が要る画面 = 200'
+
+    $rotated = Join-Path $OutputDir 'rotated-resource'
+    try
+    {
+        $newKids = @(New-RotatedResource $resourceSource $rotated)
+        if (-not (Restart-Stub $here $idpInfo.Discovery $rotated (Join-Path $OutputDir 'stub_KeyRotation_rotated')))
+        {
+            & $add 'OIDC / 入れ替えの後' $false "スタブが新しい鍵で起動しない（ログ : $OutputDir\stub_KeyRotation_rotated.*）"
+            return $script:krRows
+        }
+        $elapsed1 = [int]((Get-Date) - $firstAt).TotalSeconds
+        $ng1 = Invoke-Case $t 'OIDC' $password
+        if (-not $ng1)
+        {
+            & $add 'OIDC / 入れ替えの後' $true "1 回目で通った（前のログインから $elapsed1 秒。新しい JWK Set の kid : $($newKids -join '・')）"
+        }
+        else
+        {
+            $wait = 65 - [int]((Get-Date) - $firstAt).TotalSeconds
+            if ($wait -gt 0) { Start-Sleep -Seconds $wait }
+            $elapsed2 = [int]((Get-Date) - $firstAt).TotalSeconds
+            $ng2 = Invoke-Case $t 'OIDC' $password
+            if ($ng2) { & $add 'OIDC / 入れ替えの後' $false "2 回とも通らない（1 回目（$elapsed1 秒）: $ng1。2 回目（$elapsed2 秒）: $ng2）" }
+            else { & $add 'OIDC / 入れ替えの後' $true "1 回目（前のログインから $elapsed1 秒）は断り、2 回目（$elapsed2 秒）で通った（1 回目 : $ng1）" }
+        }
+    }
+    finally
+    {
+        # **元の鍵で起こし直す**（後の E2E が、元の鍵の前提で動くため）
+        if (-not (Restart-Stub $here $idpInfo.Discovery '' (Join-Path $OutputDir 'stub_KeyRotation_restored')))
+        {
+            & $add 'スタブを元の鍵に戻す' $false "スタブが起動しない（ログ : $OutputDir\stub_KeyRotation_restored.*）"
+        }
+    }
+    return $script:krRows
+}
+
+# ------------------------------------------------------------------
 # 前提
 # ------------------------------------------------------------------
 Write-Output '=== 前提 ==='
@@ -628,6 +711,13 @@ if (-not $password) { $lack += "テスト利用者のパスワードを読めま
 
 if ($targets.Count -eq 0) { $lack += '対象がありません（-Lang / -Only を確かめる）' }
 
+if ($KeyRotation)
+{
+    if ($Idp -ne 'Stub') { $lack += '-KeyRotation は、-Idp Stub だけ（スタブを起こし直す）' }
+    $resourceSource = Get-StubResourceSource $MpasRoot
+    $lack += @(Test-StubRotationResource $resourceSource)
+}
+
 if ($lack.Count -gt 0)
 {
     foreach ($l in $lack) { Write-Output "  NG  $l" }
@@ -668,6 +758,12 @@ foreach ($t in $targets)
                 $results += [pscustomobject]@{ 対象 = $t.Name; フロー = $f; 結果 = 'NG'; 内容 = "起動しない（ログ : $OutputDir）" }
             }
             Write-Output '  NG  起動しない'
+            continue
+        }
+
+        if ($KeyRotation)
+        {
+            $results += Invoke-KeyRotationCase $t $password
             continue
         }
 
