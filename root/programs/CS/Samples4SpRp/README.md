@@ -151,6 +151,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 .\ExternalLoginE2E.ps1 -Lang CS -Flow OIDC          # 絞る（-Only "net10.0" のように対象名の部分一致でも）
 .\ExternalLoginE2E.ps1 -KeyRotation                 # 鍵の入れ替え（MVC_Sample net10.0 の OIDC。スタブを起こし直す。4.7 節）
 .\ExternalLoginE2E.ps1 -Tamper                      # 書き換えた SAML の応答を ACS へ届ける（5 対象 × 8 件。SAML2 だけ。4.8 節）
+.\ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned    # Assertion だけを署名した応答でサインインする（5 対象 × 1 件。SAML2 だけ。Keycloak だけ。4.8 節）
 ```
 
 | 対象 | 待ち受け | ホスト |
@@ -1078,7 +1079,10 @@ cd root\programs\CS\Samples4SpRp\E2E
 **結果**（2026/12/10。PowerShell 7。スタブは 5.1 でも）：スタブ・Keycloak とも、5 対象（C#・VB の MVC・WebForms の net48、MVC の net10.0）× 8 件がすべて OK。
 
 - **起動済みの MPAS（net48・net10.0）を IdP にはしていない**（#752 と同じく、スタブ（MPAS の net10.0 版）と Keycloak）
-- **Assertion だけを署名した応答**（SAML 2.0 Profiles 4.1.4.5 が求める形）は、部品が断る（#769）。スタブも Keycloak も Response を署名するので、E2E には出ない
+- **Assertion だけを署名した応答**（Response を署名しない。SAML 2.0 Profiles 4.1.4.5 が求める形）は、部品が受ける（#769。2026/12/10 までは断っていた）。
+  スタブと Keycloak の既定のクライアントは Response を署名するので、**Keycloak に「Assertion だけを署名する」SAML のクライアント**（`http://SpRp_Saml2_AssertionSigned_MVC`・`…_WebForms`）を置き、
+  `ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned` が、サンプルの `OAuth2AndOidcClientID`・`SpRp_Saml2SpEntityId` をそれに差し替えてサインインする
+  （**IdP の応答が本当に Assertion だけを署名した形かも確かめる**。CI の `linux-kck` でも回る）。付け替えの型は、部品の単体テスト（`SAML2AttackTests`）が Assertion だけを署名した応答にも当てる
 - MVC2（ITfoxtec。Open棟梁 の部品を使わない SP）には当てていない
 
 ## 4.9 Open棟梁 の部品を使う版と、使わない版（2 版）の比較（CLI・MVC）
@@ -1164,6 +1168,7 @@ cd root\programs\CS\Samples4SpRp\E2E
   SPA（React・Blazor）の更新は `Spa2E2E.ps1` なので、CI では回らない（#764）。
   **鍵の入れ替え（`-KeyRotation`。`Spa2E2E.ps1`・`ExternalLoginE2E.ps1`・`Mvc2E2E.ps1`）は手元だけ**（スタブを止めて起こし直す。4.7 節。**施主に確かめてから回す**）
   **書き換えた SAML の応答（`ExternalLoginE2E.ps1 -Tamper`。#753）も、いまは手元だけ**（4.8 節。CI には載せていない）
+  **Assertion だけを署名した応答（`ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned`。#769）は、CI の `linux-kck` が net10.0 で回す**（結果は IdP の比較に入れない）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
   CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）

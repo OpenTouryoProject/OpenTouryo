@@ -122,6 +122,64 @@
       ]
     },
     {
+      "clientId": "http://SpRp_Saml2_AssertionSigned_MVC",
+      "name": "MVC_Sample (SAML2, assertion signed only)",
+      "description": "MVC_Sample external login (SAML2 SP). Only the assertion is signed, not the response (#769). Used by ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned.",
+      "enabled": true,
+      "protocol": "saml",
+      "frontchannelLogout": true,
+      "redirectUris": [ "https://localhost:44334/Home/Saml2AssertionConsumerService", "https://127.0.0.1:44334/Home/Saml2AssertionConsumerService" ],
+      "attributes": {
+        "saml_assertion_consumer_url_post": "https://localhost:44334/Home/Saml2AssertionConsumerService",
+        "saml_assertion_consumer_url_redirect": "https://localhost:44334/Home/Saml2AssertionConsumerService",
+        "saml.force.post.binding": "false",
+        "saml.server.signature": "false",
+        "saml.assertion.signature": "true",
+        "saml.signature.algorithm": "RSA_SHA256",
+        "saml.client.signature": "true",
+        "saml.signing.certificate": "MIICljCCAX4CCQC1XAfk7CceaDANBgkqhkiG9w0BAQsFADAMMQowCAYDVQQDDAF4MCAXDTE4MTEwNzA1NTYyOVoYDzMwMTgwMzEwMDU1NjI5WjAMMQowCAYDVQQDDAF4MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArmLnq3chsnu8k11V/acJ9EAxcHU8w6B74LmNm0WFVEQWXm9t8m6QSfdBTzej+1zEbezZYNYSsJFCgo7Yn+N1WcADSMgy6XhYbT8nbbpQ79TmkI/uiSUvKrrxRiSm2IT9RwZ7V7ftUebmB9bbC0OODZ/TbL0ZUhMlWNq0nAn0pbqebZ2Jl1XtLDTq9UrylAueRguvzE72z5BXwU18KO2yjyu4AJJH9OZ+SfRKGyYpSrw8GjDXL6nNnp5MOfNMoy1xUeHkLV/2ZUH+2KXWxBVrPmXEX3Vmyp7eVIakWfkk3ixn5sfCfLrzFHFj/21e/teOVQTeXQIQqJq7AZCGu6iqQQIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQB0pwxYX6CZl7z8vtgyGDoEFh8ngR2vD9+BVBqLQg+5lbE5fJmW8IIFAf6q16fz45oeN1AcyNiIcZOuvwa/yUxMmyDc4qVpmeTsOVJCyTysZte9NMx3JMRnUE+VLS/K4/TsiChsjkVC11ibAeX/eWKPPVI7CH2a5C8UaHBGCu7fUdUAFINj0KFAtBDRwe54mOuEm539jzhi1MBuosdAHIF4SD9B9PFGkVS9Iagzw75eNS/9wP1ZQs1+1n46k1s44d4poEHwx5tsy7ZiH9RZfM8SwUPxLW5BnaJI2FEO4i0lfjRhmAcOrQwcRbLcfv1lG6wXIKNQ4fQTKoY0zQYsYsRd",
+        "saml_name_id_format": "persistent",
+        "saml.authnstatement": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "mail",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-property-mapper",
+          "config": { "user.attribute": "email", "attribute.name": "mail", "attribute.nameformat": "Basic" }
+        }
+      ]
+    },
+    {
+      "clientId": "http://SpRp_Saml2_AssertionSigned_WebForms",
+      "name": "WebForms_Sample (SAML2, assertion signed only)",
+      "description": "WebForms_Sample external login (SAML2 SP). Only the assertion is signed, not the response (#769). Used by ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned.",
+      "enabled": true,
+      "protocol": "saml",
+      "frontchannelLogout": true,
+      "redirectUris": [ "https://localhost:44333/Aspx/Saml2/Saml2AssertionConsumerService.aspx", "https://127.0.0.1:44333/Aspx/Saml2/Saml2AssertionConsumerService.aspx" ],
+      "attributes": {
+        "saml_assertion_consumer_url_post": "https://localhost:44333/Aspx/Saml2/Saml2AssertionConsumerService.aspx",
+        "saml_assertion_consumer_url_redirect": "https://localhost:44333/Aspx/Saml2/Saml2AssertionConsumerService.aspx",
+        "saml.force.post.binding": "false",
+        "saml.server.signature": "false",
+        "saml.assertion.signature": "true",
+        "saml.signature.algorithm": "RSA_SHA256",
+        "saml.client.signature": "true",
+        "saml.signing.certificate": "MIICljCCAX4CCQC1XAfk7CceaDANBgkqhkiG9w0BAQsFADAMMQowCAYDVQQDDAF4MCAXDTE4MTEwNzA1NTYyOVoYDzMwMTgwMzEwMDU1NjI5WjAMMQowCAYDVQQDDAF4MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArmLnq3chsnu8k11V/acJ9EAxcHU8w6B74LmNm0WFVEQWXm9t8m6QSfdBTzej+1zEbezZYNYSsJFCgo7Yn+N1WcADSMgy6XhYbT8nbbpQ79TmkI/uiSUvKrrxRiSm2IT9RwZ7V7ftUebmB9bbC0OODZ/TbL0ZUhMlWNq0nAn0pbqebZ2Jl1XtLDTq9UrylAueRguvzE72z5BXwU18KO2yjyu4AJJH9OZ+SfRKGyYpSrw8GjDXL6nNnp5MOfNMoy1xUeHkLV/2ZUH+2KXWxBVrPmXEX3Vmyp7eVIakWfkk3ixn5sfCfLrzFHFj/21e/teOVQTeXQIQqJq7AZCGu6iqQQIDAQABMA0GCSqGSIb3DQEBCwUAA4IBAQB0pwxYX6CZl7z8vtgyGDoEFh8ngR2vD9+BVBqLQg+5lbE5fJmW8IIFAf6q16fz45oeN1AcyNiIcZOuvwa/yUxMmyDc4qVpmeTsOVJCyTysZte9NMx3JMRnUE+VLS/K4/TsiChsjkVC11ibAeX/eWKPPVI7CH2a5C8UaHBGCu7fUdUAFINj0KFAtBDRwe54mOuEm539jzhi1MBuosdAHIF4SD9B9PFGkVS9Iagzw75eNS/9wP1ZQs1+1n46k1s44d4poEHwx5tsy7ZiH9RZfM8SwUPxLW5BnaJI2FEO4i0lfjRhmAcOrQwcRbLcfv1lG6wXIKNQ4fQTKoY0zQYsYsRd",
+        "saml_name_id_format": "persistent",
+        "saml.authnstatement": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "mail",
+          "protocol": "saml",
+          "protocolMapper": "saml-user-property-mapper",
+          "config": { "user.attribute": "email", "attribute.name": "mail", "attribute.nameformat": "Basic" }
+        }
+      ]
+    },
+    {
       "clientId": "ae5a179813234ca290c8de93ef2e31dc",
       "name": "Device_Client",
       "description": "SpRp_CLI device / pkce, DAG_Login_CLI, LIR_Login_CLI (public). Consent on: the device control denies it. PKCE not enforced (KC would require it on the device request too); pkce sends S256.",
