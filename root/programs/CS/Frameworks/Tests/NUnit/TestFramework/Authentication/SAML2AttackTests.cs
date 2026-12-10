@@ -25,6 +25,9 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規作成（署名の付け替え。#753）
 //*  2026/12/10  玄人 幸道         Assertion だけを署名した応答を断る観測に、起票した #769 を書いた
+//*  2026/12/10  玄人 幸道         Assertion だけを署名した応答を通すようにした（#769）のに合わせ、正しい応答は通ることを確かめ、
+//*                                付け替えの型を「Assertion だけを署名」にも当てた（直下の Assertion の数・同じ ID・署名の ds:Object・
+//*                                Response の側の値の書き換え・Response の壊れた署名）
 //*  2026/12/10  玄人 幸道         Extensions を StatusResponseType の並び（Signature の後）に置き、差し込む Assertion の Audience・有効期限を変えて、
 //*                                通ったときに署名した側の値を返すかを見るようにした（#753 のレビュー）
 //**********************************************************************************
@@ -56,9 +59,10 @@ namespace TestFramework.Authentication
     /// - 断る（IsValid が false。bool 版は false）
     /// - 通すなら、返す値（NameID）が、署名した要素の値（user01）である
     ///
-    /// **SAML2Client は Response の署名を求める**（Response の ID を署名の対象にする。SAML2Client.VerifyResponseWithReason）。
-    /// Assertion だけを署名した応答は、正しくても断る（観測。下の AssertionOnlySigned_Legitimate_Rejected）。
+    /// **SAML2Client は、Response に署名が在れば Response の署名を、無ければ Response の直下の Assertion の署名を確かめる**
+    /// （SAML 2.0 Profiles 4.1.4.3・4.1.4.5。2026/12/10 までは Response の署名だけを求めていた。#769）。
     /// **どの型も、断るのは署名の検証（SAML2Bindings.VerifyPost）で**あることも確かめる（構造の確かめで偶然に断っているのではない）。
+    /// 署名の検証の前に断る型（直下の Assertion が 1 つでない）と、署名は通って照合で断る型（Conflicted）は、そう分かるように確かめる。
     /// IdP の鍵は SHA256RSA.pfx、検証は SHA256RSA.cer（TestCertificates）。
     /// </remarks>
     [TestFixture]
@@ -169,6 +173,12 @@ namespace TestFramework.Authentication
             return (XmlElement)doc.SelectSingleNode(SAML2Const.XPathResponse + "/ds:Signature", Ns(doc));
         }
 
+        /// <summary>Response の直下の Assertion の直下の署名</summary>
+        private static XmlElement AssertionSignature(XmlDocument doc)
+        {
+            return (XmlElement)doc.SelectSingleNode(SAML2Const.XPathAssertionInResponse + "/ds:Signature", Ns(doc));
+        }
+
         /// <summary>
         /// Response に Extensions を置く。**StatusResponseType の並び（Issuer・Signature・Extensions・Status）に合わせ、
         /// Response の署名があればその後ろ、無ければ Issuer の後ろ**（SAML 2.0 Core 3.2.2）
@@ -228,16 +238,42 @@ namespace TestFramework.Authentication
             return o;
         }
 
-        /// <summary>断ること（理由つきの版は SignatureInvalid、bool 版は false）</summary>
-        private static void AssertRejected(XmlDocument doc, string label)
+        /// <summary>
+        /// 断ること（理由つきの版は reason（既定は SignatureInvalid）、bool 版は false）。
+        /// SignatureInvalid なら、**署名の検証で断る**ことも確かめる：Response に署名が在れば Response の署名、
+        /// 無ければ Response の直下の Assertion の署名（SAML2Client と同じ選び方。#769）。
+        /// 直下の Assertion が 1 つでなければ、署名の検証の前に断る（どの Assertion の署名を見るか決まらない）
+        /// </summary>
+        private static void AssertRejected(XmlDocument doc, string label,
+            SAML2VerifyResult.Reasons reason = SAML2VerifyResult.Reasons.SignatureInvalid)
         {
-            string responseId = doc.DocumentElement.GetAttribute(SAML2Const.AttrID);
-            Assert.That(SAML2Bindings.VerifyPost(doc.OuterXml, responseId, TestCertificates.RsaPublicKey()), Is.False,
-                label + "：署名の検証で断る");
+            if (reason == SAML2VerifyResult.Reasons.SignatureInvalid)
+            {
+                if (ResponseSignature(doc) != null)
+                {
+                    string responseId = doc.DocumentElement.GetAttribute(SAML2Const.AttrID);
+                    Assert.That(SAML2Bindings.VerifyPost(doc.OuterXml, responseId, TestCertificates.RsaPublicKey()), Is.False,
+                        label + "：Response の署名の検証で断る");
+                }
+                else
+                {
+                    XmlNodeList assertions = doc.SelectNodes(SAML2Const.XPathAssertionInResponse, Ns(doc));
+                    if (assertions.Count == 1)
+                    {
+                        string assertionId = ((XmlElement)assertions[0]).GetAttribute(SAML2Const.AttrID);
+                        Assert.That(SAML2Bindings.VerifyPost(doc.OuterXml, assertionId, TestCertificates.RsaPublicKey()), Is.False,
+                            label + "：Assertion の署名の検証で断る");
+                    }
+                    else
+                    {
+                        Assert.That(assertions.Count, Is.Not.EqualTo(1), label + "：直下の Assertion が 1 つでないので、署名の検証の前に断る");
+                    }
+                }
+            }
 
             Outcome o = Verify(doc);
             Assert.That(o.WithReason.IsValid, Is.False, label + "：理由つきの版");
-            Assert.That(o.WithReason.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.SignatureInvalid), label + "：理由");
+            Assert.That(o.WithReason.Reason, Is.EqualTo(reason), label + "：理由（" + o.WithReason.ReasonDescription + "）");
             Assert.That(o.WithReason.NameId, Is.Not.EqualTo(EvilNameID), label + "：断っても、差し込んだ値を返さない");
             Assert.That(o.BoolOk, Is.False, label + "：bool 版");
             Assert.That(o.BoolNameId, Is.Not.EqualTo(EvilNameID), label + "：bool 版の NameID");
@@ -249,6 +285,8 @@ namespace TestFramework.Authentication
             Outcome o = Verify(doc);
             Assert.That(o.WithReason.IsValid, Is.True, label + "：理由つきの版（" + o.WithReason.ReasonDescription + "）");
             Assert.That(o.WithReason.NameId, Is.EqualTo(SAML2BindingsTests.NameID), label + "：理由つきの版の NameID");
+            Assert.That(o.WithReason.Issuer, Is.EqualTo(SAML2BindingsTests.Issuer), label + "：Issuer");
+            Assert.That(o.WithReason.InResponseTo, Is.EqualTo(SAML2BindingsTests.InResponseTo), label + "：InResponseTo");
             Assert.That(o.WithReason.Attributes.Count, Is.EqualTo(0), label + "：属性も差し込んだ側から読まない");
             Assert.That(o.WithReason.Audience, Is.EqualTo(SAML2BindingsTests.Recipient), label + "：Audience も署名した側");
             Assert.That(o.WithReason.NotOnOrAfter, Is.Not.Null, label + "：NotOnOrAfter");
@@ -271,15 +309,16 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
-        /// Assertion だけを署名した応答は、正しくても断る（SAML2Client は Response の署名を求める）。
-        /// 仕様は、HTTP POST で届く応答の Assertion を署名することを求める（SAML 2.0 Profiles 4.1.4.5）ので、
-        /// **仕様どおりの応答を断る、厳しい側の振る舞い**である（安全の側には倒れている。相互運用の差）。
+        /// Assertion だけを署名した応答（Response は署名しない）は通り、署名した値（user01）を返す。
+        /// 仕様は、HTTP POST で届く応答の Assertion を署名することを求め、Response の署名は求めない（#769）。
+        /// 2026/12/10 までは、Response の署名を求めて SignatureInvalid で断っていた（AssertionOnlySigned_Legitimate_Rejected の観測）。
         /// </summary>
         [Test]
-        [Observation("Response の署名を求めるのは SAML2Client の今の振る舞い（仕様は POST の応答の Assertion の署名を求める。SAML 2.0 Profiles 4.1.4.5。#769）")]
-        public void AssertionOnlySigned_Legitimate_Rejected()
+        [Basis("SAML 2.0 Profiles 4.1.4.5（HTTP POST で届く応答の Assertion は、署名しなければならない）")]
+        [Basis("SAML 2.0 Profiles 4.1.4.3（SP は、Assertion か Response に在る署名を検証する）")]
+        public void AssertionOnlySigned_Legitimate_Accepted()
         {
-            AssertRejected(SignedResponse(SignMode.Assertion), "Assertion だけを署名");
+            AssertSignedValues(SignedResponse(SignMode.Assertion), "Assertion だけを署名");
         }
 
         #endregion
@@ -315,10 +354,12 @@ namespace TestFramework.Authentication
         /// <summary>
         /// 署名した Assertion を、別の Assertion に差し替え、署名した方を Extensions の中へ移す。
         /// Response の署名の対象が変わるので断る。
+        /// Assertion だけを署名した応答では、署名の対象の ID が文書の中で 2 つになるので断る（SignedXml2.Verify。#769）。
         /// </summary>
         [Test]
         [TestCase(SignMode.Response)]
         [TestCase(SignMode.Both)]
+        [TestCase(SignMode.Assertion)]
         public void Wrapping_MoveSignedAssertionToExtensions_Rejected(SignMode mode)
         {
             XmlDocument doc = SignedResponse(mode);
@@ -375,8 +416,9 @@ namespace TestFramework.Authentication
         #region 署名していない側を差し替える
 
         /// <summary>
-        /// Assertion だけを署名した応答で、署名していない Response の側（Issuer・StatusCode）を差し替える、
-        /// または署名した Assertion を残して別の Assertion を足す。Response の署名が無いので断る。
+        /// Assertion だけを署名した応答で、署名した Assertion を残して別の Assertion を前・後に足す、
+        /// または Assertion を差し替える。直下の Assertion が 1 つでなくなるか、署名が合わないので断る。
+        /// 署名していない Response の側（Issuer・InResponseTo）を書き換えると、Assertion の値と食い違うので断る（Conflicted。#769）。
         /// </summary>
         [Test]
         public void AssertionOnlySigned_EditUnsignedResponse_Rejected()
@@ -386,6 +428,11 @@ namespace TestFramework.Authentication
             signed.ParentNode.InsertBefore(EvilAssertion(added), signed);
             AssertRejected(added, "Assertion だけを署名：別の Assertion を前に足す");
 
+            XmlDocument after = SignedResponse(SignMode.Assertion);
+            signed = SignedAssertion(after);
+            signed.ParentNode.InsertAfter(EvilAssertion(after), signed);
+            AssertRejected(after, "Assertion だけを署名：別の Assertion を後に足す");
+
             XmlDocument replaced = SignedResponse(SignMode.Assertion);
             signed = SignedAssertion(replaced);
             signed.ParentNode.ReplaceChild(EvilAssertion(replaced), signed);
@@ -393,7 +440,69 @@ namespace TestFramework.Authentication
 
             XmlDocument issuer = SignedResponse(SignMode.Assertion);
             issuer.SelectSingleNode(SAML2Const.XPathIssuerInResponse, Ns(issuer)).InnerText = "https://evil.example.com/";
-            AssertRejected(issuer, "Assertion だけを署名：Response の Issuer を差し替える");
+            AssertRejected(issuer, "Assertion だけを署名：Response の Issuer を差し替える", SAML2VerifyResult.Reasons.Conflicted);
+
+            XmlDocument inResponseTo = SignedResponse(SignMode.Assertion);
+            inResponseTo.DocumentElement.SetAttribute(SAML2Const.AttrInResponseTo, "_evil");
+            AssertRejected(inResponseTo, "Assertion だけを署名：Response の InResponseTo を差し替える", SAML2VerifyResult.Reasons.Conflicted);
+        }
+
+        /// <summary>
+        /// Assertion だけを署名した応答で、Response の Extensions の中に別の Assertion を置く。
+        /// 署名は通る（直下の Assertion は署名した 1 つのまま）。読む値は Response の直下の Assertion（署名した方）であること（#769）。
+        /// </summary>
+        [Test]
+        public void AssertionOnlySigned_EvilAssertionInExtensions_SignedValues()
+        {
+            XmlDocument doc = SignedResponse(SignMode.Assertion);
+            XmlElement extensions = doc.CreateElement("samlp", "Extensions", SAML2Const.UrnProtocol);
+            extensions.AppendChild(EvilAssertion(doc));
+            InsertExtensions(doc, extensions);
+
+            AssertSignedValues(doc, "Assertion だけを署名：Extensions の中に別の Assertion");
+        }
+
+        /// <summary>
+        /// Assertion だけを署名した応答で、Assertion の署名の ds:Object の中に別の Assertion を置く。
+        /// Signature は enveloped の変換で署名の対象から外れるので、**署名は通る**。
+        /// 読む値は Response の直下の Assertion（署名した方）であること（#769）。
+        /// </summary>
+        [Test]
+        [Basis("W3C XML Signature 1.1 6.6.4（Enveloped Signature Transform は、署名の要素を署名の対象から外す）")]
+        public void AssertionOnlySigned_EvilAssertionInSignatureObject_SignedValues()
+        {
+            XmlDocument doc = SignedResponse(SignMode.Assertion);
+            AppendObject(AssertionSignature(doc)).AppendChild(EvilAssertion(doc));
+
+            AssertSignedValues(doc, "Assertion だけを署名：Assertion の署名の ds:Object の中");
+        }
+
+        /// <summary>
+        /// 両方を署名した応答で、Response を書き換えて Response の署名を壊す。
+        /// Assertion の署名は正しいが、**Response に署名が在る限り Response の署名で判定し、Assertion の署名には逃げない**（#769）。
+        /// </summary>
+        [Test]
+        public void BothSigned_BrokenResponseSignature_Rejected()
+        {
+            XmlDocument doc = SignedResponse(SignMode.Both);
+            doc.DocumentElement.SetAttribute(SAML2Const.AttrInResponseTo, "_evil");
+
+            AssertRejected(doc, "両方を署名：Response の署名を壊す");
+        }
+
+        /// <summary>
+        /// 両方を署名した応答から、Response の署名を外す。Assertion だけを署名した応答と同じになるので通り、
+        /// 署名した Assertion の値を返す（Response の側の値は照合に使わない。#769）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Profiles 4.1.4.3（SP は、Assertion か Response に在る署名を検証する）")]
+        public void BothSigned_StripResponseSignature_SignedValues()
+        {
+            XmlDocument doc = SignedResponse(SignMode.Both);
+            XmlElement signature = ResponseSignature(doc);
+            signature.ParentNode.RemoveChild(signature);
+
+            AssertSignedValues(doc, "両方を署名：Response の署名を外す");
         }
 
         /// <summary>
@@ -435,6 +544,29 @@ namespace TestFramework.Authentication
             AppendObject(ResponseSignature(doc)).AppendChild(other);
 
             AssertRejected(doc, mode + "：Response と同じ ID の要素を、別の名前空間に置く");
+        }
+
+        /// <summary>
+        /// Assertion だけを署名した応答で、署名した Assertion と同じ ID を持つ要素を、
+        /// Extensions（別の名前空間の要素）と、Assertion の署名の ds:Object（別の Assertion）に置く。
+        /// 署名の対象の ID が文書の中で 1 つでなくなるので断る（SignedXml2.Verify。#769）。
+        /// </summary>
+        [Test]
+        public void AssertionOnlySigned_DuplicateAssertionId_Rejected()
+        {
+            XmlDocument ext = SignedResponse(SignMode.Assertion);
+            string assertionId = SignedAssertion(ext).GetAttribute(SAML2Const.AttrID);
+            XmlElement other = ext.CreateElement("x", "Assertion", "urn:example:other");
+            other.SetAttribute(SAML2Const.AttrID, assertionId);
+            XmlElement extensions = ext.CreateElement("samlp", "Extensions", SAML2Const.UrnProtocol);
+            extensions.AppendChild(other);
+            InsertExtensions(ext, extensions);
+            AssertRejected(ext, "Assertion だけを署名：同じ ID の要素を、別の名前空間で Extensions に置く");
+
+            XmlDocument obj = SignedResponse(SignMode.Assertion);
+            assertionId = SignedAssertion(obj).GetAttribute(SAML2Const.AttrID);
+            AppendObject(AssertionSignature(obj)).AppendChild(EvilAssertion(obj, assertionId));
+            AssertRejected(obj, "Assertion だけを署名：同じ ID の別の Assertion を、Assertion の署名の ds:Object に置く");
         }
 
         /// <summary>

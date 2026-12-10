@@ -29,6 +29,7 @@
 //*  2026/11/05  玄人 幸道         VerifyResponse（2 つ）を Obsolete（警告）にした。Issuer・Audience・Recipient・InResponseTo を照合しないため
 //*                                （照合する VerifyResponseWithReason を使う）
 //*  2026/12/01  玄人 幸道         NotBefore を確かめるようにした（理由つきの版と同じ判定。#733）
+//*  2026/12/10  玄人 幸道         Response に署名が無ければ、Assertion の署名を確かめるようにした（理由つきの版と同じ判定。#769）
 //**********************************************************************************
 
 using System;
@@ -150,6 +151,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
 
             bool verified = false;
+            bool assertionOnly = false;
 
             // out string
             nameId = "";
@@ -219,9 +221,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
             else
             {
-                // VerifyPost
-                string id = SAML2Bindings.GetIdInResponse(samlResponse2, samlNsMgr);
-                if (SAML2Bindings.VerifyPost(decodeSaml, id, dsX509.X509Certificate.GetRSAPublicKey()))
+                // VerifyPost（Response に署名が無ければ、Response の直下の Assertion の署名。理由つきの版と同じ。#769）
+                if (SAML2Client.VerifyPostSignature(decodeSaml, samlResponse2, samlNsMgr,
+                    dsX509.X509Certificate.GetRSAPublicKey(), out assertionOnly))
                 {
                     // XPathによる検証
                     verified = SAML2Bindings.VerifyByXPath(
@@ -241,16 +243,17 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 {
                     // iss（Response と Assertion で食い違っていたら、Assertionは使用できない）
                     bool conflicted = false;
+                    string issuerInAssertion = SAML2Bindings.GetIssuerInAssertion(samlResponse2, samlNsMgr);
                     temp1 = SAML2Client.Pick(
-                        SAML2Bindings.GetIssuerInResponse(samlResponse2, samlNsMgr),
-                        SAML2Bindings.GetIssuerInAssertion(samlResponse2, samlNsMgr), ref conflicted);
+                        SAML2Bindings.GetIssuerInResponse(samlResponse2, samlNsMgr), issuerInAssertion, ref conflicted);
 
                     if (conflicted)
                     {
                         return false;
                     }
 
-                    iss = temp1;
+                    // Assertion だけを署名した応答では、署名した Assertion の値を採る（#769）
+                    iss = assertionOnly ? issuerInAssertion : temp1;
 
                     // NameID
                     string format = "";
@@ -275,7 +278,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                         return false;
                     }
 
-                    inResponseTo = temp1;
+                    inResponseTo = assertionOnly ? _inResponseTo : temp1; // 同上（#769）
 
                     // Conditions
 

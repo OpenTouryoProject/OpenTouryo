@@ -33,6 +33,9 @@
 //*  2026/12/02  玄人 幸道         Verifyが署名の要素を名前（Signature）だけで探しており、接頭辞の付いた
 //*                                署名（<dsig:Signature> など）を見つけられなかったのを修正（#739）。
 //*  2026/12/09  玄人 幸道         Createの署名のSignedInfoの正規化を、Exclusive C14Nにした（SAML 2.0 Core 5.4.3。#763）。
+//*  2026/12/10  玄人 幸道         署名の対象を、ID 属性が一致する文書の中でただ 1 つの要素で探すようにした。以前は XmlLib.GetXmlNodeById
+//*                                （入れ子の要素は ID と同じ名前の要素を探す）で探しており、ID と名前が違う入れ子の要素
+//*                                （SAML の Response の中の Assertion など）は、署名も検証もできなかった（#769）。
 //**********************************************************************************
 
 using System.Xml;
@@ -116,7 +119,11 @@ namespace Touryo.Infrastructure.Public.Security.Xml
             // - 署名対象ノードのXML署名を
             XmlNode signatureNode = xmlDoc.ImportNode(signedXml.GetXml(), true);
             // - 署名対象ノード直下に追加
-            XmlLib.GetXmlNodeById(xmlDoc, referenceId).AppendChild(signatureNode); 
+            //   **署名の対象は、ID 属性が一致する、文書の中でただ 1 つの要素**（入れ子でも、ID と名前が違っても見つかる。#769）。
+            //   ただ 1 つに決まらなければ、従来の探し方（XmlLib.GetXmlNodeById）に任せる
+            XmlElement[] byId = XmlLib.GetElementsById(xmlDoc, referenceId);
+            XmlNode targetNode = (byId.Length == 1) ? byId[0] : XmlLib.GetXmlNodeById(xmlDoc, referenceId);
+            targetNode.AppendChild(signatureNode);
 
             // Signed XmlDocumentを返す。
             return xmlDoc;
@@ -128,6 +135,8 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// <param name="preserveWhitespace">SignedXmlの空白・改行を保持する()・しない(false)</param>
         /// <returns>署名の検証結果</returns>
         /// <remarks>
+        /// **署名の対象は、ID 属性（Id・ID・id）が referenceId の、文書の中でただ 1 つの要素**（入れ子でもよい。2 つ以上なら false。
+        /// 2026/12/10 まで、入れ子の要素は ID と同じ名前の要素を探しており、SAML の Response の中の Assertion などは検証できなかった。#769）。
         /// **署名は、対象ノードの直下の、XML 署名の名前空間（http://www.w3.org/2000/09/xmldsig#）の Signature 要素**。
         /// 接頭辞は問わない（&lt;Signature xmlns="..."&gt; も &lt;dsig:Signature&gt; も読む。2026/12/02 まで、接頭辞の付いた署名は false だった。#739）。
         /// </remarks>
@@ -141,10 +150,6 @@ namespace Touryo.Infrastructure.Public.Security.Xml
 
             try
             {
-                // 子ノード のXML検証
-                XmlNode targetNode = XmlLib.GetXmlNodeById(xmlDoc, referenceId);
-                if (targetNode == null) return false;
-
                 // 署名の付け替え（XML Signature Wrapping）対策。
                 // ＜なぜ要るか＞
                 //   CheckSignature は「Reference（#id）が指す要素が、その鍵で署名されている」ことしか見ない。
@@ -152,11 +157,13 @@ namespace Touryo.Infrastructure.Public.Security.Xml
                 //   ここで突き合わせないと保証されない。一致を見ないと、別途正当に署名された要素を
                 //   残したまま消費側を差し替えても、検証が通ってしまう。
                 //
-                // referenceId の id を持つ要素が、文書内でちょうど 1 つで、それが targetNode 自身であること。
+                // referenceId の id を持つ要素が、文書内でちょうど 1 つであること。それを署名の対象（targetNode）にする。
                 //   同じ id が複数あると、CheckSignature は targetNode とは別の要素を検証しうる。
+                //   **以前は XmlLib.GetXmlNodeById で探しており、入れ子の要素は「ID と同じ名前の要素」を探していた**ので、
+                //   ID と名前が違う入れ子の要素（SAML の Response の中の Assertion など）は、正しく署名されていても false だった（#769）
                 XmlElement[] byId = XmlLib.GetElementsById(xmlDoc, referenceId);
                 if (byId.Length != 1) return false;
-                if (!object.ReferenceEquals(byId[0], targetNode)) return false;
+                XmlElement targetNode = byId[0];
 
                 // 署名ノードの直下のSignatureを取り出して、signedXml.LoadXmlする。
                 // **名前空間（xmldsig）と局所名で探す**（接頭辞は書き手が決める別名。Keycloak は <dsig:Signature> と書く。#739）。

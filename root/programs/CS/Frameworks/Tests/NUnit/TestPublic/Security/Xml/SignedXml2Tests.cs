@@ -30,6 +30,7 @@
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
 //*  2026/12/09  玄人 幸道         署名の SignedInfo の正規化が Exclusive C14N になること、以前の Inclusive C14N の署名も検証できることのテストを足した（#763）
 //*  2026/12/10  玄人 幸道         XXE（外へ取りに行かない）・XML 爆弾（上限で XmlException）のテストを足した（#753）
+//*  2026/12/10  玄人 幸道         署名の対象を ID 属性で探すようになったので、ID と名前が違う入れ子の要素を署名・検証できるテストを足した（#769）
 //**********************************************************************************
 
 using System;
@@ -48,7 +49,7 @@ namespace TestPublic.Security.Xml
 {
     /// <summary>SignedXml2（XML 署名）の単体テスト</summary>
     /// <remarks>
-    /// 対象の要素は XmlLib.GetXmlNodeById で探す（ルートは ID 属性、ルート以下は要素名）。
+    /// 対象の要素は、ID 属性が一致する、文書の中でただ 1 つの要素（入れ子でもよい。#769。以前は XmlLib.GetXmlNodeById で、ルート以下は要素名で探していた）。
     /// 入れ子の署名の後退テストは Golden の EncAndDecUtilCUI にもある。
     /// </remarks>
     [TestFixture]
@@ -88,6 +89,31 @@ namespace TestPublic.Security.Xml
 
                 Assert.That(sx.Verify(signed, "b"), Is.True);
                 Assert.That(sx.Verify(signed, "a"), Is.True);
+            }
+        }
+
+        /// <summary>
+        /// ID と名前が違う入れ子の要素（SAML の Response の中の Assertion の形）を、署名・検証できる。
+        /// 署名した要素を書き換えると失敗し、同じ ID の要素が 2 つあれば失敗する（#769）。
+        /// 2026/12/10 までは、入れ子の要素を「ID と同じ名前の要素」で探しており、Create は例外、Verify は false だった。
+        /// </summary>
+        [Test]
+        [Basis("W3C XML Signature 1.1 4.4.3.3（同じ文書の URI「#xxx」は、ID が xxx の要素を指す）")]
+        public void NestedElement_IdDiffersFromName()
+        {
+            const string xml = "<Response ID='r1'><Issuer>idp</Issuer><Assertion ID='a1'><NameID>user01</NameID></Assertion></Response>";
+
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+
+                string signed = sx.Create(xml, "a1").OuterXml;
+                Assert.That(signed, Does.Contain("</NameID><Signature"), "署名は Assertion の直下に付く");
+                Assert.That(sx.Verify(signed, "a1"), Is.True, "入れ子の Assertion の署名を検証できる");
+
+                Assert.That(sx.Verify(signed.Replace(">user01<", ">admin<"), "a1"), Is.False, "署名した要素の書き換え");
+                Assert.That(sx.Verify(signed.Replace("<Issuer>idp</Issuer>", "<Issuer>idp</Issuer><X ID='a1' />"), "a1"), Is.False,
+                    "同じ ID の要素が 2 つ");
             }
         }
 
