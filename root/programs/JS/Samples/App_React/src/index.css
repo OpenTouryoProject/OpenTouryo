@@ -1,0 +1,6 @@
+/* 見た目は Bootstrap（main.tsx で読む）。ここは左のメニューだけ（#573） */
+.sidebar {
+  min-height: 100vh;
+  width: 12rem;
+  flex-shrink: 0;
+}

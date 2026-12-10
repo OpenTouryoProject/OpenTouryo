@@ -27,16 +27,18 @@
 //*
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
-//*  2010/03/xx  西野 大介         新規作成
-//*  2010/11/11  前川 祐介         メソッド追加
+//*  2010/03/xx  西野  大介        新規作成
+//*  2010/11/11  前川  祐介        メソッド追加
 //*                                  一覧更新処理対応
-//*                                  ・AcceptChanges、GetChanges
+//*                                    ・AcceptChanges、GetChanges
 //*                                  Datatable対応
-//*                                  ・ToDataTable、FromDataTable
-//*                                  ・ConvertDTTypeToType、ConvertTypeToDTType
-//*  2011/10/09  西野 大介         国際化対応
-//*  2015/03/05  Supragyan         Created  SavejqGridJson method for saving datatable data to JQGrid.
-//*  2015/06/08  Supragyan         Modified SavejqGridJson method for saving datatable data to JQGrid.
+//*                                    ・ToDataTable、FromDataTable
+//*                                    ・ConvertDTTypeToType、ConvertTypeToDTType
+//*  2011/10/09  西野  大介        国際化対応
+//*  2026/08/14  玄人 幸道         ToDataTableで行ステータスを保つようにした（#544）。
+//*  2026/08/14  玄人 幸道         DataRowStateをDTRowStateに改名（#544）。
+//*  2026/08/18  玄人 幸道         KeepOriginalを追加し、変更前の値を保持できるようにした（#567）。
+//*  2026/12/08  玄人 幸道         ToDataTableで、変更してから削除した行を変更前の値で作るようにした（#760）。
 //**********************************************************************************
 
 using System;
@@ -60,6 +62,37 @@ namespace Touryo.Infrastructure.Public.Dto
 
         #region 行列コレクション
 
+        /// <summary>変更前の値（Original）を保持するか</summary>
+        /// <remarks>
+        /// **既定は false（保持しない）。**（#567）
+        ///
+        /// ＜有効にする場面＞
+        ///   全列の変更前の値を WHERE 条件に使う楽観排他を、
+        ///   DTTables 経由（WebAPI 転送・Session 往復）でも効かせたい場合。
+        ///   保持しないと、往復後の Original に現在値が入り、
+        ///   条件が必ず一致して他者の更新を上書きする。
+        ///
+        /// ＜有効にしなくてよい場面＞
+        ///   timestamp（rowversion）列で排他する構成。
+        ///   その列 1 つで衝突が分かるため、全列を持ち回るのは負担になるだけ。
+        ///
+        /// ＜設定するタイミング＞
+        ///   **編集を始める前に設定すること。**
+        ///   変更のたびに退避するかどうかを見るため、
+        ///   途中で有効にしても、それ以前の変更は退避されない。
+        /// </remarks>
+        public bool KeepOriginal
+        {
+            set
+            {
+                this._tblStat.KeepOriginal = value;
+            }
+            get
+            {
+                return this._tblStat.KeepOriginal;
+            }
+        }
+
         /// <summary>列コレクション</summary>
         private DTColumns _cols;
 
@@ -76,7 +109,7 @@ namespace Touryo.Infrastructure.Public.Dto
         /// <remarks>確認専用（変更されないように）</remarks>
         public string TableName
         {
-            get
+            get 
             {
                 return this._tblName;
             }
@@ -116,7 +149,7 @@ namespace Touryo.Infrastructure.Public.Dto
             // コンバートのことを考え棟梁部品は使用しない。）
             Regex rgx = new Regex("^[a-zA-Z0-9_-]+$");
             Match mch = rgx.Match(tblName);
-
+            
             if (mch.Success)
             {
                 // 表名が正しい
@@ -144,11 +177,32 @@ namespace Touryo.Infrastructure.Public.Dto
         /// DTTableをSystem.Data.DataTableに変換する
         /// </summary>
         /// <returns>変換後のSystem.Data.DataTable</returns>
+        /// <remarks>
+        /// 行ステータス（RowState）を保って変換する（#544）。
+        ///
+        /// ＜以前は失われていた＞
+        ///   変換の前後で AcceptChanges を呼んでいたため、全行が Unchanged になり、
+        ///   Deleted の行は消えていた。FromDataTable が行ステータスを復元しているのに、
+        ///   戻すと落ちる、という非対称な状態だった。
+        ///   これでは受け取った側で Added / Modified / Deleted の振り分けができない。
+        ///
+        /// ＜Modified の元の値＞
+        ///   **KeepOriginal が真なら復元される。**（#567）
+        ///   偽の場合は DTRow が変更前の値を持たないため、
+        ///   DataRowVersion.Original には現在値が入る（従来どおり）。
+        ///
+        ///   全列の Original を WHERE 条件に使う楽観排他を DTTables 経由で行うなら、
+        ///   KeepOriginal を有効にすること。timestamp 列で排他する構成では不要。
+        ///
+        /// ＜Deleted の元の値＞
+        ///   **変更してから削除した行も、変更前の値で作る。**（#760）
+        ///   以前は変更後の値で作っていたため、DataRowVersion.Original が変更後の値になり、
+        ///   全列の Original を WHERE 条件に使う楽観排他で、DELETE が 0 件（排他エラー）になっていた。
+        ///   変更前の値を持たない Deleted の行（変更せずに削除した行・FromDataTable で
+        ///   Deleted の行を取り込んだ行）は、値そのものが変更前の値である。
+        /// </remarks>
         public DataTable ToDataTable()
         {
-            // DataTable 変換前に、変更を確定させる
-            this.AcceptChanges();
-
             // テーブル定義
             DataTable dt = new DataTable(this.TableName);
 
@@ -160,24 +214,94 @@ namespace Touryo.Infrastructure.Public.Dto
             }
 
             // 値追加
-            DataRow dr;
+            //
+            // Detached（どの行リストにも属さない）は DataTable では表せないため、
+            // ここでは追加しない。行ステータスを戻すとき、位置がずれないよう
+            // DTRow との対応を控えておく。
+            List<DTRow> added = new List<DTRow>();
+
             foreach (DTRow row in this.Rows)
             {
+                if (row.RowState == DTRowState.Detached) { continue; }
+
                 // 行を新規作成
-                dr = dt.NewRow();
+                DataRow dr = dt.NewRow();
+
+                // **Original を持つ行は、まず変更前の値で入れる。**（#567）
+                //   このあと AcceptChanges で確定させると、それが Original になる。
+                //   Modified の行は、現在値を、行ステータスを復元するときに上書きする。
+                //   **変更してから削除した行（Deleted）も、変更前の値で入れる。**（#760）
+                //   Deleted の行は、作った後に Delete するだけなので、変更前の値だけが残る。
+                bool useOriginal = (
+                    (row.RowState == DTRowState.Modified || row.RowState == DTRowState.Deleted)
+                    && row.HasOriginal);
 
                 // 各列ごとに値を追加
                 foreach (DTColumn col in this.Cols)
                 {
-                    dr[col.ColName] = row[col.ColName];
+                    object value = useOriginal
+                        ? row[col.ColName, DTRowVersion.Original]
+                        : row[col.ColName];
+
+                    // **null は DBNull に置き換える。**（#544）
+                    //   DTRow は値なしを null で持つが、DataRow は null を受け付けず
+                    //   「Column を null に設定できません。DBNull を使用してください。」
+                    //   と ArgumentException を投げる。
+                    //   文字列の列は通ってしまうため、値型の列で初めて落ちる。
+                    dr[col.ColName] = (value == null) ? DBNull.Value : value;
                 }
 
                 // 行をテーブルに追加
                 dt.Rows.Add(dr);
+                added.Add(row);
             }
 
-            // 値を確定させておく
+            // いったん確定させ、全行を Unchanged にする。
+            // SetAdded / SetModified は Unchanged の行にしか使えないため、この順である。
             dt.AcceptChanges();
+
+            // 行ステータスを復元する
+            for (int i = 0; i < added.Count; i++)
+            {
+                switch (added[i].RowState)
+                {
+                    case DTRowState.Added:
+                        dt.Rows[i].SetAdded();
+                        break;
+
+                    case DTRowState.Modified:
+                        // **確定済みの値が Original になっている。**（#567）
+                        //   ここで現在値を当てると、Original ≠ Current の行になる。
+                        if (added[i].HasOriginal)
+                        {
+                            foreach (DTColumn col in this.Cols)
+                            {
+                                object value = added[i][col.ColName];
+                                dt.Rows[i][col.ColName] = (value == null) ? DBNull.Value : value;
+                            }
+                        }
+
+                        // **SetModified は Unchanged の行にしか使えない。**
+                        //   上で値を当てた場合、その時点で Modified になっているため、
+                        //   ここで呼ぶと InvalidOperationException になる。
+                        //   値がすべて同じで Unchanged のままの場合もあるので、状態で判断する。
+                        if (dt.Rows[i].RowState == System.Data.DataRowState.Unchanged)
+                        {
+                            dt.Rows[i].SetModified();
+                        }
+                        break;
+
+                    case DTRowState.Deleted:
+                        // Delete しても行は Rows に残る（RowState が Deleted になる）ため、
+                        // 以降の添字はずれない。
+                        dt.Rows[i].Delete();
+                        break;
+
+                    default:
+                        // Unchanged は、AcceptChanges 済みの状態がそのまま当てはまる。
+                        break;
+                }
+            }
 
             // DataTable を返す
             return dt;
@@ -187,11 +311,20 @@ namespace Touryo.Infrastructure.Public.Dto
         /// System.Data.DataTableをDTTableに変換する
         /// </summary>
         /// <param name="table">変換元のSystem.Data.DataTable</param>
+        /// <param name="keepOriginal">
+        /// 変更前の値（Original）を保持するか（既定は false）
+        /// </param>
         /// <returns>変換後のDTTable</returns>
-        public static DTTable FromDataTable(DataTable table)
+        /// <remarks>
+        /// **keepOriginal は、ここで指定しないと取り込めない。**（#567）
+        ///   生成したあとに DTTable.KeepOriginal を立てても、
+        ///   変換は済んでおり、変更前の値は既に失われている。
+        /// </remarks>
+        public static DTTable FromDataTable(DataTable table, bool keepOriginal = false)
         {
             // テーブル定義
             DTTable dt = new DTTable(table.TableName);
+            dt.KeepOriginal = keepOriginal;
 
             // 列定義
             foreach (DataColumn col in table.Columns)
@@ -221,26 +354,42 @@ namespace Touryo.Infrastructure.Public.Dto
                     }
                 }
 
+                // **変更前の値を取り込む。**（#567）
+                //   Modified の行にだけ Original がある。
+                //   行ステータスを戻す前に入れる（戻したあとだと値の設定で退避が走り得る）。
+                if (dt.KeepOriginal && row.RowState == System.Data.DataRowState.Modified)
+                {
+                    List<object> original = new List<object>();
+
+                    foreach (DataColumn col in table.Columns)
+                    {
+                        object o = row[col.ColumnName, DataRowVersion.Original];
+                        original.Add((o is System.DBNull) ? null : o);
+                    }
+
+                    dr.SetOriginal(original);
+                }
+
                 // 行ステータスを復元
                 if (row.RowState == System.Data.DataRowState.Detached)
                 {
-                    dr.RowState = DataRowState.Detached;
+                    dr.RowState = DTRowState.Detached;
                 }
                 else if (row.RowState == System.Data.DataRowState.Added)
                 {
-                    dr.RowState = DataRowState.Added;
+                    dr.RowState = DTRowState.Added;
                 }
                 else if (row.RowState == System.Data.DataRowState.Modified)
                 {
-                    dr.RowState = DataRowState.Modified;
+                    dr.RowState = DTRowState.Modified;
                 }
                 else if (row.RowState == System.Data.DataRowState.Deleted)
                 {
-                    dr.RowState = DataRowState.Deleted;
+                    dr.RowState = DTRowState.Deleted;
                 }
                 else
                 {
-                    dr.RowState = DataRowState.Unchanged;
+                    dr.RowState = DTRowState.Unchanged;
                 }
             }
 
@@ -373,9 +522,9 @@ namespace Touryo.Infrastructure.Public.Dto
         public DTRows GetChanges()
         {
             return this._rows.Find(
-                DataRowState.Added
-                | DataRowState.Deleted
-                | DataRowState.Modified);
+                DTRowState.Added
+                | DTRowState.Deleted
+                | DTRowState.Modified);
         }
 
         /// <summary>
@@ -387,7 +536,7 @@ namespace Touryo.Infrastructure.Public.Dto
 
             while (i < this.Rows.Count)
             {
-                if (this.Rows[i].RowState == DataRowState.Deleted)
+                if (this.Rows[i].RowState == DTRowState.Deleted)
                 {
                     // 行リストから明示的に削除する
                     this.Rows.DeleteFromList(i);
@@ -395,94 +544,45 @@ namespace Touryo.Infrastructure.Public.Dto
                 else
                 {
                     // 行ステータスをUnchangedに変え、行の値を確定させる
-                    this.Rows[i].RowState = DataRowState.Unchanged;
+                    this.Rows[i].RowState = DTRowState.Unchanged;
+
+                    // **確定したので、変更前の値は捨てる。**（#567）
+                    //   現在値が確定値になるため、持ち続けると次の変更で
+                    //   「もっと前の値」が Original として残ってしまう。
+                    this.Rows[i].ClearOriginal();
+
                     i++;
                 }
             }
         }
 
-
         /// <summary>
-        /// SavejqGridJson method for converting datatable data to JQGrid data by passing total count,rows of current page.
+        /// 行の変更を取り消す
         /// </summary>
-        /// <param name="data">DataTable data</param>
-        /// <param name="totalCount">Total count</param>
-        /// <param name="page">current page number</param>
-        /// <param name="rows">Rows count</param>
-        /// <returns>returns JQGrid data</returns>
-        public JQGridDataClass SavejqGridJson(DataTable data, int totalCount, string page, string rows)
+        /// <remarks>
+        /// **KeepOriginal が真のときだけ、値が戻る。**（#567）
+        ///   保持していない場合、行ステータスだけが Unchanged に戻る。
+        ///
+        /// Added の行は行リストから取り除き、Deleted の行は復帰させる。
+        /// </remarks>
+        public void RejectChanges()
         {
-            int intRows = Math.Min(int.Parse(rows), totalCount);
-            int intPage = int.Parse(page);
+            int i = 0;  // カウンタ用
 
-            // jqGrid に渡すデータを格納
-            JQGridDataClass jqGridData = new JQGridDataClass();
-            jqGridData.page = page;
-            jqGridData.total = (int)Math.Ceiling((double)totalCount / (double)intRows);
-
-            // jqGrid の各セルに表示するデータを格納
-            jqGridData.rows = new List<JQGridDataRowClass>();
-            for (int rIndex = 0; rIndex < intRows; rIndex++)
+            while (i < this.Rows.Count)
             {
-                // ページなどを考慮し、DataTable から取得する行インデックスを取得           
-                if ((rIndex + 1) > data.Rows.Count)
+                if (this.Rows[i].RowState == DTRowState.Added)
                 {
-                    // 行インデックスが、実際の行数を超えた場合は、ループを抜ける
-                    // (最終ページの行数が端数の場合)
-                    break;
+                    // 追加された行は、無かったことにする
+                    this.Rows.DeleteFromList(i);
                 }
-
-                // jqGrid に表示する、1 行分のデータを格納
-                JQGridDataRowClass subData = new JQGridDataRowClass();
-                subData.id = data.Rows[rIndex][0].ToString();
-                subData.cell = new List<string>();
-
-                for (int cIndex = 0; cIndex < data.Columns.Count; cIndex++)
+                else
                 {
-                    // 列のデータを、DataTable から取得
-                    subData.cell.Add(data.Rows[rIndex][cIndex].ToString());
+                    // Modified は値を戻し、Deleted は復帰させる（どちらも Unchanged になる）
+                    this.Rows[i].RejectChanges();
+                    i++;
                 }
-                jqGridData.rows.Add(subData);
             }
-            // jqGrid にデータを返す
-            return jqGridData;
-        }
-
-        /// <summary>
-        /// jqGrid に渡すデータを格納するクラス
-        /// </summary>
-        public class JQGridDataClass
-        {
-            /// <summary>
-            /// クエリの現在のページ
-            /// </summary>
-            public string page;
-
-            /// <summary>
-            /// クエリの総ページ数
-            /// </summary>
-            public int total;
-
-            /// <summary>
-            /// 実際のデータを含むリスト
-            /// </summary>
-            public List<JQGridDataRowClass> rows;
-        }
-
-        /// <summary>
-        /// jqGrid に表示する、1 行分のデータを格納するクラス
-        /// </summary>
-        public class JQGridDataRowClass
-        {
-            /// <summary>
-            /// 列の固有 ID
-            /// </summary>
-            public string id;
-
-            /// <summary>
-            /// 列のデータを含むリスト
-            /// </summary>
-            public List<string> cell;
         }
     }
 }

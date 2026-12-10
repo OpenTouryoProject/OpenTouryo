@@ -1,0 +1,16 @@
+﻿@page "/"
+
+<PageTitle>Home</PageTitle>
+
+<h1>App_Blazor</h1>
+
+<p>
+    汎用 DTO（DTTables）を表にバインドする Blazor WebAssembly のサンプル（#573）。
+    リソース サーバ（CS/Samples4NetCore/Backend/ASPNETWebService）を起動してから使う（README.md）。
+</p>
+
+<ul>
+    <li><a href="suppliers">Suppliers の表編集</a>：一覧を DTTables で受け、行の追加・変更・削除をまとめて送り返す</li>
+    <li><a href="shippers">Shippers の CRUD</a>：1 件を DTTables（1 行の表）で受け、追加・更新・削除の状態を付けて送り返す</li>
+    <li><a href="products">Products の表編集（選択肢付き）</a>：SupplierID・CategoryID をドロップダウンで選ぶ。選択肢（Suppliers・Categories）は読むだけで、送り返さない</li>
+</ul>

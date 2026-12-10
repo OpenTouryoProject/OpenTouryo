@@ -32,6 +32,11 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/06/25  西野 大介         新規作成（分割
+//*  2026/10/15  玄人 幸道         JWSHeader を追加し typ を設定できるようにした。
+//*                                Verify で typ を照合しないことを明示（照合は JWS.Verify(jwt, typ)。#611）
+//*  2026/10/16  玄人 幸道         JWSHeader を基底（JWS）へ移し、Init で作るようにした（#615）
+//*  2026/10/30  玄人 幸道         Verify・JWK を受けるコンストラクタで、alg・kty・use の大文字小文字を区別するようにした（RFC 7515 4.1.1・RFC 7517 4.1・4.2・4.4。#643）
+//*  2026/11/30  玄人 幸道         Verify の署名の比較を、定数時間（FixedTimeComparer）にした（#735）
 //**********************************************************************************
 
 using System;
@@ -64,6 +69,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <param name="key">byte[]</param>
         public void Init(byte[] key)
         {
+            // alg は派生のコンストラクタで決まるので、ここで作る（#615）。
+            this.JWSHeader = new JWS_Header() { alg = this.JwtConstHSnnn };
             this.Key = key;
 
             // mkjwk - JSON Web Key Generator
@@ -79,6 +86,9 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <param name="jwkString">string</param>
         public void Init(string jwkString)
         {
+            // alg は派生のコンストラクタで決まるので、ここで作る（#615）。
+            this.JWSHeader = new JWS_Header() { alg = this.JwtConstHSnnn };
+
             Dictionary<string, string> jwk = new Dictionary<string, string>();
             jwk = JsonConvert.DeserializeObject<Dictionary<string, string>>(jwkString);
 
@@ -88,9 +98,10 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 && jwk.ContainsKey(JwtConst.k))
             {
                 // 正しいキー
-                if (jwk[JwtConst.kty].ToLower() == "oct"
-                && jwk[JwtConst.use].ToLower() == "sig"
-                && jwk[JwtConst.alg].ToUpper() == this.JwtConstHSnnn
+                // kty・use・alg の大文字小文字を区別する（RFC 7517 4.1・4.2・4.4。#643）
+                if (jwk[JwtConst.kty] == JwtConst.oct
+                && jwk[JwtConst.use] == "sig"
+                && jwk[JwtConst.alg] == this.JwtConstHSnnn
                 && !string.IsNullOrEmpty(jwk[JwtConst.k]))
                 {
                     // 正しい値
@@ -123,10 +134,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         public override string Create(string payloadJson)
         {
             // ヘッダー
-            JWS_Header headerObject = new JWS_Header { alg = this.JwtConstHSnnn };
-
             string headerJson = JsonConvert.SerializeObject(
-                headerObject,
+                this.JWSHeader,
                 new JsonSerializerSettings()
                 {
                     Formatting = Formatting.None,
@@ -159,16 +168,19 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             JWS_Header headerObject = (JWS_Header)JsonConvert.DeserializeObject(
                 CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(temp[0]), CustomEncode.UTF_8), typeof(JWS_Header));
 
-            if (headerObject.alg.ToUpper() == this.JwtConstHSnnn
-                && headerObject.typ.ToUpper() == JwtConst.JWT)
+            // **typ は照合しない。**（#611）
+            //   以前も JWS_Header.typ が readonly で読み込まれず、照合は常に真だった。
+            //   その振る舞いを保つ。照合は JWS.Verify(jwtString, typ) で行う。
+            // alg の大文字小文字を区別する（RFC 7515 4.1.1。#643）
+            if (headerObject.alg == this.JwtConstHSnnn)
             {
                 byte[] data = CustomEncode.StringToByte(temp[0] + "." + temp[1], CustomEncode.UTF_8);
                 byte[] sign = CustomEncode.FromBase64UrlString(temp[2]);
 
                 HMAC sa = this.CreateHMACSHA(this.Key);
 
-                return (CustomEncode.ToBase64UrlString(sign) 
-                    == CustomEncode.ToBase64UrlString(sa.ComputeHash(data)));
+                // 定数時間で比べる（#735。以前は Base64url の文字列にして == で比べていた）
+                return FixedTimeComparer.AreEqual(sign, sa.ComputeHash(data));
             }
             else
             {

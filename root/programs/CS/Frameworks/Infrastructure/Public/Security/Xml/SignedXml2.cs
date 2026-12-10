@@ -28,6 +28,11 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/05/20  西野 大介         新規作成
+//*  2026/10/19  玄人 幸道         Verifyが署名の対象（referenceId）を突き合わせておらず、
+//*                                署名の付け替えが通りえたのを修正。
+//*  2026/12/02  玄人 幸道         Verifyが署名の要素を名前（Signature）だけで探しており、接頭辞の付いた
+//*                                署名（<dsig:Signature> など）を見つけられなかったのを修正（#739）。
+//*  2026/12/09  玄人 幸道         Createの署名のSignedInfoの正規化を、Exclusive C14Nにした（SAML 2.0 Core 5.4.3。#763）。
 //**********************************************************************************
 
 using System.Xml;
@@ -61,6 +66,7 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// <param name="referenceId">署名対象ノードのID値（「#」は含まない）</param>
         /// <param name="preserveWhitespace">SignedXmlの空白・改行を保持する()・しない(false)</param>
         /// <returns>Signed XmlDocument</returns>
+        /// <remarks>正規化の方式は、XmlDocument を受ける版の remarks（Exclusive C14N。#763）。</remarks>
         public XmlDocument Create(string xmlString, string referenceId, bool preserveWhitespace = false)
         {
             // - XmlDocument
@@ -76,11 +82,23 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// <param name="referenceId">署名対象ノードのID値（「#」は含まない）</param>
         /// <param name="preserveWhitespace">SignedXmlの空白・改行を保持する()・しない(false)</param>
         /// <returns>Signed XmlDocument</returns>
+        /// <remarks>
+        /// **正規化は、SignedInfo・参照の変換とも Exclusive C14N（http://www.w3.org/2001/10/xml-exc-c14n#）。**
+        /// SAML 2.0 Core 5.4.3 のとおり（#763）。**2026/12/09 より前は、SignedInfo だけが Inclusive C14N だった**
+        /// （SAML2 の応答・POST の要求の署名も同じ）。Exclusive C14N を受けない検証の側は、まず無いが、そうであれば署名を検証できなくなる。
+        /// **検証（Verify）は署名に書かれた方式で正規化するので、以前に作った署名も検証できる。**
+        /// </remarks>
         public XmlDocument Create(XmlDocument xmlDoc, string referenceId, bool preserveWhitespace = false)
         {
             // - SignedXml
             SignedXml signedXml = new SignedXml(xmlDoc);
             signedXml.SigningKey = this._rsa;
+
+            // **SignedInfo の正規化は Exclusive C14N にする。**（SAML 2.0 Core 5.4.3。#763）
+            //   以前は SignedXml の既定（Inclusive C14N）のままで、Exclusive C14N しか受けない検証の側
+            //   （ITfoxtec.Identity.Saml2 など）が、SAML2 の応答の署名を検証できなかった。
+            //   検証の側（Verify・CheckSignature）は、署名に書かれた方式で正規化するので、以前に作った署名も検証できる。
+            signedXml.SignedInfo.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
 
             // Reference要素
             // - 署名対象ノードをポイント
@@ -109,6 +127,10 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// <param name="referenceId">署名対象ノードのID値（「#」は含まない）</param>
         /// <param name="preserveWhitespace">SignedXmlの空白・改行を保持する()・しない(false)</param>
         /// <returns>署名の検証結果</returns>
+        /// <remarks>
+        /// **署名は、対象ノードの直下の、XML 署名の名前空間（http://www.w3.org/2000/09/xmldsig#）の Signature 要素**。
+        /// 接頭辞は問わない（&lt;Signature xmlns="..."&gt; も &lt;dsig:Signature&gt; も読む。2026/12/02 まで、接頭辞の付いた署名は false だった。#739）。
+        /// </remarks>
         public bool Verify(string signedXmlString, string referenceId, bool preserveWhitespace = false)
         {
             // 初期処理
@@ -117,15 +139,47 @@ namespace Touryo.Infrastructure.Public.Security.Xml
             xmlDoc.PreserveWhitespace = preserveWhitespace;
             xmlDoc.LoadXml(signedXmlString);
 
-            // 子ノード のXML検証
-            XmlNode targetNode = XmlLib.GetXmlNodeById(xmlDoc, referenceId);
+            try
+            {
+                // 子ノード のXML検証
+                XmlNode targetNode = XmlLib.GetXmlNodeById(xmlDoc, referenceId);
+                if (targetNode == null) return false;
 
-            // 署名ノードの直下のSignatureを取り出して、signedXml.LoadXmlする。
-            SignedXml signedXml = new SignedXml(targetNode.OwnerDocument);
-            signedXml.LoadXml(targetNode["Signature"] as XmlElement);
+                // 署名の付け替え（XML Signature Wrapping）対策。
+                // ＜なぜ要るか＞
+                //   CheckSignature は「Reference（#id）が指す要素が、その鍵で署名されている」ことしか見ない。
+                //   どの要素が署名されたか（referenceId）と、呼び出し側が消費する要素が一致することは、
+                //   ここで突き合わせないと保証されない。一致を見ないと、別途正当に署名された要素を
+                //   残したまま消費側を差し替えても、検証が通ってしまう。
+                //
+                // referenceId の id を持つ要素が、文書内でちょうど 1 つで、それが targetNode 自身であること。
+                //   同じ id が複数あると、CheckSignature は targetNode とは別の要素を検証しうる。
+                XmlElement[] byId = XmlLib.GetElementsById(xmlDoc, referenceId);
+                if (byId.Length != 1) return false;
+                if (!object.ReferenceEquals(byId[0], targetNode)) return false;
 
-            // XML検証
-            return signedXml.CheckSignature(this._rsa);
-        }        
+                // 署名ノードの直下のSignatureを取り出して、signedXml.LoadXmlする。
+                // **名前空間（xmldsig）と局所名で探す**（接頭辞は書き手が決める別名。Keycloak は <dsig:Signature> と書く。#739）。
+                //   名前だけで探すと、接頭辞の付いた署名は見つからず、正しい署名でも false になっていた。
+                XmlElement signatureElement = targetNode["Signature", SignedXml.XmlDsigNamespaceUrl];
+                if (signatureElement == null) return false;
+
+                SignedXml signedXml = new SignedXml(xmlDoc);
+                signedXml.LoadXml(signatureElement);
+
+                // 署名が、検証対象ノードちょうど 1 つ（#referenceId）を指していること。
+                if (signedXml.SignedInfo.References.Count != 1) return false;
+                Reference reference = signedXml.SignedInfo.References[0] as Reference;
+                if (reference == null || reference.Uri != "#" + referenceId) return false;
+
+                // XML検証
+                return signedXml.CheckSignature(this._rsa);
+            }
+            catch (CryptographicException)
+            {
+                // 署名が壊れている・解釈できない場合は、検証失敗として扱う（例外を投げない）。
+                return false;
+            }
+        }
     }
 }

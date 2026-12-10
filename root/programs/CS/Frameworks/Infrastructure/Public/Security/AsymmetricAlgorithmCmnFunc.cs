@@ -31,6 +31,12 @@
 //*  2018/11/09  西野 大介         RSAOpenSsl、DSAOpenSsl、HashAlgorithmName対応
 //*  2019/01/29  西野 大介         X.509対応（JWE（RSAES-OAEP and AES GCM）対応
 //*  2019/06/12  西野 大介         constructorのX509KeyStorageFlagsの既定値を変更
+//*  2026/10/18  玄人 幸道         GetPublicKey：net10.0 で DSA の証明書の公開鍵を読めないのを修正（#626）
+//*  2026/10/18  玄人 幸道         CreateDigitalSignSP：生成する ECDSA（CNG）の鍵を、平文でエクスポートできるようにした（#627）
+//*  2026/10/18  玄人 幸道         CreateCryptographySP：RsaCng の指定が効かないのを修正（#628。RsaCsp は .NET では既定の実装に読み替える）
+//*  2026/10/19  玄人 幸道         CreateDigitalSignSP：DsaOpenSsl_SHA256 が SHA1 になっていたのを修正（#631）
+//*  2026/12/02  玄人 幸道         CreateDigitalSignSP：ECDsaOpenSsl_* を Linux 以外で渡すと、鍵を作らずに null を返していたのを、NotImplementedException にした（#729）
+//*  2026/12/07  玄人 幸道         鍵を渡さずに作る RSA の鍵を 2048 ビット（DefaultRsaKeySize）にした。CreateDigitalSignSP・CreateCryptographySP（RsaCsp）・RsaFactory（#755）
 //**********************************************************************************
 
 using System;
@@ -50,6 +56,13 @@ namespace Touryo.Infrastructure.Public.Security
     /// </summary>
     public class AsymmetricAlgorithmCmnFunc
     {
+        /// <summary>鍵を渡さずに作る RSA の鍵の長さ（ビット）</summary>
+        /// <remarks>
+        /// 自由に利用できる。RFC 7518 3.3・3.5（署名）・4.2・4.3（鍵の暗号化）：「A key of size 2048 bits or larger MUST be used」。
+        /// RSACryptoServiceProvider と net48 の RSA.Create() の既定は 1024 なので、明示する（#755）。
+        /// </remarks>
+        public const int DefaultRsaKeySize = 2048;
+
         #region GetKey
 
         /// <summary>GetPublicKey</summary>
@@ -64,7 +77,14 @@ namespace Touryo.Infrastructure.Public.Security
                     return x509Key.GetRSAPublicKey();
 
                 case "DSA":
+#if NETSTD
+                    // X509Certificate2.GetDSAPublicKey() は、Windows で 2048 ビットの
+                    // DSA 証明書を「プロバイダーの公開キーは無効です」で読めない（#626）。
+                    // PublicKey（SubjectPublicKeyInfo）からなら読めるので、こちらを使う。
+                    return x509Key.PublicKey.GetDSAPublicKey();
+#else
                     return x509Key.GetDSAPublicKey();
+#endif
 
                 case "ECC":
                 case "ECDSA":
@@ -116,10 +136,29 @@ namespace Touryo.Infrastructure.Public.Security
         #region Simple factories
         /// <summary>RsaFactory</summary>
         /// <returns>RSA</returns>
+        /// <remarks>鍵の長さは DefaultRsaKeySize（2048）。net48 の RSA.Create() の既定（1024）に頼らない（#755）。</remarks>
         public static RSA RsaFactory()
         {
             // ハンドリングをRSA（ベースの型に）に変更したので行けるハズ
+            return AsymmetricAlgorithmCmnFunc.CreateDefaultRsa();
+        }
+
+        /// <summary>RSA.Create() と同じ型で、DefaultRsaKeySize（2048）の鍵を作る</summary>
+        /// <returns>RSA</returns>
+        /// <remarks>
+        /// **net48 の RSA.Create(int) は RSACng を返す**（引数の無い RSA.Create() は RSACryptoServiceProvider）ので、
+        /// net48 では RSACryptoServiceProvider を鍵の長さを付けて作り、型を変えない（#628 の約束。#755）。
+        /// **.NET では RSA.Create() のままにする。** 既定が 2048 ビットで（単体テストで確かめる）、鍵は使うまで作らない。
+        /// RsaFactory は、作った直後に ImportParameters で鍵を差し替える使い方が多く（RsaPublicKeyConverter など）、
+        /// 長さを付けた版で実装によって鍵を先に作られると、無駄に遅くなるため（#755 のレビューの指摘）。
+        /// </remarks>
+        private static RSA CreateDefaultRsa()
+        {
+#if NETSTD
             return RSA.Create();
+#else
+            return new RSACryptoServiceProvider(AsymmetricAlgorithmCmnFunc.DefaultRsaKeySize);
+#endif
         }
 
         /// <summary>DsaFactory</summary>
@@ -187,15 +226,30 @@ namespace Touryo.Infrastructure.Public.Security
             }
             else
             {
+                // **RSACryptoServiceProvider.Create() / RSACng.Create() は、親の RSA.Create() である。**（#628）
+                //   派生クラス名で呼んでも既定の実装を返すので、指定が効いていなかった
+                //   （net48 の RsaCng が RSACryptoServiceProvider になり、OAEP-SHA256 が使えなかった）。
                 if (easa == EnumASymmetricAlgorithm.RsaCsp)
                 {
                     // RSACryptoServiceProviderサービスプロバイダ
-                    asa = RSACryptoServiceProvider.Create(); // devps(1703)
+                    // **RSA.Create() のままにする。**（#628）
+                    //   net48 では RSA.Create() が RSACryptoServiceProvider を返すので、指定どおりになる。
+                    //   .NET では、その環境の既定の実装（Windows は CNG、Linux は OpenSSL）に読み替える。
+                    //   .NET の RSACryptoServiceProvider は互換のための古い型で、OAEP-SHA256 などを持たない。
+                    //   寄せると、いま動いている呼び出しが例外になる。
+                    // **鍵は DefaultRsaKeySize（2048）**（net48 の既定は 1024 なので明示する。.NET はもとから 2048。RFC 7518 4.2・4.3。#755）
+                    asa = AsymmetricAlgorithmCmnFunc.CreateDefaultRsa();
                 }
                 else if (easa == EnumASymmetricAlgorithm.RsaCng)
                 {
                     // RSACngサービスプロバイダ
-                    asa = RSACng.Create(); // devps(1703)
+#if NETSTD
+                    // CNG は Windows だけ。Windows 以外は、これまでどおり既定の実装（OpenSSL）にする
+                    // （例外にすると、いま Linux で動いている呼び出しが動かなくなる）。
+                    asa = OperatingSystem.IsWindows() ? new RSACng() : RSA.Create();
+#else
+                    asa = new RSACng();
+#endif
                 }
 #if NETSTD
                 else if (easa == EnumASymmetricAlgorithm.RsaOpenSsl)
@@ -221,6 +275,10 @@ namespace Touryo.Infrastructure.Public.Security
         /// <param name="ha">
         /// HashAlgorithm
         /// </param>
+        /// <remarks>
+        /// ECDsaOpenSsl_* は net10.0 の Linux だけで鍵を作る（ECDsaOpenSsl は、.NET 10 から macOS では使えない）。
+        /// **2026/12/02 から、それ以外の OS（Windows を含む）では NotImplementedException**（#729）。それまでは、鍵を作らずに aa を null で返していた。
+        /// </remarks>
         public static void CreateDigitalSignSP(
             EnumDigitalSignAlgorithm eaa, out AsymmetricAlgorithm aa, out HashAlgorithm ha)
         {
@@ -236,7 +294,8 @@ namespace Touryo.Infrastructure.Public.Security
                 || eaa == EnumDigitalSignAlgorithm.Rsa_SHA512)
             {
                 // RSACryptoServiceProviderサービスプロバイダ
-                aa = new RSACryptoServiceProvider();
+                // **鍵の長さは DefaultRsaKeySize（2048）と明示する**（既定は 1024。RFC 7518 3.3。#755）
+                aa = new RSACryptoServiceProvider(AsymmetricAlgorithmCmnFunc.DefaultRsaKeySize);
 
                 switch (eaa)
                 {
@@ -297,12 +356,14 @@ namespace Touryo.Infrastructure.Public.Security
             }
             
 #if NETSTD
-            else if (eaa == EnumDigitalSignAlgorithm.DsaOpenSsl_SHA256)//DsaOpenSsl_SHA1)
+            else if (eaa == EnumDigitalSignAlgorithm.DsaOpenSsl_SHA256)
             {
                 // DSAOpenSslサービスプロバイダ
                 aa = new DSAOpenSsl();
 
-                ha = SHA1.Create();
+                // 名前どおり SHA-256 にする（#631）。
+                // 2026/10/19 まで、列挙値の名前（以前は DsaOpenSsl_SHA1）だけを変えた名残で SHA1 になっていた。
+                ha = SHA256.Create();
             }
 #endif
             else if (
@@ -326,7 +387,12 @@ namespace Touryo.Infrastructure.Public.Security
                         cngAlgorithm = CngAlgorithm.ECDsaP521;
                         break;
                 }
-                aa = new ECDsaCng(CngKey.Create(cngAlgorithm));
+                // 平文でのエクスポートを許す鍵にする（#627）。
+                // 既定の CngKey はこれを許さず、JWS_ES*_Param.ECDsaPrivateParameters など、
+                // 生成した秘密鍵を ECParameters として取り出す処理が例外になっていた。
+                // この鍵はプロセスの中で生成する一時的な鍵で、取り出せることが前提の API である。
+                aa = new ECDsaCng(CngKey.Create(cngAlgorithm, null,
+                    new CngKeyCreationParameters() { ExportPolicy = CngExportPolicies.AllowPlaintextExport }));
                 ha = null; // ハッシュ無し
             }
 #if NETSTD
@@ -361,6 +427,12 @@ namespace Touryo.Infrastructure.Public.Security
                     eCParameters = eCDsa.ExportParameters(true);
                     eCDsaOpenSsl = new ECDsaOpenSsl(eCParameters.Curve);
                     eCDsaOpenSsl.ImportParameters(eCParameters);
+                }
+                else
+                {
+                    // ECDsaOpenSsl は Linux だけ（.NET 10 から macOS では使えない）。
+                    // 2026/12/02 まで、鍵を作らずに null を返していた（#729）。
+                    throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
                 }
 
                 aa = eCDsaOpenSsl;

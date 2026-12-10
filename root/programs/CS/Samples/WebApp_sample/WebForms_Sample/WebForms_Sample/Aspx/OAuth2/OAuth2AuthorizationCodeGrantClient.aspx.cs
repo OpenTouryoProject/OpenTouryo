@@ -15,16 +15,19 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  20xx/xx/xx  ＸＸ ＸＸ         ＸＸＸＸ
+//*  2026/11/04  玄人 幸道         今のライブラリと MPAS のスタブに合わせた（#649）
+//*                                （トークン要求に redirect_uri・id_token を jwks_uri の鍵と iss / aud で検証・エラー応答で落ちない）
+//*  2026/11/04  玄人 幸道         表示名を UserInfo の email にした（識別子は sub のまま。UserInfo の sub を id_token と照合。#649）
+//*  2026/11/06  玄人 幸道         コメントの設定キーを、改名後の SpRp_Issuer にした（#666）
+//*  2026/12/02  玄人 幸道         外部ログインの途中の状態を、セッションから SameSite=None の Cookie（ExternalLoginStateCookie）に移した（IdP が別のサイトでも戻りで読める。#738）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
-using System.Net.Http;
 using System.Web;
 using System.Web.Security;
-
-using Microsoft.Owin.Security.DataHandler.Encoder;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -32,38 +35,14 @@ using Newtonsoft.Json.Linq;
 using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Business.Util;
 using Touryo.Infrastructure.Framework.Util;
-using Touryo.Infrastructure.Public.Security.Pwd;
+using Touryo.Infrastructure.Public.Security.Jwt;
 
 namespace WebForms_Sample.Aspx.OAuth2
 {
     /// <summary>認証画面</summary>
     public partial class OAuth2AuthorizationCodeGrantClient : System.Web.UI.Page
     {
-        /// <summary>Nonce</summary>
-        public string Nonce
-        {
-            get
-            {
-                if (Session["nonce"] == null)
-                {
-                    Session["nonce"] = GetPassword.Base64UrlSecret(10);
-                }
-                return (string)Session["nonce"]; 
-            }
-        }
-
-        /// <summary>State</summary>
-        public string State
-        {
-            get
-            {
-                if (Session["state"] == null)
-                {
-                    Session["state"] = GetPassword.Base64UrlSecret(10);
-                }
-                return (string)Session["state"];
-            }
-        }
+        #region 応答（リダイレクト先）
 
         /// <summary>Page_Load</summary>
         /// <param name="sender">object</param>
@@ -72,59 +51,130 @@ namespace WebForms_Sample.Aspx.OAuth2
         {
             string code = Request.QueryString["code"];
             string state = Request.QueryString["state"];
+            string iss = Request.QueryString["iss"]; // 認可応答の iss（RFC 9207）
 
-            try
+            // 控えた state・nonce を読む（**1 度しか使わない。読んだら Cookie を消す**。#738）
+            //   鍵は、要求を出す画面（Start/login.aspx）の定数。
+            Dictionary<string, string> saved = ExternalLoginStateCookie.Load(this.Context);
+            string expectedState, expectedNonce;
+            saved.TryGetValue(Start.login.StateKeyState, out expectedState);
+            saved.TryGetValue(Start.login.StateKeyNonce, out expectedNonce);
+
+            string response = "";
+
+            if (!string.IsNullOrEmpty(code)
+                && !string.IsNullOrEmpty(expectedState) && state == expectedState // CSRF(XSRF)対策のstateの検証は重要（控えが無ければ断る）
+                && (string.IsNullOrEmpty(iss) || iss == CmnClientParams.Isser)) // Mix-Up 対策（RFC 9207）
             {
-                string response = "";
+                // **redirect_uri は、認可要求と同じ値を送る**（RFC 6749 4.1.3）
+                response = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                    new Uri(CmnClientParams.SpRp_TokenRequestUri),
+                    OAuth2AndOIDCParams.ClientID, OAuth2AndOIDCParams.ClientSecret,
+                    CmnClientParams.SpRp_RedirectUri, code);
 
-                if (state == this.State) // CSRF(XSRF)対策のstateの検証は重要
+                // **エラーの応答には id_token が無い**（以前は、ここで KeyNotFoundException になっていた）
+                JObject token = JObject.Parse(response);
+                string id_token = (string)token[OAuth2AndOIDCConst.IDToken];
+                string access_token = (string)token[OAuth2AndOIDCConst.AccessToken];
+
+                // id_tokenの検証
+                string sub = string.IsNullOrEmpty(id_token)
+                    ? null : await this.VerifyIdTokenAsync(id_token, access_token, code, expectedNonce);
+
+                // /userinfoエンドポイントにアクセスし、表示名（email）を得る
+                //   UserInfo の sub が id_token と違えば null（OpenID Connect Core 1.0 5.3.2）
+                string displayName = string.IsNullOrEmpty(sub)
+                    ? null : OAuth2AuthorizationCodeGrantClient.GetDisplayName(
+                        await OAuth2AndOIDCClient.GetUserInfoAsync(
+                            new Uri(CmnClientParams.SpRp_UserInfoUri), access_token), sub);
+
+                if (displayName != null)
                 {
-                    response = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                        new Uri(CmnClientParams.SpRp_TokenRequestUri),
-                        OAuth2AndOIDCParams.ClientID, OAuth2AndOIDCParams.ClientSecret, "", code);
+                    // ログインに成功
 
-                    // 汎用認証サイトはOIDCをサポートしたのでid_tokenを取得し、検証可能。
-                    Base64UrlTextEncoder base64UrlEncoder = new Base64UrlTextEncoder();
-                    Dictionary<string, string> dic = JsonConvert.DeserializeObject<Dictionary<string, string>>(response);
+                    //   **利用者の識別子は sub**（Forms 認証の名前。iss と組で一意・不変。OpenID Connect Core 1.0 5.7）。
+                    //   **email は表示名**（MyUserInfo。変更・再割り当てがありうるので、識別子にしない）。
+                    FormsAuthentication.RedirectFromLoginPage(sub, false);
+                    MyUserInfo ui = new MyUserInfo(displayName, Request.UserHostAddress);
+                    UserInfoHandle.SetUserInformation(ui);
 
-                    string sub = "";
-                    string nonce = "";
-                    JObject jobj = null;
-
-                    // id_tokenの検証
-                    if (IdToken.Verify(dic["id_token"], dic["access_token"],
-                        code, state, out sub, out nonce, out jobj) && nonce == this.Nonce)
-                    {
-                        // ログインに成功
-                        // /userinfoエンドポイントにアクセスする場合
-                        response = await OAuth2AndOIDCClient.GetUserInfoAsync(
-                        new Uri(CmnClientParams.SpRp_UserInfoUri), dic["access_token"]);
-
-                        FormsAuthentication.RedirectFromLoginPage(sub, false);
-                        MyUserInfo ui = new MyUserInfo(sub, Request.UserHostAddress);
-                        UserInfoHandle.SetUserInformation(ui);
-
-                        return;
-                    }
-                    else { }
+                    return;
                 }
                 else { }
+            }
+            else { }
 
-                // ResolveClientUrlがInvalidOperationExceptionを吐くので...
-                //// ログインに失敗
-                //Response.Redirect("../Start/login.aspx");
-            }
-            finally
-            {
-                this.ClearExLoginsParams();
-            }
+            // ResolveClientUrlがInvalidOperationExceptionを吐くので...
+            //// ログインに失敗
+            //Response.Redirect("../Start/login.aspx");
         }
 
-        /// <summary>ClearExLoginsParam</summary>
-        private void ClearExLoginsParams()
+        #endregion
+
+        #region 検証
+
+        /// <summary>相手（OP）の id_token を検証する</summary>
+        /// <param name="id_token">id_token</param>
+        /// <param name="access_token">access_token（at_hash の検証）</param>
+        /// <param name="code">code（c_hash の検証）</param>
+        /// <param name="expectedNonce">開始で控えた nonce（無ければ断る）</param>
+        /// <returns>sub（検証に失敗したら null）</returns>
+        /// <remarks>
+        /// **鍵は、ヘッダの kid で jwks_uri から引く**（SpRp_DiscoveryUri の Discovery。issuer は SpRp_Issuer と照合する）。
+        /// **alg は非対称のもの（JwsFactory.SupportedAlgs）に限る**（none・HS* を受けない）。
+        /// **iss・aud を指定する版の IdToken.Verify を使う**（#601。相手の id_token を、設定の自分の鍵で検証しない）。
+        /// </remarks>
+        private async Task<string> VerifyIdTokenAsync(string id_token, string access_token, string code, string expectedNonce)
         {
-            Session["nonce"] = null;
-            Session["state"] = null;
+            string alg = JwtReader.TryReadAlg(id_token);
+            if (!JwsFactory.IsSupported(alg)) return null;
+
+            JObject jwk = await RemoteJwkSetStore.GetJwkByDiscoveryAsync(JwtReader.TryReadKid(id_token));
+            if (jwk == null) return null;
+
+            JWS jws = JwsFactory.CreateFromJwk(alg, jwk);
+            if (jws == null) return null;
+
+            string sub, nonce;
+            JObject claims;
+            if (IdToken.Verify(id_token, access_token, code, "",
+                jws, CmnClientParams.Isser, OAuth2AndOIDCParams.ClientID,
+                out sub, out nonce, out claims)
+                && !string.IsNullOrEmpty(expectedNonce) && nonce == expectedNonce)
+            {
+                return sub;
+            }
+
+            return null;
         }
+
+        /// <summary>UserInfo の応答から、表示名を得る</summary>
+        /// <param name="userInfoJson">UserInfo の応答</param>
+        /// <param name="sub">id_token の sub</param>
+        /// <returns>email（無ければ sub）。UserInfo の sub が id_token と違えば null</returns>
+        /// <remarks>
+        /// **UserInfo の sub は、id_token の sub と一致しなければならない**（OpenID Connect Core 1.0 5.3.2）。
+        /// 一致しない応答は使わない（トークンの差し替え）。
+        /// **email は表示にだけ使う。** 利用者の識別子（UserStore のキー）は sub である。
+        /// </remarks>
+        private static string GetDisplayName(string userInfoJson, string sub)
+        {
+            JObject userInfo;
+            try
+            {
+                userInfo = JObject.Parse(userInfoJson);
+            }
+            catch (JsonReaderException)
+            {
+                return null;
+            }
+
+            if ((string)userInfo[OAuth2AndOIDCConst.sub] != sub) return null;
+
+            string email = (string)userInfo["email"]; // email クレーム（OpenID Connect Core 1.0 5.1）
+            return string.IsNullOrEmpty(email) ? sub : email;
+        }
+
+        #endregion
     }
 }

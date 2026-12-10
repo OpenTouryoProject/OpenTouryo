@@ -44,11 +44,28 @@
     <None Remove="app.config" />
   </ItemGroup>
 
+  <!--処理区分ごとに分けた partial クラスのファイルを、IDE で本体の下に並べる（ビルドには影響しない）。
+      本体 X.cs の区分は X.＜区分＞.cs の名前で置く。区分のファイルを足しても、ここは書き換えなくてよい。
+      net48 は Framework_net48.csproj の Compile Include に、ファイルごとに DependentUpon を付けている。-->
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Http" Version="2.3.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Http.Extensions" Version="2.3.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Mvc" Version="2.3.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Session" Version="2.3.0" />
+    <Compile Update="Authentication\OAuth2AndOIDCClient.*.cs">
+      <DependentUpon>OAuth2AndOIDCClient.cs</DependentUpon>
+    </Compile>
+    <Compile Update="Authentication\SAML2Client.*.cs">
+      <DependentUpon>SAML2Client.cs</DependentUpon>
+    </Compile>
+    <Compile Update="Authentication\SAML2Bindings.*.cs">
+      <DependentUpon>SAML2Bindings.cs</DependentUpon>
+    </Compile>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Http" Version="2.3.14" />
+    <PackageReference Include="Microsoft.AspNetCore.Http.Extensions" Version="2.3.14" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc" Version="2.3.14" />
+    <PackageReference Include="Microsoft.AspNetCore.Session" Version="2.3.14" />
+    <!--Http 2.3.14 が引く WebUtilities 2.3.13 に既知の脆弱性（CVE-2026-118750）があるため、修正版へ引き上げる。-->
+    <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.14" />
     <PackageReference Include="Microsoft.Extensions.PlatformAbstractions" Version="1.1.0" />
   </ItemGroup>
 

@@ -28,6 +28,12 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/05/29  西野 大介         新規作成（分割
+//*  2026/08/18  玄人 幸道         index引数が使われていなかったので実装した（#563）。
+//*                                GetAttributeFromXmlNodeのindexは、属性名が一意で
+//*                                意味を持たないため、引数なしのオーバーロードを
+//*                                追加し、引数ありをObsoleteとした。
+//*  2026/10/19  玄人 幸道         GetXmlNodeByIdがidをXPathに連結していたのを直し、
+//*                                GetElementsById（id で要素を数える）を追加した。
 //**********************************************************************************
 
 using System;
@@ -35,6 +41,7 @@ using System.IO;
 using System.Xml;
 using System.Xml.Schema;
 using System.Text;
+using System.Collections.Generic;
 
 using Touryo.Infrastructure.Public.IO;
 using Touryo.Infrastructure.Public.Str;
@@ -53,35 +60,52 @@ namespace Touryo.Infrastructure.Public.Xml
         /// <param name="xPath">string</param>
         /// <param name="attrName">string</param>
         /// <param name="xmlnsManager">XmlNamespaceManager</param>
-        /// <param name="index">string</param>
+        /// <param name="index">
+        /// XPath に一致するノードのうち、何番目を見るか（0 始まり、既定は 0）
+        /// </param>
         /// <returns>attr string</returns>
+        /// <remarks>
+        /// 見つからない場合は空文字列を返します（例外にはなりません）。
+        /// index が一致件数の範囲外の場合も同様です。
+        ///
+        /// index を効かせるため SelectNodes を使っていますが、
+        /// index が 0（既定）のときの結果は SelectSingleNode と同じです。
+        /// </remarks>
         public static string GetAttributeByXPath(
             XmlDocument xmlDoc, string xPath, string attrName,
             XmlNamespaceManager xmlnsManager = null, int index = 0)
         {
-            return XmlLib.GetAttributeFromXmlNode(
-                xmlDoc.SelectSingleNode(xPath, xmlnsManager), attrName, index);
+            XmlNodeList xmlNodeList = xmlDoc.SelectNodes(xPath, xmlnsManager);
+
+            // 範囲外は「見つからない」として扱う（例外にしない）。
+            if (xmlNodeList != null && 0 <= index && index < xmlNodeList.Count)
+            {
+                return XmlLib.GetAttributeFromXmlNode(xmlNodeList[index], attrName);
+            }
+
+            return "";
         }
 
         /// <summary>GetAttributeByTagName</summary>
         /// <param name="xmlDoc">XmlDocument</param>
         /// <param name="tagName">string</param>
         /// <param name="attrName">string</param>
-        /// <param name="index">string</param>
+        /// <param name="index">
+        /// タグ名が一致する要素のうち、何番目を見るか（0 始まり、既定は 0）
+        /// </param>
         /// <returns>attr string</returns>
+        /// <remarks>
+        /// 見つからない場合は空文字列を返します（例外にはなりません）。
+        /// index が要素数の範囲外の場合も同様です。
+        /// </remarks>
         public static string GetAttributeByTagName(XmlDocument xmlDoc, string tagName, string attrName, int index = 0)
         {
             XmlNodeList xmlNodeList = xmlDoc.GetElementsByTagName(tagName);
 
-            if (xmlNodeList.Count != 0)
+            // 範囲外は「見つからない」として扱う（例外にしない）。
+            if (0 <= index && index < xmlNodeList.Count)
             {
-                if (xmlNodeList[0].Attributes != null)
-                {
-                    if (xmlNodeList[0].Attributes[attrName] != null)
-                    {
-                        return xmlNodeList[0].Attributes[attrName].Value;
-                    }
-                }
+                return XmlLib.GetAttributeFromXmlNode(xmlNodeList[index], attrName);
             }
 
             return "";
@@ -97,12 +121,21 @@ namespace Touryo.Infrastructure.Public.Xml
         /// </remarks>
         public static XmlNode GetXmlNodeById(XmlDocument xmlDoc, string referenceId)
         {
+            XmlNode targetNode = null;
+
             // ルート以下を検索
-            XmlNode targetNode = xmlDoc.SelectSingleNode("//" + referenceId);
+            // **素の値を XPath に連結しない。**
+            //   referenceId は外部入力のことがあり（SAML の応答の ID 等）、
+            //   そのまま "//" に足すと式として解釈される（XPath インジェクション）か、
+            //   不正な式で例外になる。ノード名として妥当なときだけ XPath に使う。
+            if (XmlLib.IsSafeNodeName(referenceId))
+            {
+                targetNode = xmlDoc.SelectSingleNode("//" + referenceId);
+            }
 
             // ルートを検索（XML宣言 + ルートノード）
             if (targetNode == null)
-            {   
+            {
                 foreach (XmlNode tempNode in xmlDoc.ChildNodes)
                 {
                     if (tempNode.Attributes == null) continue; // XML宣言対策
@@ -121,16 +154,99 @@ namespace Touryo.Infrastructure.Public.Xml
 
             return targetNode;
         }
+
+        /// <summary>IsSafeNodeName（XPath に素で連結してよい、ノード名として妥当なトークンか）</summary>
+        /// <param name="s">string</param>
+        /// <returns>bool</returns>
+        /// <remarks>
+        /// XPath のメタ文字（* [ ] | ( ) / @ = 空白 引用符 等）を含まない、
+        /// XML 名の規則に沿ったトークンだけを許す。
+        /// </remarks>
+        private static bool IsSafeNodeName(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return false;
+
+            // 先頭は英字か '_'（XML 名の規則）
+            char head = s[0];
+            if (!(char.IsLetter(head) || head == '_')) return false;
+
+            foreach (char c in s)
+            {
+                if (!(char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.' || c == ':'))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>GetElementsById（id 属性の値が一致する要素を、文書内から全て返す）</summary>
+        /// <param name="xmlDoc">XmlDocument</param>
+        /// <param name="id">string</param>
+        /// <returns>一致した要素（0 件なら空配列）</returns>
+        /// <remarks>
+        /// 属性名は大文字小文字を無視して "id"（ローカル名）を見る（Id / ID / id / wsu:Id 等）。
+        /// 「その id の要素が文書内でちょうど 1 つか」を数え、署名の付け替えを防ぐのに使う。
+        /// GetXmlNodeById と違い、ルート以下の入れ子も含めて走査する。
+        /// </remarks>
+        public static XmlElement[] GetElementsById(XmlDocument xmlDoc, string id)
+        {
+            List<XmlElement> result = new List<XmlElement>();
+            if (xmlDoc == null || id == null) { return result.ToArray(); }
+
+            foreach (XmlNode node in xmlDoc.GetElementsByTagName("*"))
+            {
+                XmlElement elem = node as XmlElement;
+                if (elem == null || elem.Attributes == null) continue;
+
+                foreach (XmlAttribute attr in elem.Attributes)
+                {
+                    if (string.Equals(attr.LocalName, "id", StringComparison.OrdinalIgnoreCase)
+                        && attr.Value == id)
+                    {
+                        result.Add(elem);
+                        break;
+                    }
+                }
+            }
+
+            return result.ToArray();
+        }
         #endregion
 
         #region　値取得
         /// <summary>GetAttributeFromXmlNode</summary>
         /// <param name="xmlNode">XmlNode</param>
         /// <param name="attrName">string</param>
-        /// <param name="index">int</param>
+        /// <param name="index">使用しません。</param>
         /// <returns>attrValue</returns>
+        /// <remarks>
+        /// ＜index を使わない理由＞
+        ///   １つの XmlNode の中で属性名は一意なので、
+        ///   「何番目の属性か」という指定が成り立ちません。
+        ///   「何番目のノードか」を指定したい場合は、
+        ///   GetAttributeByTagName / GetAttributeByXPath の index を使ってください。
+        ///
+        ///   長らく未使用のまま公開されていたため、
+        ///   引数の無いオーバーロードへ移行してください（#563）。
+        /// </remarks>
+        [Obsolete("This method is deprecated, please use another overload instead.")]
         public static string GetAttributeFromXmlNode(
-            XmlNode xmlNode, string attrName, int index = 0)
+            XmlNode xmlNode, string attrName, int index)
+        {
+            return XmlLib.GetAttributeFromXmlNode(xmlNode, attrName);
+        }
+
+        /// <summary>GetAttributeFromXmlNode</summary>
+        /// <param name="xmlNode">XmlNode</param>
+        /// <param name="attrName">string</param>
+        /// <returns>attrValue</returns>
+        /// <remarks>
+        /// 見つからない場合は空文字列を返します（xmlNode が null でも例外になりません）。
+        /// </remarks>
+        public static string GetAttributeFromXmlNode(
+            XmlNode xmlNode, string attrName)
         {
             if (xmlNode != null)
             {

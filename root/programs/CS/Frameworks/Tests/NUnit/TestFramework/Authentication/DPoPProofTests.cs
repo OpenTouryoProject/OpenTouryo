@@ -1,0 +1,615 @@
+﻿#region Apache License
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+#endregion
+
+//**********************************************************************************
+//* クラス名        ：DPoPProofTests
+//* クラス日本語名  ：DPoPProof（RFC 9449 の証明）と、DPoP で送る口の単体テスト
+//*
+//* 作成者          ：玄人 幸道
+//* 更新履歴        ：
+//*
+//*  日時        更新者            内容
+//*  ----------  ----------------  -------------------------------------------------
+//*  2026/10/22  玄人 幸道         新規作成（#634）
+//*  2026/10/22  玄人 幸道         htu の比較のテストを UriOperatorTests から移した（比較を DPoPProof の private へ移したため）
+//*  2026/10/22  玄人 幸道         引数の境界と、送り直さない応答のテストを足した（カバレッジの拡充）
+//*  2026/10/29  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
+//*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を広げた（#640）
+//*  2026/10/30  玄人 幸道         htu の比較を RFC 9449 4.3 どおりにした（末尾の "/"・パスの大文字小文字は別。#642）
+//*  2026/11/05  玄人 幸道         小数の iat を受けることのテストを足した（#647）
+//*  2026/11/08  玄人 幸道         クライアント認証ありの版で、空の値を送らないことのテストを足した（#678）
+//*  2026/12/02  玄人 幸道         符号化していない非 ASCII・空白を含む htu を、Create は ArgumentException、Verify は false にすることのテストを足した（#728）
+//*  2026/12/07  玄人 幸道         jwk の RSA の鍵が 2048 ビットより短い・n が読めない証明を断ることのテストを足した（#749）
+//**********************************************************************************
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+using NUnit.Framework;
+
+using TestCommon;
+
+using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Public.Security.Jwt;
+
+namespace TestFramework.Authentication
+{
+    /// <summary>DPoPProof（RFC 9449 の証明）と、OAuth2AndOIDCClient の DPoP で送る口の単体テスト</summary>
+    [TestFixture]
+    public class DPoPProofTests
+    {
+        private const string TokenEndpoint = "https://as.example.com/token";
+        private const string UserInfoEndpoint = "https://rs.example.com/userinfo";
+
+        /// <summary>鍵（秘密鍵の JWK と、その署名器・公開鍵）</summary>
+        private class Key
+        {
+            public JObject Private;
+            public JObject Public;
+            public JWS Signer;
+        }
+
+        /// <summary>alg に合う鍵を作る</summary>
+        /// <param name="alg">alg</param>
+        /// <param name="rsaBits">RSA の鍵のビット数（RSA の alg のときだけ使う）</param>
+        private static Key CreateKey(string alg, int rsaBits = 2048)
+        {
+            JObject priv;
+
+            if (alg.StartsWith("ES", StringComparison.Ordinal))
+            {
+                using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+                {
+                    priv = JObject.Parse(new EccPrivateKeyConverter().ParamToJwk(ecdsa.ExportParameters(true)));
+                }
+            }
+            else
+            {
+                using (RSA rsa = RSA.Create(rsaBits))
+                {
+                    priv = JObject.Parse(new RsaPrivateKeyConverter().ParamToJwk(rsa.ExportParameters(true)));
+                }
+            }
+
+            return new Key() { Private = priv, Public = JwkOperator.ToPublic(priv), Signer = JwsFactory.CreateFromPrivateJwk(alg, priv) };
+        }
+
+        /// <summary>任意のヘッダとペイロードで、証明もどきを作る（検証が断ることを確かめるため）</summary>
+        private static string Craft(Key key, string typ, JToken jwk, Dictionary<string, object> payload)
+        {
+            key.Signer.JWSHeader.typ = typ;
+            key.Signer.JWSHeader.jwk = jwk;
+
+            try
+            {
+                return key.Signer.Create(JsonConvert.SerializeObject(payload));
+            }
+            finally
+            {
+                key.Signer.JWSHeader.typ = JwtConst.JWT;
+                key.Signer.JWSHeader.jwk = null;
+            }
+        }
+
+        /// <summary>正しいペイロード</summary>
+        private static Dictionary<string, object> Payload(long iat)
+        {
+            return new Dictionary<string, object>
+            {
+                { "jti", Guid.NewGuid().ToString("N") }, { "htm", "POST" }, { "htu", TokenEndpoint }, { "iat", iat }
+            };
+        }
+
+        #region 作る・検証する
+
+        /// <summary>作った証明を検証でき、jkt は公開鍵の RFC 7638 の指紋になる（RS256 / ES256）。</summary>
+        [TestCase("RS256")]
+        [TestCase("ES256")]
+        [TestCase("PS256")]
+        [Basis("RFC 9449 4.2（typ は dpop+jwt。jwk は公開鍵で、秘密鍵を含めない。htu はクエリと素片を除く。iat は作成時刻）")]
+        [Basis("RFC 9449 6.1（jkt は JWK の SHA-256 の指紋）")]
+        public void CreateAndVerify(string alg)
+        {
+            Key key = CreateKey(alg);
+            string proof = DPoPProof.Create(key.Signer, key.Public, "POST", TokenEndpoint + "?q=1#f");
+
+            Assert.That(JwtReader.TryReadTyp(proof), Is.EqualTo("dpop+jwt"));
+            Assert.That((string)JwtReader.TryReadPayload(proof)["htu"], Is.EqualTo(TokenEndpoint), "htu はクエリと素片を落とす");
+            Assert.That(JwtReader.TryReadPayload(proof)["iat"].Type, Is.EqualTo(JTokenType.Integer), "iat は数値");
+            Assert.That(JwtReader.TryReadHeader(proof)["jwk"]["d"], Is.Null, "秘密鍵を出さない");
+
+            string jkt, err;
+            JObject payload;
+            Assert.That(DPoPProof.Verify(proof, "POST", TokenEndpoint, out jkt, out payload, out err), Is.True, err);
+            Assert.That(jkt, Is.EqualTo(JwkOperator.Thumbprint(key.Public)));
+            Assert.That(payload["jti"], Is.Not.Null);
+
+            // 署名器のヘッダは元に戻る。
+            Assert.That(key.Signer.JWSHeader.typ, Is.EqualTo(JwtConst.JWT));
+            Assert.That(key.Signer.JWSHeader.jwk, Is.Null);
+        }
+
+        /// <summary>Verify：iat が小数の数値でも受ける（窓の中なら）。</summary>
+        [Test]
+        [Basis("RFC 9449 4.2（iat は作成時刻。RFC 7519 4.1.6 の iat）・RFC 7519 2（NumericDate は整数でない値も表せる）")]
+        [Basis("#647")]
+        public void Verify_FractionalIat()
+        {
+            Key key = CreateKey("ES256");
+            double now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+
+            Dictionary<string, object> fractional = Payload(0);
+            fractional["iat"] = now;
+
+            string jkt, err;
+            JObject payload;
+            Assert.That(DPoPProof.Verify(Craft(key, "dpop+jwt", key.Public, fractional), "POST", TokenEndpoint, out jkt, out payload, out err), Is.True, err);
+            Assert.That(payload["iat"].Type, Is.EqualTo(JTokenType.Float), "小数のまま届いている");
+        }
+
+        /// <summary>Create：秘密鍵の JWK をヘッダに入れようとすると ArgumentException。htu は絶対 URL。</summary>
+        [Test]
+        [Basis("RFC 9449 4.2（jwk に秘密鍵を含めない）")]
+        public void Create_RejectsBadArguments()
+        {
+            Key key = CreateKey("ES256");
+
+            Assert.Throws<ArgumentException>(() => DPoPProof.Create(key.Signer, key.Private, "POST", TokenEndpoint));
+            Assert.Throws<ArgumentException>(() => DPoPProof.Create(key.Signer, key.Public, "POST", "/token"));
+            Assert.Throws<ArgumentException>(() => DPoPProof.Create(key.Signer, key.Public, "POST", "ftp://as.example.com/token"), "http / https でない");
+            Assert.Throws<ArgumentNullException>(() => DPoPProof.Create(null, key.Public, "POST", TokenEndpoint));
+            Assert.Throws<ArgumentNullException>(() => DPoPProof.Create(key.Signer, key.Public, "", TokenEndpoint));
+        }
+
+        /// <summary>Verify は、RFC 9449 4.3 の各項目で断る（例外にしない）。</summary>
+        [Test]
+        [Basis("RFC 9449 4.3 の 2〜9・11（JWT の形・必須のクレーム・typ・alg・署名・秘密鍵の jwk・htm・htu・iat の窓）")]
+        [Basis("RFC 9449 4.2（jti・htm・htu・iat は必須）・RFC 7519 4.1.6（iat は NumericDate）")]
+        [Basis("#642")]
+        public void Verify_Rejects()
+        {
+            Key key = CreateKey("ES256");
+            Key other = CreateKey("ES256");
+            Key rsa = CreateKey("RS256");
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            string jkt, err;
+            JObject payload;
+            Func<string, string, string, bool> verify = (p, htm, htu) => DPoPProof.Verify(p, htm, htu, out jkt, out payload, out err);
+
+            string ok = DPoPProof.Create(key.Signer, key.Public, "POST", TokenEndpoint);
+            Assert.That(verify(ok, "GET", TokenEndpoint), Is.False, "htm");
+            Assert.That(verify(ok, "POST", "https://as.example.com/other"), Is.False, "htu");
+            Assert.That(verify(ok, "POST", TokenEndpoint + "/"), Is.False, "末尾の / は別（#642）");
+
+            Assert.That(verify(Craft(key, "JWT", key.Public, Payload(now)), "POST", TokenEndpoint), Is.False, "typ");
+            Assert.That(verify(Craft(key, "dpop+jwt", null, Payload(now)), "POST", TokenEndpoint), Is.False, "jwk が無い");
+            Assert.That(verify(Craft(key, "dpop+jwt", key.Private, Payload(now)), "POST", TokenEndpoint), Is.False, "秘密鍵の jwk");
+            Assert.That(verify(Craft(key, "dpop+jwt", other.Public, Payload(now)), "POST", TokenEndpoint), Is.False, "別の鍵の jwk（署名が合わない）");
+            Assert.That(verify(Craft(key, "dpop+jwt", rsa.Public, Payload(now)), "POST", TokenEndpoint), Is.False, "alg と鍵の種類が違う");
+            Assert.That(verify(Craft(key, "dpop+jwt", key.Public, Payload(now - 600)), "POST", TokenEndpoint), Is.False, "iat が古い");
+            Assert.That(verify(Craft(key, "dpop+jwt", key.Public, Payload(now + 600)), "POST", TokenEndpoint), Is.False, "iat が未来");
+
+            Dictionary<string, object> stringIat = Payload(now);
+            stringIat["iat"] = now.ToString();
+            Assert.That(verify(Craft(key, "dpop+jwt", key.Public, stringIat), "POST", TokenEndpoint), Is.False, "iat が文字列");
+
+            Dictionary<string, object> oldFractionalIat = Payload(now);
+            oldFractionalIat["iat"] = now - 600.5;
+            Assert.That(verify(Craft(key, "dpop+jwt", key.Public, oldFractionalIat), "POST", TokenEndpoint), Is.False, "iat が古い（小数）");
+
+            Dictionary<string, object> noJti = Payload(now);
+            noJti.Remove("jti");
+            Assert.That(verify(Craft(key, "dpop+jwt", key.Public, noJti), "POST", TokenEndpoint), Is.False, "jti が無い");
+
+            Assert.That(verify(null, "POST", TokenEndpoint), Is.False, "空");
+            Assert.That(verify("a.b.c", "POST", TokenEndpoint), Is.False, "JWS でない");
+
+            // 受ける alg を絞れる。
+            Assert.That(DPoPProof.Verify(ok, "POST", TokenEndpoint, DPoPProof.DefaultPastWindow, DPoPProof.DefaultFutureWindow,
+                new string[] { "RS256" }, out jkt, out payload, out err), Is.False, "algs に無い");
+        }
+
+        /// <summary>Verify：jwk の RSA の鍵が 2048 ビットより短い証明は、署名が正しくても断る（#749）。</summary>
+        [TestCase("RS256")]
+        [TestCase("RS512")]
+        [TestCase("PS256")]
+        [TestCase("PS384")] // PS512 は、1024 ビットの鍵では署名を作れない（PSS の符号化に 130 バイト要る。RFC 8017 9.1.1）
+
+        [Basis("RFC 7518 3.3（RS256・RS384・RS512 は 2048 ビット以上の鍵でなければならない）・3.5（PS256・PS384・PS512 も同じ）")]
+        [Basis("#749")]
+        public void Verify_RejectsShortRsaKey(string alg)
+        {
+            Key shortKey = CreateKey(alg, 1024);
+            string proof = DPoPProof.Create(shortKey.Signer, shortKey.Public, "POST", TokenEndpoint);
+
+            string jkt, err;
+            JObject payload;
+            Assert.That(DPoPProof.Verify(proof, "POST", TokenEndpoint, out jkt, out payload, out err), Is.False, "1024 ビット");
+            Assert.That(err, Does.Contain("2048 bits or larger"), "署名ではなく、鍵の長さで断っている");
+            Assert.That(jkt, Is.Empty);
+
+            // 2048 ビットなら通る（境界の内側）。
+            Key okKey = CreateKey(alg, 2048);
+            string ok = DPoPProof.Create(okKey.Signer, okKey.Public, "POST", TokenEndpoint);
+            Assert.That(DPoPProof.Verify(ok, "POST", TokenEndpoint, out jkt, out payload, out err), Is.True, err);
+        }
+
+        /// <summary>Verify：jwk の RSA の鍵の n が無い・BASE64URL でない証明は、例外にせず断る（#749）。</summary>
+        [Test]
+        [Basis("設計：JwsFactory.HasAcceptableKeyLength の remarks（RSA で n が読めなければ false）・DPoPProof.Verify の remarks（外から来る値なので、例外にせず false）")]
+        [Basis("#749")]
+        public void Verify_RejectsUnreadableRsaModulus()
+        {
+            Key key = CreateKey("RS256");
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            JObject noN = (JObject)key.Public.DeepClone();
+            noN.Remove("n");
+            JObject badN = (JObject)key.Public.DeepClone();
+            badN["n"] = "!";
+
+            string jkt, err;
+            JObject payload;
+            Assert.That(DPoPProof.Verify(Craft(key, "dpop+jwt", noN, Payload(now)), "POST", TokenEndpoint, out jkt, out payload, out err), Is.False, "n が無い");
+            Assert.That(DPoPProof.Verify(Craft(key, "dpop+jwt", badN, Payload(now)), "POST", TokenEndpoint, out jkt, out payload, out err), Is.False, "n が BASE64URL でない");
+        }
+
+        /// <summary>
+        /// 引数の境界：Create は publicJwk が null なら ArgumentNullException、CreateAth は空なら空文字。
+        /// VerifyForResource は、証明そのものが通らなければ false（鍵や ath を見る前に断る）。
+        /// </summary>
+        [Test]
+        public void Arguments()
+        {
+            Key key = CreateKey("ES256");
+
+            Assert.Throws<ArgumentNullException>(() => DPoPProof.Create(key.Signer, null, "POST", TokenEndpoint));
+            Assert.That(DPoPProof.CreateAth(""), Is.Empty);
+            Assert.That(DPoPProof.CreateAth(null), Is.Empty);
+
+            string proof = DPoPProof.Create(key.Signer, key.Public, "POST", TokenEndpoint, "at01", null);
+            JObject payload;
+            string err;
+            Assert.That(DPoPProof.VerifyForResource(proof, "GET", TokenEndpoint, "at01", JwkOperator.Thumbprint(key.Public),
+                out payload, out err), Is.False, "htm が違う");
+            Assert.That(err, Does.Contain("htm"));
+            Assert.That(DPoPProof.VerifyForResource(proof, "POST", TokenEndpoint, "at01", "",
+                out payload, out err), Is.False, "cnf.jkt が空");
+        }
+
+        /// <summary>
+        /// htu の比較（RFC 9449 4.3）：クエリ・素片を除き、RFC 3986 の正規化の後に完全一致で比べる。
+        /// スキーム・ホストの大文字小文字、既定のポート、空のパス、ドット セグメント、%エンコードの書き方の違いは同じとみなす。
+        /// 比較は private なので、Verify を通して確かめる（証明の htu と、期待する URL の両方を変える）。
+        /// </summary>
+        [TestCase("https://as.example.com/token", "https://as.example.com/token")]
+        [TestCase("https://as.example.com/token?x=1#f", "https://as.example.com/token")]
+        [TestCase("HTTPS://AS.example.com/token", "https://as.example.com/token")]
+        [TestCase("https://as.example.com:443/token", "https://as.example.com/token")]
+        [TestCase("https://as.example.com/token", "https://as.example.com/token?x=1")]
+        [TestCase("https://as.example.com", "https://as.example.com/")]
+        [TestCase("https://as.example.com/a/./b/../token", "https://as.example.com/a/token")]
+        [TestCase("https://as.example.com/%7Etoken", "https://as.example.com/~token")]
+        [TestCase("https://as.example.com/a%2fb", "https://as.example.com/a%2Fb")]
+        [Basis("RFC 9449 4.3 の 9（htu は要求の URI と一致する。クエリと素片は無視する）と、その後の段落（比べる前に RFC 3986 の正規化をする）")]
+        [Basis("RFC 3986 6.2.2.1（スキーム・ホスト・%エンコードの 16 進の大文字小文字）・6.2.2.2（予約外文字の %エンコード）・6.2.2.3（ドット セグメント）・6.2.3（既定のポート・空のパスは \"/\"）")]
+        [Basis("#642")]
+        public void Verify_Htu_Same(string proofHtu, string expectedHtu)
+        {
+            Assert.That(VerifyHtu(proofHtu, expectedHtu), Is.True);
+        }
+
+        /// <summary>
+        /// htu の比較：パス・ホスト・ポート・スキームが違えば別。相対 URL・空は断る。
+        /// **末尾の "/" と、パスの大文字小文字も別**（#642）。予約文字の %エンコードは、戻した文字と別。
+        /// </summary>
+        [TestCase("https://as.example.com/token/", "https://as.example.com/token")]
+        [TestCase("https://as.example.com/token", "https://as.example.com/token/")]
+        [TestCase("https://as.example.com/Token", "https://as.example.com/token")]
+        [TestCase("https://as.example.com/a%2Fb", "https://as.example.com/a/b")]
+        [TestCase("https://as.example.com/token2", "https://as.example.com/token")]
+        [TestCase("https://evil.example.com/token", "https://as.example.com/token")]
+        [TestCase("https://as.example.com:8443/token", "https://as.example.com/token")]
+        [TestCase("http://as.example.com/token", "https://as.example.com/token")]
+        [TestCase("/token", "https://as.example.com/token")]
+        [TestCase("", "https://as.example.com/token")]
+        [TestCase("https://as.example.com/token", "/token")]
+        [TestCase("https://as.example.com/token", null)]
+        [Basis("RFC 9449 4.3 の 9（htu は要求の URI と一致する）")]
+        [Basis("RFC 3986 6.2.2.1（スキーム・ホスト以外は大文字小文字を区別する）・2.2（予約文字と、その %エンコードは別）")]
+        [Basis("#642")]
+        public void Verify_Htu_Different(string proofHtu, string expectedHtu)
+        {
+            Assert.That(VerifyHtu(proofHtu, expectedHtu), Is.False);
+        }
+
+        /// <summary>
+        /// htu の読み方（#728）：符号化していない非 ASCII・空白を含む htu は、Create では ArgumentException、Verify では（どちら側でも）false。
+        /// 符号化した値なら、作れて、比べられる。2026/12/02 まで、符号化していない値も受けていた。
+        /// </summary>
+        [Test]
+        [Basis("RFC 3986 2（URI は ASCII の限られた文字。空白・非 ASCII は符号化する）")]
+        [Basis("設計：DPoPProof.Create・IsSameHtu の remarks（符号化していない空白・非 ASCII などを含む htu は断る）・UriOperator.GetUrlWithoutQueryAndFragment の remarks（捨てるクエリ・素片の中では断らない）")]
+        [Basis("RFC 9449 4.2（htu はクエリと素片を除く）")]
+        [Basis("#728")]
+        public void Htu_UnencodedCharacters()
+        {
+            Key key = CreateKey("ES256");
+            const string encoded = "https://as.example.com/%E6%97%A5%E6%9C%AC";
+
+            Assert.Throws<ArgumentException>(() => DPoPProof.Create(key.Signer, key.Public, "POST", "https://as.example.com/日本"), "非 ASCII");
+            Assert.Throws<ArgumentException>(() => DPoPProof.Create(key.Signer, key.Public, "POST", "https://as.example.com/a b"), "空白");
+            Assert.That(DPoPProof.Create(key.Signer, key.Public, "POST", encoded), Is.Not.Empty, "符号化した値");
+
+            Assert.That(VerifyHtu(encoded, encoded), Is.True, "符号化した値どうし");
+            Assert.That(VerifyHtu("https://as.example.com/日本", encoded), Is.False, "証明の側が符号化していない");
+            Assert.That(VerifyHtu(encoded, "https://as.example.com/日本"), Is.False, "要求の側が符号化していない");
+
+            // 捨てるクエリ・素片の中の文字では断らない（htu はクエリと素片を除く。RFC 9449 4.2）
+            Assert.That(DPoPProof.Create(key.Signer, key.Public, "POST", "https://as.example.com/token?x=a|b&y=日本"), Is.Not.Empty, "クエリだけに符号化していない文字");
+            Assert.That(VerifyHtu("https://as.example.com/token", "https://as.example.com/token?x=a|b#日本"), Is.True, "要求の URL のクエリ・素片だけに符号化していない文字");
+        }
+
+        /// <summary>証明の htu を差し替えて作り、期待する URL で検証する</summary>
+        private static bool VerifyHtu(string proofHtu, string expectedHtu)
+        {
+            Key key = CreateKey("ES256");
+            Dictionary<string, object> p = Payload(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            p["htu"] = proofHtu;
+
+            string jkt, err;
+            JObject payload;
+            return DPoPProof.Verify(Craft(key, JwtConst.DPOP_JWT, key.Public, p), "POST", expectedHtu, out jkt, out payload, out err);
+        }
+
+        /// <summary>
+        /// VerifyForResource：ath が access_token の指紋と一致し、鍵が cnf.jkt と同じこと。
+        /// ath は RFC 9449 7.1 の例と一致する。
+        /// </summary>
+        [Test]
+        [Basis("RFC 9449 7.1（ath と鍵の紐付け。ath の値は Figure 14 の例）")]
+        public void VerifyForResource()
+        {
+            const string token = "Kz~8mXK1EalYznwH-LC-1fBAo.4Ljp~zsPE_NeO.gxU";
+            Assert.That(DPoPProof.CreateAth(token), Is.EqualTo("fUHyO2r2Z3DZ53EsNrWBb0xWXoaNy59IiKCAqksmQEo"));
+
+            Key key = CreateKey("ES256");
+            string jkt = JwkOperator.Thumbprint(key.Public);
+            string proof = DPoPProof.Create(key.Signer, key.Public, "GET", UserInfoEndpoint, token, null);
+
+            JObject payload;
+            string err;
+            Assert.That(DPoPProof.VerifyForResource(proof, "GET", UserInfoEndpoint, token, jkt, out payload, out err), Is.True, err);
+            Assert.That(DPoPProof.VerifyForResource(proof, "GET", UserInfoEndpoint, token + "x", jkt, out payload, out err), Is.False, "別のトークン");
+            Assert.That(DPoPProof.VerifyForResource(proof, "GET", UserInfoEndpoint, token, "other", out payload, out err), Is.False, "別の鍵");
+            Assert.That(DPoPProof.VerifyForResource(null, "GET", UserInfoEndpoint, token, jkt, out payload, out err), Is.False, "証明が無い");
+
+            string noAth = DPoPProof.Create(key.Signer, key.Public, "GET", UserInfoEndpoint);
+            Assert.That(DPoPProof.VerifyForResource(noAth, "GET", UserInfoEndpoint, token, jkt, out payload, out err), Is.False, "ath が無い");
+        }
+
+        /// <summary>CreateProofId：jkt と jti の組で決まり、区切りがあるので境目の違う組は別の値になる。</summary>
+        [Test]
+        [Basis("設計：DPoPProof.CreateProofId の remarks（jkt と jti の組にする。区切りに \".\" を入れる）")]
+        public void CreateProofId()
+        {
+            Assert.That(DPoPProof.CreateProofId("ab", "c"), Is.Not.EqualTo(DPoPProof.CreateProofId("a", "bc")));
+            Assert.That(DPoPProof.CreateProofId("ab", "c"), Is.EqualTo(DPoPProof.CreateProofId("ab", "c")));
+            Assert.That(DPoPProof.CreateProofId("", "c"), Is.Empty);
+        }
+
+        #endregion
+
+        #region 送る（OAuth2AndOIDCClient）
+
+        /// <summary>
+        /// UserInfo：Authorization: DPoP と、ath を入れた証明を添える。
+        /// use_dpop_nonce で断られたら、受け取った nonce を入れて 1 回だけ送り直す。
+        /// </summary>
+        [Test]
+        [Basis("RFC 9449 9（リソース サーバは 401 と WWW-Authenticate: DPoP の use_dpop_nonce、DPoP-Nonce で nonce を求める）")]
+        [Basis("RFC 9449 7.1（Authorization ヘッダは DPoP の方式。証明に ath を入れる）")]
+        [Basis("設計：OAuth2AndOIDCClient.SendWithDPoPAsync の remarks（use_dpop_nonce で断られたら、1 回だけ送り直す）")]
+        public void SendWithDPoP_NonceRetry()
+        {
+            Key key = CreateKey("ES256");
+            const string token = "at01";
+
+            using (StubHttp http = new StubHttp((req, body) =>
+            {
+                string proof = req.Headers.GetValues("DPoP").First();
+                string nonce = (string)JwtReader.TryReadPayload(proof)["nonce"];
+
+                if (nonce != "n1")
+                {
+                    HttpResponseMessage challenge = StubHttp.Json(HttpStatusCode.Unauthorized, "");
+                    challenge.Headers.Add("WWW-Authenticate", "DPoP error=\"use_dpop_nonce\"");
+                    challenge.Headers.Add("DPoP-Nonce", "n1");
+                    return challenge;
+                }
+
+                return StubHttp.Json(HttpStatusCode.OK, "{\"sub\":\"user01\"}");
+            }))
+            {
+                string json = OAuth2AndOIDCClient.GetUserInfoAsync(new Uri(UserInfoEndpoint), token, key.Signer, key.Public).Result;
+
+                Assert.That(json, Does.Contain("user01"));
+                Assert.That(http.Requests.Count, Is.EqualTo(2), "1 回だけ送り直す");
+
+                HttpRequestMessage last = http.Requests[1].Item1;
+                Assert.That(last.Headers.Authorization.Scheme, Is.EqualTo("DPoP"));
+                Assert.That(last.Headers.Authorization.Parameter, Is.EqualTo(token));
+
+                JObject payload;
+                string err;
+                Assert.That(DPoPProof.VerifyForResource(last.Headers.GetValues("DPoP").First(), "GET", UserInfoEndpoint,
+                    token, JwkOperator.Thumbprint(key.Public), out payload, out err), Is.True, err);
+            }
+        }
+
+        /// <summary>Token：本文の use_dpop_nonce（400）でも送り直す。nonce を覚えて、次の要求に最初から入れる。</summary>
+        [Test]
+        [Basis("RFC 9449 8（認可サーバは 400 の use_dpop_nonce と DPoP-Nonce で nonce を求める）")]
+        [Basis("設計：OAuth2AndOIDCClient.SendWithDPoPAsync の remarks（DPoP-Nonce をオリジンごとに覚え、次の要求に入れる）")]
+        public void TokenRequestWithDPoP_RemembersNonce()
+        {
+            Key key = CreateKey("RS256");
+            Dictionary<string, string> body = new Dictionary<string, string>
+            {
+                { "grant_type", "refresh_token" }, { "refresh_token", "rt" }, { "client_id", "spa01" }
+            };
+
+            using (StubHttp http = new StubHttp((req, b) =>
+            {
+                string nonce = (string)JwtReader.TryReadPayload(req.Headers.GetValues("DPoP").First())["nonce"];
+
+                if (nonce != "n2")
+                {
+                    HttpResponseMessage err = StubHttp.Json(HttpStatusCode.BadRequest, "{\"error\":\"use_dpop_nonce\"}");
+                    err.Headers.Add("DPoP-Nonce", "n2");
+                    return err;
+                }
+
+                return StubHttp.Json(HttpStatusCode.OK, "{\"token_type\":\"DPoP\"}");
+            }))
+            {
+                Uri uri = new Uri("https://as-nonce.example.com/token");
+                Assert.That(OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(uri, body, key.Signer, key.Public).Result, Does.Contain("DPoP"));
+                Assert.That(http.Requests.Count, Is.EqualTo(2));
+                Assert.That(http.Requests[0].Item2, Does.Contain("client_id=spa01"));
+                Assert.That(body.Count, Is.EqualTo(3), "引数の Dictionary は変えない");
+
+                OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(uri, body, key.Signer, key.Public).Wait();
+                Assert.That(http.Requests.Count, Is.EqualTo(3), "覚えた nonce で、1 回で通る");
+            }
+        }
+
+        /// <summary>Token（クライアント認証あり）：client_secret_basic なら Authorization: Basic、DPoP ヘッダも付く。</summary>
+        [Test]
+        [Basis("RFC 9449 5（Token 要求に DPoP ヘッダを付ける）")]
+        [Basis("RFC 6749 2.3.1（client_secret_basic は HTTP Basic）")]
+        public void TokenRequestWithDPoP_ClientAuthentication()
+        {
+            Key key = CreateKey("ES256");
+
+            using (StubHttp http = new StubHttp((req, b) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(new Uri(TokenEndpoint),
+                    new Dictionary<string, string> { { "grant_type", "client_credentials" } },
+                    "client01", "secret01", null, OAuth2AndOIDCEnum.AuthMethods.client_secret_basic,
+                    key.Signer, key.Public).Wait();
+
+                HttpRequestMessage req = http.Requests[0].Item1;
+                Assert.That(req.Headers.Authorization.Scheme, Is.EqualTo("Basic"));
+                Assert.That(req.Headers.Contains("DPoP"), Is.True);
+            }
+        }
+
+        /// <summary>
+        /// Token（クライアント認証あり）：空では認証として成り立たない値（private_key_jwt の client_assertion・tls_client_auth の client_id）が
+        /// 空なら ArgumentNullException で、送らない（#678）。client_secret が空でも、Basic は送る。
+        /// </summary>
+        [Test]
+        [Basis("設計：OAuth2AndOIDCClient.SetClientAuthentication の remarks（空では認証として成り立たない値は ArgumentNullException。client_secret は検査しない）")]
+        [Basis("#678")]
+        public void TokenRequestWithDPoP_MissingCredential()
+        {
+            Key key = CreateKey("ES256");
+            Dictionary<string, string> body = new Dictionary<string, string> { { "grant_type", "client_credentials" } };
+
+            using (StubHttp http = new StubHttp((req, b) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                AggregateException ex = Assert.Throws<AggregateException>(() => OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(
+                    new Uri(TokenEndpoint), body, "client01", null, null, OAuth2AndOIDCEnum.AuthMethods.private_key_jwt,
+                    key.Signer, key.Public).Wait());
+                Assert.That(ex.InnerException, Is.TypeOf<ArgumentNullException>());
+                Assert.That(((ArgumentNullException)ex.InnerException).ParamName, Is.EqualTo("client_assertion"));
+
+                ex = Assert.Throws<AggregateException>(() => OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(
+                    new Uri(TokenEndpoint), body, "", null, null, OAuth2AndOIDCEnum.AuthMethods.tls_client_auth,
+                    key.Signer, key.Public).Wait());
+                Assert.That(((ArgumentNullException)ex.InnerException).ParamName, Is.EqualTo("client_id"));
+
+                Assert.That(http.Requests, Is.Empty, "送らない");
+
+                OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(
+                    new Uri(TokenEndpoint), body, "client01", "", null, OAuth2AndOIDCEnum.AuthMethods.client_secret_basic,
+                    key.Signer, key.Public).Wait();
+                Assert.That(http.Requests.Count, Is.EqualTo(1), "client_secret が空でも送る");
+            }
+        }
+
+
+        /// <summary>
+        /// 送り直さない応答：use_dpop_nonce 以外の 401・JSON でない 400・成功（nonce 付き）は、1 回で終える。
+        /// 同じ nonce で再び断られたら、それ以上は送り直さない（1 回だけ）。
+        /// </summary>
+        [TestCase(HttpStatusCode.Unauthorized, "", "DPoP error=\"invalid_token\"", 1, TestName = "SendWithDPoP_NoRetry(401 invalid_token)")]
+        [TestCase(HttpStatusCode.BadRequest, "not json", null, 1, TestName = "SendWithDPoP_NoRetry(400 not json)")]
+        [TestCase(HttpStatusCode.BadRequest, "{\"error\":\"invalid_grant\"}", null, 1, TestName = "SendWithDPoP_NoRetry(400 invalid_grant)")]
+        [TestCase(HttpStatusCode.OK, "{}", null, 1, TestName = "SendWithDPoP_NoRetry(200 with nonce)")]
+        [TestCase(HttpStatusCode.BadRequest, "{\"error\":\"use_dpop_nonce\"}", null, 2, TestName = "SendWithDPoP_NoRetry(same nonce twice)")]
+        [Basis("設計：OAuth2AndOIDCClient.SendWithDPoPAsync の remarks（送り直すのは use_dpop_nonce で断られたときだけ。1 回だけ）")]
+        public void SendWithDPoP_NoRetry(HttpStatusCode status, string body, string wwwAuthenticate, int expectedRequests)
+        {
+            Key key = CreateKey("ES256");
+
+            // nonce の記憶はオリジンごとで、プロセス全体に効くので、テストごとにホストを変える。
+            string url = "https://" + Guid.NewGuid().ToString("N") + ".example.com/token";
+
+            using (StubHttp http = new StubHttp((req, b) =>
+            {
+                HttpResponseMessage res = StubHttp.Json(status, body);
+                res.Headers.Add("DPoP-Nonce", "fixed");
+
+                if (wwwAuthenticate != null)
+                {
+                    res.Headers.Add("WWW-Authenticate", wwwAuthenticate);
+                }
+
+                return res;
+            }))
+            {
+                HttpResponseMessage res = OAuth2AndOIDCClient.SendWithDPoPAsync(
+                    () => new HttpRequestMessage(HttpMethod.Post, url), key.Signer, key.Public, null).Result;
+
+                Assert.That(res.StatusCode, Is.EqualTo(status), "最後の応答をそのまま返す");
+                Assert.That(http.Requests.Count, Is.EqualTo(expectedRequests));
+                Assert.That(http.Requests[0].Item1.Headers.Authorization, Is.Null, "accessToken が無ければ Authorization を付けない");
+            }
+        }
+
+        /// <summary>SendWithDPoPAsync：要求を作る処理が null なら ArgumentNullException。</summary>
+        [Test]
+        public void SendWithDPoP_NullRequest()
+        {
+            Key key = CreateKey("ES256");
+
+            AggregateException ex = Assert.Throws<AggregateException>(() =>
+                OAuth2AndOIDCClient.SendWithDPoPAsync(null, key.Signer, key.Public, null).Wait());
+            Assert.That(ex.InnerException, Is.InstanceOf<ArgumentNullException>());
+        }
+        #endregion
+    }
+}

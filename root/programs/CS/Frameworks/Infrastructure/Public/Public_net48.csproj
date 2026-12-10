@@ -24,6 +24,12 @@
     <OldToolsVersion>2.0</OldToolsVersion>
     <UpgradeBackupLocation />
     <TargetFrameworkProfile />
+    <!--Source Link（#531）
+        .NET 8 以降の SDK は Source Link を自動で組み込むが、**旧形式 csproj には効かない**
+        （Microsoft.Common.props を通らないため）。net48 側は明示的に入れる。
+        これが無いと、利用者は lib\net48 を参照したときにソースへ踏み込めない。-->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <PublishUrl>publish\</PublishUrl>
     <Install>true</Install>
     <InstallFrom>Disk</InstallFrom>
@@ -76,10 +82,12 @@
   <ItemGroup>
     <Compile Include="Db\DamODBC.cs" />
     <Compile Include="Db\DamOLEDB.cs" />
+    <Compile Include="Db\SQLSanitizer.cs" />
     <Compile Include="Db\SQLUtility.cs" />
     <Compile Include="Diagnostics\MyDebug.cs" />
     <Compile Include="Diagnostics\ObjectInspector.cs" />
-    <Compile Include="Dto\DataRowState.cs" />
+    <Compile Include="Dto\DTRowState.cs" />
+    <Compile Include="Dto\DTRowVersion.cs" />
     <Compile Include="Dto\DataToPoco.cs" />
     <Compile Include="Dto\DataToDictionary.cs" />
     <Compile Include="Dto\PocoToPoco.cs" />
@@ -115,6 +123,7 @@
     <Compile Include="Str\FormatConverter.cs" />
     <Compile Include="Str\JIS2k4Checker.cs" />
     <Compile Include="Str\StringChecker.cs" />
+    <Compile Include="Str\UriOperator.cs" />
     <Compile Include="Str\StringExtractor.cs" />
     <Compile Include="Str\StringConverter.cs" />
     <Compile Include="Db\BaseDam.cs" />
@@ -136,6 +145,7 @@
     <Compile Include="IO\ZipperV2.cs" />
     <Compile Include="IO\UnZipperV2.cs" />
     <Compile Include="Log\LogIF.cs" />
+    <Compile Include="Log\LogSanitizer.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Str\CustomEncode.cs" />
     <Compile Include="Util\GetConfigParameter.cs" />
@@ -178,6 +188,11 @@
     <PackageReference Include="Microsoft.Data.SqlClient">
       <Version>6.0.2</Version>
     </PackageReference>
+    <!--Microsoft.Data.SqlClient 6.0.2 が引く Pkcs 8.0.1 に既知の脆弱性があるため、修正版へ引き上げる。
+        Framework / Public.Security / Dam* はプロジェクト参照で、これを引き継ぐ。-->
+    <PackageReference Include="System.Security.Cryptography.Pkcs">
+      <Version>10.0.13</Version>
+    </PackageReference>
     <PackageReference Include="Newtonsoft.Json">
       <Version>13.0.3</Version>
     </PackageReference>
@@ -186,6 +201,13 @@
     </PackageReference>
     <PackageReference Include="SharpZipLib">
       <Version>1.4.2</Version>
+    </PackageReference>
+    <!--Source Link（#531）。**ビルド時にだけ使う**ので PrivateAssets=all にし、
+        NuGet パッケージの依存関係には出さない。-->
+    <PackageReference Include="Microsoft.SourceLink.GitHub">
+      <Version>10.0.303</Version>
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
   <Import Project="$(MSBuildBinPath)\Microsoft.CSharp.targets" />

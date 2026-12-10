@@ -1,0 +1,42 @@
+﻿@*
+    認可応答の戻り先（雛形の redirect_uri_code。#649）
+      応答（フラグメント）を処理し、成功したらトップへ戻る。失敗したら理由を出す。
+      **失敗の理由には、E2E が読む目印（data-testid="error"）を付ける**（#752）。
+*@
+@page "/RedirectEndpoint"
+@using SpRp_Blazor.Touryo
+@inject OAuthOidc OAuthOidc
+@inject NavigationManager Navigation
+
+<PageTitle>RedirectEndpoint</PageTitle>
+
+@if (_failed)
+{
+    <p data-testid="error">@_message</p>
+}
+else
+{
+    <p>@_message</p>
+}
+<a href="@Constants.FrontendHostRootUrl">Top</a>
+
+@code {
+    private string _message = "...";
+    private bool _failed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await OAuthOidc.HandleAuthorizationResponseAsync(Navigation.Uri);
+
+            // **読み込み直す**（レイアウトのサインインの表示を、保存した状態から作り直す）
+            Navigation.NavigateTo(Constants.FrontendHostRootUrl, forceLoad: true, replace: true);
+        }
+        catch (Exception ex)
+        {
+            _message = ex.Message;
+            _failed = true;
+        }
+    }
+}

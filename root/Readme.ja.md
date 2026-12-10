@@ -35,6 +35,26 @@ Open 棟梁は、.NET Framework と .NET Core をベースとしたアプリケ�
 ### Open 棟梁の配置
 「root」フォルダを、C ドライブ直下にコピーしてください。C ドライブ直下以外にコピーすると、Windows のファイルパスの最大文字長の制限により、ビルドに失敗することがあります。
 
+### 関連リポジトリの場所（環境変数）
+汎用認証サイト（MultiPurposeAuthSite）のスタブを使う E2E や、LocalServicesOnDocker を使うクロス DB のテストは、**それらのリポジトリの場所を、環境変数から読みます**（#652）。
+
+| 環境変数 | リポジトリ | 使うもの |
+|---|---|---|
+| `OT_MPAS_PATH` | MultiPurposeAuthSite | `programs\CS\Samples4SpRp` のスタブと E2E（`-MpasRoot`） |
+| `OT_LSOD_PATH` | LocalServicesOnDocker | `programs\2_RunAllTests.ps1 -CrossDb / -Coverage`（`-LocalServicesDir`） |
+
+一覧（ほかのリポジトリが使う `OT_OTR_PATH` などを含む）と既定の場所は `files\tools\PowerShell\RepoPaths\_RepoPaths.csv`（雛形）にあります。**手元の配置が雛形と違うなら、同じフォルダに `RepoPaths.csv` として写して直してください**（`.gitignore` の対象。在れば雛形より優先します）。登録は次のとおりです（ユーザーの環境変数）。
+
+```powershell
+cd root\files\tools\PowerShell\RepoPaths
+.\Register-RepoPaths.ps1                                  # どうなるかを見るだけ
+Copy-Item .\_RepoPaths.csv .\RepoPaths.csv              # 手元の配置に直すとき（写して DefaultPath を直す）
+.\Register-RepoPaths.ps1 -Apply                           # RepoPaths.csv（無ければ _RepoPaths.csv）の既定の場所で登録する
+```
+
+- **引数で渡せば、引数が勝ちます**（`-MpasRoot` / `-LocalServicesDir`）。**環境変数が無ければ、`RepoPaths.csv`（無ければ `_RepoPaths.csv`）の既定の場所を、そのフォルダが在るときだけ使います**。雛形の既定を使ったときは、警告を出します
+- 登録した後は、コンソールや Visual Studio を開き直してください（開いているプロセスには反映されません）
+
 ### サンプルデータベースのセットアップ
 
 #### [LocalServicesOnDocker](https://github.com/NetDevInfraWGinOSSConsortium/LocalServicesOnDocker)を活用
@@ -131,10 +151,26 @@ cd C:\root\programs
 | `2_RunAllTests.ps1` | 単体テストを実行し、結果を前回のものと比較 |
 | `3_SmokeTest.ps1` | サンプルアプリケーションを起動して疎通を確認 |
 
+3 本は個別に実行することもできます。**その場合の実行順は固定**です
+（`1_` のクリーンとアセンブリ配置が `2_` `3_` の前提になっているため）。
+
+`2_RunAllTests.ps1` には、Linux のコンテナでも回す（`-Linux`）、DBMS ごとに回す（`-CrossDb`）、
+カバレッジを測る（`-Coverage`）などのオプションがあります。一覧は
+[`programs/10_CHEATSHEET.md`](programs/10_CHEATSHEET.md) 1 節、詳細は [`programs/14_TESTING.md`](programs/14_TESTING.md) にあります。
+
+変更がサンプルやテストだけなら、`SelectTargets.ps1` で回す範囲を絞れます。
+前回の検証からの変更を調べ、必要なビルド・テスト・疎通だけを選びます。
+
+```powershell
+..\files\tools\PowerShell\Verify\SelectTargets.ps1 -Record   # 通しが通ったら、いまのコミットを記録しておく
+..\files\tools\PowerShell\Verify\SelectTargets.ps1           # 記録からの変更で、回す範囲を表示する
+..\files\tools\PowerShell\Verify\SelectTargets.ps1 -Run      # その範囲で 1 → 2 → 3 を実行する
+```
+
 手順と判定基準は、同じフォルダの
-[`BUILDING.md`](programs/BUILDING.md) / [`TESTING.md`](programs/TESTING.md) /
-[`SMOKETEST.md`](programs/SMOKETEST.md) を参照してください。
-リリース時の作業全体は [`RELEASE.md`](programs/RELEASE.md) にまとめています。
+[`12_BUILDING.md`](programs/12_BUILDING.md) / [`14_TESTING.md`](programs/14_TESTING.md) /
+[`15_SMOKETEST.md`](programs/15_SMOKETEST.md) を参照してください。
+リリース時の作業全体は [`16_RELEASE.md`](programs/16_RELEASE.md) にまとめています。
 
 ### ASP.NET 状態サービスの準備
 管理者としてコマンドプロンプトを起動し、下記コマンドを実行します。  
@@ -183,7 +219,6 @@ C:\root\programs\CS\Samples\WS_sample\WSClient_sample\WSClientWinCone_sample\WSC
 
 #### 基盤:
 - C:\root\programs\CS\Frameworks\Infrastructure
-- C:\root\programs\CS\Frameworks\Infrastructure\ServiceInterface\ASPNETWebServiceCore
 
 #### ツール:
 - C:\root\programs\CS\Frameworks\Tools

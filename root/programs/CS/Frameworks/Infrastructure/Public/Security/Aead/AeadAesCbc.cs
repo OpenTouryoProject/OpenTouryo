@@ -28,10 +28,10 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/02/04  西野 大介         新規作成
+//*  2026/11/30  玄人 幸道         認証タグの比較を、定数時間（FixedTimeComparer）にした（#735）
 //**********************************************************************************
 
 using System;
-using System.Linq;
 using System.Security.Cryptography;
 
 using Org.BouncyCastle.Crypto.Engines;
@@ -200,8 +200,8 @@ namespace Touryo.Infrastructure.Public.Security.Aead
             byte[] tag = this._hmac.ComputeHash(temp);
             Array.Resize(ref tag, TAG_LEN);
 
-            // タグの確認
-            if (!tag.SequenceEqual(input.Tag))
+            // タグの確認（定数時間で比べる。#735。以前は SequenceEqual）
+            if (!FixedTimeComparer.AreEqual(tag, input.Tag))
             {
                 return null;
             }

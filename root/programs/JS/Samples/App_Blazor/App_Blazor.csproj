@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <!--
+    汎用 DTO（DTTables）を表にバインドする Blazor WebAssembly のサンプル（#573）
+    リソース サーバは CS/Samples4NetCore/Backend/ASPNETWebService。使い方は README.md。
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 版は SpRp_Blazor と揃える -->
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.12" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.12" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 汎用 DTO の C# 版（Public/Dto のソースをリンクしたもの）と、表へのバインドの補助 -->
+    <ProjectReference Include="..\..\Libraries\CS\OpenTouryo.Frontend.Dto\OpenTouryo.Frontend.Dto.csproj" />
+  </ItemGroup>
+
+</Project>

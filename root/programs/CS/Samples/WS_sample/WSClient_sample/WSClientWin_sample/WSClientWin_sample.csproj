@@ -77,6 +77,10 @@
       <SpecificVersion>False</SpecificVersion>
       <HintPath>..\..\..\..\Frameworks\Infrastructure\Build\OpenTouryo.Public.dll</HintPath>
     </Reference>
+    <Reference Include="OpenTouryo.Public.Security, Version=1.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>..\..\..\..\Frameworks\Infrastructure\Build\OpenTouryo.Public.Security.dll</HintPath>
+    </Reference>
     <Reference Include="System" />
     <Reference Include="System.Data" />
     <Reference Include="System.Drawing" />
@@ -168,6 +172,10 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.SqlClient">
       <Version>6.0.2</Version>
+    </PackageReference>
+    <!-- Microsoft.Data.SqlClient 6.0.2 が引く Pkcs 8.0.1 に既知の脆弱性があるため、修正版へ引き上げる -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs">
+      <Version>10.0.13</Version>
     </PackageReference>
     <PackageReference Include="Microsoft.Owin.Security">
       <Version>4.2.2</Version>
