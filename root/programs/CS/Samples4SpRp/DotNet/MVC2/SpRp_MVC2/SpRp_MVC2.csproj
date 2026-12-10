@@ -32,6 +32,8 @@
   <ItemGroup>
     <PackageReference Include="ITfoxtec.Identity.Saml2.MvcCore" Version="4.23.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
+    <!--Microsoft.IdentityModel.Tokens が引く Microsoft.Bcl.Cryptography 10.0.2 に既知の脆弱性（CVE-2026-128145）があるため、修正版へ引き上げる。-->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
 </Project>
