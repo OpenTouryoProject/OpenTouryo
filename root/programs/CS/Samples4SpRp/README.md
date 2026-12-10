@@ -8,6 +8,67 @@
 **1 つのアプリに 1 つのプロジェクトを置き、フローは画面やコマンドで選ぶ。**
 **net48 と net10.0 の両方に出す**（WebForms は net48 だけ）。
 
+## 比較の早見表（Confidential：サーバ・CLI）
+
+**詳しくは、2 版の比較は 4.9 節、IdP の比較は 2.5 節。** ここには、要求の作り方と、IdP の振る舞いの違いだけをまとめる。
+**どちらの表も、ミラー（同じものを並べた比較）ではない。** 軸ごとに作った目的が違い、重なる所だけが比べられる（下の各表の頭）。
+SPA（Public クライアント）は [`JS/Samples4SpRp/README.md`](../../JS/Samples4SpRp/README.md) の冒頭。
+
+### 無印版と 2 版の、要求の作り方
+
+**無印版**は Open棟梁 の部品（`Touryo.Infrastructure.Framework.Authentication`）を使う版（`SpRp_CLI`・`SpRp_MVC`、外部ログインの `MVC_Sample`）、
+**2 版**はほかのライブラリを使う版（`SpRp_CLI2`：Duende.IdentityModel.OidcClient、`SpRp_MVC2`：ASP.NET Core の OpenIdConnect・ITfoxtec）。
+
+**目的が違う。** 無印版は、Open棟梁 の部品の使い方を見せ、MPAS の自己テストにしか無いフロー（FAPI・ブラウザを使わないグラント）を本物のクライアントに移したもの（#668）。
+2 版は、同じ部品どうしでは仕様の読み違いを共有するので、**別の実装を相手に MPAS との相互運用を確かめるもの**で、ライブラリを**既定のまま**使う（#762）。
+そのため、**比べられるのは CLI の PKCE・Device と、MVC の一般の OIDC・SAML2 だけ**である（MVC の一般の OIDC は、無印版では `SpRp_MVC` ではなく `MVC_Sample` が受け持つ）。
+
+| 要求・段 | 無印版（Open棟梁 の部品） | 2 版（ほかのライブラリ） |
+|---|---|---|
+| 認可要求の送り方 | **自前で組み立てる**。CLI の PKCE・`MVC_Sample` は平文のクエリ（PAR なし）。**`SpRp_MVC`（FAPI）は、署名した Request Object（PS256）を PAR に預け、`client_id` ＋ `request_uri` だけで送る**（FAPI1 の `oauth2`・`oidc`、FAPI2。#767） | **ライブラリ**。**Discovery に PAR の口があれば PAR**（既定。`SpRp_MVC2` は PAR を止めた版も持つ）。Request Object は使わない |
+| PKCE | CLI の PKCE・`SpRp_MVC` は S256。`MVC_Sample` は使わない | 既定で S256 |
+| 認可応答の受け方 | クエリ（GET）。`SpRp_MVC` は JARM（`query.jwt`）も。state・iss（RFC 9207）の照合は自前 | CLI2：クエリ（ループバック）。MVC2：form_post（既定）。照合はライブラリ |
+| クライアント認証（トークン要求） | `MVC_Sample`：`client_secret`。`SpRp_MVC`：`private_key_jwt`（PS256）・`tls_client_auth`。CLI の PKCE・Device：無し。CLI のバッチ：`client_secret`・JWT Bearer | MVC2：`client_secret`・`private_key_jwt`（`client_assertion` は自前で作り、イベントで差し込む）。CLI2：無し |
+| 送信者の拘束 | `SpRp_MVC`：**DPoP**（FAPI1 の `oauth2`・`oidc`、FAPI2 の `par`。`token_type` が `DPoP` でなければ断る）・**mTLS**（`par_mtls`） | 無し |
+| id_token の検証 | 部品（`IdToken.Verify`。鍵は `kid` で `jwks_uri` から引く）＋ `at_hash`・`c_hash`・nonce | MVC2：ライブラリ。CLI2：**自前**（`JsonWebTokenHandler`。OidcClient 7.x は検証器を持たない） |
+| UserInfo（`sub` の一致） | 部品 ＋ `sub` の照合は自前 | ライブラリ（CLI2 の Device は自前） |
+| refresh_token での更新 | CLI の ROPC だけ（#752） | CLI2：ライブラリ（`RefreshTokenAsync`） |
+| ログアウト | アプリのサインアウトだけ | MVC2：RP-Initiated Logout |
+| SAML2 | 部品（`SAML2Client`。署名した AuthnRequest、応答は `VerifyResponseWithReason`） | ITfoxtec（`Saml2RedirectBinding`・`Saml2PostBinding`） |
+
+### MPAS（スタブ）と Keycloak の振る舞い
+
+**サンプルの設定は変えず、IdP だけを替えて同じ E2E を回したときの違い**（Keycloak は 26.8.1。realm は [`container/KCK/realm/sprp-realm.json`](container/KCK/realm/sprp-realm.json)）。
+
+**目的が違う。** Keycloak は、**サンプルと部品が MPAS だけに合わせた作りになっていないか**を見るために足した（#690）。
+realm は「サンプルの設定を変えずに通る」ように作り、**MPAS の方針（FAPI の強制など）は写していない。**
+判定は「サンプルが連携できたか」で、IdP どうしが揃っているかは見ない（違いは記録して、変わったら気付く。#726）。
+**「違いの元」の列で、製品の仕様（Keycloak・MPAS がそう作られている）と、設定（realm・スタブの起動で変えられる）を分ける。**
+
+| 項目 | MPAS（スタブ） | Keycloak | 違いの元 |
+|---|---|---|---|
+| FAPI の強制 | **登録の種類（`fapi1`・`fapi2`）で強制する**（MultiPurposeAuthSite#512。FAPI 1.0 Advanced §5.2.2、FAPI 2.0 Security Profile §5.3.2.2）。fapi1：JARM・署名した Request Object・送信者の拘束・クライアント認証。fapi2：PAR・送信者の拘束。**`SpRp_MVC` の FAPI1 の `pkce` と `query`、FAPI2 の `ros` は断られる** | **強制しない**（realm に client policy を入れていない）。PAR は、FAPI2 の 2 つのクライアントだけ登録で必須にした。FAPI1 の `pkce`・`query` も通る | **設定**（Keycloak の client policy。#771） |
+| DPoP | fapi1・fapi2 で、縛れないトークン要求を断る | 証明が付いていれば縛る（`token_type` は `DPoP`）。証明の無い要求を断るかは確かめていない | **設定**（同上。#771） |
+| `/ros`（Request Object を預ける独自の口） | ある（fapi2 の登録では `/authorize` で断る） | **無い**（`ros` は回さない） | 製品の仕様（MPAS 独自の口） |
+| JWT Bearer の認可グラント（CLI の `jwtbearer`） | ある | **無い**（回さない） | 製品の仕様 |
+| ROPC の refresh_token | 出さない | 出す（E2E で更新まで確かめる） | 製品の仕様 |
+| `private_key_jwt` の `kid` | 登録と違っても受ける | **`kid` で鍵を選ぶ**（MVC2 の登録は RFC 7638 の `kid`） | 製品の仕様 |
+| Device の承認・拒否 | 確認画面（Allow / Deny） | ログインの後の同意画面。同意を利用者ごとに覚えるので、拒否は別の利用者で行う | 製品の仕様（画面） |
+| Client Credentials の対照の理由 | `invalid_client` | `unauthorized_client` | 製品の仕様（エラーの選び方） |
+| FAPI2 の IdP の対照（Reuse・ClientId） | スタブのエラー画面 | 「Invalid Request」（400） | 製品の仕様（画面） |
+| mTLS（`tls_client_auth`） | `StubCompose.ps1 -Mtls` で起動したとき | 常に受ける（`https-client-auth=request`） | 設定（起動の指定） |
+| SAML2 の応答の Binding | HTTP-POST だけ | 要求の `ProtocolBinding` に従う（`saml.force.post.binding` は `false`） | MPAS は製品の仕様（MultiPurposeAuthSite#445）、Keycloak は設定 |
+| `SpRp_MVC2` の SAML2 | 回す | **回さない**（realm に登録していない） | 設定 |
+
+### 表から分かる、足りないところ
+
+| # | 足りないところ | 扱い |
+|---|---|---|
+| A | **Keycloak の回の FAPI の E2E は、FAPI を確かめていない**（FAPI を強制しないので、サンプルが FAPI の要求をやめても通る） | #771 |
+| B | **FAPI1 の `pkce`（公開クライアント）は、FAPI 1.0 Advanced §5.2.2 の 16 に反する形**で、Keycloak では正常として通る | #771 の結果を見て、残すか外すかを決める |
+| C | **一般の OIDC の無印版（`MVC_Sample`）は、PKCE も PAR も使わない**（2 版は既定で使う）。`nonce` を照合しているので違反ではないが、RFC 9700 §2.1.1 はコンフィデンシャル クライアントにも PKCE を推奨する | #772（`SpRp_MVC` に一般の OIDC ＋ PKCE ＋ PAR を足す） |
+| D | **FAPI には 2 版が無い**（.NET の一般的なライブラリは JAR・JARM・DPoP を持たない） | 扱わない |
+
 ## 1. 計画と進み具合
 
 | 系統 | アプリ | フロー | 状態 | 場所 |
@@ -720,6 +781,8 @@ PAR にしたのは、MPAS 独自の `/ros` と違い、Keycloak にもあるた
 | `ros` | **MPAS 独自の `/ros`**（Discovery の `request_object_endpoint`。**後方互換の口**で、RFC の口は PAR）。**MultiPurposeAuthSite#497 から、MPAS の fapi2 の登録では `/authorize` で断られる**（PAR が必須。FAPI 2.0 Security Profile §5.3.2.2 の 2・3。#767） | 無し（Request Object の署名だけ） | 同上 |
 | `par_mtls` | PAR | **`tls_client_auth`**（RFC 8705 §2。クライアント証明書。本文には `client_id` だけ） | **`tls_client_auth` ＋ PKCE S256**（方式を問わない版の `GetAccessTokenByCodeAsync`。#676。トークンは証明書に縛られる） |
 
+- **`ros` は、今はどの IdP でも正常には通らない。断られる例として残している**（#767）。MPAS の fapi2 の登録は PAR を必須にし（MultiPurposeAuthSite#497。FAPI 2.0 Security Profile §5.3.2.2 の 2・3）、Keycloak には `/ros` が無い。
+  E2E は、スタブで断られること（対照 `Ros`）だけを見る（2.4 節）。`/ros` は、MPAS の fapi2 以外の登録（normal や fapi1）でなら使える
 - client_id は **`SpRp_Fapi2ClientID`**（`par_mtls` は **`SpRp_Fapi2MtlsClientID`**）、戻り先は **`SpRp_Fapi2RedirectUri`**（`/Fapi2/Callback`）。どれもサンプル独自のキーで、FAPI1 とは別の登録（`SpRp_MVC_FAPI2`・`SpRp_MVC_FAPI2_MTLS`）
 - **クライアント証明書は `SpRp_ClientCertPfxFilePath`**（テスト用の `SHA256RSAClientCert.pfx`。Subject は `CN=MPAS Test Client`）。**起動のときに、部品の `HttpClient` に載せる**（`Program.CreateHttpClient`）。
   **証明書は、サーバが求めたときだけ送られる**ので、既定のスタブにはこれまでどおり届く。**`HttpClient` は静的でプロセス全体に効く**ので、`-Mtls` のスタブでは、ほかの flow の要求にも証明書が付く（FAPI1・FAPI2 の E2E は、どちらのスタブでも通ることを確かめた）

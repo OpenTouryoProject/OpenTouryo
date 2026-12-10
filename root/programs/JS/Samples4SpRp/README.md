@@ -20,6 +20,48 @@
 **どちらも 5173 で動かす**（MPAS の雛形の `SPA_Application` の戻り先が `http://localhost:5173/RedirectEndpoint`）。
 **同時には動かせない。** `StartUp.bat` は、5173 が使用中なら起動せずに止まる。
 
+## 比較の早見表（Public：SPA）
+
+**詳しくは、2 版の比較は 8 節、IdP の比較は [`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 2.5 節。**
+サーバ・CLI（Confidential クライアント）は、同書の冒頭。
+
+### 無印版と 2 版の、要求の作り方
+
+**無印版**は Open棟梁 の形の部品をソースで持つ版（`SpRp_React`・`SpRp_Blazor`）、**2 版**はほかのライブラリを使う版（`SpRp_React2`：oidc-client-ts、`SpRp_Blazor2`：Blazor 標準の認証）。
+**どれも秘密を持たない**（認可コード ＋ PKCE S256）。
+**ミラーではない。** 無印版は Open棟梁 の形の部品の使い方を見せるもの、2 版は別の実装を相手に MPAS との相互運用を確かめるもので、ライブラリを既定のまま使う（#762）。
+**比べられるのは PKCE だけ**で、id_token の確かめの深さなどは、版ごとに違う（下の表。どれも原典の範囲の中）。
+
+| 要求・段 | 無印版（`SpRp_React`・`SpRp_Blazor`） | `SpRp_React2`（oidc-client-ts） | `SpRp_Blazor2`（Blazor 標準の認証） |
+|---|---|---|---|
+| フロー | PKCE と Hybrid（`code id_token`。新しく使わない） | PKCE | PKCE |
+| 認可要求 | **自前で URL を組み立てる**（PAR なし）。state・nonce・code_verifier は sessionStorage に置き、使ったら消す | ライブラリ（`signinRedirect`） | ライブラリ（`RemoteAuthenticatorView`） |
+| 認可応答の受け方 | fragment。state・iss（RFC 9207）の照合は自前 | query。state の照合はライブラリ | ライブラリ |
+| トークン要求（秘密は送らない） | 自前（`fetch`・`HttpClient`） | ライブラリ | ライブラリ |
+| id_token の検証 | 署名は確かめない（トークン エンドポイントから TLS で直に受ける。OIDC Core 3.1.3.7 の 6。Hybrid の認可応答の id_token だけ確かめる）。iss・aud・exp・nonce は自前 | 署名・iss・aud・exp は確かめない。**nonce だけ** | ライブラリ |
+| UserInfo（`sub` の一致） | 自前 | ライブラリ（`loadUserInfo: true`） | ライブラリ |
+| refresh_token での更新 | 自前（クライアント認証なし。#752） | ライブラリ（`signinSilent`） | ライブラリ（`RequestAccessToken` が期限の近いときに更新する）。アプリから明示する口は無い |
+| リソース サーバの呼び出し（Bearer） | 自前 | 自前（`fetch` に付ける） | 取得はライブラリ、付けて送るのは自前 |
+| ログアウト | アプリの状態を消すだけ | RP-Initiated Logout | RP-Initiated Logout |
+
+### MPAS（スタブ）と Keycloak の振る舞い
+
+**サンプルは、IdP に合わせてビルドし直す**（React は `npm run build -- --mode kck`、Blazor は `-p:WasmApplicationEnvironmentName=KCK`。E2E は `Spa2E2E.ps1 -Idp KCK`）。
+
+**ミラーではない。** Keycloak は、サンプルと部品が MPAS だけに合わせた作りになっていないかを見るために足した（#690）。realm は「サンプルの設定を変えずに通る」ように作った。
+**「違いの元」の列で、製品の仕様と、設定（realm で変えられる）を分ける。**
+
+| 項目 | MPAS（スタブ） | Keycloak | 違いの元 |
+|---|---|---|---|
+| `/token`・`/userinfo` の CORS | **秘密を持たないクライアントの戻り先から、許すオリジンを導く**（`SPA_Application` に秘密があると止まる。1.1 節） | クライアントの `webOrigins`（realm に登録した `http://localhost:5173`・`5177`・`5178`） | MPAS は製品の仕様、Keycloak は設定 |
+| 口の URL の形 | MPAS の口（無印版は口の URL ごと設定する） | `…/realms/sprp/protocol/openid-connect/…`（無印版は `.env.kck`・`appsettings.KCK.json` で口ごと替える。2 版は issuer だけ） | 製品の仕様 |
+| access_token の `aud` | client_id が入る（リソース サーバが照合する） | **既定では入らない**ので、realm の `SPA_Application`・`SPA_Hybrid` に audience mapper を足した | 設定 |
+| Hybrid（`SPA_Hybrid`） | `redirect_uri_token` に戻り先を登録 | **Implicit を開ける**（`implicitFlowEnabled`） | 設定 |
+| 秘密を持たないクライアントの refresh_token での更新 | 受ける（MultiPurposeAuthSite#506 から） | 受ける | 製品の仕様（どちらも同じ） |
+| PKCE の対照（`code_challenge` の書き換え）の応答 | 400、`invalid_grant`・`Invalid code_verifier.` | 400、`invalid_grant`・`PKCE verification failed: Code mismatch` | 製品の仕様（エラーの文言） |
+
+- サーバ・CLI の側で見つかった足りないところ（Keycloak の FAPI の強制が無い #771、無印版の一般の OIDC に PKCE が無い #772）は、[`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の冒頭。SPA は、どの版も PKCE で、FAPI は扱わない
+
 ---
 
 ## 1. 前提
