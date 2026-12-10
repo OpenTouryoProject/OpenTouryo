@@ -37,8 +37,10 @@
 //*                                （入れ子の要素は ID と同じ名前の要素を探す）で探しており、ID と名前が違う入れ子の要素
 //*                                （SAML の Response の中の Assertion など）は、署名も検証もできなかった（#769）。
 //*  2026/12/11  玄人 幸道         Verifyが DTD を処理せず（XML 爆弾を展開しない）、DTD を含む・読めない XML で false を返すようにした（#770）。
+//*  2026/12/11  玄人 幸道         Verifyが、署名の値が Base64 でない XML で FormatException を投げていたのを、false にした（#770 のレビュー）。
 //**********************************************************************************
 
+using System;
 using System.Xml;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Xml;
@@ -149,6 +151,8 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// **DTD（&lt;!DOCTYPE ...&gt;）を含む XML・読めない XML は false**（例外を投げない。XmlLib.LoadXmlWithoutDtd で読む）。
         /// 2026/12/11 まで、DTD を処理して実体を .NET の上限まで展開し（XML 爆弾）、読めない XML では XmlException を投げていた。
         /// DTD を含む XML は、署名が正しくても false になる（#770）。
+        /// 署名の要素（Signature）の中身が壊れている・解釈できないときも false（CryptographicException・XmlException・FormatException を受け止める。
+        /// 2026/12/11 までは、署名の値が Base64 でないと FormatException を投げていた）。
         /// </remarks>
         public bool Verify(string signedXmlString, string referenceId, bool preserveWhitespace = false)
         {
@@ -199,6 +203,12 @@ namespace Touryo.Infrastructure.Public.Security.Xml
             catch (CryptographicException)
             {
                 // 署名が壊れている・解釈できない場合は、検証失敗として扱う（例外を投げない）。
+                return false;
+            }
+            catch (FormatException)
+            {
+                // 署名の値（SignatureValue・DigestValue）が Base64 でない場合も、検証失敗として扱う（例外を投げない）。
+                //   2026/12/11 までは、SignedXml.LoadXml の FormatException がそのまま出ていた（#770 のレビューで見つけた）
                 return false;
             }
         }

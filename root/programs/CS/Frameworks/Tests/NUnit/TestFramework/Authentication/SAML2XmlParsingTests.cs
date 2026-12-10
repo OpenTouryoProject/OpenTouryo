@@ -26,6 +26,7 @@
 //*  2026/12/10  玄人 幸道         新規作成（#753）
 //*  2026/12/10  玄人 幸道         リスナが接続を数えることの対照を足した。外部の DTD・パラメタ実体で false になる理由を書いた（#753 のレビュー）
 //*  2026/12/11  玄人 幸道         SP の部品が DTD を処理しなくなったので、XXE・XML 爆弾・DTD を付けた応答の期待値を替え、根拠を付けた（#770）
+//*  2026/12/11  玄人 幸道         SignatureValue を Base64 でない値にした応答を、どの版も例外を投げずに断るテストを足した（#770 のレビュー）
 //**********************************************************************************
 
 using System;
@@ -402,6 +403,37 @@ namespace TestFramework.Authentication
         }
 
         #endregion
+
+        /// <summary>
+        /// 正しく署名した応答の SignatureValue を Base64 でない値にすると、どの版も例外を投げずに断る
+        /// （理由つきの版は SignatureInvalid、bool 版と VerifyPost は false）。
+        /// 2026/12/11 までは、SignedXml2.Verify が FormatException を投げ、bool 版と VerifyPost からそのまま出ていた（#770 のレビュー）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify の remarks（署名の要素の中身が壊れている・解釈できないときも false）")]
+        [Basis("設計：SAML2Client.VerifyResponseWithReason の remarks（外から来た値なので、読めなくても例外にせず、結果を返す）")]
+        public void BrokenSignatureValue_Rejected()
+        {
+            string xml = SignedResponseXml(SAML2BindingsTests.NameID, null);
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(xml);
+            XmlNamespaceManager ns = new XmlNamespaceManager(doc.NameTable);
+            ns.AddNamespace("ds", "http://www.w3.org/2000/09/xmldsig#");
+            doc.SelectSingleNode("//ds:SignatureValue", ns).InnerText = "!!!not-base64!!!";
+            string broken = doc.OuterXml;
+
+            SAML2VerifyResult r = null;
+            Assert.That(() => r = VerifyWithReason(broken), Throws.Nothing, "理由つきの版");
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.SignatureInvalid), r.ReasonDescription);
+
+            string nameId;
+            bool boolResult = true;
+            Assert.That(() => boolResult = VerifyBool(broken, out nameId), Throws.Nothing, "bool 版");
+            Assert.That(boolResult, Is.False, "bool 版");
+            Assert.That(FalseOrXmlException(() => SAML2Bindings.VerifyPost(broken, ResponseId(xml), TestCertificates.RsaPublicKey())),
+                Is.EqualTo("false"), "VerifyPost");
+        }
 
         #region コメントの挿入
 

@@ -32,7 +32,7 @@
 //*  2026/12/10  玄人 幸道         XXE（外へ取りに行かない）・XML 爆弾（上限で XmlException）のテストを足した（#753）
 //*  2026/12/10  玄人 幸道         署名の対象を ID 属性で探すようになったので、ID と名前が違う入れ子の要素を署名・検証できるテストを足した（#769）
 //*  2026/12/11  玄人 幸道         Verify が DTD を処理せず、DTD を含む・読めない XML で false を返すようになったので、XXE・XML 爆弾の期待値を替え、
-//*                                DTD を付けた正しい署名・整形式でない XML のテストを足した（#770）
+//*                                DTD を付けた正しい署名・整形式でない XML・署名の要素の中身を壊した XML のテストを足した（#770）
 //**********************************************************************************
 
 using System;
@@ -522,6 +522,44 @@ namespace TestPublic.Security.Xml
                 bool result = true;
                 Assert.That(() => result = new SignedXml2(rsa).Verify(withDtd, "b"), Throws.Nothing);
                 Assert.That(result, Is.False);
+            }
+        }
+
+        /// <summary>
+        /// 署名の要素（Signature）の中身を壊すと、例外を投げずに false を返す。
+        /// SignedInfo を外す・SignatureValue を Base64 でない値にする・SignatureMethod の Algorithm を空にする。
+        /// </summary>
+        [Test]
+        [TestCase("SignedInfo を外す")]
+        [TestCase("SignatureValue を Base64 でない値にする")]
+        [TestCase("SignatureMethod の Algorithm を空にする")]
+        [Basis("設計：SignedXml2.Verify の remarks（署名の要素の中身が壊れている・解釈できないときも false）")]
+        public void BrokenSignatureElement_False(string name)
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                XmlDocument doc = new SignedXml2(rsa).Create(Xml, "b");
+                XmlNamespaceManager ns = new XmlNamespaceManager(doc.NameTable);
+                ns.AddNamespace("ds", System.Security.Cryptography.Xml.SignedXml.XmlDsigNamespaceUrl);
+                Assert.That(new SignedXml2(rsa).Verify(doc.OuterXml, "b"), Is.True, "前提：壊す前は通る");
+
+                if (name.StartsWith("SignedInfo", StringComparison.Ordinal))
+                {
+                    XmlNode si = doc.SelectSingleNode("//ds:SignedInfo", ns);
+                    si.ParentNode.RemoveChild(si);
+                }
+                else if (name.StartsWith("SignatureValue", StringComparison.Ordinal))
+                {
+                    doc.SelectSingleNode("//ds:SignatureValue", ns).InnerText = "!!!not-base64!!!";
+                }
+                else
+                {
+                    ((XmlElement)doc.SelectSingleNode("//ds:SignatureMethod", ns)).SetAttribute("Algorithm", "");
+                }
+
+                bool result = true;
+                Assert.That(() => result = new SignedXml2(rsa).Verify(doc.OuterXml, "b"), Throws.Nothing, name);
+                Assert.That(result, Is.False, name);
             }
         }
 
