@@ -1005,6 +1005,57 @@ cd root\programs\CS\Samples4SpRp\E2E
 - **Assertion だけを署名した応答**（SAML 2.0 Profiles 4.1.4.5 が求める形）は、部品が断る（#769）。スタブも Keycloak も Response を署名するので、E2E には出ない
 - MVC2（ITfoxtec。Open棟梁 の部品を使わない SP）には当てていない
 
+## 4.9 Open棟梁 の部品を使う版と、使わない版（2 版）の比較（CLI・MVC）
+
+**同じ MPAS に、Open棟梁 の部品でサインインする版と、ほかのライブラリでサインインする版（名前の末尾が 2）を比べる。**
+2 版は、ライブラリだけでなく、**扱うフロー・プロファイルと、ファイルの分け方が違う**ので、ソースを突き合わせても、ほとんど一致しない（2026-12-10 に WinMerge で確かめた）。
+**違いは、重なるフローに絞り、段ごとにどちらが受け持つかで見る。** SPA（React・Blazor）は [`JS/Samples4SpRp/README.md`](../../JS/Samples4SpRp/README.md) の 8 節。
+
+### 4.9.1 扱うフロー・プロファイル
+
+| 組 | Open棟梁 の部品を使う版 | 使わない版 | 重なるフロー |
+|---|---|---|---|
+| CLI | `SpRp_CLI`：Device・PKCE。サーバのバッチを模した Client Credentials・JWT Bearer・ROPC | `SpRp_CLI2`：Device・PKCE だけ（Duende.IdentityModel.OidcClient） | **Device・PKCE** |
+| MVC | `SpRp_MVC`：**FAPI 1.0・FAPI 2.0**（`private_key_jwt`・PKCE・PAR・MTLS・JARM） | `SpRp_MVC2`：**OIDC**（ASP.NET Core 標準。PAR＋PKCE、`client_secret`・`private_key_jwt`、RP-Initiated Logout）・**SAML2**（ITfoxtec。SP 起点） | **ほぼ無し** |
+
+- **MVC2 と同じ OIDC・SAML2 を Open棟梁 の部品で行っているのは、`SpRp_MVC` ではなく、WebApp の `MVC_Sample`（net10.0。`Samples4NetCore/Backend/MVC_Sample`）の外部ログイン**である。4.9.2 節の MVC の表は、こちらを左にした
+- MPAS に登録したクライアント（`client_id`）も、版ごとに別である
+
+### 4.9.2 段ごとの受け持ち
+
+**「自前」はサンプル（と Open棟梁 の部品の呼び出し）が書いている所、「ライブラリ」はライブラリの既定に任せている所。**
+
+#### CLI の PKCE・Device
+
+| 段 | `SpRp_CLI`（Open棟梁 の部品） | `SpRp_CLI2`（Duende.IdentityModel.OidcClient） |
+|---|---|---|
+| Discovery・issuer の照合 | 自前（`Discovery.cs`。`OAuth2AndOIDCClient.GetDiscoveryDocumentAsync`） | ライブラリ（`OidcClient`。Device は `GetDiscoveryDocumentAsync`） |
+| state・nonce・code_verifier を作る | 自前（`PkceFlow.cs`。`GetPassword.Base64UrlSecret`・`OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod`） | ライブラリ（`LoginAsync`） |
+| 認可要求（PAR） | 自前で URL を組み立てる。**PAR は使わない** | ライブラリ。**Discovery に PAR の口があれば PAR**（既定） |
+| ブラウザ・ループバックの戻り | 自前（`PkceFlow.cs` の `HttpListener`） | **自前**（`LoopbackBrowser.cs`。ライブラリはブラウザを持たない） |
+| state の照合 | 自前 | ライブラリ |
+| トークン要求 | 部品（`OAuth2AndOIDCClient.GetAccessTokenByCodeAsync`） | ライブラリ |
+| id_token の検証（署名・iss・aud・exp） | 部品（`IdToken.Verify`。鍵は `RemoteJwkSetStore` で kid から引く）＋ at_hash・c_hash | **自前**（`JwtIdentityTokenValidator.cs`。Microsoft の `JsonWebTokenHandler`。OidcClient 7.x は検証器を持たない） |
+| nonce の照合 | 自前（`IdTokenVerifier.cs`） | ライブラリ |
+| UserInfo（sub の一致） | 部品（`UserInfo.cs`） | ライブラリ（PKCE）・自前（Device） |
+| Device の要求・ポーリング | 部品（`DeviceAuthZRequestAsync`・`GetAccessTokenByDeviceAuthZAsync`） | Duende.IdentityModel の要求の部品（`RequestDeviceAuthorizationAsync`・`RequestDeviceTokenAsync`） |
+| refresh_token での更新 | **PKCE では行わない**（ROPC で行う。#752） | ライブラリ（`RefreshTokenAsync`） |
+
+#### MVC の OIDC・SAML2（`MVC_Sample` net10.0 と `SpRp_MVC2`）
+
+| 段 | `MVC_Sample`（Open棟梁 の部品） | `SpRp_MVC2`（ASP.NET Core・ITfoxtec） |
+|---|---|---|
+| OIDC：認可要求 | 自前（`HomeController.cs`。state・nonce を作り、Cookie に控える。#738）。**PKCE・PAR は使わない** | ライブラリ（`AddOpenIdConnect`）。**PKCE・PAR は既定**（PAR を止めた版も持つ） |
+| OIDC：クライアント認証 | `client_secret` | `client_secret`・`private_key_jwt`（自前で `client_assertion` を作り、イベントで差し込む） |
+| OIDC：応答の受け方 | クエリ（GET）。state・iss（RFC 9207）の照合は自前 | form_post（既定）。照合はライブラリ |
+| OIDC：トークン要求 | 部品（`OAuth2AndOIDCClient.GetAccessTokenByCodeAsync`） | ライブラリ |
+| OIDC：id_token の検証・nonce | 部品（`IdToken.Verify`）＋ nonce の照合は自前 | ライブラリ |
+| OIDC：UserInfo（sub の一致） | 部品（`GetUserInfoAsync`）＋ sub の照合は自前 | ライブラリ（`GetClaimsFromUserInfoEndpoint = true`） |
+| OIDC：ログアウト | アプリのサインアウトだけ | RP-Initiated Logout（ライブラリ） |
+| SAML2：AuthnRequest | 部品（`SAML2Client.CreateRedirectRequest`。署名つき）。RelayState・要求の ID を Cookie に控える | ライブラリ（`Saml2RedirectBinding`） |
+| SAML2：応答の検証 | 部品（`SAML2Client.VerifyResponseWithReason`：署名・Issuer・Audience・Recipient・InResponseTo・RelayState・期限） | ライブラリ（`Saml2PostBinding.ReadSamlResponse`：署名・Issuer・Audience・期限・Destination） |
+| サインイン（Cookie） | 自前（`SignInAsync`・`UserInfoHandle`） | 自前（SAML2）・ライブラリ（OIDC） |
+
 ## 5. サンプルを足すとき
 
 1. **MPAS の雛形から、使うクライアントを選ぶ**（3 節の表に足す）。**無ければ、`container/Stub/Samples4SpRp.stub.json` に足す**

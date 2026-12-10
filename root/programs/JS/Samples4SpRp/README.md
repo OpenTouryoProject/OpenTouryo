@@ -203,3 +203,35 @@ dotnet run --no-build --no-launch-profile --urls https://localhost:44335
 | `StartUp.bat`（React）が `[WARN] node_modules is broken` と出して `npm ci` を流す | **`node_modules` の中が欠けている**（`npm ci` が途中で止まった、手で消した、など）。**`StartUp.bat` が `vite\bin\vite.js` の有無で見分け、入れ直す**（#668）。ネットワークが要る。**以前はビルドのクリーン（`CS\1_DeleteDir.bat`）が `node_modules` の中の `bin` を消していた**が、#669 で直した |
 | それでも `Cannot find module …\vite\bin\vite.js` | `npm run dev` を直接動かしていないか（`StartUp.bat` を使う）。または `node_modules` を消して `StartUp.bat` をやり直す |
 | Blazor の画面の下に黄色い帯（An unhandled error has occurred） | DevTools の Console に C# の例外が出ている（サインインの失敗は例外にせず、`/RedirectEndpoint` に出す） |
+
+## 8. Open棟梁 の形の部品を使う版と、使わない版（2 版）の比較
+
+**同じ MPAS に、Open棟梁 の形の部品でサインインする SPA と、ほかのライブラリでサインインする SPA（名前の末尾が 2）を比べる。**
+2 版は、ライブラリだけでなく、**扱うフローとファイルの分け方が違う**ので、ソースを突き合わせても、ほとんど一致しない（2026-12-10 に WinMerge で確かめた）。
+**違いは、重なるフロー（PKCE）に絞り、段ごとにどちらが受け持つかで見る。** CLI・MVC は [`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 4.9 節。
+
+### 8.1 扱うフロー
+
+| 組 | Open棟梁 の形の部品を使う版 | 使わない版 | 重なるフロー |
+|---|---|---|---|
+| React | `SpRp_React`：PKCE と Hybrid（`code id_token`。新しく使わない）。部品は **`src/touryo` にソースで持つ**（FrontendTemplates から取り込んだもの。npm の依存は react だけ） | `SpRp_React2`：PKCE と RP-Initiated Logout（oidc-client-ts） | **PKCE** |
+| Blazor | `SpRp_Blazor`：PKCE と Hybrid。部品は **`Touryo/OAuthOidc.cs` にソースで持つ** | `SpRp_Blazor2`：PKCE と RP-Initiated Logout（Blazor 標準の認証。中で oidc-client-js が動く） | **PKCE** |
+
+- MPAS に登録したクライアント（`client_id`）も、版ごとに別である
+
+### 8.2 段ごとの受け持ち（PKCE）
+
+**「自前」はサンプル（の部品）が書いている所、「ライブラリ」はライブラリの既定に任せている所。** React と Blazor の Open棟梁 の形の部品は、同じ作り（言語が違うだけ）である。
+
+| 段 | `SpRp_React`・`SpRp_Blazor`（Open棟梁 の形の部品） | `SpRp_React2`（oidc-client-ts） | `SpRp_Blazor2`（Blazor 標準の認証） |
+|---|---|---|---|
+| state・nonce・code_verifier を作る・控える | 自前（sessionStorage。使ったら消す） | ライブラリ（sessionStorage） | ライブラリ |
+| 認可要求 | 自前で URL を組み立てる（応答は fragment） | ライブラリ（`signinRedirect`。応答は query） | ライブラリ（`RemoteAuthenticatorView`） |
+| state・応答の iss（RFC 9207）の照合 | 自前 | ライブラリ（state） | ライブラリ |
+| トークン要求（秘密は送らない） | 自前（`fetch`・`HttpClient`） | ライブラリ（`signinRedirectCallback`） | ライブラリ |
+| id_token の署名 | **確かめない**（トークン エンドポイントから TLS で直に受けるので省いてよい。OIDC Core 3.1.3.7 の 6）。Hybrid の認可応答の id_token だけ確かめる | **確かめない** | ライブラリ（oidc-client-js） |
+| id_token の iss・aud・exp・nonce | 自前 | **nonce だけ**（iss・aud・exp は確かめない。[`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 4.4 節） | ライブラリ |
+| UserInfo（sub の一致） | 自前 | ライブラリ（`loadUserInfo: true`） | ライブラリ |
+| refresh_token での更新 | 自前（クライアント認証なし。#752） | ライブラリ（`signinSilent`。自動の更新は止めてある） | ライブラリ（`RequestAccessToken` が、期限が近ければ更新してから返す）。**アプリから明示する口は無い** |
+| API の呼び出し（Bearer） | 自前 | 自前（`fetch` に access_token を付ける） | 取得はライブラリ（`RequestAccessToken`）、付けて送るのは自前（`HttpClient`） |
+| ログアウト | アプリの状態を消すだけ | RP-Initiated Logout（`signoutRedirect`） | RP-Initiated Logout（`NavigateToLogout`） |
