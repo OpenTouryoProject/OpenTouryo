@@ -9,19 +9,24 @@
 
       | flow | response_mode | 正常 | 対照（書き換えると NG になること） |
       |---|---|---|---|
-      | oauth2（private_key_jwt ＋ PKCE） | query | access_token を得る（**スタブは、JARM でない認可要求を断る**（MPAS#381）ので、断ることを見る） | state を書き換える |
-      | oidc（private_key_jwt ＋ PKCE） | query | ＋ id_token の検証・UserInfo | state を書き換える / **code_challenge を書き換える** |
-      | oidc（private_key_jwt ＋ PKCE） | query.jwt（JARM） | 同上 | 応答（JWT）の署名を書き換える / 素の応答に落とす |
-      | pkce（PKCE S256） | query | 同上 | state を書き換える / **code_challenge を書き換える** |
-      | pkce（PKCE S256） | query.jwt（JARM） | 同上 | 応答（JWT）の署名を書き換える |
+      | oauth2（PAR ＋ private_key_jwt ＋ PKCE ＋ DPoP） | query | access_token を得る（**スタブは、JARM でない認可要求を断る**（MPAS#381）ので、断ることを見る） | state を書き換える |
+      | oidc（PAR ＋ private_key_jwt ＋ PKCE ＋ DPoP） | query | ＋ id_token の検証・UserInfo | state を書き換える |
+      | oidc（PAR ＋ private_key_jwt ＋ PKCE ＋ DPoP） | query.jwt（JARM） | 同上 | 応答（JWT）の署名を書き換える / 素の応答に落とす |
+      | pkce（平文のクエリ ＋ PKCE S256） | query | 同上（**スタブは、公開クライアントの認可要求を断る**（MPAS#498）ので、断ることを見る） | state を書き換える / **code_challenge を書き換える** |
+      | pkce（平文のクエリ ＋ PKCE S256） | query.jwt（JARM） | 同上（スタブは同上） | 応答（JWT）の署名を書き換える |
+
+      **oauth2・oidc は、署名した Request Object を PAR に預け、認可要求は client_id と request_uri だけ**（MPAS#498。#767）。
+      **トークンは DPoP の鍵に縛られる**（MPAS#499。アプリが token_type を確かめる）。
 
       **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**（CliLoginE2E.ps1 と同じ考え方）。
       **戻り（IdP → アプリ）のリダイレクトの手前で止め、URL を書き換えてからアプリへ届ける。**
 
       **PKCE（#670）**
-      - **どの flow も、認可要求に code_challenge（S256）が付くことを見る**（private_key_jwt の flow も PKCE を併せる）
-      - **対照（Challenge）は、アプリ → IdP の認可要求の code_challenge を書き換えて送る。** code は別の code_challenge に結び付くので、
-        アプリが正しい code_verifier を送っても、IdP が検証していればトークン要求は invalid_grant で断られる
+      - **pkce は、認可要求に code_challenge（S256）が付くことを見る。** oauth2・oidc は、code_challenge が署名した Request Object の中に入るので、
+        **認可要求のパラメタが client_id・request_uri だけであることを見る**（MvcFapi2E2E.ps1 と同じ）
+      - **対照（Challenge）は、アプリ → IdP の認可要求の code_challenge を書き換えて送る**（pkce だけ）。code は別の code_challenge に結び付くので、
+        アプリが正しい code_verifier を送っても、IdP が検証していればトークン要求は invalid_grant で断られる。
+        **oauth2・oidc では書き換えられない**（Request Object の署名が合わなくなる。#767 で外した）
       - **アプリが code_verifier を送らない（PKCE を落とす）と、正常の側が落ちる。** MPAS は、code_challenge を付けて求めた code の
         引き換えに code_verifier を求める（無ければ invalid_grant。private_key_jwt で認証しても同じ）
 
@@ -35,8 +40,8 @@
       **SQL Server は要らない。**
 
     ＜IdP を Keycloak にする（-Idp KCK）＞
-      **ケースと対照は、response_mode=query のものを除いて同じ**（スタブは JARM でない認可要求を断るので、正常を対照 NonJarm に替える。下の「ケース」。
-      IdP ごとの違いの一覧は ..\README.md 2.5 節）。SpRp_MVC は、**環境変数（appSettings__SpRp_Issuer・appSettings__SpRp_DiscoveryUri）で issuer・Discovery だけを差し替えて**動かす
+      **ケースと対照は、response_mode=query のものと pkce を除いて同じ**（スタブは JARM でない認可要求と公開クライアントの認可要求を断るので、
+      正常を対照 NonJarm・PublicClient に替える。下の「ケース」。IdP ごとの違いの一覧は ..\README.md 2.5 節）。SpRp_MVC は、**環境変数（appSettings__SpRp_Issuer・appSettings__SpRp_DiscoveryUri）で issuer・Discovery だけを差し替えて**動かす
       （ASP.NET Core の構成は、環境変数が appsettings.json より優先する。差し替える値は Idp.ps1）。
       **Keycloak は ..\container\KCK\KckCompose.ps1 で起動する**（SpRp_MVC・SpRp_MVC_PKCE を、スタブと同じ client_id・鍵・戻り先で登録してある）。
 
@@ -93,6 +98,9 @@
      2026/11/29  玄人 幸道         結果を -OutputDir の e2e_MvcFapi1E2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
      2026/12/03  玄人 幸道         設定の環境変数を Remove-Item で消す（PowerShell 7 では SetEnvironmentVariable(<名前>, $null) で空の値が残る。#744）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+     2026/12/10  玄人 幸道         oauth2・oidc は PAR に預けるので、認可要求が client_id・request_uri だけであることを見て、code_challenge の書き換えの対照を外した。
+                                   スタブでは、pkce の正常を、公開クライアントの認可要求を IdP が断る対照（PublicClient）に替え、
+                                   Start が預けられずに結果の画面を出したときも、断った理由を照合するようにした（MultiPurposeAuthSite#498・#499・#500。#767）
 #>
 [CmdletBinding()]
 param(
@@ -146,14 +154,16 @@ $appDll = Join-Path $here '..\DotNet\MVC\SpRp_MVC\bin\Debug\net10.0\SpRp_MVC.dll
 # ------------------------------------------------------------------
 #   Tamper : None（正常）/ State（state を書き換える）/ Signature（JARM の署名を書き換える）/ Plain（JARM を素の応答に落とす）
 #            / Challenge（認可要求の code_challenge を書き換える。#670）
-#            / NonJarm（**スタブだけ**。JARM でない認可要求（response_mode=query）を、IdP が断ること。#710）
+#            / NonJarm（**スタブだけ**。JARM でない認可要求（response_mode=query）を、IdP が断ること。#710。
+#              oauth2・oidc は PAR に預けるときに断られる（Start が結果の画面を出す）。#767）
+#            / PublicClient（**スタブだけ**。pkce（秘密も鍵も持たない公開クライアント）の、署名した Request Object を伴わない認可要求を、
+#              IdP が断ること。MPAS#498（FAPI 1.0 Advanced §5.2.2 の 1。公開クライアントは 16 で認められない）。#767）
 #   Expect : 結果の画面の NG の理由に含まれるべき文言（対照が、狙った確認で落ちたことを見る）
 $cases = @(
     @{ Flow = 'oauth2'; Mode = '';          Tamper = 'None' }
     @{ Flow = 'oauth2'; Mode = '';          Tamper = 'State';     Expect = 'state が' }
     @{ Flow = 'oidc';   Mode = '';          Tamper = 'None' }
     @{ Flow = 'oidc';   Mode = '';          Tamper = 'State';     Expect = 'state が' }
-    @{ Flow = 'oidc';   Mode = '';          Tamper = 'Challenge'; Expect = 'トークン要求が断られました : invalid_grant' }
     @{ Flow = 'oidc';   Mode = 'query.jwt'; Tamper = 'None' }
     @{ Flow = 'oidc';   Mode = 'query.jwt'; Tamper = 'Signature'; Expect = '応答（JARM）の検証に失敗' }
     @{ Flow = 'oidc';   Mode = 'query.jwt'; Tamper = 'Plain';     Expect = 'response がありません' }
@@ -166,13 +176,17 @@ $cases = @(
 
 # **MPAS のスタブは、fapi1 の登録に JARM の認可要求だけを受ける**（MPAS#381。FAPI 1.0 Advanced §5.2.2 の 2）。
 #   だから response_mode=query のケースは、正常（コードを受ける）にならない。**正常は「IdP が断る」対照（NonJarm）に替え、
-#   query での state・code_challenge の書き換えは省く**（query では、そこまで進まないので意味が無い）。Keycloak は query も通すので、そのまま回す
+#   query での state・code_challenge の書き換えは省く**（query では、そこまで進まないので意味が無い）。Keycloak は query も通すので、そのまま回す。
+#   **oauth2・oidc は、PAR に預けるときに断られる**（MPAS は PAR の口でも認可要求と同じ確かめをする。RFC 9126 §2.1）。
+#   **pkce は、署名した Request Object を伴わない認可要求として、/authorize で断られる**（MPAS#498。JARM の確かめより先。#767）。
+#   **正常は「IdP が断る」対照（PublicClient）に替え、書き換えの対照は省く**（code まで進まない）
 if ($Idp -eq 'Stub')
 {
-    $cases = @($cases | Where-Object { $_.Mode -ne '' -or $_.Tamper -eq 'None' })
+    $cases = @($cases | Where-Object { ($_.Mode -ne '' -and $_.Flow -ne 'pkce') -or $_.Tamper -eq 'None' })
     foreach ($c in $cases)
     {
-        if ($c.Mode -eq '') { $c.Tamper = 'NonJarm'; $c.Expect = 'IdP がエラーを返しました : invalid_request' }
+        if ($c.Flow -eq 'pkce') { $c.Tamper = 'PublicClient'; $c.Expect = 'IdP がエラーを返しました : invalid_request' }
+        elseif ($c.Mode -eq '') { $c.Tamper = 'NonJarm'; $c.Expect = 'Request Object を預けられませんでした : invalid_request' }
     }
 }
 
@@ -326,6 +340,13 @@ function Set-QueryValue([string]$url, [string]$name, [string]$value)
         { param($m) $m.Groups[1].Value + [Uri]::EscapeDataString($value) })
 }
 
+function Get-QueryNames([string]$url)
+{
+    $q = ($url -split '\?', 2)[1]
+    if (-not $q) { return @() }
+    return @($q.Split('&') | ForEach-Object { [Uri]::UnescapeDataString(($_ -split '=', 2)[0]) } | Sort-Object)
+}
+
 # base64url の 1 文字目を別の文字にする（長さと文字種は変えない）
 function Edit-Base64Url([string]$s)
 {
@@ -382,13 +403,31 @@ function Invoke-Case($c, [string]$password)
         $r = Send-Http $client 'GET' $start $null
         if ($r.Status -lt 300 -or $r.Status -ge 400 -or -not $r.Location.StartsWith($idpInfo.Authorize))
         {
-            return "Start の後が $($r.Status)（$($idpInfo.Authorize) へのリダイレクトではない）"
+            # **預けられなければ、Start が結果の画面を出す**（oauth2・oidc。IdP が PAR の口で断った。#767）
+            $m = [regex]::Match($r.Body, 'id="result" data-result="(OK|NG)">([^<]*)<')
+            $why = if ($m.Success) { [System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value) } else { '' }
+            if ($c.Tamper -eq 'NonJarm' -and $m.Success -and $m.Groups[1].Value -eq 'NG')
+            {
+                if (-not $why.Contains($c.Expect)) { return "NG だが、理由が違う（期待 : $($c.Expect)。実際 : $why）" }
+                return ''
+            }
+            return "Start の後が $($r.Status)（$($idpInfo.Authorize) へのリダイレクトではない。$why）"
         }
 
-        # **どの flow も PKCE（S256）を付ける**（private_key_jwt の flow も併せる。#670）
-        if ((Get-QueryValue $r.Location 'code_challenge_method') -ne 'S256' -or -not (Get-QueryValue $r.Location 'code_challenge'))
+        if ($c.Flow -eq 'pkce')
         {
-            return "認可要求に code_challenge（S256）が無い"
+            # **pkce は、平文のクエリに PKCE（S256）を付ける**（#670）
+            if ((Get-QueryValue $r.Location 'code_challenge_method') -ne 'S256' -or -not (Get-QueryValue $r.Location 'code_challenge'))
+            {
+                return "認可要求に code_challenge（S256）が無い"
+            }
+        }
+        else
+        {
+            # **oauth2・oidc の認可要求は client_id と request_uri だけ**（PKCE などの値は、PAR に預けた署名付きの Request Object の中にある。
+            #   RFC 9126 §4。MPAS#498。#767）
+            $names = (Get-QueryNames $r.Location) -join ','
+            if ($names -ne 'client_id,request_uri') { return "認可要求のパラメタが client_id・request_uri だけではない（$names）" }
         }
 
         # **対照（Challenge）：IdP へ送る認可要求の code_challenge を書き換える**（#670）。
@@ -561,6 +600,7 @@ try
         $ok = [string]::IsNullOrEmpty($ng)
         $detail = if (-not $ok) { $ng }
             elseif ($c.Tamper -eq 'None') { if ($c.Flow -eq 'oauth2') { 'access_token を得た' } else { 'id_token を検証し、UserInfo を得た' } }
+            elseif ($c.Tamper -in @('NonJarm', 'PublicClient')) { "IdP が断った（$($c.Expect)…）" }
             else { "$($c.Tamper) を書き換えると NG（$($c.Expect)…）" }
 
         $results += [pscustomobject]@{ ケース = $c.Name; 種別 = $c.Kind; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }

@@ -11,8 +11,7 @@
       |---|---|---|---|
       | par（PAR ＋ private_key_jwt） | query | id_token の検証・UserInfo | state を書き換える / **request_uri を使い回す** / **client_id を書き換える** |
       | par | query.jwt（JARM） | 同上 | 応答（JWT）の署名を書き換える / 素の応答に落とす |
-      | ros（/ros ＋ 署名だけ） | query | 同上 | state を書き換える / **request_uri を使い回す** |
-      | ros | query.jwt（JARM） | 同上 | 応答（JWT）の署名を書き換える |
+      | ros（/ros ＋ 署名だけ） | query | **IdP が断ることを見る**（対照 Ros。**fapi2 の登録は PAR を使わない認可要求を断る**。MultiPurposeAuthSite#497。#767） | — |
       | par_mtls（PAR ＋ tls_client_auth。**-Mtls のときだけ**） | query・query.jwt | 同上 | state を書き換える |
 
       **par_mtls は、スタブが証明書を受け付けるときだけ通る**（..\container\Stub\StubCompose.ps1 -Mtls。MultiPurposeAuthSite#351）。
@@ -41,7 +40,7 @@
       **Keycloak は ..\container\KCK\KckCompose.ps1 で起動する**（クライアント証明書は常に受け付けるので、-Mtls もそのまま回せる）。
       | 違い | Stub | KCK |
       |---|---|---|
-      | ros | 回す | **回さない**（/ros は MPAS 独自。Keycloak の Discovery に request_object_endpoint が無い） |
+      | ros | **IdP が断ることを見る**（対照 Ros 1 件） | **回さない**（/ros は MPAS 独自。Keycloak の Discovery に request_object_endpoint が無い） |
       | par_mtls | StubCompose.ps1 -Mtls で起動したとき | 常に（Keycloak を https-client-auth=request で起動している） |
 
     ＜ブラウザの代わり＞
@@ -97,6 +96,7 @@
      2026/11/29  玄人 幸道         結果を -OutputDir の e2e_MvcFapi2E2E.json にも書くようにした（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）
      2026/12/03  玄人 幸道         設定の環境変数を Remove-Item で消す（PowerShell 7 では SetEnvironmentVariable(<名前>, $null) で空の値が残る。#744）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+     2026/12/10  玄人 幸道         ros の正常・対照（5 件）を、PAR を使わない認可要求を IdP が断る対照 Ros（1 件）に替えた（MultiPurposeAuthSite#497。#767）
 #>
 [CmdletBinding()]
 param(
@@ -155,6 +155,8 @@ $otherClientId = '75d74cb5a4ae44e3afec154623f0cbb4'
 # ------------------------------------------------------------------
 #   Tamper : None（正常）/ State（戻りの state を書き換える）/ Signature（JARM の署名を書き換える）/ Plain（JARM を素の応答に落とす）
 #            / Reuse（使った request_uri で、もう一度認可要求する）/ ClientId（認可要求の client_id を書き換える）
+#            / Ros（/ros に預けた request_uri の認可要求を、IdP が断ること。**fapi2 の登録は PAR を必須にする**。
+#              FAPI 2.0 Security Profile §5.3.2.2 の 2・3。MultiPurposeAuthSite#497。#767）
 #   Expect : 結果の画面の NG の理由に含まれるべき文言（アプリが断る対照。IdP が断る対照は、code が届かないことを見る）
 $cases = @(
     @{ Flow = 'par'; Mode = '';          Tamper = 'None' }
@@ -164,11 +166,7 @@ $cases = @(
     @{ Flow = 'par'; Mode = 'query.jwt'; Tamper = 'None' }
     @{ Flow = 'par'; Mode = 'query.jwt'; Tamper = 'Signature'; Expect = '応答（JARM）の検証に失敗' }
     @{ Flow = 'par'; Mode = 'query.jwt'; Tamper = 'Plain';     Expect = 'response がありません' }
-    @{ Flow = 'ros'; Mode = '';          Tamper = 'None' }
-    @{ Flow = 'ros'; Mode = '';          Tamper = 'State';     Expect = 'state が' }
-    @{ Flow = 'ros'; Mode = '';          Tamper = 'Reuse' }
-    @{ Flow = 'ros'; Mode = 'query.jwt'; Tamper = 'None' }
-    @{ Flow = 'ros'; Mode = 'query.jwt'; Tamper = 'Signature'; Expect = '応答（JARM）の検証に失敗' }
+    @{ Flow = 'ros'; Mode = '';          Tamper = 'Ros';       Expect = 'IdP がエラーを返しました : invalid_request' }
 )
 
 if ($Mtls)
@@ -606,6 +604,7 @@ try
         $detail = if (-not $ok) { $ng }
             elseif ($c.Tamper -eq 'None') { 'id_token を検証し、UserInfo を得た' }
             elseif ($c.Tamper -in 'Reuse', 'ClientId') { "$($c.Tamper) を IdP が断った（code が届かない）" }
+            elseif ($c.Tamper -eq 'Ros') { "IdP が断った（$($c.Expect)…）" }
             else { "$($c.Tamper) を書き換えると NG（$($c.Expect)…）" }
 
         $results += [pscustomobject]@{ ケース = $c.Name; 種別 = $c.Kind; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }

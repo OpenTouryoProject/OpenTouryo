@@ -29,11 +29,11 @@
 //*  2026/11/19  玄人 幸道         client_assertion・Request Object の署名を PS256 にした（MPAS の FAPI の登録は PS256・ES256 に限る。#709）
 //*  2026/11/29  玄人 幸道         par・ros のトークン要求と UserInfo に DPoP の証明を付け、token_type が DPoP でなければ断るようにした（#725）
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+//*  2026/12/10  玄人 幸道         Request Object の有効期間・署名鍵・DPoP の鍵を Fapi1Controller と共有した（FAPI1 も使うため。振る舞いは変えない。#767）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
-using System.Security.Cryptography;
 using System.Threading.Tasks;
 
 using Microsoft.AspNetCore.Http;
@@ -95,19 +95,8 @@ namespace SpRp_MVC.Controllers
         /// <summary>flow : PAR に預ける（tls_client_auth。クライアント証明書）</summary>
         public const string FlowParMtls = "par_mtls";
 
-        /// <summary>Request Object の有効期間（FAPI 2.0 Message Signing §5.3.1 は、exp - nbf を 60 分以下に求める）</summary>
-        private static readonly TimeSpan RequestObjectLifetime = TimeSpan.FromMinutes(5);
-
         /// <summary>セッションのキー（認可要求から戻りまでの間だけ置く）</summary>
         private const string SessionKey = "SpRp_MVC.Fapi2";
-
-        /// <summary>DPoP の鍵（プロセスごとに 1 つ。EC の P-256。par・ros で使う。#725）</summary>
-        /// <remarks>
-        /// **DPoP の鍵は、登録が要らない**（その場で作り、トークンはその鍵の指紋（`cnf.jkt`）に縛られる。RFC 9449 §1・§6）。
-        /// **トークン要求と UserInfo は、同じ鍵で証明する**（1 回の戻りの中で使い終わるので、プロセスごとの鍵で足りる）。
-        /// </remarks>
-        private static readonly Lazy<Tuple<JWS, JObject>> DPoPKey =
-            new Lazy<Tuple<JWS, JObject>>(Fapi2Controller.CreateDPoPKey);
 
         #endregion
 
@@ -166,7 +155,7 @@ namespace SpRp_MVC.Controllers
                 Fapi2Controller.RedirectUri, GetConfigParameter.GetConfigValue("SpRp_Scope"), s.State, s.Nonce,
                 "", "", "", new ClaimsInRO(null, null, null),
                 OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod(s.CodeVerifier), "",
-                Fapi2Controller.RequestObjectLifetime, Fapi2Controller.ClientRsaPrivateKey(), JwtConst.PS256);
+                Fapi1Controller.RequestObjectLifetime, Fapi1Controller.ClientRsaPrivateKey(), JwtConst.PS256);
 
             #endregion
 
@@ -346,7 +335,7 @@ namespace SpRp_MVC.Controllers
             // **private_key_jwt（aud は issuer。FAPI 2.0 Security Profile §5.3.2.1）か tls_client_auth（RFC 8705 §2）＋ PKCE の code_verifier**（OpenTouryo#676 の版）
             //   **トークンは送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1）：par_mtls は証明書に（RFC 8705 §3）、par・ros は DPoP の鍵に（RFC 9449。#725）
             bool mtls = s.Flow == FlowParMtls;
-            Tuple<JWS, JObject> dpop = mtls ? null : Fapi2Controller.DPoPKey.Value;
+            Tuple<JWS, JObject> dpop = mtls ? null : Fapi1Controller.DPoPKey.Value;
             string tokenResponse;
             if (mtls)
             {
@@ -500,29 +489,6 @@ namespace SpRp_MVC.Controllers
         private static string RedirectUri
         {
             get { return GetConfigParameter.GetConfigValue("SpRp_Fapi2RedirectUri"); }
-        }
-
-        /// <summary>Request Object の署名鍵（SpRp_RsaPfxFilePath。client_assertion と同じ鍵）</summary>
-        /// <returns>RSAParameters（秘密鍵を含む）</returns>
-        private static RSAParameters ClientRsaPrivateKey()
-        {
-            DigitalSignX509 dsX509 = new DigitalSignX509(
-                CmnClientParams.RsaPfxFilePath, CmnClientParams.RsaPfxPassword, HashAlgorithmName.SHA256);
-
-            return ((RSA)dsX509.AsymmetricAlgorithm).ExportParameters(true);
-        }
-
-        /// <summary>DPoP の鍵を作る（EC の P-256。ES256 で署名する）</summary>
-        /// <returns>署名する JWS と、公開鍵の JWK（DPoP の証明のヘッダに入れる。秘密の d は含まない）</returns>
-        private static Tuple<JWS, JObject> CreateDPoPKey()
-        {
-            JObject privateJwk;
-            using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256))
-            {
-                privateJwk = JObject.Parse(new EccPrivateKeyConverter().ParamToJwk(ecdsa.ExportParameters(true)));
-            }
-
-            return Tuple.Create(JwsFactory.CreateFromPrivateJwk(JwtConst.ES256, privateJwk), JwkOperator.ToPublic(privateJwk));
         }
 
         #endregion
