@@ -36,6 +36,7 @@
 //*  2026/12/10  玄人 幸道         署名の対象を、ID 属性が一致する文書の中でただ 1 つの要素で探すようにした。以前は XmlLib.GetXmlNodeById
 //*                                （入れ子の要素は ID と同じ名前の要素を探す）で探しており、ID と名前が違う入れ子の要素
 //*                                （SAML の Response の中の Assertion など）は、署名も検証もできなかった（#769）。
+//*  2026/12/11  玄人 幸道         Verifyが DTD を処理せず（XML 爆弾を展開しない）、DTD を含む・読めない XML で false を返すようにした（#770）。
 //**********************************************************************************
 
 using System.Xml;
@@ -144,17 +145,20 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// 2026/12/10 まで、入れ子の要素は ID と同じ名前の要素を探しており、SAML の Response の中の Assertion などは検証できなかった。#769）。
         /// **署名は、対象ノードの直下の、XML 署名の名前空間（http://www.w3.org/2000/09/xmldsig#）の Signature 要素**。
         /// 接頭辞は問わない（&lt;Signature xmlns="..."&gt; も &lt;dsig:Signature&gt; も読む。2026/12/02 まで、接頭辞の付いた署名は false だった。#739）。
+        ///
+        /// **DTD（&lt;!DOCTYPE ...&gt;）を含む XML・読めない XML は false**（例外を投げない。XmlLib.LoadXmlWithoutDtd で読む）。
+        /// 2026/12/11 まで、DTD を処理して実体を .NET の上限まで展開し（XML 爆弾）、読めない XML では XmlException を投げていた。
+        /// DTD を含む XML は、署名が正しくても false になる（#770）。
         /// </remarks>
         public bool Verify(string signedXmlString, string referenceId, bool preserveWhitespace = false)
         {
-            // 初期処理
-            // - XmlDocument
-            XmlDocument xmlDoc = new XmlDocument();
-            xmlDoc.PreserveWhitespace = preserveWhitespace;
-            xmlDoc.LoadXml(signedXmlString);
-
             try
             {
+                // 初期処理
+                // - XmlDocument
+                //   **DTD を処理しない**（実体の展開・外部の資源の解決をしない。#770）。署名を確かめる前に読むので、誰の入力でも届く
+                XmlDocument xmlDoc = XmlLib.LoadXmlWithoutDtd(signedXmlString, preserveWhitespace);
+
                 // 署名の付け替え（XML Signature Wrapping）対策。
                 // ＜なぜ要るか＞
                 //   CheckSignature は「Reference（#id）が指す要素が、その鍵で署名されている」ことしか見ない。
@@ -186,6 +190,11 @@ namespace Touryo.Infrastructure.Public.Security.Xml
 
                 // XML検証
                 return signedXml.CheckSignature(this._rsa);
+            }
+            catch (XmlException)
+            {
+                // DTD を含む・整形式でない XML は、検証失敗として扱う（例外を投げない。#770）。
+                return false;
             }
             catch (CryptographicException)
             {

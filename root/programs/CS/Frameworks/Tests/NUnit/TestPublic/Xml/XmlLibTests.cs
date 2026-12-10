@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/15  玄人 幸道         新規作成（#610）
+//*  2026/12/11  玄人 幸道         LoadXmlWithoutDtd（DTD を処理せずに読む）のテストを足した（#770）
 //**********************************************************************************
 
 using System;
@@ -31,6 +32,8 @@ using System.Text;
 using System.Xml;
 
 using NUnit.Framework;
+
+using TestCommon;
 
 using Touryo.Infrastructure.Public.Xml;
 
@@ -58,6 +61,54 @@ namespace TestPublic.Xml
             doc.LoadXml(Xml);
             return doc;
         }
+
+        #region 読み込み（#770）
+
+        /// <summary>DTD の無い XML は、XmlDocument.LoadXml と同じ文書に読む（改行・属性の値の空白も同じ。preserveWhitespace も効く）。</summary>
+        [Test]
+        [TestCase(false)]
+        [TestCase(true)]
+        [Basis("設計：XmlLib.LoadXmlWithoutDtd の remarks（DTD のほかは、XmlDocument.LoadXml と同じ読み方）")]
+        public void LoadXmlWithoutDtd_SameAsLoadXml(bool preserveWhitespace)
+        {
+            string xml = "<root a=\"x\ty\r\nz\">\r\n  <item>l1\r\nl2&#13;&amp;</item>\r\n</root>";
+
+            XmlDocument expected = new XmlDocument();
+            expected.PreserveWhitespace = preserveWhitespace;
+            expected.LoadXml(xml);
+
+            XmlDocument actual = XmlLib.LoadXmlWithoutDtd(xml, preserveWhitespace);
+
+            Assert.That(actual.PreserveWhitespace, Is.EqualTo(preserveWhitespace));
+            Assert.That(actual.OuterXml, Is.EqualTo(expected.OuterXml));
+            Assert.That(actual.DocumentElement.GetAttribute("a"), Is.EqualTo(expected.DocumentElement.GetAttribute("a")));
+            Assert.That(actual.DocumentElement.InnerText, Is.EqualTo(expected.DocumentElement.InnerText));
+        }
+
+        /// <summary>DTD（内部の実体・XML 爆弾・外部の DTD）を含む XML は、読まずに XmlException。</summary>
+        [Test]
+        [TestCase("<!DOCTYPE root [<!ENTITY e \"x\">]><root>&e;</root>")]
+        [TestCase("<!DOCTYPE root [<!ENTITY e \"x\">]><root/>")]
+        [TestCase("<!DOCTYPE root SYSTEM \"http://127.0.0.1:9/none.dtd\"><root/>")]
+        [TestCase("<?xml version=\"1.0\"?><!DOCTYPE root><root/>")]
+        [Basis("設計：XmlLib.LoadXmlWithoutDtd の remarks（DTD を含む XML は読まず、XmlException）")]
+        [Basis("CWE-776（DTD の再帰的な実体参照の不適切な制限）")]
+        public void LoadXmlWithoutDtd_Doctype_Throws(string xml)
+        {
+            Assert.That(() => XmlLib.LoadXmlWithoutDtd(xml), Throws.InstanceOf<XmlException>());
+        }
+
+        /// <summary>整形式でない XML は XmlException、null は ArgumentNullException（LoadXml と同じ）。</summary>
+        [Test]
+        [Basis("設計：XmlLib.LoadXmlWithoutDtd の remarks（整形式でない XML も XmlException。xml が null なら ArgumentNullException）")]
+        public void LoadXmlWithoutDtd_Malformed_Throws()
+        {
+            Assert.That(() => XmlLib.LoadXmlWithoutDtd("<root>"), Throws.InstanceOf<XmlException>());
+            Assert.That(() => XmlLib.LoadXmlWithoutDtd(""), Throws.InstanceOf<XmlException>());
+            Assert.That(() => XmlLib.LoadXmlWithoutDtd(null), Throws.InstanceOf<ArgumentNullException>());
+        }
+
+        #endregion
 
         #region ノードと属性
 

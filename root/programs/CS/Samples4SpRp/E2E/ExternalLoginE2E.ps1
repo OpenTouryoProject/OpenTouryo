@@ -59,8 +59,8 @@
       IdP が返す自動送信のフォームを ACS へ POST する手前で、SAMLResponse を書き換える（スタブ・Keycloak は変えない）。
         1. 書き換えない応答でサインインし（基準）、画面の「You has signed-in as "…"」から利用者の名前を控える
         2. 型ごとに、書き換えた応答でサインインを試す（型は $tamperTypes。部品の単体テスト SAML2AttackTests・SAML2XmlParsingTests と同じ型）
-           - 署名が合わなくなる型（Assertion の差し込み・署名を外す・XML 爆弾・XXE）は、サインインしない
-           - 署名が通る型（署名の ds:Object への差し込み・コメントの挿入・DTD の追加）は、基準と同じ利用者でサインインする
+           - 署名が合わなくなる型（Assertion の差し込み・署名を外す・XML 爆弾・XXE）と、DTD を足す型（署名は合うが、部品が DTD を含む応答を読まない。#770）は、サインインしない
+           - 署名が通る型（署名の ds:Object への差し込み・コメントの挿入）は、基準と同じ利用者でサインインする
            - どの型も、ACS と戻った先が 500 番台でない。XXE は、スクリプトの中で待ち受け、接続が来ない（外へ取りに行かない）
       詳しくは ..\README.md の 4.8 節。
 
@@ -149,6 +149,7 @@
      2026/12/10  玄人 幸道         鍵の入れ替え（-KeyRotation。MVC_Sample net10.0 の OIDC）を足した（#752）
      2026/12/10  玄人 幸道         書き換えた SAML の応答を ACS へ届ける -Tamper を足した（署名の付け替え・コメントの挿入・DTD・XML 爆弾・XXE。#753）
      2026/12/10  玄人 幸道         Assertion だけを署名した応答でサインインする -AssertionSigned を足した（Keycloak の別のクライアント。#769）
+     2026/12/11  玄人 幸道         -Tamper の DTD の追加を、サインインしない型にした（部品が DTD を含む応答を読まなくなった。#770）
 #>
 [CmdletBinding()]
 param(
@@ -873,7 +874,7 @@ $tamperTypes = @(
             }
         }
         Write-SamlResponse $s.Doc.OuterXml } }
-    @{ Name = 'DTD の追加：使わない内部の実体（#770）'; Expect = 'SameUser'; Fn = {
+    @{ Name = 'DTD の追加：使わない内部の実体（#770）'; Expect = 'Reject'; Fn = {
         param($b64)
         $xml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))
         Write-SamlResponse (Add-SamlDoctype $xml '<!ENTITY unused "x">') } }

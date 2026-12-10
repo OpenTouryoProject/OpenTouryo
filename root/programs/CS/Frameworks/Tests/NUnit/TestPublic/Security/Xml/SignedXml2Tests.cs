@@ -31,6 +31,8 @@
 //*  2026/12/09  玄人 幸道         署名の SignedInfo の正規化が Exclusive C14N になること、以前の Inclusive C14N の署名も検証できることのテストを足した（#763）
 //*  2026/12/10  玄人 幸道         XXE（外へ取りに行かない）・XML 爆弾（上限で XmlException）のテストを足した（#753）
 //*  2026/12/10  玄人 幸道         署名の対象を ID 属性で探すようになったので、ID と名前が違う入れ子の要素を署名・検証できるテストを足した（#769）
+//*  2026/12/11  玄人 幸道         Verify が DTD を処理せず、DTD を含む・読めない XML で false を返すようになったので、XXE・XML 爆弾の期待値を替え、
+//*                                DTD を付けた正しい署名・整形式でない XML のテストを足した（#770）
 //**********************************************************************************
 
 using System;
@@ -450,16 +452,15 @@ namespace TestPublic.Security.Xml
         }
 
         /// <summary>
-        /// Verify に XXE を入れた XML を渡しても、外へ取りに行かない（net48・net10.0 とも、XmlDocument の既定で外部の資源を解決しない）。
-        /// **本文で参照した外部の実体は、宣言されていない実体への参照として XmlException になる**（例外を受け止めるのは CryptographicException だけ）。
-        /// 外部の DTD・パラメタ実体は、本文で参照しないので false を返す。
+        /// Verify に XXE を入れた XML を渡しても、外へ取りに行かず、false を返す（DTD を処理しない。例外を投げない）。
+        /// 2026/12/11 までは、本文で参照した外部の実体が、宣言されていない実体への参照として XmlException になっていた（#770）。
         /// </summary>
         [Test]
-        [TestCase("外部の一般実体（URL）", "XmlException")]
+        [TestCase("外部の一般実体（URL）", "false")]
         [TestCase("外部の DTD（URL）", "false")]
         [TestCase("外部のパラメタ実体（URL）", "false")]
         [Basis("CWE-611（XML 外部実体参照の不適切な制限）")]
-        [Observation("読めない XML で XmlException を投げるのは今の振る舞い（Verify の remarks は、壊れた署名を false とするだけで、読めない XML の約束は無い）")]
+        [Basis("設計：SignedXml2.Verify の remarks（DTD を含む XML・読めない XML は false。#770）")]
         public void Xxe_NotFetched(string name, string expected)
         {
             using (RSA rsa = RSA.Create())
@@ -478,14 +479,15 @@ namespace TestPublic.Security.Xml
         }
 
         /// <summary>
-        /// Verify に実体を展開しすぎる XML を渡すと、.NET の上限（MaxCharactersFromEntities）で XmlException になる（展開し続けない）。
+        /// Verify に実体を展開しすぎる XML（XML 爆弾）を渡すと、DTD を処理せずに false を返す（展開しない。例外を投げない）。
+        /// 2026/12/11 までは、.NET の上限（MaxCharactersFromEntities）に届くまで展開してから XmlException になっていた（#770）。所要の時間を出力に残す。
         /// </summary>
         [Test]
         [TestCase("Billion Laughs（10 倍を 9 段）")]
         [TestCase("Quadratic Blowup（50,000 文字 × 2,000 回）")]
         [Basis("CWE-776（DTD の再帰的な実体参照の不適切な制限）")]
-        [Observation("読めない XML で XmlException を投げるのは今の振る舞い（Verify の remarks は、壊れた署名を false とするだけで、読めない XML の約束は無い）")]
-        public void Bomb_Throws(string name)
+        [Basis("設計：SignedXml2.Verify の remarks（DTD を含む XML・読めない XML は false。#770）")]
+        public void Bomb_False(string name)
         {
             using (RSA rsa = RSA.Create())
             {
@@ -493,7 +495,49 @@ namespace TestPublic.Security.Xml
                 string attacked = name.StartsWith("Billion", StringComparison.Ordinal)
                     ? XmlAttackPayloads.BillionLaughs(xml) : XmlAttackPayloads.QuadraticBlowup(xml);
 
-                Assert.That(() => new SignedXml2(rsa).Verify(attacked, "b"), Throws.InstanceOf<XmlException>(), name);
+                bool result = true;
+                System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                Assert.That(() => result = new SignedXml2(rsa).Verify(attacked, "b"), Throws.Nothing, name);
+                sw.Stop();
+                TestContext.Out.WriteLine(name + "：" + sw.ElapsedMilliseconds + " ms");
+
+                Assert.That(result, Is.False, name);
+            }
+        }
+
+        /// <summary>
+        /// 正しく署名した XML の前に DTD（使わない内部の実体）を足すと、署名は合っていても false（DTD を含む XML は読まない）。
+        /// 対照として、DTD を足す前は true。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify の remarks（DTD を含む XML は、署名が正しくても false。#770）")]
+        public void Doctype_SignedXml_False()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                string signed = new SignedXml2(rsa).Create(Xml, "b").OuterXml;
+                Assert.That(new SignedXml2(rsa).Verify(signed, "b"), Is.True, "前提：DTD が無ければ通る");
+
+                string withDtd = "<!DOCTYPE xml [<!ENTITY unused \"x\">]>" + signed;
+                bool result = true;
+                Assert.That(() => result = new SignedXml2(rsa).Verify(withDtd, "b"), Throws.Nothing);
+                Assert.That(result, Is.False);
+            }
+        }
+
+        /// <summary>整形式でない XML を渡すと、例外を投げずに false を返す。</summary>
+        [Test]
+        [TestCase("<a><b ID=\"b\">")]
+        [TestCase("not xml")]
+        [TestCase("")]
+        [Basis("設計：SignedXml2.Verify の remarks（読めない XML は false。#770）")]
+        public void Malformed_False(string xml)
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                bool result = true;
+                Assert.That(() => result = new SignedXml2(rsa).Verify(xml, "b"), Throws.Nothing);
+                Assert.That(result, Is.False);
             }
         }
 

@@ -30,6 +30,7 @@
 //*                                （照合する VerifyResponseWithReason を使う）
 //*  2026/12/01  玄人 幸道         NotBefore を確かめるようにした（理由つきの版と同じ判定。#733）
 //*  2026/12/10  玄人 幸道         Response に署名が無ければ、Assertion の署名を確かめるようにした（理由つきの版と同じ判定。#769）
+//*  2026/12/11  玄人 幸道         応答の XML を、DTD を処理せずに読むようにした（DTD を含む応答は XmlException。#770）
 //**********************************************************************************
 
 using System;
@@ -39,6 +40,7 @@ using System.Security.Cryptography.X509Certificates;
 
 using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Security;
+using Touryo.Infrastructure.Public.Xml;
 
 namespace Touryo.Infrastructure.Framework.Authentication
 {
@@ -126,6 +128,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 検証できるのは「cerFilePath の証明書で署名されていること」までである。
         /// その証明書の持ち主と、out iss が一致することは、呼び出し側で照合すること（#600）。
         ///
+        /// 読めない応答では、例外を投げる（従来どおり。例外にしないのは VerifyResponseWithReason）。
+        /// **DTD（&lt;!DOCTYPE ...&gt;）を含む応答も、読めない応答として XmlException**（DTD を処理しない。
+        /// 2026/12/11 までは処理し、実体を .NET の上限まで展開していた。#770）。
+        ///
         /// statusCode は、応答を読めた時点（署名・構造の検証より前）で設定する（#598）。
         /// false が返ったときに、呼び出し側が理由を切り分けるためである。
         ///
@@ -189,9 +195,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
 
             // XmlDocument
-            samlResponse2 = new XmlDocument();
-            samlResponse2.PreserveWhitespace = false;
-            samlResponse2.LoadXml(decodeSaml);
+            // **DTD を処理しない**（実体の展開・外部の資源の解決をしない。#770）。
+            //   DTD を含む応答は、読めない応答として、従来どおり例外（XmlException）にする
+            samlResponse2 = XmlLib.LoadXmlWithoutDtd(decodeSaml, false);
 
             // XmlNamespaceManager
             XmlNamespaceManager samlNsMgr = SAML2Bindings.CreateNamespaceManager(samlResponse2);

@@ -1069,7 +1069,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 | 署名の付け替え：Response の署名を外し、Assertion を差し替える | サインインしない | `SAML2AttackTests.ResponseSigned_StripSignature_Rejected` |
 | 署名の付け替え：Response の署名の `ds:Object` に、別の Assertion | **署名は通る**（署名の要素は署名の対象から外れる）。基準と同じ利用者でサインインする | `SAML2AttackTests.Wrapping_EvilAssertionInSignatureObject_SignedValues` |
 | コメントの挿入：NameID・属性の値の途中（CERT/CC VU#475445） | **署名は通る**。基準と同じ利用者（値の全体）でサインインする | `SAML2XmlParsingTests.CommentInjection_ReadsWholeValue` |
-| DTD の追加：使わない内部の実体 | **署名は通る**。基準と同じ利用者でサインインする（DTD を断らないのは #770） | `SAML2XmlParsingTests.Doctype_SignedResponse_Accepted` |
+| DTD の追加：使わない内部の実体 | サインインしない（署名は合うが、部品が DTD を含む応答を読まない。2026/12/11 までは、基準と同じ利用者でサインインした。#770） | `SAML2XmlParsingTests.Doctype_SignedResponse_Rejected` |
 | XML 爆弾：Billion Laughs | サインインしない | `SAML2XmlParsingTests.Bomb_WithReason_Unreadable` |
 | XXE：外部の一般実体（URL） | サインインしない。**外へ取りに行かない**（スクリプトの中で待ち受け、接続が来ないこと） | `SAML2XmlParsingTests.Xxe_Url_NotFetched` |
 

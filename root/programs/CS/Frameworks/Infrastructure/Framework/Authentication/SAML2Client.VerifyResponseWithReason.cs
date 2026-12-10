@@ -36,6 +36,7 @@
 //*  2026/12/01  玄人 幸道         NotBefore（Conditions と SubjectConfirmationData の遅い方）を、時計のずれの許容幅（CmnJwtToken.ClockSkewSeconds）を見て確かめるようにした（理由は NotYetValid。#733）
 //*  2026/12/10  玄人 幸道         Response に署名が無ければ、Response の直下の Assertion の署名を確かめるようにした（SAML 2.0 Profiles 4.1.4.3・4.1.4.5）。
 //*                                そのときは、Issuer・InResponseTo を署名した Assertion から採る（#769）
+//*  2026/12/11  玄人 幸道         応答の XML を、DTD を処理せずに読むようにした（DTD を含む応答は Unreadable。#770）
 //**********************************************************************************
 
 using System;
@@ -46,6 +47,7 @@ using System.Security.Cryptography.X509Certificates;
 
 using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Security;
+using Touryo.Infrastructure.Public.Xml;
 
 namespace Touryo.Infrastructure.Framework.Authentication
 {
@@ -121,6 +123,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///   Assertion だけを署名した応答では、Issuer・InResponseTo を Assertion から採る（Response の値は署名されていない）
         /// - Redirect の SigAlg は sigAlgs から選ぶ（SAML2Bindings.VerifyRedirect の RSA の版）
         /// - 外から来た値なので、読めなくても例外にせず、結果を返す
+        /// - **DTD（&lt;!DOCTYPE ...&gt;）を含む応答は、読めないもの（Unreadable）として断る**（DTD を処理しない。
+        ///   2026/12/11 までは処理し、実体を .NET の上限まで展開していた。#770）
         /// - **認証の判断には IsValid だけを使うこと**
         ///
         /// **Audience を ACS URL と照合する**（従来の照合。仕様は SP の entityID。SAML Profiles 4.1.4.2）。
@@ -225,10 +229,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     decodeSaml = SAML2Bindings.DecodePost(samlResponse);
                 }
 
-                samlResponse2 = new XmlDocument();
-                samlResponse2.PreserveWhitespace = false;
-                samlResponse2.XmlResolver = null;
-                samlResponse2.LoadXml(decodeSaml);
+                // **DTD を処理しない**（実体の展開・外部の資源の解決をしない。DTD を含む応答は Unreadable。#770）。
+                //   署名を確かめる前に読むので、誰でも ACS に送れる
+                samlResponse2 = XmlLib.LoadXmlWithoutDtd(decodeSaml, false);
 
                 samlNsMgr = SAML2Bindings.CreateNamespaceManager(samlResponse2);
 

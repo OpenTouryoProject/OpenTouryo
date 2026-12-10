@@ -34,6 +34,7 @@
 //*                                Destination を受けない要求の作成（Obsolete）の警告（CS0618）を抑えた（#693）
 //*  2026/11/20  玄人 幸道         応答・アサーションに入れる値の特殊な文字のエスケープ、inResponseTo が空のときの省略のテストを追加（#700）
 //*  2026/12/09  玄人 幸道         NameIDPolicy の無い要求も通るテストを足した（SAML 2.0 Core 3.4.1。#763）
+//*  2026/12/11  玄人 幸道         DTD を含む要求（XML 爆弾を含む）を、例外にせず false とするテストを足した（#770）
 //**********************************************************************************
 
 using System;
@@ -146,6 +147,40 @@ namespace TestFramework.Authentication
 
                 Assert.Throws<ArgumentNullException>(() => SAML2Client.VerifyRequest(
                     null, post, (Func<string, IEnumerable<RSA>>)null, out iss, out reqId, out doc));
+            }
+        }
+
+        /// <summary>
+        /// DTD を含む POST の要求は、署名が正しくても、読めない要求として false（例外にしない。DTD を処理しない）。
+        /// XML 爆弾（実体を重ねて展開する DTD）も、展開せずに false。対照として、DTD を足す前は true。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Client.VerifyRequest（鍵を Issuer から返す処理を受ける版）の remarks（DTD を含む要求も、読めないものとして false。#770）")]
+        [Basis("CWE-776（DTD の再帰的な実体参照の不適切な制限）")]
+        public void VerifyRequest_Doctype_Rejected()
+        {
+            using (RSA sp = RSA.Create(2048))
+            {
+                string id, iss, reqId;
+                XmlDocument doc;
+                string post = SAML2Client.CreatePostRequest(SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    SpEntityId, Acs, "relay01", sp, out id);
+                Assert.That(SAML2Client.VerifyRequest(null, post, new RSA[] { sp }, out iss, out reqId, out doc), Is.True, "前提：DTD が無ければ通る");
+
+                string xml = Encoding.UTF8.GetString(Convert.FromBase64String(post));
+                Assert.That(xml, Does.StartWith("<samlp:AuthnRequest"), "前提：XML 宣言が無い（DTD を先頭に足せる）");
+                string withDtd = "<!DOCTYPE samlp:AuthnRequest [<!ENTITY unused \"x\">]>" + xml;
+                string bomb = XmlAttackPayloads.BillionLaughs(xml.Replace("</samlp:AuthnRequest>",
+                    "<samlp:Extensions>" + XmlAttackPayloads.Placeholder + "</samlp:Extensions></samlp:AuthnRequest>"));
+
+                foreach (string attacked in new string[] { withDtd, bomb })
+                {
+                    string encoded = Convert.ToBase64String(new UTF8Encoding(false).GetBytes(attacked));
+                    bool result = true;
+                    Assert.That(() => result = SAML2Client.VerifyRequest(null, encoded, new RSA[] { sp }, out iss, out reqId, out doc), Throws.Nothing);
+                    Assert.That(result, Is.False);
+                    Assert.That(doc, Is.Null, "読めなかった");
+                }
             }
         }
 

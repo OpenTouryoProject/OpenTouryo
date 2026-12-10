@@ -34,6 +34,7 @@
 //*                                追加し、引数ありをObsoleteとした。
 //*  2026/10/19  玄人 幸道         GetXmlNodeByIdがidをXPathに連結していたのを直し、
 //*                                GetElementsById（id で要素を数える）を追加した。
+//*  2026/12/11  玄人 幸道         LoadXmlWithoutDtd（外から受けた XML を、DTD を処理せずに読む）を追加した（#770）。
 //**********************************************************************************
 
 using System;
@@ -53,6 +54,39 @@ namespace Touryo.Infrastructure.Public.Xml
     /// <remarks>自由に利用できる。</remarks>
     public static class XmlLib
     {
+        #region 読み込み
+
+        /// <summary>LoadXmlWithoutDtd（外から受けた XML を、DTD を処理せずに読む）</summary>
+        /// <param name="xml">XML の文字列</param>
+        /// <param name="preserveWhitespace">空白・改行を保持する(true)・しない(false)</param>
+        /// <returns>XmlDocument</returns>
+        /// <remarks>
+        /// **DTD（&lt;!DOCTYPE ...&gt;）を含む XML は読まず、XmlException を投げる**（DtdProcessing.Prohibit）。
+        /// 実体を重ねて展開する入力（XML 爆弾。CWE-776）を展開し始める前に断り、外部の資源も解決しない（XmlResolver = null。CWE-611）。
+        /// XmlDocument.LoadXml は DTD を処理し、.NET の上限（MaxCharactersFromEntities）に届くまで実体を展開する（#770）。
+        ///
+        /// DTD のほかは、XmlDocument.LoadXml と同じ読み方（XmlTextReader）にしている。
+        /// 署名の検証で、改行・属性の値の扱いが変わり、以前に通った署名が通らなくなるのを避けるため。
+        /// 整形式でない XML も XmlException（LoadXml と同じ）。xml が null なら ArgumentNullException。
+        /// </remarks>
+        public static XmlDocument LoadXmlWithoutDtd(string xml, bool preserveWhitespace = false)
+        {
+            XmlDocument xmlDoc = new XmlDocument();
+            xmlDoc.PreserveWhitespace = preserveWhitespace;
+            xmlDoc.XmlResolver = null;
+
+            using (XmlTextReader reader = new XmlTextReader(new StringReader(xml), xmlDoc.NameTable))
+            {
+                reader.DtdProcessing = DtdProcessing.Prohibit;
+                reader.XmlResolver = null;
+                xmlDoc.Load(reader);
+            }
+
+            return xmlDoc;
+        }
+
+        #endregion
+
         #region 検索
 
         /// <summary>GetAttributeByXPath</summary>
