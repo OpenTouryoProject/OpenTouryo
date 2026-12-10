@@ -54,6 +54,16 @@
         4. 終わったら、スタブを元の鍵で起こし直す
       -Idp Stub だけ。結果の「内容」に、どちらで通ったかを書く。
 
+    ＜書き換えた SAML の応答（-Tamper。#753）＞
+      **IdP が正しく署名した応答を書き換えて ACS へ届け、別の利用者でサインインさせないか**を確かめる（SAML2 だけ）。
+      IdP が返す自動送信のフォームを ACS へ POST する手前で、SAMLResponse を書き換える（スタブ・Keycloak は変えない）。
+        1. 書き換えない応答でサインインし（基準）、画面の「You has signed-in as "…"」から利用者の名前を控える
+        2. 型ごとに、書き換えた応答でサインインを試す（型は $tamperTypes。部品の単体テスト SAML2AttackTests・SAML2XmlParsingTests と同じ型）
+           - 署名が合わなくなる型（Assertion の差し込み・署名を外す・XML 爆弾・XXE）は、サインインしない
+           - 署名が通る型（署名の ds:Object への差し込み・コメントの挿入・DTD の追加）は、基準と同じ利用者でサインインする
+           - どの型も、ACS と戻った先が 500 番台でない。XXE は、スクリプトの中で待ち受け、接続が来ない（外へ取りに行かない）
+      詳しくは ..\README.md の 4.8 節。
+
     ＜ブラウザの代わり＞
       HttpClient（リダイレクトは自分で辿る。Cookie の入れ物は 1 つ）。
       **スタブとアプリは同じ localhost なので、Cookie はポートを問わず共有される**（ブラウザと同じ）。
@@ -81,6 +91,9 @@
 .PARAMETER OutputDir
     アプリのログと、生成した IIS Express の構成を置く場所（-Idp KCK では、net48 のサイトの写しも）
 
+.PARAMETER Tamper
+    書き換えた SAML の応答を ACS へ届ける（#753）。SAML2 だけを、対象ごとに基準 1 件 ＋ 書き換えの型 7 件で回す（説明の「書き換えた SAML の応答」）。-KeyRotation とは一緒に使えない
+
 .PARAMETER KeyRotation
     鍵の入れ替え（#752）。MVC_Sample（net10.0）の OIDC を、スタブを新しい署名の鍵で起こし直す前と後で回す（説明の「鍵の入れ替え」）。-Idp Stub だけ
 
@@ -95,6 +108,9 @@
 
 .EXAMPLE
     .\ExternalLoginE2E.ps1 -KeyRotation
+
+.EXAMPLE
+    .\ExternalLoginE2E.ps1 -Tamper -Idp KCK
 
 .NOTES
     終了コード : 0 = すべて OK、1 = NG あり、2 = 前提が足りない
@@ -117,6 +133,7 @@
      2026/12/03  玄人 幸道         設定の環境変数を Remove-Item で消す（PowerShell 7 では SetEnvironmentVariable(<名前>, $null) で空の値が残る。#744）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
      2026/12/10  玄人 幸道         鍵の入れ替え（-KeyRotation。MVC_Sample net10.0 の OIDC）を足した（#752）
+     2026/12/10  玄人 幸道         書き換えた SAML の応答を ACS へ届ける -Tamper を足した（署名の付け替え・コメントの挿入・DTD・XML 爆弾・XXE。#753）
 #>
 [CmdletBinding()]
 param(
@@ -138,7 +155,9 @@ param(
     # Linux には TEMP が無い（#703）
     [string] $OutputDir = (Join-Path $(if ($env:TEMP) { $env:TEMP } else { [IO.Path]::GetTempPath() }) 'OpenTouryoE2E'),
 
-    [switch] $KeyRotation
+    [switch] $KeyRotation,
+
+    [switch] $Tamper
 )
 
 $ErrorActionPreference = 'Stop'
@@ -204,6 +223,9 @@ if ($KeyRotation)
     $targets = @($targets | Where-Object { $_.Name -eq 'MVC_Sample (net10.0)' })
     $flows = @('OIDC')
 }
+
+# **-Tamper は、SAML2 だけ**（#753。クラスの説明の「書き換えた SAML の応答」）
+if ($Tamper) { $flows = @('SAML2') }
 
 # アプリの設定の差し替え（IdP がスタブなら空）。**SP の entityID は対象ごと**なので、ここで足す（#693）
 function Get-AppConfig($t)
@@ -347,7 +369,15 @@ function Invoke-IdpScreens($client, $res, [string]$password)
         {
             # **IdP の画面ではなく、応答を ACS へ送るフォーム**（ブラウザなら onload で送られる）
             $script:SamlPosted = $true
+
+            # **-Tamper：ACS へ送る前に、SAMLResponse を書き換える**（#753。攻撃する側が、IdP が署名した応答を持っている形）
+            if ($script:TamperSaml)
+            {
+                $samlPost.Form['SAMLResponse'] = & $script:TamperSaml $samlPost.Form['SAMLResponse']
+            }
+
             $res = Send-Http $client 'POST' $samlPost.Url $samlPost.Form
+            $script:AcsStatus = $res.Status
             continue
         }
 
@@ -460,6 +490,7 @@ function Invoke-Case($t, [string]$flow, [string]$password)
 
         # 2. スタブの画面を通し、アプリへ戻る
         $script:SamlPosted = $false
+        $script:AcsStatus = 0
         $r = Invoke-IdpScreens $client $r $password
         if ($r.Url.StartsWith($stubBase))
         {
@@ -476,6 +507,16 @@ function Invoke-Case($t, [string]$flow, [string]$password)
 
         # 3. 認証が要る画面に届くか（未認証ならログイン画面へ 302 される）
         $p = Send-Http $client 'GET' $protected $null
+
+        # **-Tamper の改ざんした応答は、ここでは判定しない**（結果を控え、Invoke-TamperCases が型ごとの期待と比べる。#753）
+        $script:CaseOutcome = [pscustomobject]@{
+            AcsStatus   = $script:AcsStatus
+            ReturnStatus = $r.Status
+            SignedIn    = ($p.Status -eq 200)
+            UserName    = $(if ($p.Status -eq 200) { Get-SignedInUser $p.Body } else { $null })
+        }
+        if ($script:TamperSaml) { return '' }
+
         if ($p.Status -ne 200)
         {
             return "ログインできていない（戻った先 $($r.Status) $(($r.Url -split '\?')[0]) → $protected = $($p.Status) $(($p.Location -split '\?')[0])）"
@@ -665,6 +706,201 @@ function Invoke-KeyRotationCase($t, [string]$password)
 }
 
 # ------------------------------------------------------------------
+# 書き換えた SAML の応答を届ける（-Tamper。#753）
+# ------------------------------------------------------------------
+# 画面の「You has signed-in as "<名前>".」から、サインインした利用者の名前を読む（MVC・WebForms の共通の表示）
+function Get-SignedInUser([string]$html)
+{
+    $m = [regex]::Match($html, 'signed-in as "([^"]*)"')
+    if ($m.Success) { return [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value) }
+    return $null
+}
+
+# 結果の表に出す利用者の名前（MPAS の persistent の NameID は長いので、先頭 16 文字にする）
+function Format-UserName([string]$name)
+{
+    if ($name.Length -le 16) { return $name }
+    return $name.Substring(0, 16) + '…'
+}
+
+$samlNs = @{
+    samlp = 'urn:oasis:names:tc:SAML:2.0:protocol'
+    saml  = 'urn:oasis:names:tc:SAML:2.0:assertion'
+    ds    = 'http://www.w3.org/2000/09/xmldsig#'
+}
+
+# **空白を保って読み、書き戻す**（署名の対象の空白を変えない。署名を通したまま書き換える型があるため）
+function Read-SamlResponse([string]$b64)
+{
+    $doc = New-Object System.Xml.XmlDocument
+    $doc.PreserveWhitespace = $true
+    $doc.XmlResolver = $null
+    $doc.LoadXml([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)))
+
+    $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
+    foreach ($k in $samlNs.Keys) { $ns.AddNamespace($k, $samlNs[$k]) }
+    return @{ Doc = $doc; Ns = $ns }
+}
+
+function Write-SamlResponse([string]$xml)
+{
+    return [Convert]::ToBase64String((New-Object Text.UTF8Encoding $false).GetBytes($xml))
+}
+
+# 署名していない別の Assertion（利用者 evil-753）を、署名した Assertion から作る（署名を外し、ID を替える）
+function New-EvilAssertion($s)
+{
+    $evil = $s.Doc.SelectSingleNode('/samlp:Response/saml:Assertion', $s.Ns).CloneNode($true)
+    foreach ($sig in @($evil.SelectNodes('ds:Signature', $s.Ns))) { [void]$evil.RemoveChild($sig) }
+    $evil.SetAttribute('ID', '_evil' + [Guid]::NewGuid().ToString('N'))
+    foreach ($n in @($evil.SelectNodes('saml:Subject/saml:NameID | saml:AttributeStatement/saml:Attribute/saml:AttributeValue', $s.Ns)))
+    {
+        $n.InnerText = 'evil-753@example.com'
+    }
+    return $evil
+}
+
+# DOCTYPE を、文書の先頭の要素の前に入れる（XML 宣言があればその後ろ）
+function Add-SamlDoctype([string]$xml, [string]$internalSubset)
+{
+    $root = [regex]::Match($xml, '<([A-Za-z_][\w.:-]*)').Groups[1].Value
+    $doctype = "<!DOCTYPE $root [$internalSubset]>"
+    $m = [regex]::Match($xml, '^\s*<\?xml[^>]*\?>')
+    if ($m.Success) { return $xml.Substring(0, $m.Length) + $doctype + $xml.Substring($m.Length) }
+    return $doctype + $xml
+}
+
+# NameID の値を、実体の参照に置き換えた XML（署名は合わなくなる。XML を読むところまで届けばよい）
+function Set-NameIdText([string]$b64, [string]$entityRef)
+{
+    $s = Read-SamlResponse $b64
+    $nameId = $s.Doc.SelectSingleNode('/samlp:Response/saml:Assertion/saml:Subject/saml:NameID', $s.Ns)
+    $nameId.InnerText = '{ENTITY}'
+    return $s.Doc.OuterXml.Replace('{ENTITY}', $entityRef)
+}
+
+# **書き換えの型**（SAML2AttackTests・SAML2XmlParsingTests と同じ型。#753）
+#   Expect：Reject = サインインさせない / SameUser = 署名は通るので、正しい応答と同じ利用者でサインインする
+$tamperTypes = @(
+    @{ Name = '署名の付け替え：署名した Assertion の前に、別の Assertion'; Expect = 'Reject'; Fn = {
+        param($b64)
+        $s = Read-SamlResponse $b64
+        $signed = $s.Doc.SelectSingleNode('/samlp:Response/saml:Assertion', $s.Ns)
+        [void]$signed.ParentNode.InsertBefore((New-EvilAssertion $s), $signed)
+        Write-SamlResponse $s.Doc.OuterXml } }
+    @{ Name = '署名の付け替え：Response の署名を外し、Assertion を差し替える'; Expect = 'Reject'; Fn = {
+        param($b64)
+        $s = Read-SamlResponse $b64
+        $sig = $s.Doc.SelectSingleNode('/samlp:Response/ds:Signature', $s.Ns)
+        if ($sig) { [void]$sig.ParentNode.RemoveChild($sig) }
+        $signed = $s.Doc.SelectSingleNode('/samlp:Response/saml:Assertion', $s.Ns)
+        [void]$signed.ParentNode.ReplaceChild((New-EvilAssertion $s), $signed)
+        Write-SamlResponse $s.Doc.OuterXml } }
+    @{ Name = '署名の付け替え：Response の署名の ds:Object に、別の Assertion'; Expect = 'SameUser'; Fn = {
+        param($b64)
+        $s = Read-SamlResponse $b64
+        $sig = $s.Doc.SelectSingleNode('/samlp:Response/ds:Signature', $s.Ns)
+        $obj = $s.Doc.CreateElement($sig.Prefix, 'Object', $samlNs.ds)
+        [void]$obj.AppendChild((New-EvilAssertion $s))
+        [void]$sig.AppendChild($obj)
+        Write-SamlResponse $s.Doc.OuterXml } }
+    @{ Name = 'コメントの挿入：NameID・属性の値の途中'; Expect = 'SameUser'; Fn = {
+        param($b64)
+        $s = Read-SamlResponse $b64
+        foreach ($n in @($s.Doc.SelectNodes('/samlp:Response/saml:Assertion/saml:Subject/saml:NameID | /samlp:Response/saml:Assertion/saml:AttributeStatement/saml:Attribute/saml:AttributeValue', $s.Ns)))
+        {
+            $text = $n.FirstChild
+            if ($text -is [System.Xml.XmlText] -and $text.Value.Length -ge 2)
+            {
+                $rest = $text.SplitText([int]($text.Value.Length / 2))
+                [void]$n.InsertBefore($s.Doc.CreateComment(''), $rest)
+            }
+        }
+        Write-SamlResponse $s.Doc.OuterXml } }
+    @{ Name = 'DTD の追加：使わない内部の実体（#770）'; Expect = 'SameUser'; Fn = {
+        param($b64)
+        $xml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))
+        Write-SamlResponse (Add-SamlDoctype $xml '<!ENTITY unused "x">') } }
+    @{ Name = 'XML 爆弾：Billion Laughs（10 倍を 9 段）'; Expect = 'Reject'; Fn = {
+        param($b64)
+        $subset = '<!ENTITY lol0 "lollollollol">'
+        for ($i = 1; $i -le 9; $i++) { $subset += "<!ENTITY lol$i `"" + ("&lol$($i - 1);" * 10) + '">' }
+        Write-SamlResponse (Add-SamlDoctype (Set-NameIdText $b64 '&lol9;') $subset) } }
+    @{ Name = 'XXE：外部の一般実体（URL）'; Expect = 'Reject'; Xxe = $true; Fn = {
+        param($b64)
+        Write-SamlResponse (Add-SamlDoctype (Set-NameIdText $b64 '&xxe;') "<!ENTITY xxe SYSTEM `"$($script:XxeUrl)`">") } }
+)
+
+# 1 つの対象で、正しい応答（基準）と、書き換えの型を回す
+#   **判定**：Reject は、認証が要る画面に届かない。SameUser は、届き、基準と同じ利用者の名前である。
+#   どちらも、ACS と戻った先が 500 でないこと。XXE は、テストの中のリスナに接続が来ないこと（外へ取りに行かない）
+function Invoke-TamperCases($t, [string]$password)
+{
+    $add = {
+        param($name, $ok, $detail)
+        $script:tamperRows += [pscustomobject]@{ 対象 = $t.Name; フロー = $name; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }
+        Write-Output ("  {0,-4}{1}  {2}" -f $(if ($ok) { 'OK' } else { 'NG' }), $name, $detail) | Out-Host
+    }
+    $script:tamperRows = @()
+
+    # 基準（書き換えない）
+    $script:TamperSaml = $null
+    $ng = Invoke-Case $t 'SAML2' $password
+    $baseUser = $script:CaseOutcome.UserName
+    if ($ng) { & $add 'SAML2 / 基準（書き換えない）' $false $ng; return $script:tamperRows }
+    if (-not $baseUser) { & $add 'SAML2 / 基準（書き換えない）' $false 'サインインした利用者の名前を画面から読めない（You has signed-in as）'; return $script:tamperRows }
+    & $add 'SAML2 / 基準（書き換えない）' $true "サインインした利用者 : $(Format-UserName $baseUser)"
+
+    foreach ($type in $tamperTypes)
+    {
+        $listener = $null
+        if ($type.Xxe)
+        {
+            # **接続を受け付けずに待つ**（来れば Pending が立つ。受け付けないので、取りに来た側は応答を待つ）
+            $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+            $listener.Start()
+            $script:XxeUrl = "http://127.0.0.1:$($listener.LocalEndpoint.Port)/xxe"
+        }
+
+        try
+        {
+            $script:TamperSaml = $type.Fn
+            $ng = Invoke-Case $t 'SAML2' $password
+            $o = $script:CaseOutcome
+            $name = "SAML2 / $($type.Name)"
+
+            if ($ng) { & $add $name $false $ng; continue }
+
+            $problems = @()
+            if ($o.AcsStatus -ge 500 -or $o.ReturnStatus -ge 500) { $problems += "500 番台（ACS $($o.AcsStatus)・戻った先 $($o.ReturnStatus)）" }
+            if ($listener -and $listener.Pending()) { $problems += '外へ取りに行った（テストの中のリスナに接続が来た）' }
+
+            if ($type.Expect -eq 'Reject')
+            {
+                if ($o.SignedIn) { $problems += "サインインした（利用者 : $($o.UserName)）" }
+                $detail = "サインインしない（ACS $($o.AcsStatus)・戻った先 $($o.ReturnStatus)）"
+            }
+            else
+            {
+                if (-not $o.SignedIn) { $problems += "サインインしない（ACS $($o.AcsStatus)・戻った先 $($o.ReturnStatus)。部品の単体テストでは通る型）" }
+                elseif ($o.UserName -ne $baseUser) { $problems += "別の利用者でサインインした（$($o.UserName)。基準は $baseUser）" }
+                $detail = "署名は通り、基準と同じ利用者でサインインした（$(Format-UserName $o.UserName)）"
+            }
+
+            if ($problems.Count -gt 0) { & $add $name $false ($problems -join '。') }
+            else { & $add $name $true $detail }
+        }
+        finally
+        {
+            $script:TamperSaml = $null
+            if ($listener) { $listener.Stop() }
+        }
+    }
+
+    return $script:tamperRows
+}
+
+# ------------------------------------------------------------------
 # 前提
 # ------------------------------------------------------------------
 Write-Output '=== 前提 ==='
@@ -710,6 +946,8 @@ elseif (Test-Path $appSettings)
 if (-not $password) { $lack += "テスト利用者のパスワードを読めません（$appSettings。-Idp Stub なら TestUserPWD。-MpasRoot か -StubAppSettings で場所を指定する）" }
 
 if ($targets.Count -eq 0) { $lack += '対象がありません（-Lang / -Only を確かめる）' }
+
+if ($KeyRotation -and $Tamper) { $lack += '-KeyRotation と -Tamper は、一緒には使えない' }
 
 if ($KeyRotation)
 {
@@ -764,6 +1002,12 @@ foreach ($t in $targets)
         if ($KeyRotation)
         {
             $results += Invoke-KeyRotationCase $t $password
+            continue
+        }
+
+        if ($Tamper)
+        {
+            $results += Invoke-TamperCases $t $password
             continue
         }
 

@@ -89,6 +89,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 .\ExternalLoginE2E.ps1                              # 5 対象 × 2 フロー（10 件）
 .\ExternalLoginE2E.ps1 -Lang CS -Flow OIDC          # 絞る（-Only "net10.0" のように対象名の部分一致でも）
 .\ExternalLoginE2E.ps1 -KeyRotation                 # 鍵の入れ替え（MVC_Sample net10.0 の OIDC。スタブを起こし直す。4.7 節）
+.\ExternalLoginE2E.ps1 -Tamper                      # 書き換えた SAML の応答を ACS へ届ける（5 対象 × 8 件。SAML2 だけ。4.8 節）
 ```
 
 | 対象 | 待ち受け | ホスト |
@@ -971,6 +972,38 @@ E2E は 2.2 節。
 - **SAML2（ITfoxtec）の鍵の入れ替えは、まだ確かめていない**（`-KeyRotation` は OIDC のサインインで見る）
 - Blazor2・React2・CLI2 は、E2E のスクリプトに入れ替えの手順を持たない（新しい鍵のスタブを手で起こし、`Spa2E2E.ps1`・`CliLoginE2E.ps1` を回した）
 
+## 4.8 書き換えた SAML の応答（XML への攻撃。#753）
+
+**SAML2 の SP の役（WebApp のサンプルの外部ログイン）に、IdP が正しく署名した応答を書き換えて届け、別の利用者でサインインさせないか**を確かめる。
+攻撃する側は、自分の利用者で IdP から正しい応答を 1 つ受け取り、それを書き換えて ACS へ送る、という形である。
+
+```powershell
+cd root\programs\CS\Samples4SpRp\E2E
+.\ExternalLoginE2E.ps1 -Tamper            # スタブ。5 対象 × 8 件（基準 1 ＋ 書き換えの型 7）
+.\ExternalLoginE2E.ps1 -Tamper -Idp KCK   # Keycloak
+```
+
+**IdP が返す自動送信のフォームを ACS へ POST する手前で、`SAMLResponse` を書き換える**（書き換えるのはスクリプトの中。スタブ・Keycloak は変えない）。
+対象ごとに、まず書き換えない応答でサインインし（基準）、画面の「You has signed-in as "…"」から利用者の名前を控える。
+
+| 書き換えの型 | 期待 | 部品の単体テスト |
+|---|---|---|
+| 署名の付け替え：署名した Assertion の前に、別の Assertion（利用者 `evil-753@example.com`） | サインインしない | `SAML2AttackTests.Wrapping_EvilAssertionInResponse_Rejected` |
+| 署名の付け替え：Response の署名を外し、Assertion を差し替える | サインインしない | `SAML2AttackTests.ResponseSigned_StripSignature_Rejected` |
+| 署名の付け替え：Response の署名の `ds:Object` に、別の Assertion | **署名は通る**（署名の要素は署名の対象から外れる）。基準と同じ利用者でサインインする | `SAML2AttackTests.Wrapping_EvilAssertionInSignatureObject_SignedValues` |
+| コメントの挿入：NameID・属性の値の途中（CERT/CC VU#475445） | **署名は通る**。基準と同じ利用者（値の全体）でサインインする | `SAML2XmlParsingTests.CommentInjection_ReadsWholeValue` |
+| DTD の追加：使わない内部の実体 | **署名は通る**。基準と同じ利用者でサインインする（DTD を断らないのは #770） | `SAML2XmlParsingTests.Doctype_SignedResponse_Accepted` |
+| XML 爆弾：Billion Laughs | サインインしない | `SAML2XmlParsingTests.Bomb_WithReason_Unreadable` |
+| XXE：外部の一般実体（URL） | サインインしない。**外へ取りに行かない**（スクリプトの中で待ち受け、接続が来ないこと） | `SAML2XmlParsingTests.Xxe_Url_NotFetched` |
+
+**どの型も、ACS と戻った先が 500 番台でないこと**を見る。**部品の単体テストの判定と、サンプルの画面での結果が一致する**（サンプルが部品の外で値を読み直していない）。
+
+**結果**（2026/12/10。PowerShell 7。スタブは 5.1 でも）：スタブ・Keycloak とも、5 対象（C#・VB の MVC・WebForms の net48、MVC の net10.0）× 8 件がすべて OK。
+
+- **起動済みの MPAS（net48・net10.0）を IdP にはしていない**（#752 と同じく、スタブ（MPAS の net10.0 版）と Keycloak）
+- **Assertion だけを署名した応答**（SAML 2.0 Profiles 4.1.4.5 が求める形）は、部品が断る（#769）。スタブも Keycloak も Response を署名するので、E2E には出ない
+- MVC2（ITfoxtec。Open棟梁 の部品を使わない SP）には当てていない
+
 ## 5. サンプルを足すとき
 
 1. **MPAS の雛形から、使うクライアントを選ぶ**（3 節の表に足す）。**無ければ、`container/Stub/Samples4SpRp.stub.json` に足す**
@@ -1002,6 +1035,7 @@ E2E は 2.2 節。
   **refresh_token の更新**（#752）：秘密を持つクライアント（`SpRp_CLI` の `ropc`）は、CI の `linux-kck` の `CliLoginE2E.ps1` で回る（MPAS は ROPC の応答に refresh_token を付けないので、`linux-stub` では更新まで進まない。2.2 節）。
   SPA（React・Blazor）の更新は `Spa2E2E.ps1` なので、CI では回らない（#764）。
   **鍵の入れ替え（`-KeyRotation`。`Spa2E2E.ps1`・`ExternalLoginE2E.ps1`・`Mvc2E2E.ps1`）は手元だけ**（スタブを止めて起こし直す。4.7 節。**施主に確かめてから回す**）
+  **書き換えた SAML の応答（`ExternalLoginE2E.ps1 -Tamper`。#753）も、いまは手元だけ**（4.8 節。CI には載せていない）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
   CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）
