@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規作成（署名の付け替え。#753）
+//*  2026/12/10  玄人 幸道         Assertion だけを署名した応答を断る観測に、起票した #769 を書いた
 //**********************************************************************************
 
 using System;
@@ -249,7 +250,7 @@ namespace TestFramework.Authentication
         /// **仕様どおりの応答を断る、厳しい側の振る舞い**である（安全の側には倒れている。相互運用の差）。
         /// </summary>
         [Test]
-        [Observation("Response の署名を求めるのは SAML2Client の今の振る舞い（仕様は POST の応答の Assertion の署名を求める。SAML 2.0 Profiles 4.1.4.5）")]
+        [Observation("Response の署名を求めるのは SAML2Client の今の振る舞い（仕様は POST の応答の Assertion の署名を求める。SAML 2.0 Profiles 4.1.4.5。#769）")]
         public void AssertionOnlySigned_Legitimate_Rejected()
         {
             AssertRejected(SignedResponse(SignMode.Assertion), "Assertion だけを署名");

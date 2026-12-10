@@ -84,6 +84,7 @@
   <ItemGroup>
     <!--期待値の根拠（Basis）と観測（Observation）の属性。TestFramework と共有する（QUALITY.md 7 節。#640）。-->
     <Compile Include="..\Common\QualityAttributes.cs" Link="Common\QualityAttributes.cs" />
+    <Compile Include="..\Common\XmlAttackPayloads.cs" Link="Common\XmlAttackPayloads.cs" />
   </ItemGroup>
 
   <ItemGroup>

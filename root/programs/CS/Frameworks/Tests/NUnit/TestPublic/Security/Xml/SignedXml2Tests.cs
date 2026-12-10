@@ -29,6 +29,7 @@
 //*  2026/12/02  玄人 幸道         接頭辞の付いた署名（Keycloak の <dsig:Signature>）を検証できるケースを追加（#739）
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
 //*  2026/12/09  玄人 幸道         署名の SignedInfo の正規化が Exclusive C14N になること、以前の Inclusive C14N の署名も検証できることのテストを足した（#763）
+//*  2026/12/10  玄人 幸道         XXE（外へ取りに行かない）・XML 爆弾（上限で XmlException）のテストを足した（#753）
 //**********************************************************************************
 
 using System;
@@ -377,6 +378,79 @@ namespace TestPublic.Security.Xml
                 SignedXml2 sx = new SignedXml2(rsa);
                 Assert.That(sx.Verify(doc.OuterXml, "b"), Is.True);
                 Assert.That(sx.Verify(doc.OuterXml.Replace(">value<", ">evil<"), "b"), Is.False);
+            }
+        }
+
+        #endregion
+
+        #region XXE・XML 爆弾（#753）
+
+        /// <summary>署名した XML（c の値を Placeholder にしたもの。署名は合わなくなる）</summary>
+        private static string SignedWithPlaceholder(RSA rsa)
+        {
+            string signed = new SignedXml2(rsa).Create(Xml, "b").OuterXml;
+            Assert.That(signed, Does.Contain(">value<"), "前提：c の値が文字列に在る");
+            return signed.Replace(">value<", ">" + XmlAttackPayloads.Placeholder + "<");
+        }
+
+        /// <summary>false を返したか、XmlException を投げたか（それ以外の例外・true はそのまま失敗にする）</summary>
+        private static string FalseOrXmlException(Func<bool> verify)
+        {
+            try
+            {
+                return verify() ? "true" : "false";
+            }
+            catch (XmlException)
+            {
+                return "XmlException";
+            }
+        }
+
+        /// <summary>
+        /// Verify に XXE を入れた XML を渡しても、外へ取りに行かない（net48・net10.0 とも、XmlDocument の既定で外部の資源を解決しない）。
+        /// **本文で参照した外部の実体は、宣言されていない実体への参照として XmlException になる**（例外を受け止めるのは CryptographicException だけ）。
+        /// 外部の DTD・パラメタ実体は、本文で参照しないので false を返す。
+        /// </summary>
+        [Test]
+        [TestCase("外部の一般実体（URL）", "XmlException")]
+        [TestCase("外部の DTD（URL）", "false")]
+        [TestCase("外部のパラメタ実体（URL）", "false")]
+        [Basis("CWE-611（XML 外部実体参照の不適切な制限）")]
+        [Observation("読めない XML で XmlException を投げるのは今の振る舞い（Verify の remarks は、壊れた署名を false とするだけで、読めない XML の約束は無い）")]
+        public void Xxe_NotFetched(string name, string expected)
+        {
+            using (RSA rsa = RSA.Create())
+            using (LoopbackListener listener = new LoopbackListener())
+            {
+                string xml = SignedWithPlaceholder(rsa);
+                string url = listener.Url + "xxe";
+                string attacked =
+                    name == "外部の一般実体（URL）" ? XmlAttackPayloads.ExternalEntity(xml, url)
+                    : name == "外部の DTD（URL）" ? XmlAttackPayloads.ExternalDtd(xml, url)
+                    : XmlAttackPayloads.ExternalParameterEntity(xml, url);
+
+                Assert.That(FalseOrXmlException(() => new SignedXml2(rsa).Verify(attacked, "b")), Is.EqualTo(expected), name);
+                Assert.That(listener.Hits, Is.EqualTo(0), name + "：外へ取りに行かない");
+            }
+        }
+
+        /// <summary>
+        /// Verify に実体を展開しすぎる XML を渡すと、.NET の上限（MaxCharactersFromEntities）で XmlException になる（展開し続けない）。
+        /// </summary>
+        [Test]
+        [TestCase("Billion Laughs（10 倍を 9 段）")]
+        [TestCase("Quadratic Blowup（50,000 文字 × 2,000 回）")]
+        [Basis("CWE-776（DTD の再帰的な実体参照の不適切な制限）")]
+        [Observation("読めない XML で XmlException を投げるのは今の振る舞い（Verify の remarks は、壊れた署名を false とするだけで、読めない XML の約束は無い）")]
+        public void Bomb_Throws(string name)
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                string xml = SignedWithPlaceholder(rsa);
+                string attacked = name.StartsWith("Billion", StringComparison.Ordinal)
+                    ? XmlAttackPayloads.BillionLaughs(xml) : XmlAttackPayloads.QuadraticBlowup(xml);
+
+                Assert.That(() => new SignedXml2(rsa).Verify(attacked, "b"), Throws.InstanceOf<XmlException>(), name);
             }
         }
 
