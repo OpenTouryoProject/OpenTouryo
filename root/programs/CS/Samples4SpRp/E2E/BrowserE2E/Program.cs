@@ -29,6 +29,7 @@
 //*  2026/12/09  玄人 幸道         SPA（Open棟梁 の部品を使わない SpRp_React2 など）を確かめる spa のコマンドを足した（SpaRunner。#762）
 //*  2026/12/09  玄人 幸道         spa のコマンドに --kind（react2・blazor2）を足した（SpRp_Blazor2。#762）
 //*  2026/12/09  玄人 幸道         spa のコマンドに --authorize・--token・--idp-kind を足した（Keycloak。#762）
+//*  2026/12/10  玄人 幸道         spa の --kind に react・blazor（Open棟梁 の形の SPA。SpRp_React・SpRp_Blazor）を足した（#752）
 //**********************************************************************************
 
 using System;
@@ -73,7 +74,7 @@ namespace BrowserE2E
         /// <param name="args">
         /// install [--browser chromium|firefox|all]
         /// run --app URL --idp URL --user USER --password PWD [--kind mvc|webforms] [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]
-        /// spa --app URL --idp URL --user USER --password PWD [--kind react2|blazor2] [--authorize URL] [--token URL] [--idp-kind stub|kck] [--browser chromium|firefox|all] [--out DIR] [--headed]（#762。SpaRunner）
+        /// spa --app URL --idp URL --user USER --password PWD [--kind react2|blazor2|react|blazor] [--authorize URL] [--token URL] [--idp-kind stub|kck] [--browser chromium|firefox|all] [--out DIR] [--headed]（#762。SpaRunner）
         /// </param>
         public static async Task<int> Main(string[] args)
         {
@@ -408,7 +409,7 @@ namespace BrowserE2E
             Console.Error.WriteLine("使い方：");
             Console.Error.WriteLine("  BrowserE2E install [--browser chromium|firefox|all]");
             Console.Error.WriteLine("  BrowserE2E run --app URL --idp URL --user USER --password PWD [--kind mvc|webforms] [--browser chromium|firefox|all] [--flow OIDC|SAML2|All] [--out DIR] [--access-log FILE] [--headed]");
-            Console.Error.WriteLine("  BrowserE2E spa --app URL --idp URL --user USER --password PWD [--kind react2|blazor2] [--authorize URL] [--token URL] [--idp-kind stub|kck] [--browser chromium|firefox|all] [--out DIR] [--headed]");
+            Console.Error.WriteLine("  BrowserE2E spa --app URL --idp URL --user USER --password PWD [--kind react2|blazor2|react|blazor] [--authorize URL] [--token URL] [--idp-kind stub|kck] [--browser chromium|firefox|all] [--out DIR] [--headed]");
             return 2;
         }
 

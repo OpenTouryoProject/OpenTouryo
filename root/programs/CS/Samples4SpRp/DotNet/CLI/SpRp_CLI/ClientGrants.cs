@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/07  玄人 幸道         新規作成（#668。汎用認証サイトの自己テストから移した）
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+//*  2026/12/10  玄人 幸道         ropc で refresh_token が返れば、更新して、新しい access_token で UserInfo を呼ぶようにした（#752）
 //**********************************************************************************
 
 using System;
@@ -105,6 +106,7 @@ namespace SpRp_CLI
         /// **パスワードは標準入力から読む**（コマンド ラインに書くと、プロセスの一覧から見える）。
         /// **利用者の ID は、利用者名**（MPAS のログイン画面で入れるメール アドレスではない。テスト利用者なら `tanaka`）。
         /// **id_token を検証し、UserInfo の sub と照合する**（`pkce` と同じ確かめ方）。
+        /// **refresh_token が返れば、続けて更新し、新しい access_token で UserInfo を呼ぶ**（RefreshAsync）。
         /// </remarks>
         public static async Task<bool> RunRopcAsync(Discovery discovery, string userId)
         {
@@ -160,6 +162,74 @@ namespace SpRp_CLI
 
             Console.WriteLine("OK   id_token を検証し、UserInfo を得ました（利用者 " + userId + "）。");
             Console.WriteLine(userInfo.ToString(Formatting.Indented));
+
+            // **refresh_token が返れば、更新まで確かめる**（E2E が「refresh_token あり」の行で見る）
+            string refreshToken = (string)token[OAuth2AndOIDCConst.RefreshToken];
+            Console.WriteLine("     refresh_token " + (string.IsNullOrEmpty(refreshToken) ? "なし" : "あり"));
+            if (string.IsNullOrEmpty(refreshToken))
+            {
+                return true;
+            }
+            return await ClientGrants.RefreshAsync(discovery, refreshToken, (string)claims[OAuth2AndOIDCConst.sub]);
+        }
+
+        /// <summary>refresh_token で access_token を更新し、新しい access_token で UserInfo を呼ぶ</summary>
+        /// <param name="discovery">Discovery</param>
+        /// <param name="refreshToken">refresh_token</param>
+        /// <param name="sub">最初の id_token の sub</param>
+        /// <returns>成功したら true</returns>
+        /// <remarks>
+        /// **コンフィデンシャル クライアントなので、更新の要求もクライアント認証する**（RFC 6749 §6。client_secret の Basic）。
+        /// **更新の応答に id_token があれば、検証し、sub が最初の id_token と同じかを見る**（OpenID Connect Core 1.0 §12.2）。
+        /// **新しい access_token で UserInfo を呼び、sub が同じかを見る**（更新した access_token が使えること）。
+        /// </remarks>
+        private static async Task<bool> RefreshAsync(Discovery discovery, string refreshToken, string sub)
+        {
+            string clientId = GetConfigParameter.GetConfigValue("SpRp_BatchClientID");
+
+            string response = await OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(
+                discovery.TokenEndpoint, clientId,
+                GetConfigParameter.GetConfigValue("SpRp_BatchClientSecret"), refreshToken);
+
+            JObject token = ClientGrants.ReadTokenResponse(response);
+            if (token == null)
+            {
+                Console.WriteLine("NG   refresh_token の更新が断られました。");
+                return false;
+            }
+
+            string accessToken = (string)token[OAuth2AndOIDCConst.AccessToken];
+            string idToken = (string)token[OAuth2AndOIDCConst.IDToken];
+            if (!string.IsNullOrEmpty(idToken))
+            {
+                JObject claims = await IdTokenVerifier.VerifyAsync(
+                    idToken, accessToken, null, CmnClientParams.Isser, clientId, null);
+                if (claims == null)
+                {
+                    return false;
+                }
+                if ((string)claims[OAuth2AndOIDCConst.sub] != sub)
+                {
+                    Console.WriteLine("NG   更新で得た id_token の sub が、最初の id_token と違います。");
+                    return false;
+                }
+            }
+
+            string json = await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken);
+            JObject userInfo = JObject.Parse(json);
+            if (userInfo.ContainsKey(OAuth2AndOIDCConst.error))
+            {
+                Console.WriteLine("NG   更新した access_token で、UserInfo が断られました : " + DeviceFlow.ErrorOf(userInfo));
+                return false;
+            }
+            if ((string)userInfo[OAuth2AndOIDCConst.sub] != sub)
+            {
+                Console.WriteLine("NG   更新した access_token の UserInfo の sub が、最初の id_token の sub と違います。");
+                return false;
+            }
+
+            Console.WriteLine("OK   refresh_token で更新し、新しい access_token で UserInfo を得ました（id_token "
+                + (string.IsNullOrEmpty(idToken) ? "なし" : "あり。検証した") + "）。");
             return true;
         }
 

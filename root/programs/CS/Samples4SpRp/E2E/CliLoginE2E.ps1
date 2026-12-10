@@ -14,7 +14,7 @@
       **成功の判定**：終了コード 0、id_token を検証した旨の行、UserInfo を得た旨の行（SpRp_CLI : 「OK   UserInfo」、旧 : 「NORMAL_END」）。
 
       **ブラウザを使わないグラント**（SpRp_CLI の cc・jwtbearer・ropc。#668）は、CLI を起動して終わるのを待つだけである。
-      **成功の判定**：終了コード 0、access_token を得た旨の行（ropc は、さらに id_token を検証し UserInfo を得た旨の行）。
+      **成功の判定**：終了コード 0、access_token を得た旨の行（ropc は、さらに id_token を検証し UserInfo を得た旨の行と、refresh_token が返れば、更新して新しい access_token で UserInfo を得た旨の行。#752）。
 
       **対照（確かめる処理が効いているか）**：これが無いと、検証を省いた実装でも通ってしまう。
       | フロー | すること | 期待 |
@@ -108,6 +108,8 @@
      2026/12/09  玄人 幸道         Open棟梁 の部品を使わない SpRp_CLI2（Duende.IdentityModel.OidcClient）の device・pkce を足した（スタブだけ。#762）
      2026/12/09  玄人 幸道         SpRp_CLI2 を、Linux の上（CI の linux-stub）でも回すようにした（#762）
      2026/12/09  玄人 幸道         SpRp_CLI2 を、Keycloak（-Idp KCK）でも回すようにした（PAR の既知の不適合はスタブだけ。#762）
+     2026/12/10  玄人 幸道         SpRp_CLI2 の PAR の既知の不適合のケースを外し、スタブでも refresh_token の更新まで通ることを見るようにした（MultiPurposeAuthSite#506・#507 が直った。#762）
+     2026/12/10  玄人 幸道         ropc の正常で、refresh_token が返れば、更新して UserInfo を呼べることまで見るようにした（#752）
 #>
 [CmdletBinding()]
 param(
@@ -191,9 +193,6 @@ $targets = @(
     @{ Name = 'LIR_Login_CLI (net10.0)'; Flow = 'pkce';   Exe = $lir;                          Args = 'login --no-browser' }
     @{ Name = 'SpRp_CLI2 (net10.0)';     Flow = 'device'; Exe = $cli2;                         Args = 'device' }
     @{ Name = 'SpRp_CLI2 (net10.0)';     Flow = 'pkce';   Exe = $cli2;                         Args = 'pkce --no-browser' }
-    #   **既知の不適合**：ライブラリの既定（PAR）では、MPAS が秘密を持たないクライアントの PAR を invalid_client（401）で断る（MultiPurposeAuthSite#507）。
-    #   **断られることを記録する**（Known の文言で終わる。MPAS が受けるようになれば、認可要求の URL が出て NG になり、気付ける）
-    @{ Name = 'SpRp_CLI2 (net10.0)';     Flow = 'pkce';   Exe = $cli2;                         Args = 'pkce --no-browser --par'; Known = 'Unauthorized（Failed to push authorization parameters）' }
     @{ Name = 'SpRp_CLI (net48)';        Flow = 'cc';        Exe = "$sprp\net48\SpRp_CLI.exe";   Args = 'cc' }
     @{ Name = 'SpRp_CLI (net48)';        Flow = 'jwtbearer'; Exe = "$sprp\net48\SpRp_CLI.exe";   Args = 'jwtbearer' }
     @{ Name = 'SpRp_CLI (net48)';        Flow = 'ropc';      Exe = "$sprp\net48\SpRp_CLI.exe";   Args = "ropc $ropcUser" }
@@ -215,8 +214,6 @@ if ($Only)
 # **Keycloak に、JWT Bearer の認可グラント（RFC 7523 §2.1）は無い**（クライアント認証の private_key_jwt はある）。回さない
 $skippedJwtBearer = ($Idp -eq 'KCK' -and @($targets | Where-Object { $_.Flow -eq 'jwtbearer' }).Count -gt 0)
 if ($Idp -eq 'KCK') { $targets = @($targets | Where-Object { $_.Flow -ne 'jwtbearer' }) }
-# **SpRp_CLI2 の PAR の既知の不適合は、スタブだけ**（MPAS が、秘密を持たないクライアントの PAR を断る。MultiPurposeAuthSite#507）
-if ($Idp -eq 'KCK') { $targets = @($targets | Where-Object { -not $_.Known }) }
 
 $cases = @('正常')
 if (-not $SkipControl) { $cases += '対照' }
@@ -656,6 +653,8 @@ function Test-GrantResult($cli, [string]$flow, [string]$case, [int]$seconds)
         if ($code -ne 0) { return "終了コード $code（$(Get-Tail $cli)）" }
         if ($out -notmatch 'OK   access_token を得ました') { return "access_token を得た旨の行が無い（$(Get-Tail $cli)）" }
         if ($flow -eq 'ropc' -and $out -notmatch 'OK   id_token を検証し、UserInfo を得ました') { return "id_token・UserInfo の行が無い（$(Get-Tail $cli)）" }
+        # **ropc は、refresh_token が返れば、更新して、新しい access_token で UserInfo を呼ぶ**（SpRp_CLI の ClientGrants.RefreshAsync。#752）
+        if ($flow -eq 'ropc' -and $out -match 'refresh_token あり' -and $out -notmatch 'OK   refresh_token で更新し、新しい access_token で UserInfo を得ました') { return "$($idpInfo.Name) で refresh_token の更新ができない（$(Get-Tail $cli)）" }
         return ''
     }
 
@@ -680,12 +679,10 @@ function Test-CliResult($cli, [string]$case, [string]$controlWord, [int]$seconds
         if ($code -ne 0) { return "終了コード $code（$(Get-Tail $cli)）" }
         if ($out -notmatch 'id_token (を検証しました|is verified)') { return "id_token を検証した旨の行が無い（$(Get-Tail $cli)）" }
         if ($out -notmatch 'OK   UserInfo|NORMAL_END') { return "UserInfo を得た旨の行が無い（$(Get-Tail $cli)）" }
-        # **SpRp_CLI2 の pkce は、refresh_token が返れば、続けて更新する**。秘密を持たないクライアントの更新は、いまは MPAS が断る
-        #   （MultiPurposeAuthSite#506。いまの登録（client_mode device）には refresh_token が返らないので、更新まで進まない）。
-        #   受けるようになれば、ここで気付ける（そのときは、この行を直す）。**Keycloak は受ける（RFC 6749 6 のとおり。更新できて正常）**
-        if ($Idp -eq 'Stub' -and $out -match 'OK   refresh_token で更新しました') { return "refresh_token で更新できた（MultiPurposeAuthSite#506 の既知の不適合が直った。E2E の期待を直す）" }
-        #   Keycloak は、refresh_token を返したなら、更新まで通ることを確かめる（SpRp_CLI2 だけが「refresh_token あり」を出す）
-        if ($Idp -eq 'KCK' -and $out -match 'refresh_token あり' -and $out -notmatch 'OK   refresh_token で更新しました') { return "Keycloak で refresh_token の更新ができない（$(Get-Tail $cli)）" }
+        # **SpRp_CLI2 の pkce は、refresh_token が返れば、続けて更新する**（秘密を持たないクライアント。RFC 6749 6 は認証を求めない）。
+        #   refresh_token を返したなら、更新まで通ることを確かめる（SpRp_CLI2 だけが「refresh_token あり」を出す）。
+        #   MPAS は MultiPurposeAuthSite#506 で受けるようになった（いまのスタブの登録（client_mode device）には refresh_token が返らないので、更新まで進まない）
+        if ($out -match 'refresh_token あり' -and $out -notmatch 'OK   refresh_token で更新しました') { return "$($idpInfo.Name) で refresh_token の更新ができない（$(Get-Tail $cli)）" }
         return ''
     }
 
@@ -813,12 +810,10 @@ foreach ($t in $targets)
     Write-Output ''
     Write-Output "=== $($t.Name) $($t.Flow)（$($t.Args)） ==="
 
-    # **既知の不適合のケースは 1 件だけ**（断られることを見る。対照は要らない）
-    $caseList = if ($t.Known) { @('既知の不適合') } else { $cases }
-    foreach ($case in $caseList)
+    foreach ($case in $cases)
     {
         # **ファイル名は英数字だけにする**（ケース名は日本語なので、置き換えると正常と対照が同じ名前になる）
-        $caseKey = if ($case -eq '正常') { 'normal' } elseif ($t.Known) { 'known' } else { 'control' }
+        $caseKey = if ($case -eq '正常') { 'normal' } else { 'control' }
         $safe = ("$($t.Name)_$($t.Flow)_$caseKey" -replace '[^A-Za-z0-9.]', '_')
         $log = Join-Path $OutputDir "cli_$safe.log"
         $cli = $null
@@ -840,19 +835,7 @@ foreach ($t in $targets)
             try
             {
                 $cli = Start-Cli $t
-                if ($t.Known)
-                {
-                    # 認可要求の手前で断られ、終了コード 1 で Known の文言を出して終わること
-                    $code = Wait-CliExit $cli 60
-                    $out = $cli.Lines -join "`n"
-                    $ng = if ($null -eq $code) { "CLI が終わらない（認可要求まで進んだか。$(Get-Tail $cli)）" }
-                          elseif ($code -eq 1 -and $out.Contains($t.Known)) { '' }
-                          else { "既知の不適合の断り方と違う（直ったか。終了コード $code。$(Get-Tail $cli)）" }
-                }
-                else
-                {
-                    $ng = if ($t.Flow -eq 'device') { Invoke-Device $cli $case $password } else { Invoke-Pkce $cli $case $password }
-                }
+                $ng = if ($t.Flow -eq 'device') { Invoke-Device $cli $case $password } else { Invoke-Pkce $cli $case $password }
             }
             catch
             {
@@ -866,7 +849,6 @@ foreach ($t in $targets)
 
         $ok = [string]::IsNullOrEmpty($ng)
         $detail = if (-not $ok) { $ng }
-                  elseif ($t.Known) { "PAR（ライブラリの既定）では、MPAS が秘密を持たないクライアントの PAR を断る（$($t.Known)。MultiPurposeAuthSite#507）" }
                   elseif ($case -eq '正常')
                   {
                       switch ($t.Flow)

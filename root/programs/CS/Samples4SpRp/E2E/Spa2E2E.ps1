@@ -1,6 +1,7 @@
 ﻿<#
 .SYNOPSIS
-    Open棟梁 の部品を使わない SPA（SpRp_React2・SpRp_Blazor2）のサインインを、MPAS のスタブ（か Keycloak）とヘッドレス ブラウザで通す E2E（#762）。
+    SPA のサインインを、MPAS のスタブ（か Keycloak）とヘッドレス ブラウザで通す E2E。
+    Open棟梁 の部品を使わない SpRp_React2・SpRp_Blazor2（#762）と、Open棟梁 の形の SpRp_React・SpRp_Blazor（#752）。
 
 .DESCRIPTION
     ＜何を確かめるか＞
@@ -12,32 +13,55 @@
       |---|---|---|
       | SpRp_React2 | oidc-client-ts | http://localhost:5177 |
       | SpRp_Blazor2 | Blazor 標準の認証（Microsoft.AspNetCore.Components.WebAssembly.Authentication） | http://localhost:5178 |
+      | SpRp_React | Open棟梁 の形の部品（サンプルの中の src/touryo。#752） | http://localhost:5173 |
+      | SpRp_Blazor | Open棟梁 の形の部品（サンプルの中の Touryo/。#752） | http://localhost:5173（SpRp_React と同じ戻り先なので、順に動かす） |
 
       | ケース | 確かめること |
       |---|---|
       | 対照：サインインの前 | SIGNED_OUT |
       | サインイン（認可コード ＋ PKCE） | IdP の画面を通って戻り、SIGNED_IN。クレームに sub・email（UserInfo）、access_token がある |
       | 再読み込み | SIGNED_IN のまま（利用者を sessionStorage に持つ） |
-      | トークンの更新（既知の不適合） | **MPAS が断る**（refresh_token のグラントにクライアント認証を求める。公開クライアントは更新できない。MultiPurposeAuthSite#506）。受けるようになれば NG になって気付ける。**Keycloak は受ける（それが正常）**。**SpRp_Blazor2 は対象外**（更新をアプリから明示する口が無い） |
+      | トークンの更新（refresh_token） | 公開クライアントの更新（RFC 6749 6。クライアント認証を求めない）を、IdP が受ける（MPAS は MultiPurposeAuthSite#506 で受けるようになった）。**SpRp_Blazor2 は対象外**（更新をアプリから明示する口が無い） |
       | ログアウト（RP-Initiated Logout） | end_session から戻り SIGNED_OUT。もう一度サインインすると、IdP がログインを求める |
       | 対照：認可要求の state を書き換える | ライブラリが断り、トークン要求を送らない（SpRp_Blazor2 は、戻り先に留まって何もしない） |
       | 対照：認可要求の code_challenge を書き換える | トークン要求を IdP が断る（400。code_verifier と合わない。ブラウザが受けた応答で見る） |
 
+      **SpRp_React・SpRp_Blazor（#752）は、確かめることが違う**（サンプルの部品は、RP-Initiated Logout を持たず、Hybrid とリソース サーバの呼び出しを持つ）：
+
+      | ケース | 確かめること |
+      |---|---|
+      | 対照：サインインの前 | SIGNED_OUT |
+      | 対照：トークン無しで API を呼ぶ | リソース サーバの UserName が「未認証」 |
+      | サインイン（認可コード ＋ PKCE） | IdP の画面を通って戻り、SIGNED_IN。sub・email（UserInfo）、access_token がある |
+      | 再読み込み | SIGNED_IN のまま |
+      | API を Bearer で呼ぶ | リソース サーバ（ASPNETWebService の api/json/claims）が Bearer を受け付け、UserName が sub と同じ。送った Bearer の指紋が画面の access_token と同じ |
+      | トークンの更新（refresh_token） | 秘密を持たないクライアントの更新（RFC 6749 6）で、access_token が入れ替わる（指紋が変わる）。更新の応答の id_token は、sub がサインインのときと同じか（OpenID Connect Core 1.0 12.2） |
+      | API を Bearer で呼ぶ（更新した access_token） | 新しい access_token を送り、受け付けられる |
+      | サインアウト（アプリだけ） | SIGNED_OUT。再読み込みしても SIGNED_OUT（IdP のセッションは残る） |
+      | サインイン（Hybrid : code id_token） | SIGNED_IN（認可応答の id_token の署名・c_hash を部品が確かめる。IdP のセッションが残るので、ログインは求められない） |
+      | API を Bearer で呼ぶ（Hybrid） | 同上（client_id は SPA_Hybrid） |
+      | トークンの更新（Hybrid）・その後の呼び出し | 同上（更新に使う client_id は、サインインに使った SPA_Hybrid） |
+      | 対照（state・code_challenge） | 上と同じ |
+
+      **リソース サーバ（CS\Samples4NetCore\Backend\ASPNETWebService）は、このスクリプトが起動し、終わったら止める**（SpRp_React・SpRp_Blazor を回すとき）。
+      -Idp KCK なら、Bearer を確かめる発行者と鍵（appSettings の SpRp_Issuer・SpRp_JwkSetUri）を、環境変数で Keycloak に替える。
+
       **IdP を Keycloak にする（-Idp KCK）**：SPA の IdP の URL を、ビルド・起動のときに差し替える（SpRp_React2 は npm run build -- --mode kck で .env.kck、
       SpRp_Blazor2 は環境名 KCK でビルドして wwwroot/appsettings.KCK.json。.NET 10 は環境名をビルドで決める）。クライアントは ..\container\KCK\realm\sprp-realm.json
+      SpRp_React・SpRp_Blazor も同じ形（.env.kck・wwwroot/appsettings.KCK.json。口の URL ごとに替える）
 
       ケースの中身とブラウザの操作は BrowserE2E の SpaRunner.cs（spa のコマンド）。このスクリプトは、SPA のビルド・起動・停止と、結果の表を受け持つ。
 
     ＜前提（このスクリプトは起動しない）＞
       | 前提 | 確かめ方 |
       |---|---|
-      | MPAS のスタブ | **SpRp_React2・SpRp_Blazor2 のクライアントを登録して起動する**（..\container\Stub\StubCompose.ps1。既定で Samples4SpRp.stub.json を渡す）。-Idp KCK なら Keycloak（..\container\KCK\KckCompose.ps1） |
-      | node_modules（SpRp_React2） | JS\Samples4SpRp\SpRp_React2 で npm ci（StartUp.bat が行う） |
-      | ポート 5177・5178 | 空いている（IdP に登録した戻り先の URL で動かす） |
-      | リソース サーバ | 要らない（呼び出しのボタンは、手で確かめるときのもの） |
+      | MPAS のスタブ | **SpRp_React2・SpRp_Blazor2・SPA_Hybrid のクライアントを登録して起動する**（..\container\Stub\StubCompose.ps1。既定で Samples4SpRp.stub.json を渡す）。-Idp KCK なら Keycloak（..\container\KCK\KckCompose.ps1） |
+      | node_modules（SpRp_React2・SpRp_React） | JS\Samples4SpRp\SpRp_React2・SpRp_React で npm ci（StartUp.bat が行う） |
+      | ポート 5177・5178・5173 | 空いている（IdP に登録した戻り先の URL で動かす） |
+      | リソース サーバ（SpRp_React・SpRp_Blazor） | **ポート 44335 が空いている**（このスクリプトが起動する）。参照する DLL があること（root\programs で 1_BuildAll.ps1。基盤と WSServer_sample）。開発用の HTTPS の証明書（dotnet dev-certs https） |
 
 .PARAMETER App
-    React2 / Blazor2 / All（既定）
+    React2 / Blazor2 / React / Blazor / All（既定。4 つとも）
 
 .PARAMETER Browser
     chromium（既定）/ firefox / all
@@ -57,6 +81,10 @@
 .PARAMETER Headed
     ブラウザの窓を出す（見ながら確かめる）
 
+.PARAMETER KeyRotation
+    鍵の入れ替え（#752）。SpRp_React のケースを、スタブを新しい署名の鍵で起こし直す前と後で回し（リソース サーバは動かしたまま）、
+    後の access_token の kid が新しい JWK Set のものに替わったかを見る。-Idp Stub だけ。終われば元の鍵で起こし直す（..\README.md 4.7 節）
+
 .EXAMPLE
     .\Spa2E2E.ps1
 
@@ -74,9 +102,13 @@
      2026/12/09  玄人 幸道         新規作成（#762）
      2026/12/09  玄人 幸道         SpRp_Blazor2 を足した（-App。#762）
      2026/12/09  玄人 幸道         Keycloak を IdP にできるようにした（-Idp。#762）
+     2026/12/10  玄人 幸道         トークンの更新を、スタブでも更新できて正常にした（MultiPurposeAuthSite#506 が直った。#762）
+     2026/12/10  玄人 幸道         Open棟梁 の形の SpRp_React・SpRp_Blazor を足した。リソース サーバを起動・停止する（#752）
+     2026/12/10  玄人 幸道         SpRp_React・SpRp_Blazor のトークンの更新と、更新した access_token での呼び出しを足した（#752）
+     2026/12/10  玄人 幸道         鍵の入れ替え（-KeyRotation。リソース サーバを動かしたまま、SpRp_React で前後を見る）を足した（#752）
 #>
 param(
-    [ValidateSet('React2', 'Blazor2', 'All')]
+    [ValidateSet('React2', 'Blazor2', 'React', 'Blazor', 'All')]
     [string]$App = 'All',
     [ValidateSet('chromium', 'firefox', 'all')]
     [string]$Browser = 'chromium',
@@ -85,7 +117,8 @@ param(
     [string]$MpasRoot,
     [string]$StubAppSettings,
     [string]$OutputDir = (Join-Path ([IO.Path]::GetTempPath()) 'OpenTouryoSpRpSpa2E2E'),
-    [switch]$Headed
+    [switch]$Headed,
+    [switch]$KeyRotation
 )
 
 $ErrorActionPreference = 'Stop'
@@ -101,18 +134,31 @@ $progRoot = (Resolve-Path (Join-Path $here '..\..\..')).Path   # root\programs�
 New-Item -ItemType Directory -Force $OutputDir | Out-Null
 
 . (Join-Path $here 'Idp.ps1')
+. (Join-Path $here 'StubKeyRotation.ps1')
 $idpInfo = Get-E2EIdp $Idp $here
 
 $e2eProj = Join-Path $here 'BrowserE2E\BrowserE2E.csproj'
 $e2eDll = Join-Path $here 'BrowserE2E\bin\Debug\net10.0\BrowserE2E.dll'
 $npm = $(if (Test-E2EOnLinux) { 'npm' } else { 'npm.cmd' })
 
-# 対象（Kind は BrowserE2E の --kind。Callback は IdP に登録した戻り先）
+# 対象（Kind は BrowserE2E の --kind。Callback は IdP に登録した戻り先。Node は React（npm でビルドし、vite preview で配る）。
+#   Api はリソース サーバを呼ぶか（#752）。**SpRp_React と SpRp_Blazor は同じポート（5173）なので、順に動かす**）
 $allTargets = @(
-    @{ Name = 'React2';  Kind = 'react2';  Port = 5177; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_React2');  Callback = '/callback' }
-    @{ Name = 'Blazor2'; Kind = 'blazor2'; Port = 5178; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_Blazor2'); Callback = '/authentication/login-callback' }
+    @{ Name = 'React2';  Kind = 'react2';  Port = 5177; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_React2');  Callback = '/callback'; Node = $true; Api = $false }
+    @{ Name = 'Blazor2'; Kind = 'blazor2'; Port = 5178; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_Blazor2'); Callback = '/authentication/login-callback'; Node = $false; Api = $false }
+    @{ Name = 'React';   Kind = 'react';   Port = 5173; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_React');   Callback = '/RedirectEndpoint'; Node = $true; Api = $true }
+    @{ Name = 'Blazor';  Kind = 'blazor';  Port = 5173; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_Blazor');  Callback = '/RedirectEndpoint'; Node = $false; Api = $true }
 )
 $targets = @($allTargets | Where-Object { $App -eq 'All' -or $_.Name -eq $App })
+# **-KeyRotation は SpRp_React だけ**（リソース サーバを動かしたまま、スタブの鍵を入れ替える。#752）
+if ($KeyRotation -and $App -eq 'All') { $targets = @($allTargets | Where-Object { $_.Name -eq 'React' }) }
+$needApi = @($targets | Where-Object { $_.Api }).Count -gt 0
+
+# リソース サーバ（#752。SpRp_React・SpRp_Blazor が Bearer で呼ぶ）
+$rsUrl = 'https://localhost:44335'
+$rsPort = 44335
+$rsDir = Join-Path $progRoot 'CS\Samples4NetCore\Backend\ASPNETWebService\ASPNETWebService'
+$rsDll = Join-Path $rsDir 'bin\Debug\net10.0\ASPNETWebService.dll'
 
 # ------------------------------------------------------------------
 # 小物
@@ -147,9 +193,9 @@ function Invoke-Build($t)
     Push-Location $t.Dir
     try
     {
-        if ($t.Kind -eq 'react2')
+        if ($t.Node)
         {
-            # 型の検査（tsc -b）と、vite build。**Keycloak なら mode kck**（.env.kck の VITE_SPRP_AUTHORITY）
+            # 型の検査（tsc -b）と、vite build。**Keycloak なら mode kck**（.env.kck。SpRp_React2 は VITE_SPRP_AUTHORITY、SpRp_React は口の URL）
             #   '--' は引用する（5.1 は、引用しない -- を取り除くことがある）
             if ($Idp -eq 'KCK') { & $npm run build '--' --mode kck *> $log } else { & $npm run build *> $log }
         }
@@ -172,7 +218,7 @@ function Start-Spa($t)
 {
     $log = Join-Path $OutputDir "app_$($t.Name).log"
     $hidden = Get-E2EHiddenWindow
-    if ($t.Kind -eq 'react2')
+    if ($t.Node)
     {
         # ビルドした dist を vite preview で配る（ポートは vite.config.ts の strictPort）
         return Start-Process 'node' -ArgumentList 'node_modules/vite/bin/vite.js', 'preview' -PassThru @hidden `
@@ -187,6 +233,32 @@ function Start-Spa($t)
     #   IdP は、ビルドで決めた環境名で選ぶ（Invoke-Build）
     return Start-Process 'dotnet' -ArgumentList ($runArgs.Trim() + " --urls $(Get-AppBase $t)") -PassThru @hidden `
         -WorkingDirectory $t.Dir -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+}
+
+# リソース サーバの起動（#752。プロセスを返す）。**Keycloak なら、Bearer を確かめる発行者と鍵を環境変数で替える**
+#   （ASP.NET Core の設定は、環境変数（appSettings__キー）が appsettings.json より優先する）。
+#   5.1 の Start-Process には -Environment が無いので、このプロセスの環境変数に置いて引き継がせ、起動したら戻す
+function Start-ResourceServer
+{
+    $log = Join-Path $OutputDir 'app_ResourceServer.log'
+    $hidden = Get-E2EHiddenWindow
+    $vars = @{ ASPNETCORE_ENVIRONMENT = 'Development' }
+    if ($Idp -eq 'KCK')
+    {
+        $vars['appSettings__SpRp_Issuer'] = $idpInfo.Issuer
+        $vars['appSettings__SpRp_JwkSetUri'] = $idpInfo.WebConfig['SpRp_JwkSetUri']
+    }
+    $saved = @{}
+    foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
+    try
+    {
+        return Start-Process 'dotnet' -ArgumentList "`"$rsDll`" --urls $rsUrl" -PassThru @hidden `
+            -WorkingDirectory $rsDir -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    }
+    finally
+    {
+        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    }
 }
 
 function Stop-Spa($proc)
@@ -214,7 +286,16 @@ foreach ($t in $targets)
     $u = (Get-AppBase $t) + $t.Callback
     if (-not $regText.Contains($u)) { $lack += "$u の戻り先が登録されていません（$regFile）" }
     if (Test-PortInUse $t.Port) { $lack += "ポート $($t.Port) が使用中（StartUp.bat で動かしていないか）" }
-    if ($t.Kind -eq 'react2' -and -not (Test-Path (Join-Path $t.Dir 'node_modules\vite\bin\vite.js'))) { $lack += "node_modules がありません（$($t.Dir) で npm ci。StartUp.bat が行う）" }
+    if ($t.Node -and -not (Test-Path (Join-Path $t.Dir 'node_modules\vite\bin\vite.js'))) { $lack += "node_modules がありません（$($t.Dir) で npm ci。StartUp.bat が行う）" }
+}
+
+# リソース サーバ（#752）：ポートが空いていて、参照する DLL がある（ビルドはこのスクリプトが行う）
+if ($needApi)
+{
+    if (Test-PortInUse $rsPort) { $lack += "ポート $rsPort が使用中（リソース サーバを別に動かしていないか。このスクリプトが起動する）" }
+    $fxDll = Join-Path $progRoot 'CS\Frameworks\Infrastructure\Build_netcore100\net10.0\OpenTouryo.Framework.dll'
+    $wsDll = Join-Path $progRoot 'CS\Samples4NetCore\Legacy\WS_sample\Build\net10.0\WSServer_sample.dll'
+    if (-not (Test-Path $fxDll) -or -not (Test-Path $wsDll)) { $lack += "リソース サーバが参照する DLL がありません（root\programs で 1_BuildAll.ps1。基盤と WSServer_sample）" }
 }
 
 # **テスト利用者のパスワード**：スタブの土台の appsettings.json の TestUserPWD（BrowserLoginE2E.ps1 と同じ）。Keycloak は realm の定義の値
@@ -238,6 +319,14 @@ if (-not $password -and $pwdFile -and (Test-Path $pwdFile))
 }
 if (-not $password) { $lack += "テスト利用者のパスワードを読めません（$pwdFile。-MpasRoot か -StubAppSettings で場所を指定する）" }
 
+if ($KeyRotation)
+{
+    if ($Idp -ne 'Stub') { $lack += '-KeyRotation は、-Idp Stub だけ（スタブを起こし直す）' }
+    if (@($targets | Where-Object { -not $_.Api }).Count -gt 0) { $lack += '-KeyRotation は、-App React か Blazor（リソース サーバを呼ぶ SPA）' }
+    $resourceSource = Get-StubResourceSource $MpasRoot
+    $lack += @(Test-StubRotationResource $resourceSource)
+}
+
 if ($lack.Count -gt 0)
 {
     foreach ($l in $lack) { Write-Output "  NG  $l" }
@@ -260,19 +349,68 @@ if ($LASTEXITCODE -ne 0) { Write-Output "  NG  ブラウザ本体を取得でき
 Write-Output "  OK  ブラウザ本体（$Browser）"
 
 # ------------------------------------------------------------------
+# リソース サーバ（#752。SpRp_React・SpRp_Blazor を回すとき）
+# ------------------------------------------------------------------
+$rsProc = $null
+if ($needApi)
+{
+    Write-Output ''
+    Write-Output "=== リソース サーバ（$rsUrl。Bearer の発行者は $($idpInfo.Name)） ==="
+    & dotnet build $rsDir -c Debug --nologo -v q *> (Join-Path $OutputDir 'build_ResourceServer.log')
+    if ($LASTEXITCODE -ne 0) { Write-Output "  NG  ビルドできません（$(Join-Path $OutputDir 'build_ResourceServer.log')）"; exit 2 }
+    $rsProc = Start-ResourceServer
+    $up = $false
+    for ($i = 0; $i -lt 60; $i++)
+    {
+        if ((Get-Status "$rsUrl/api/json/claims") -eq 200) { $up = $true; break }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $up)
+    {
+        Stop-Spa $rsProc
+        Write-Output "  NG  起動しない（ログ : $(Join-Path $OutputDir 'app_ResourceServer.log')）"
+        exit 2
+    }
+    Write-Output '  OK  起動した'
+}
+
+# ------------------------------------------------------------------
 # 実行
 # ------------------------------------------------------------------
 $rows = @()
+# **-KeyRotation なら、同じケースを、鍵の入れ替えの前と後で 2 回回す**（#752。リソース サーバは動かしたまま）
+$phases = $(if ($KeyRotation) { @('前', '後') } else { @('') })
+$rotatedStub = $false
+$newKids = @()
+try {
+foreach ($phase in $phases)
+{
+if ($phase -eq '後')
+{
+    Write-Output ''
+    Write-Output '=== 鍵の入れ替え（スタブを新しい署名の鍵で起こし直す。リソース サーバは動かしたまま） ==='
+    $rotated = Join-Path $OutputDir 'rotated-resource'
+    $newKids = @(New-RotatedResource $resourceSource $rotated)
+    $rotatedStub = $true
+    if (-not (Restart-Stub $here $idpInfo.Discovery $rotated (Join-Path $OutputDir 'stub_KeyRotation_rotated')))
+    {
+        $rows += [pscustomobject]@{ 対象 = '鍵の入れ替え'; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = "スタブが新しい鍵で起動しない（ログ : $OutputDir\stub_KeyRotation_rotated.*）" }
+        Write-Output '  NG  スタブが新しい鍵で起動しない'
+        break
+    }
+    Write-Output "  OK  新しい JWK Set の kid : $($newKids -join '・')"
+}
 foreach ($t in $targets)
 {
     $appBase = Get-AppBase $t
+    $label = $(if ($phase) { "$($t.Name)（入れ替えの$phase）" } else { $t.Name })
     Write-Output ''
-    Write-Output "=== SpRp_$($t.Name)（$appBase。IdP は $($idpInfo.Base)） ==="
+    Write-Output "=== SpRp_$label（$appBase。IdP は $($idpInfo.Base)） ==="
 
     $problem = Invoke-Build $t
     if ($problem)
     {
-        $rows += [pscustomobject]@{ 対象 = $t.Name; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = $problem }
+        $rows += [pscustomobject]@{ 対象 = $label; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = $problem }
         Write-Output "  NG  $problem"
         continue
     }
@@ -290,7 +428,7 @@ foreach ($t in $targets)
 
         if (-not $up)
         {
-            $rows += [pscustomobject]@{ 対象 = $t.Name; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = "起動しない（ログ : $OutputDir）" }
+            $rows += [pscustomobject]@{ 対象 = $label; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = "起動しない（ログ : $OutputDir）" }
             Write-Output '  NG  起動しない'
             continue
         }
@@ -310,7 +448,7 @@ foreach ($t in $targets)
             if ($f.Count -ge 5 -and $f[0] -eq 'RESULT')
             {
                 $count++
-                $rows += [pscustomobject]@{ 対象 = $t.Name; ブラウザ = $f[1]; ケース = $f[2]; 結果 = $f[3]; 内容 = $f[4] }
+                $rows += [pscustomobject]@{ 対象 = $label; ブラウザ = $f[1]; ケース = $f[2]; 結果 = $f[3]; 内容 = $f[4] }
                 Write-Output ("  {0,-4}{1,-10}{2}  {3}" -f $f[3], $f[1], $f[2], $f[4])
             }
             else
@@ -320,13 +458,13 @@ foreach ($t in $targets)
         }
         if ($count -eq 0)
         {
-            $rows += [pscustomobject]@{ 対象 = $t.Name; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = "BrowserE2E が結果を返さない（終了コード $e2eExit）" }
+            $rows += [pscustomobject]@{ 対象 = $label; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = "BrowserE2E が結果を返さない（終了コード $e2eExit）" }
             Write-Output "  NG  BrowserE2E が結果を返さない（終了コード $e2eExit）"
         }
     }
     catch
     {
-        $rows += [pscustomobject]@{ 対象 = $t.Name; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = $_.Exception.Message }
+        $rows += [pscustomobject]@{ 対象 = $label; ブラウザ = '-'; ケース = '-'; 結果 = 'NG'; 内容 = $_.Exception.Message }
         Write-Output "  NG  $($_.Exception.Message)"
     }
     finally
@@ -334,6 +472,43 @@ foreach ($t in $targets)
         Stop-Spa $proc
     }
 }
+}
+}
+finally
+{
+    # リソース サーバを止める（#752）
+    Stop-Spa $rsProc
+    # **スタブを元の鍵で起こし直す**（後の E2E が、元の鍵の前提で動くため）
+    if ($rotatedStub)
+    {
+        if (-not (Restart-Stub $here $idpInfo.Discovery '' (Join-Path $OutputDir 'stub_KeyRotation_restored')))
+        {
+            $rows += [pscustomobject]@{ 対象 = '鍵の入れ替え'; ブラウザ = '-'; ケース = 'スタブを元の鍵に戻す'; 結果 = 'NG'; 内容 = "スタブが起動しない（ログ : $OutputDir\stub_KeyRotation_restored.*）" }
+        }
+    }
+}
+
+# **入れ替えの後の access_token が、新しい鍵で署名されていたこと**（リソース サーバが jwks_uri を読み直して受けた。#752）
+if ($KeyRotation -and $newKids.Count -gt 0)
+{
+    $kidOf = {
+        param($ph)
+        $r = @($rows | Where-Object { $_.対象 -like "*（入れ替えの$ph）" -and $_.ケース -eq 'API を Bearer で呼ぶ' -and $_.結果 -eq 'OK' } | Select-Object -First 1)
+        if ($r.Count -eq 0) { return $null }
+        $m = [regex]::Match([string]$r[0].内容, 'kid ([^）\s]+)')
+        if ($m.Success) { return $m.Groups[1].Value }
+        return $null
+    }
+    $kidBefore = & $kidOf '前'
+    $kidAfter = & $kidOf '後'
+    $detail = "前 $kidBefore → 後 $kidAfter"
+    $ok = $kidBefore -and $kidAfter -and $kidBefore -ne $kidAfter -and ($newKids -contains $kidAfter)
+    if (-not $ok) { $detail += "（入れ替わっていないか、新しい JWK Set に無い。新しい kid : $($newKids -join '・')）" }
+    $rows += [pscustomobject]@{ 対象 = '鍵の入れ替え'; ブラウザ = '-'; ケース = 'access_token の kid'; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }
+    Write-Output ''
+    Write-Output ("  {0,-4}鍵の入れ替え  access_token の kid  {1}" -f $(if ($ok) { 'OK' } else { 'NG' }), $detail)
+}
+
 
 Write-Output ''
 Write-Output '================ サマリ ================'

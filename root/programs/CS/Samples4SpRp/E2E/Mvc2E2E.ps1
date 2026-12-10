@@ -13,7 +13,7 @@
       | oidc-pkjwt（private_key_jwt。PAR） | 同上（PAR の要求・トークン要求の両方を private_key_jwt で認証する） | — |
       | oidc-nopar（client_secret_post。PAR なし） | 認可要求に code_challenge（S256）が載り、サインインする | code_challenge を書き換える |
       | oidc のログアウト | RP-Initiated Logout（end_session）で IdP から戻り、アプリの Cookie が消える | — |
-      | saml2（ITfoxtec。SP 起点） | 署名した AuthnRequest（HTTP-Redirect）を送り、HTTP-POST の応答を検証して、サインインする（**いまは既知の不適合で通らない**。README の 4.3 節） | 署名しない要求（IdP が断る）/ 応答の改ざん / 要求の ID の Cookie を消す（InResponseTo。後の 2 つは、通るようになってから） |
+      | saml2（ITfoxtec。SP 起点） | 署名した AuthnRequest（HTTP-Redirect）を送り、HTTP-POST の応答を検証して、サインインする。NameIDPolicy の無い要求でもサインインする（SAML 2.0 Core 3.4.1 では任意） | 署名しない要求（IdP が断る）/ 応答の改ざん / 要求の ID の Cookie を消す（InResponseTo） |
 
       **PAR はライブラリの既定である**（.NET 9 以降の PushedAuthorizationBehavior.UseIfAvailable。MPAS の Discovery に PAR の口があるので使う）。
       PAR では PKCE は PAR の要求（裏の通信）に載るので、ブラウザ側から code_challenge を書き換えられない。**書き換えの対照は、PAR を止めた版（oidc-nopar）で行う。**
@@ -77,6 +77,8 @@
      2026/12/09  玄人 幸道         鍵の入れ替え（-KeyRotation）を足した（#762）
      2026/12/09  玄人 幸道         Linux の上で、SAML2 の署名の鍵のパスも差し替えるようにした（CI の linux-stub に載せた。#762）
      2026/12/09  玄人 幸道         form_post の画面を、大文字・小文字を区別せずに読むようにした（Keycloak。#762）
+     2026/12/09  玄人 幸道         SAML2 の既知の不適合（C14N・NameIDPolicy）を正常のケースに戻し、応答の改ざん・InResponseTo の対照を戻した（#763 の直しで作ったスタブ。#762）
+     2026/12/10  玄人 幸道         鍵の入れ替えの部品を StubKeyRotation.ps1 に切り出した（Spa2E2E・ExternalLoginE2E も使う。#752）
 #>
 param(
     [string[]]$Only,
@@ -104,6 +106,7 @@ Add-Type -AssemblyName System.Net.Http
 
 # **IdP の違い（URL・画面）は Idp.ps1 にまとめてある**
 . (Join-Path $here 'Idp.ps1')
+. (Join-Path $here 'StubKeyRotation.ps1')
 $idpInfo = Get-E2EIdp $Idp $here
 $stubBase = $idpInfo.Base
 $testUser = $idpInfo.User
@@ -141,28 +144,28 @@ $cases = @(
     @{ Scheme = 'oidc-nopar'; Par = $false; Tamper = 'Challenge';  Expect = 'invalid_grant' }
     #   SAML2（ITfoxtec）。Unsigned（署名しない要求。MPAS はメタデータで WantAuthnRequestsSigned="true" を広告し、断る）
     #   / Response（応答の属性の値を書き換える。署名の検証で落ちる）/ InResponseTo（要求の ID を控えた Cookie を消す。アプリの照合で落ちる）
+    #   / NoNameIdPolicy（NameIDPolicy の無い要求。SAML 2.0 Core 3.4.1 では任意なので、通るのが正常）
     #
-    #   **いまは、正常のサインインが通らない**（Open棟梁 の SignedXml2 の応答の署名は、SignedInfo の正規化が Inclusive C14N で、
-    #   ITfoxtec は Exclusive C14N しか受けない。SAML 2.0 Core 5.4.3。README の 4.3 節）。**その断りを「既知の不適合（C14N）」として記録する。**
-    #   **直ったら**：KnownC14n を None（正常）に替え、下の 2 つの対照（Response・InResponseTo）の # を外す（応答の検証まで進めないと、狙いを確かめられない）
-    @{ Scheme = 'saml2';      Tamper = 'KnownC14n';    Expect = 'canonicalization' }
+    #   **#763 より前の部品で作ったスタブでは、正常のサインインが通らなかった**（応答の署名の正規化が Inclusive C14N で、ITfoxtec が断った。
+    #   NameIDPolicy の無い要求も、MPAS が断った）。#763 の直しで作ったスタブで、どちらも通ることを確かめる（README の 4.3 節）
+    @{ Scheme = 'saml2';      Tamper = 'None' }
+    @{ Scheme = 'saml2';      Tamper = 'NoNameIdPolicy' }
     @{ Scheme = 'saml2';      Tamper = 'Unsigned';     Expect = 'Requester' }
-    # @{ Scheme = 'saml2';      Tamper = 'Response';     Expect = 'ignature' }
-    # @{ Scheme = 'saml2';      Tamper = 'InResponseTo'; Expect = 'InResponseTo' }
-    #   **既知の不適合**（NoNameIdPolicy）：NameIDPolicy の無い AuthnRequest（SAML 2.0 Core 3.4.1 では任意）を、MPAS（Open棟梁 の
-    #   SAML2Bindings.VerifyByXPath）が断る。**断られることを記録する**（Open棟梁 が直れば、このケースは NG になり、直ったことに気付ける）
-    @{ Scheme = 'saml2';      Tamper = 'NoNameIdPolicy'; Expect = 'Requester' }
+    @{ Scheme = 'saml2';      Tamper = 'Response';     Expect = 'ignature' }
+    @{ Scheme = 'saml2';      Tamper = 'InResponseTo'; Expect = 'InResponseTo' }
 )
 
 foreach ($c in $cases)
 {
-    $c.Name = $c.Scheme + $(if ($c.Tamper -eq 'Logout') { ' / logout' } else { '' })
-    $c.Kind = if ($c.Tamper -eq 'None' -or $c.Tamper -eq 'Logout') { '正常' }
-        elseif ($c.Tamper -eq 'NoNameIdPolicy' -or $c.Tamper -eq 'KnownC14n') { '既知の不適合' }
+    $c.Name = $c.Scheme + $(if ($c.Tamper -eq 'Logout') { ' / logout' } elseif ($c.Tamper -eq 'NoNameIdPolicy') { ' / NameIDPolicy なし' } else { '' })
+    $c.Kind = if ($c.Tamper -eq 'None' -or $c.Tamper -eq 'Logout' -or $c.Tamper -eq 'NoNameIdPolicy') { '正常' }
         else { '対照（' + $c.Tamper + '）' }
 }
 
-if ($SkipControl) { $cases = @($cases | Where-Object { $_.Tamper -eq 'None' -or $_.Tamper -eq 'Logout' }) }
+# **SAML2 のケースは、スタブだけ**（Keycloak の realm に、SpRp_MVC2 の SAML2 の client を登録していない。IdpCaseDiff.psd1）
+if ($Idp -eq 'KCK') { $cases = @($cases | Where-Object { $_.Scheme -ne 'saml2' }) }
+
+if ($SkipControl) { $cases = @($cases | Where-Object { $_.Kind -eq '正常' }) }
 if ($Only)
 {
     $cases = @($cases | Where-Object { $c = $_; @($Only | Where-Object { $c.Name -like "*$_*" }).Count -gt 0 })
@@ -423,7 +426,7 @@ function Invoke-Saml2Case($c, [string]$password)
         $u = Invoke-UntilApp $client $r $password
         if ($u.ContainsKey('Error'))
         {
-            if ($c.Tamper -eq 'Unsigned' -or $c.Tamper -eq 'NoNameIdPolicy') { return @{ Ng = ''; Detail = "$($c.Tamper) の AuthnRequest を、IdP が断る（$($u.Error.Substring(0, [Math]::Min(50, $u.Error.Length)))…）" } }
+            if ($c.Tamper -eq 'Unsigned') { return @{ Ng = ''; Detail = "$($c.Tamper) の AuthnRequest を、IdP が断る（$($u.Error.Substring(0, [Math]::Min(50, $u.Error.Length)))…）" } }
             return @{ Ng = $u.Error }
         }
         if (-not $u.Url.StartsWith($callbacks['saml2']) -or -not $u.Form -or -not $u.Form['SAMLResponse'])
@@ -447,12 +450,10 @@ function Invoke-Saml2Case($c, [string]$password)
         $a = Read-AppResult $res
         if (-not $a) { return @{ Ng = "結果の画面ではない（$($res.Status) $(($res.Url -split '\?')[0])）" } }
 
-        if ($c.Tamper -ne 'None')
+        if ($c.Kind -ne '正常')
         {
             if ($a.Result -eq 'OK')
             {
-                if ($c.Tamper -eq 'NoNameIdPolicy') { return @{ Ng = 'NameIDPolicy の無い要求が通った（不適合が直った？ README の 4.3 節を見直し、このケースを正常に替える）' } }
-                if ($c.Tamper -eq 'KnownC14n') { return @{ Ng = 'SAML2 のサインインが通った（不適合が直った？ README の 4.3 節を見直し、このケースを正常に替え、対照の # を外す）' } }
                 return @{ Ng = "書き換えたのに OK になった（$($c.Tamper)）" }
             }
             if (-not $a.Message.Contains($c.Expect)) { return @{ Ng = "NG だが、理由が違う（期待 : $($c.Expect)。実際 : $($a.Message)）" } }
@@ -592,72 +593,7 @@ function Invoke-Case($c, [string]$password)
 # ------------------------------------------------------------------
 # 鍵の入れ替え（-KeyRotation）
 # ------------------------------------------------------------------
-# JWT のヘッダの kid
-function Get-JwtKid([string]$jwt)
-{
-    if (-not $jwt) { return $null }
-    $h = ($jwt -split '\.')[0].Replace('-', '+').Replace('_', '/')
-    switch ($h.Length % 4) { 2 { $h += '==' } 3 { $h += '=' } }
-    $json = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($h))
-    $m = [regex]::Match($json, '"kid"\s*:\s*"([^"]*)"')
-    if ($m.Success) { return $m.Groups[1].Value }
-    return $null
-}
-
-# 新しい鍵のリソースを作る（元のリソースから、スタブが読むフォルダだけを写し、RSA の署名の鍵と JWK Set を差し替える）
-function New-RotatedResource([string]$source, [string]$dest)
-{
-    if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
-    New-Item -ItemType Directory -Force (Join-Path $dest 'X509') | Out-Null
-    Copy-Item (Join-Path $source 'X509\*') (Join-Path $dest 'X509') -Force
-    # MultiPurposeAuthSite の下は、Log（大きい）を除いて写す
-    $mpas = Join-Path $dest 'MultiPurposeAuthSite'
-    New-Item -ItemType Directory -Force (Join-Path $mpas 'Log') | Out-Null
-    Get-ChildItem (Join-Path $source 'MultiPurposeAuthSite') | Where-Object { $_.Name -ne 'Log' } |
-        ForEach-Object { Copy-Item $_.FullName $mpas -Recurse -Force }
-
-    Copy-Item (Join-Path $source 'X509\SHA256RSA_Upstream.pfx') (Join-Path $dest 'X509\SHA256RSA_Server.pfx') -Force
-    Copy-Item (Join-Path $source 'X509\SHA256RSA_Upstream.cer') (Join-Path $dest 'X509\SHA256RSA_Server.cer') -Force
-    Copy-Item (Join-Path $source 'MultiPurposeAuthSite\JwkSet_Upstream.json') (Join-Path $mpas 'JwkSet.json') -Force
-}
-
-# スタブを、指定したリソース（空なら元のまま）で起こし直し、Discovery が応答するまで待つ
-function Restart-Stub([string]$resourceDir, [string]$log)
-{
-    $compose = (Resolve-Path (Join-Path $here '..\container\Stub\StubCompose.ps1')).Path
-    # **別のプロセスで動かし、出力はファイルに受ける**（このスクリプトの中で & で呼ぶと、5.1 では ErrorActionPreference = Stop の下で、
-    #   docker が標準エラーに書く進み具合がエラーとして扱われ、止まる）。PowerShell は、このスクリプトと同じもの（5.1 か 7）
-    $shell = (Get-Process -Id $PID).Path
-    $hidden = Get-E2EHiddenWindow
-    $saved = $env:STUB_RESOURCE_DIR
-    try
-    {
-        foreach ($action in 'Down', 'Up')
-        {
-            if ($action -eq 'Up' -and $resourceDir) { $env:STUB_RESOURCE_DIR = $resourceDir }
-            $p = Start-Process $shell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$compose`"", '-Action', $action `
-                -PassThru -Wait @hidden -RedirectStandardOutput "$log.$action.txt" -RedirectStandardError "$log.$action.err.txt"
-            if ($p.ExitCode -ne 0) { return $false }
-        }
-    }
-    finally
-    {
-        # Remove-Item で消す（PowerShell 7 で $null を設定すると空の値で残る。#744）
-        if ($saved) { $env:STUB_RESOURCE_DIR = $saved } else { Remove-Item Env:\STUB_RESOURCE_DIR -ErrorAction SilentlyContinue }
-    }
-
-    $probe = New-Browser
-    try
-    {
-        for ($i = 0; $i -lt 120; $i++)
-        {
-            Start-Sleep -Seconds 1
-            try { if ((Send-Http $probe 'GET' $idpInfo.Discovery $null).Status -eq 200) { return $true } } catch { }
-        }
-    }
-    finally { $probe.Dispose() }
-    return $false
-}
+# 鍵の入れ替えの部品（Get-JwtKid・New-RotatedResource・Restart-Stub など）は StubKeyRotation.ps1（#752 で切り出した）
 
 # 入れ替えの前に 1 回サインインし（RP が古い鍵の JWK Set を持つ）、スタブを新しい鍵で起こし直して、もう一度サインインする
 #   **入れ替えの後の 1 回目で通らなければ、もう 1 回だけ試す**（RP が、知らない kid で JWK Set の読み直しを頼み、その回は断る作りもある）。
@@ -682,9 +618,8 @@ function Invoke-KeyRotation([string]$password)
 
     try
     {
-        New-RotatedResource $resourceSource $rotated
-        $newKids = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $rotated 'MultiPurposeAuthSite\JwkSet.json')), '"kid"\s*:\s*"([^"]*)"') | ForEach-Object { $_.Groups[1].Value })
-        if (-not (Restart-Stub $rotated $stubLog))
+        $newKids = New-RotatedResource $resourceSource $rotated
+        if (-not (Restart-Stub $here $idpInfo.Discovery $rotated $stubLog))
         {
             & $add 'oidc / 鍵の入れ替えの後' $false "スタブが新しい鍵で起動しない（ログ : $stubLog.*.txt）"
             return $script:krOut
@@ -716,7 +651,7 @@ function Invoke-KeyRotation([string]$password)
     {
         # **元の鍵で起こし直す**（後の E2E が、元の鍵の前提で動くため）
         $stubLog = Join-Path $OutputDir 'stub_KeyRotation_restored'
-        if (-not (Restart-Stub '' $stubLog)) { & $add 'スタブを元の鍵に戻す' $false "スタブが起動しない（ログ : $stubLog.*.txt）" }
+        if (-not (Restart-Stub $here $idpInfo.Discovery '' $stubLog)) { & $add 'スタブを元の鍵に戻す' $false "スタブが起動しない（ログ : $stubLog.*.txt）" }
     }
     return $script:krOut
 }
@@ -772,15 +707,10 @@ if (-not $password) { $lack += "テスト利用者のパスワードを読めま
 
 if ($KeyRotation)
 {
-    #   **元のリソース**：スタブに渡しているもの（STUB_RESOURCE_DIR）。無ければ、Linux の上は MPAS の root/files/resource、Windows は C:/root/files/resource
-    $resourceSource = if ($env:STUB_RESOURCE_DIR) { $env:STUB_RESOURCE_DIR }
-                      elseif ((Test-E2EOnLinux) -and $MpasRoot) { Join-Path $MpasRoot 'root/files/resource' }
-                      else { 'C:/root/files/resource' }
+    #   **元のリソース**：スタブに渡しているもの（STUB_RESOURCE_DIR。StubKeyRotation.ps1）
+    $resourceSource = Get-StubResourceSource $MpasRoot
     if ($Idp -ne 'Stub') { $lack += '-KeyRotation は、-Idp Stub だけ（スタブを起こし直す）' }
-    foreach ($f in 'X509\SHA256RSA_Upstream.pfx', 'X509\SHA256RSA_Upstream.cer', 'MultiPurposeAuthSite\JwkSet_Upstream.json')
-    {
-        if (-not (Test-Path (Join-Path $resourceSource $f))) { $lack += "新しい鍵がありません : $(Join-Path $resourceSource $f)" }
-    }
+    $lack += @(Test-StubRotationResource $resourceSource)
 }
 elseif ($cases.Count -eq 0) { $lack += 'ケースがありません（-Only を確かめる）' }
 

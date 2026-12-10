@@ -303,6 +303,58 @@
       }
     },
     {
+      "clientId": "f374a155909d486a9234693c34e94479",
+      "name": "SPA_Application",
+      "description": "SpRp_React / SpRp_Blazor (OpenTouryo-style parts in the sample). #752. Public, PKCE S256. Audience mapper: aud = client_id, checked by the resource server (OAuth2AndOidcClientIDs).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [ "http://localhost:5173/RedirectEndpoint" ],
+      "webOrigins": [ "http://localhost:5173" ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "f374a155909d486a9234693c34e94479", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
+    },
+    {
+      "clientId": "2ee77c67c8624f39a423c9b6c319c106",
+      "name": "SPA_Hybrid",
+      "description": "SpRp_React / SpRp_Blazor, Hybrid (code id_token + PKCE. Not for new use). #752. Implicit flow on (Keycloak needs it for id_token in the response). Audience mapper: aud = client_id.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [ "http://localhost:5173/RedirectEndpoint" ],
+      "webOrigins": [ "http://localhost:5173" ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "2ee77c67c8624f39a423c9b6c319c106", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
+    },
+    {
       "clientId": "82380c378ee848f49fbec812a8e068aa",
       "name": "SpRp_React2",
       "description": "SpRp_React2 (oidc-client-ts, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app.",

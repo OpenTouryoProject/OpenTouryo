@@ -29,6 +29,7 @@
 //*  2026/11/09  玄人 幸道         補助（client_assertion・JSON・クエリ）を Fapi2Controller と共有する（internal に。振る舞いは変えない。#668 の追加）
 //*  2026/11/19  玄人 幸道         client_assertion・Request Object の署名を PS256 にした（MPAS の FAPI の登録は PS256・ES256 に限る。#709）
 //*  2026/11/19  玄人 幸道         トークン要求の client_assertion の aud を issuer にした（RFC 10070。MPAS#398 から、トークン エンドポイントの URL は受けない。#710）
+//*  2026/12/10  玄人 幸道         oauth2・oidc は、署名した Request Object を PAR に預けて送り、トークン要求と UserInfo に DPoP の証明を付けるようにした（MPAS#498・#499。#767）
 //**********************************************************************************
 
 using System;
@@ -58,17 +59,22 @@ namespace SpRp_MVC.Controllers
     /// **汎用認証サイト（MPAS）の自己テストの FAPI1 を、別の配備で動く本物のクライアントに移したもの**（#668）。
     /// 自己テストは 1 つの環境でサーバとクライアントを兼ねるので、**クライアント役の設定（`SpRp_*`）だけで通ることは、ここで確かめる。**
     ///
-    /// | flow | client_id | scope | トークン要求のクライアント認証 |
-    /// |---|---|---|---|
-    /// | `oauth2` | `OAuth2AndOidcClientID` | `SpRp_Fapi1OAuth2Scope`（openid なし） | **`private_key_jwt`（RFC 7523 §2.2）＋ PKCE S256** |
-    /// | `oidc` | 同上 | `SpRp_Scope`（openid あり。nonce を送る） | 同上 |
-    /// | `pkce` | **`SpRp_Fapi1PkceClientID`** | `SpRp_Scope`（同上） | **無し**（PKCE S256 の code_verifier だけ。RFC 7636） |
+    /// | flow | client_id | scope | 認可要求 | トークン要求 |
+    /// |---|---|---|---|---|
+    /// | `oauth2` | `OAuth2AndOidcClientID` | `SpRp_Fapi1OAuth2Scope`（openid なし） | **署名した Request Object を PAR に預ける**（`private_key_jwt`） | **`private_key_jwt`（RFC 7523 §2.2）＋ PKCE S256 ＋ DPoP** |
+    /// | `oidc` | 同上 | `SpRp_Scope`（openid あり。nonce を送る） | 同上 | 同上 |
+    /// | `pkce` | **`SpRp_Fapi1PkceClientID`** | `SpRp_Scope`（同上） | **平文のクエリ** | **クライアント認証なし**（PKCE S256 の code_verifier だけ。RFC 7636） |
     ///
-    /// **MPAS は fapi1 の登録に、認可コードの引き換えで PKCE S256 か `private_key_jwt`（か mTLS）を求める**
-    /// （client_secret では通らない。Hybrid（`code id_token`）も通らない）。
-    /// **`pkce` は、秘密を持たない別のクライアントで通す。** `private_key_jwt` を登録したクライアント（コンフィデンシャル）は、
-    /// **PKCE だけでは引き換えられない**（クライアント認証を省けない）。
-    /// **`oauth2`・`oidc` は、`private_key_jwt` に PKCE を併せる**（`OAuth2AndOIDCClient.GetAccessTokenByCodeWithPkceAsync`。#670）。
+    /// **MPAS は fapi1 の登録に、FAPI 1.0 Advanced §5.2.2 の次を強制する**（MultiPurposeAuthSite#512 から。#767）。
+    /// - **署名した Request Object**（1。MPAS#498）：`oauth2`・`oidc` は、Request Object を PAR（RFC 9126）に預け、
+    ///   `client_id` ＋ `request_uri` だけでリダイレクトする（PAR は fapi1 では任意（11）だが、MPAS 独自の `/ros` と違い Keycloak にもある）
+    /// - **送信者に縛ったアクセス トークン**（5。MPAS#499）：`oauth2`・`oidc` は、トークン要求と UserInfo に DPoP（RFC 9449）の証明を付け、
+    ///   `token_type` が `DPoP` でなければ断る
+    /// - **クライアント認証**（14・16。MPAS#500）：`private_key_jwt`（か mTLS）。**PKCE だけの引き換えは通らない**
+    ///
+    /// **`pkce` は、FAPI 1.0 Advanced が認めない公開クライアント**（16）で、Request Object に署名する鍵も持たない。
+    /// **MPAS では認可要求の段で断られる**（E2E は、スタブでは断られることを見る対照、Keycloak では正常として回す）。
+    /// FAPI を強制しない IdP（Keycloak の既定）での、PKCE だけのクライアントの例として残す。
     /// **どの flow も code_challenge（S256）を送り、トークン要求で code_verifier を送る**
     /// （IdP が code_verifier を検証すれば、コンフィデンシャル クライアントでも code の差し替えを防げる）。
     ///
@@ -92,6 +98,17 @@ namespace SpRp_MVC.Controllers
 
         /// <summary>セッションのキー（認可要求から戻りまでの間だけ置く）</summary>
         private const string SessionKey = "SpRp_MVC.Fapi1";
+
+        /// <summary>Request Object の有効期間（FAPI 2.0 Message Signing §5.3.1 は、exp - nbf を 60 分以下に求める。FAPI1 も同じ値を使う）</summary>
+        internal static readonly TimeSpan RequestObjectLifetime = TimeSpan.FromMinutes(5);
+
+        /// <summary>DPoP の鍵（プロセスごとに 1 つ。EC の P-256。FAPI1 の oauth2・oidc と、FAPI2 の par・ros で使う。#725・#767）</summary>
+        /// <remarks>
+        /// **DPoP の鍵は、登録が要らない**（その場で作り、トークンはその鍵の指紋（`cnf.jkt`）に縛られる。RFC 9449 §1・§6）。
+        /// **トークン要求と UserInfo は、同じ鍵で証明する**（1 回の戻りの中で使い終わるので、プロセスごとの鍵で足りる）。
+        /// </remarks>
+        internal static readonly Lazy<Tuple<JWS, JObject>> DPoPKey =
+            new Lazy<Tuple<JWS, JObject>>(Fapi1Controller.CreateDPoPKey);
 
         #endregion
 
@@ -136,37 +153,90 @@ namespace SpRp_MVC.Controllers
                 CodeVerifier = GetPassword.Base64UrlSecret(50),
             };
 
-            Dictionary<string, string> query = new Dictionary<string, string>
+            string scope = checkedFlow == FlowOAuth2
+                ? GetConfigParameter.GetConfigValue("SpRp_Fapi1OAuth2Scope")
+                : GetConfigParameter.GetConfigValue("SpRp_Scope");
+            string codeChallenge = OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod(s.CodeVerifier);
+
+            if (checkedFlow == FlowPkce)
             {
-                { OAuth2AndOIDCConst.client_id, s.ClientId },
-                { OAuth2AndOIDCConst.response_type, OAuth2AndOIDCConst.AuthorizationCodeResponseType },
-                { OAuth2AndOIDCConst.scope, checkedFlow == FlowOAuth2
-                    ? GetConfigParameter.GetConfigValue("SpRp_Fapi1OAuth2Scope")
-                    : GetConfigParameter.GetConfigValue("SpRp_Scope") },
-                { OAuth2AndOIDCConst.redirect_uri, CmnClientParams.SpRp_RedirectUri },
-                { OAuth2AndOIDCConst.state, s.State },
+                // **pkce は、平文のクエリ**（公開クライアントは、Request Object に署名する鍵を持たない。
+                //   MPAS の fapi1 の登録は、署名した Request Object を伴わない認可要求を断る。MPAS#498。#767）
+                Dictionary<string, string> query = new Dictionary<string, string>
+                {
+                    { OAuth2AndOIDCConst.client_id, s.ClientId },
+                    { OAuth2AndOIDCConst.response_type, OAuth2AndOIDCConst.AuthorizationCodeResponseType },
+                    { OAuth2AndOIDCConst.scope, scope },
+                    { OAuth2AndOIDCConst.redirect_uri, CmnClientParams.SpRp_RedirectUri },
+                    { OAuth2AndOIDCConst.state, s.State },
+                    { OAuth2AndOIDCConst.nonce, s.Nonce },
+                    { OAuth2AndOIDCConst.code_challenge, codeChallenge },
+                    { OAuth2AndOIDCConst.code_challenge_method, OAuth2AndOIDCConst.PKCE_S256 },
+                };
+
+                if (checkedMode != "")
+                {
+                    query.Add(OAuth2AndOIDCConst.response_mode, checkedMode);
+                }
+
+                this.HttpContext.Session.SetString(SessionKey, JsonConvert.SerializeObject(s));
+
+                return this.Redirect(discovery.AuthorizationEndpoint.AbsoluteUri
+                    + "?" + Fapi1Controller.BuildQuery(query));
+            }
+
+            #region oauth2・oidc：署名した Request Object（JAR）を PAR に預ける（FAPI 1.0 Advanced §5.2.2 の 1。MPAS#498。#767）
+
+            Fapi1Result failed = new Fapi1Result
+            {
+                Flow = checkedFlow,
+                PushedTo = Fapi1Controller.PushedToOf(checkedFlow),
+                ResponseMode = checkedMode == "" ? "query" : checkedMode,
             };
 
-            if (s.Nonce != null)
+            if (discovery.PushedAuthorizationRequestEndpoint == null)
             {
-                query.Add(OAuth2AndOIDCConst.nonce, s.Nonce);
+                failed.Error = "Discovery に pushed_authorization_request_endpoint がありません。";
+                return this.View("Result", failed);
             }
 
-            if (s.CodeVerifier != null)
+            // **Request Object には、認可要求のパラメタをすべて入れる**（FAPI 1.0 Advanced §5.2.2 の 10 は、Request Object の中の値だけを使うことを求める）。
+            //   **aud は issuer**（RFC 9101 §4）。**署名は PS256**（FAPI 1.0 Advanced §8.6）。nonce は、oauth2 では null（RequestObject.Create は空なら入れない）。
+            //   **code_challenge_method は空で渡す**（RequestObject.Create が S256 を明示して入れる。Fapi2Controller と同じ）
+            string requestObject = RequestObject.Create(
+                s.ClientId, CmnClientParams.Isser,
+                OAuth2AndOIDCConst.AuthorizationCodeResponseType, checkedMode,
+                CmnClientParams.SpRp_RedirectUri, scope, s.State, s.Nonce,
+                "", "", "", new ClaimsInRO(null, null, null),
+                codeChallenge, "",
+                Fapi1Controller.RequestObjectLifetime, Fapi1Controller.ClientRsaPrivateKey(), JwtConst.PS256);
+
+            // **PAR は、トークン エンドポイントと同じクライアント認証を付ける**（RFC 9126 §2。private_key_jwt の aud は issuer）
+            JObject pushed = Fapi1Controller.ParseJson(await OAuth2AndOIDCClient.PushAuthorizationRequestAsync(
+                discovery.PushedAuthorizationRequestEndpoint, requestObject,
+                s.ClientId, null, Fapi1Controller.CreateClientAssertion(s.ClientId, CmnClientParams.Isser),
+                OAuth2AndOIDCEnum.AuthMethods.private_key_jwt));
+
+            string requestUri = pushed == null ? null : (string)pushed[OAuth2AndOIDCConst.request_uri];
+            if (string.IsNullOrEmpty(requestUri))
             {
-                query.Add(OAuth2AndOIDCConst.code_challenge, OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod(s.CodeVerifier));
-                query.Add(OAuth2AndOIDCConst.code_challenge_method, OAuth2AndOIDCConst.PKCE_S256);
+                // **預けられなければ、リダイレクトしない**（IdP の応答をそのまま見せる）
+                failed.Error = "Request Object を預けられませんでした : "
+                    + (pushed == null ? "（JSON でない応答）" : (string)pushed[OAuth2AndOIDCConst.error] + " " + (string)pushed[OAuth2AndOIDCConst.error_description]);
+                return this.View("Result", failed);
             }
 
-            if (checkedMode != "")
-            {
-                query.Add(OAuth2AndOIDCConst.response_mode, checkedMode);
-            }
+            #endregion
 
             this.HttpContext.Session.SetString(SessionKey, JsonConvert.SerializeObject(s));
 
-            return this.Redirect(discovery.AuthorizationEndpoint.AbsoluteUri
-                + "?" + Fapi1Controller.BuildQuery(query));
+            // **認可要求は client_id と request_uri だけ**（RFC 9126 §4、RFC 9101 §5.2。値は預けた Request Object の中にある）
+            return this.Redirect(discovery.AuthorizationEndpoint.AbsoluteUri + "?" + Fapi1Controller.BuildQuery(
+                new Dictionary<string, string>
+                {
+                    { OAuth2AndOIDCConst.client_id, s.ClientId },
+                    { OAuth2AndOIDCConst.request_uri, requestUri },
+                }));
         }
 
         #endregion
@@ -217,6 +287,7 @@ namespace SpRp_MVC.Controllers
 
             Fapi1Session s = JsonConvert.DeserializeObject<Fapi1Session>(saved);
             result.Flow = s.Flow;
+            result.PushedTo = Fapi1Controller.PushedToOf(s.Flow);
             result.ResponseMode = s.ResponseMode == "" ? "query" : s.ResponseMode;
 
             string issuer = CmnClientParams.Isser;
@@ -284,6 +355,9 @@ namespace SpRp_MVC.Controllers
             Discovery discovery = await Discovery.LoadAsync(CmnClientParams.SpRp_DiscoveryUri, issuer);
             string tokenResponse;
 
+            // **oauth2・oidc は、トークンを DPoP の鍵に縛る**（FAPI 1.0 Advanced §5.2.2 の 5。MPAS#499。#767）
+            Tuple<JWS, JObject> dpop = s.Flow == FlowPkce ? null : Fapi1Controller.DPoPKey.Value;
+
             if (s.Flow == FlowPkce)
             {
                 // **PKCE の code_verifier だけで引き換える**（秘密は送らない。fapi1 の登録は client_secret を通さない）
@@ -294,12 +368,21 @@ namespace SpRp_MVC.Controllers
             }
             else
             {
-                // **private_key_jwt**（RFC 7523 §2.2）**＋ PKCE の code_verifier**（RFC 7636 §4.5。#670）
-                //   **aud は issuer**（RFC 10070 §4・§5。MPAS#398 から、トークン エンドポイントの URL は受けない。Keycloak も issuer を受ける）
-                result.AuthMethod = "private_key_jwt ＋ PKCE（S256）";
-                tokenResponse = await OAuth2AndOIDCClient.GetAccessTokenByCodeWithPkceAsync(
-                    discovery.TokenEndpoint, CmnClientParams.SpRp_RedirectUri, code, s.CodeVerifier,
-                    Fapi1Controller.CreateClientAssertion(clientId, CmnClientParams.Isser));
+                // **private_key_jwt**（RFC 7523 §2.2）**＋ PKCE の code_verifier**（RFC 7636 §4.5。#670）**＋ DPoP の証明**（RFC 9449 §5。#767）
+                //   **aud は issuer**（RFC 10070 §4・§5。MPAS#398 から、トークン エンドポイントの URL は受けない。Keycloak も issuer を受ける）。
+                //   本文は GetAccessTokenByCodeWithPkceAsync と同じ（grant_type・code・redirect_uri・code_verifier）。クライアント認証は、部品が付ける
+                result.AuthMethod = "private_key_jwt ＋ PKCE（S256）＋ DPoP（ES256）";
+                tokenResponse = await OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(
+                    discovery.TokenEndpoint,
+                    new Dictionary<string, string>
+                    {
+                        { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.AuthorizationCodeGrantType },
+                        { OAuth2AndOIDCConst.code, code },
+                        { OAuth2AndOIDCConst.redirect_uri, CmnClientParams.SpRp_RedirectUri },
+                        { OAuth2AndOIDCConst.code_verifier, s.CodeVerifier },
+                    },
+                    clientId, null, Fapi1Controller.CreateClientAssertion(clientId, issuer),
+                    OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, dpop.Item1, dpop.Item2);
             }
 
             JObject token = Fapi1Controller.ParseJson(tokenResponse);
@@ -321,6 +404,13 @@ namespace SpRp_MVC.Controllers
             }
 
             result.TokenType = (string)token[OAuth2AndOIDCConst.token_type];
+
+            // **DPoP の証明を付けたのに、縛られていないトークンなら断る**（RFC 9449 §5：縛ったなら token_type は DPoP。
+            //   token_type は大文字と小文字を区別しない（RFC 6749 §5.1）。Fapi2Controller と同じ）
+            if (dpop != null && !string.Equals(result.TokenType, OAuth2AndOIDCConst.DPoP, StringComparison.OrdinalIgnoreCase))
+            {
+                return "DPoP の証明を付けたのに、token_type が DPoP ではありません（" + result.TokenType + "）。縛られていないトークンは受けない。";
+            }
 
             #endregion
 
@@ -347,8 +437,10 @@ namespace SpRp_MVC.Controllers
 
             result.IdTokenClaims = claims.ToString(Formatting.Indented);
 
-            JObject userInfo = Fapi1Controller.ParseJson(
-                await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken));
+            // **DPoP に縛られたトークンは、同じ鍵の証明を付けて送る**（Authorization: DPoP と ath。RFC 9449 §7.1。Bearer では断られる）
+            JObject userInfo = Fapi1Controller.ParseJson(dpop == null
+                ? await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken)
+                : await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken, dpop.Item1, dpop.Item2));
             if (userInfo == null)
             {
                 return "UserInfo の応答を JSON として読めません。";
@@ -387,6 +479,37 @@ namespace SpRp_MVC.Controllers
                 : OAuth2AndOIDCParams.ClientID;
         }
 
+        /// <summary>flow の預け先（画面の表示）</summary>
+        /// <param name="flow">flow</param>
+        /// <returns>PAR / 無し</returns>
+        private static string PushedToOf(string flow)
+        {
+            return flow == FlowPkce ? "無し（平文のクエリ）" : "PAR（private_key_jwt）";
+        }
+
+        /// <summary>クライアントの秘密鍵（SpRp_RsaPfxFilePath。client_assertion・Request Object の署名に使う）</summary>
+        /// <returns>RSAParameters（秘密鍵を含む）</returns>
+        internal static RSAParameters ClientRsaPrivateKey()
+        {
+            DigitalSignX509 dsX509 = new DigitalSignX509(
+                CmnClientParams.RsaPfxFilePath, CmnClientParams.RsaPfxPassword, HashAlgorithmName.SHA256);
+
+            return ((RSA)dsX509.AsymmetricAlgorithm).ExportParameters(true);
+        }
+
+        /// <summary>DPoP の鍵を作る（EC の P-256。ES256 で署名する）</summary>
+        /// <returns>署名する JWS と、公開鍵の JWK（DPoP の証明のヘッダに入れる。秘密の d は含まない）</returns>
+        private static Tuple<JWS, JObject> CreateDPoPKey()
+        {
+            JObject privateJwk;
+            using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            {
+                privateJwk = JObject.Parse(new EccPrivateKeyConverter().ParamToJwk(ecdsa.ExportParameters(true)));
+            }
+
+            return Tuple.Create(JwsFactory.CreateFromPrivateJwk(JwtConst.ES256, privateJwk), JwkOperator.ToPublic(privateJwk));
+        }
+
         /// <summary>client_assertion（private_key_jwt）を作る</summary>
         /// <param name="clientId">client_id（iss・sub に入る）</param>
         /// <param name="aud">aud（トークン エンドポイント）</param>
@@ -399,12 +522,8 @@ namespace SpRp_MVC.Controllers
         /// </remarks>
         internal static string CreateClientAssertion(string clientId, string aud)
         {
-            DigitalSignX509 dsX509 = new DigitalSignX509(
-                CmnClientParams.RsaPfxFilePath, CmnClientParams.RsaPfxPassword, HashAlgorithmName.SHA256);
-
-            RSAParameters rsa = ((RSA)dsX509.AsymmetricAlgorithm).ExportParameters(true);
-
-            return JwtAssertion.CreateByRsa(clientId, aud, TimeSpan.FromMinutes(1), "", rsa, JwtConst.PS256);
+            return JwtAssertion.CreateByRsa(
+                clientId, aud, TimeSpan.FromMinutes(1), "", Fapi1Controller.ClientRsaPrivateKey(), JwtConst.PS256);
         }
 
         /// <summary>JSON を読む（読めなければ null）</summary>

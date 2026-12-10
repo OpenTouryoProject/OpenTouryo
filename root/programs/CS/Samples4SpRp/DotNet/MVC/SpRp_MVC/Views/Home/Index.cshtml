@@ -1,18 +1,19 @@
 ﻿@{
     // フローを選ぶ画面（#668）。リンクは Fapi1Controller.Start・Fapi2Controller.Start へ行く。
+    //   FAPI1 の pkce と FAPI2 の ros は、MultiPurposeAuthSite#512 からの MPAS（スタブ）では、認可要求の段で断られる（#767。README の 4.2 節）
     //   { コントローラ, flow, responseMode, 表示 }
     string[][] flows = new string[][]
     {
-        new string[] { "Fapi1", "oauth2", "",          "FAPI1 : code（openid なし）＋ private_key_jwt" },
-        new string[] { "Fapi1", "oidc",   "",          "FAPI1 : code ＋ OIDC ＋ private_key_jwt" },
-        new string[] { "Fapi1", "oidc",   "query.jwt", "FAPI1 : code ＋ OIDC ＋ private_key_jwt、JARM（query.jwt）" },
-        new string[] { "Fapi1", "pkce",   "",          "FAPI1 : code ＋ OIDC ＋ PKCE（S256）" },
-        new string[] { "Fapi1", "pkce",   "query.jwt", "FAPI1 : code ＋ OIDC ＋ PKCE（S256）、JARM（query.jwt）" },
+        new string[] { "Fapi1", "oauth2", "",          "FAPI1 : PAR ＋ code（openid なし）＋ private_key_jwt ＋ DPoP" },
+        new string[] { "Fapi1", "oidc",   "",          "FAPI1 : PAR ＋ code ＋ OIDC ＋ private_key_jwt ＋ DPoP" },
+        new string[] { "Fapi1", "oidc",   "query.jwt", "FAPI1 : PAR ＋ code ＋ OIDC ＋ private_key_jwt ＋ DPoP、JARM（query.jwt）" },
+        new string[] { "Fapi1", "pkce",   "",          "FAPI1 : code ＋ OIDC ＋ PKCE（S256）だけの公開クライアント（MPAS では断られる）" },
+        new string[] { "Fapi1", "pkce",   "query.jwt", "FAPI1 : code ＋ OIDC ＋ PKCE（S256）だけの公開クライアント、JARM（query.jwt）（MPAS では断られる）" },
         // FAPI2（#668 の追加。MPAS の自己テストの FAPI2 のうち、CIBA を除くもの。par_mtls は StubCompose.ps1 -Mtls のスタブで通る）
         new string[] { "Fapi2", "par",    "",          "FAPI2 : PAR ＋ private_key_jwt ＋ PKCE（S256）" },
         new string[] { "Fapi2", "par",    "query.jwt", "FAPI2 : PAR ＋ private_key_jwt ＋ PKCE（S256）、JARM（query.jwt）" },
-        new string[] { "Fapi2", "ros",    "",          "FAPI2 : Request Object を /ros に預ける ＋ private_key_jwt ＋ PKCE（S256）" },
-        new string[] { "Fapi2", "ros",    "query.jwt", "FAPI2 : Request Object を /ros に預ける ＋ private_key_jwt ＋ PKCE（S256）、JARM（query.jwt）" },
+        new string[] { "Fapi2", "ros",    "",          "FAPI2 : Request Object を /ros に預ける ＋ private_key_jwt ＋ PKCE（S256）（MPAS では断られる）" },
+        new string[] { "Fapi2", "ros",    "query.jwt", "FAPI2 : Request Object を /ros に預ける ＋ private_key_jwt ＋ PKCE（S256）、JARM（query.jwt）（MPAS では断られる）" },
         new string[] { "Fapi2", "par_mtls", "",          "FAPI2 : PAR ＋ tls_client_auth（MTLS）＋ PKCE（S256）" },
         new string[] { "Fapi2", "par_mtls", "query.jwt", "FAPI2 : PAR ＋ tls_client_auth（MTLS）＋ PKCE（S256）、JARM（query.jwt）" },
     };

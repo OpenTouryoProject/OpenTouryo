@@ -46,6 +46,17 @@
 //   **code は PKCE で引き換える**（code_verifier。秘密は送らない）。
 //   **code token・code id_token token は扱わない**（access_token をフロント チャネルで返す Implicit 相当。MPAS の雛形も閉じている）。
 //
+// ＜トークンの更新（refresh_token。#752）＞
+//   **秘密を持たないので、クライアント認証をせずに更新する**（client_id と refresh_token だけ。RFC 6749 §6）。
+//   | 値 | 何のため |
+//   |---|---|
+//   | 更新の応答の access_token | 在ること。保存し直し、以後の Bearer に使う |
+//   | 更新の応答の refresh_token（在れば） | **入れ替える**（IdP が回すことがある。RFC 9700 §4.14.2） |
+//   | 更新の応答の id_token（在れば）の iss・aud・exp | 上と同じ（署名は、上と同じ理由で確かめない） |
+//   | 更新の応答の id_token の sub | **サインインのときの sub と同じか**（OpenID Connect Core 1.0 §12.2） |
+//   **nonce は確かめない**（§12.2：更新で返る id_token は nonce を持たなくてよい）。
+//   **更新に使う client_id は、サインインに使ったもの**（PKCE か Hybrid か。保存しておく）。
+//
 // ＜保存先＞
 //   **sessionStorage**（タブを閉じれば消える。他のタブとは共有しない）。
 //   state・nonce・code_verifier は**認可の往復だけに使い、使ったら消す。**
@@ -66,6 +77,7 @@ export interface UserInfo {
 interface TokenResponse {
   access_token?: string;
   id_token?: string;
+  refresh_token?: string;
   error?: string;
   error_description?: string;
   [key: string]: unknown;
@@ -93,6 +105,8 @@ const STORAGE_KEYS = {
   NONCE: 'nonce',
   CODE_VERIFIER: 'code_verifier',
   ACCESS_TOKEN: 'access_token',
+  REFRESH_TOKEN: 'refresh_token',
+  CLIENT_ID: 'client_id',
   USER_INFO: 'user_info',
 } as const;
 
@@ -183,6 +197,8 @@ export function clearSignInStatus(): void {
   storage.removeItem(STORAGE_KEYS.NONCE);
   storage.removeItem(STORAGE_KEYS.CODE_VERIFIER);
   storage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+  storage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
+  storage.removeItem(STORAGE_KEYS.CLIENT_ID);
   storage.removeItem(STORAGE_KEYS.USER_INFO);
 }
 
@@ -298,7 +314,80 @@ export async function handleAuthorizationResponse(): Promise<UserInfo> {
 
   storage.setItem(STORAGE_KEYS.ACCESS_TOKEN, token.access_token);
   storage.setItem(STORAGE_KEYS.USER_INFO, JSON.stringify(userInfo));
+  // 更新に使う（#752）
+  storage.setItem(STORAGE_KEYS.CLIENT_ID, clientId);
+  if (token.refresh_token) {
+    storage.setItem(STORAGE_KEYS.REFRESH_TOKEN, token.refresh_token);
+  } else {
+    storage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
+  }
   return userInfo;
+}
+
+// ---------------------------------------------------------------
+// refresh_token で access_token を更新する（#752）
+// ---------------------------------------------------------------
+// 引数    －
+// 戻り値  更新の応答に id_token があったか (Promise)。失敗なら Error を投げる
+// ---------------------------------------------------------------
+// **秘密は送らない**（パブリック クライアント。RFC 6749 §6）。確かめることは、ファイルの冒頭の「トークンの更新」。
+// ---------------------------------------------------------------
+export async function refreshAccessToken(): Promise<{ idToken: boolean }> {
+  const refresh_token = storage.getItem(STORAGE_KEYS.REFRESH_TOKEN);
+  const clientId = storage.getItem(STORAGE_KEYS.CLIENT_ID);
+  const userInfo = getUserInfo();
+  if (!refresh_token || !clientId || !userInfo) {
+    throw new Error('refresh_token がありません（サインインの応答に無かったか、サインインしていない）。');
+  }
+
+  const response = await fetch(constants.TokenRequestUrl, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      refresh_token: refresh_token,
+    }),
+  });
+
+  const data = await response.json() as TokenResponse;
+  if (data.error) {
+    throw new Error('トークンの更新が断られました : ' + data.error
+      + (data.error_description ? '（' + data.error_description + '）' : ''));
+  }
+  if (!data.access_token) {
+    throw new Error('更新の応答に access_token がありません。');
+  }
+
+  if (data.id_token) {
+    const parts = data.id_token.split('.');
+    if (parts.length !== 3) {
+      throw new Error('更新の応答の id_token が JWS の形ではありません。');
+    }
+    // iss・aud・exp（nonce は見ない）
+    const sub = checkIdTokenClaims(
+      JSON.parse(common.base64URLDecodeToString(parts[1])) as IdTokenClaims, null, clientId);
+    // **サインインのときと同じ利用者であること**（§12.2）
+    if (sub !== userInfo.sub) {
+      throw new Error('更新の応答の id_token の sub が、サインインのときと違います。');
+    }
+  }
+
+  storage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
+  if (data.refresh_token) {
+    storage.setItem(STORAGE_KEYS.REFRESH_TOKEN, data.refresh_token);
+  }
+  return { idToken: !!data.id_token };
+}
+
+// ---------------------------------------------------------------
+// refresh_token を持っているか（#752）
+// ---------------------------------------------------------------
+export function hasRefreshToken(): boolean {
+  return !!storage.getItem(STORAGE_KEYS.REFRESH_TOKEN);
 }
 
 // ---------------------------------------------------------------
@@ -355,7 +444,8 @@ function verifyIdTokenClaims(id_token: string, nonce: string, clientId: string):
 // ---------------------------------------------------------------
 // id_token のクレーム（iss・aud・exp・nonce・sub）を確かめる
 // ---------------------------------------------------------------
-function checkIdTokenClaims(claims: IdTokenClaims, nonce: string, clientId: string): string {
+// **nonce が null なら、nonce は見ない**（更新の応答の id_token。§12.2。#752）
+function checkIdTokenClaims(claims: IdTokenClaims, nonce: string | null, clientId: string): string {
   const auds = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
 
   if (claims.iss !== constants.Issuer) {
@@ -367,7 +457,7 @@ function checkIdTokenClaims(claims: IdTokenClaims, nonce: string, clientId: stri
   if (typeof claims.exp !== 'number' || claims.exp * 1000 < Date.now()) {
     throw new Error('id_token の期限（exp）が切れています。');
   }
-  if (claims.nonce !== nonce) {
+  if (nonce !== null && claims.nonce !== nonce) {
     throw new Error('id_token の nonce が、認可要求で送った値と違います。');
   }
   if (!claims.sub) {
@@ -522,6 +612,8 @@ const oauth_oidc = {
   createHttpRequestHeader,
   getAccessToken,
   getUserInfo,
+  refreshAccessToken,
+  hasRefreshToken,
 };
 
 export default oauth_oidc;

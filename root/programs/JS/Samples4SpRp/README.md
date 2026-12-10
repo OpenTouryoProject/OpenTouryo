@@ -5,6 +5,7 @@
 **簡素なサンプルである。** 正式なものは [FrontendTemplates](https://github.com/OpenTouryoProject/FrontendTemplates) にある。
 
 作りと、確かめていることは [`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 4.1 節。本書は**動かし方と、確かめ方**を書く。
+**ブラウザでの確かめ（サインイン・Hybrid・トークンの更新（「Refresh（refresh_token）」のボタン）・リソース サーバの呼び出し）は、E2E で自動にした**（同書の 2.8.1 節。`Spa2E2E.ps1 -App React|Blazor`。#752）。本書の手順は、手で見るときのもの。
 
 > **`SpRp_React2`・`SpRp_Blazor2` は別物である**（#762）。Open棟梁 の部品を使わず、`oidc-client-ts`・Blazor 標準の認証で MPAS と相互運用できるかを確かめる。
 > 5177・5178 で動かし、クライアントも別（`SpRp_React2`・`SpRp_Blazor2`）なので、本書の 1 節の準備（`SPA_Application` の秘密を外す）は要らない。
@@ -18,6 +19,48 @@
 
 **どちらも 5173 で動かす**（MPAS の雛形の `SPA_Application` の戻り先が `http://localhost:5173/RedirectEndpoint`）。
 **同時には動かせない。** `StartUp.bat` は、5173 が使用中なら起動せずに止まる。
+
+## 比較の早見表（Public：SPA）
+
+**詳しくは、2 版の比較は 8 節、IdP の比較は [`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 2.5 節。**
+サーバ・CLI（Confidential クライアント）は、同書の冒頭。
+
+### 無印版と 2 版の、要求の作り方
+
+**無印版**は Open棟梁 の形の部品をソースで持つ版（`SpRp_React`・`SpRp_Blazor`）、**2 版**はほかのライブラリを使う版（`SpRp_React2`：oidc-client-ts、`SpRp_Blazor2`：Blazor 標準の認証）。
+**どれも秘密を持たない**（認可コード ＋ PKCE S256）。
+**ミラーではない。** 無印版は Open棟梁 の形の部品の使い方を見せるもの、2 版は別の実装を相手に MPAS との相互運用を確かめるもので、ライブラリを既定のまま使う（#762）。
+**比べられるのは PKCE だけ**で、id_token の確かめの深さなどは、版ごとに違う（下の表。どれも原典の範囲の中）。
+
+| 要求・段 | 無印版（`SpRp_React`・`SpRp_Blazor`） | `SpRp_React2`（oidc-client-ts） | `SpRp_Blazor2`（Blazor 標準の認証） |
+|---|---|---|---|
+| フロー | PKCE と Hybrid（`code id_token`。新しく使わない） | PKCE | PKCE |
+| 認可要求 | **自前で URL を組み立てる**（PAR なし）。state・nonce・code_verifier は sessionStorage に置き、使ったら消す | ライブラリ（`signinRedirect`） | ライブラリ（`RemoteAuthenticatorView`） |
+| 認可応答の受け方 | fragment。state・iss（RFC 9207）の照合は自前 | query。state の照合はライブラリ | ライブラリ |
+| トークン要求（秘密は送らない） | 自前（`fetch`・`HttpClient`） | ライブラリ | ライブラリ |
+| id_token の検証 | 署名は確かめない（トークン エンドポイントから TLS で直に受ける。OIDC Core 3.1.3.7 の 6。Hybrid の認可応答の id_token だけ確かめる）。iss・aud・exp・nonce は自前 | 署名・iss・aud・exp は確かめない。**nonce だけ** | ライブラリ |
+| UserInfo（`sub` の一致） | 自前 | ライブラリ（`loadUserInfo: true`） | ライブラリ |
+| refresh_token での更新 | 自前（クライアント認証なし。#752） | ライブラリ（`signinSilent`） | ライブラリ（`RequestAccessToken` が期限の近いときに更新する）。アプリから明示する口は無い |
+| リソース サーバの呼び出し（Bearer） | 自前 | 自前（`fetch` に付ける） | 取得はライブラリ、付けて送るのは自前 |
+| ログアウト | アプリの状態を消すだけ | RP-Initiated Logout | RP-Initiated Logout |
+
+### MPAS（スタブ）と Keycloak の振る舞い
+
+**サンプルは、IdP に合わせてビルドし直す**（React は `npm run build -- --mode kck`、Blazor は `-p:WasmApplicationEnvironmentName=KCK`。E2E は `Spa2E2E.ps1 -Idp KCK`）。
+
+**ミラーではない。** Keycloak は、サンプルと部品が MPAS だけに合わせた作りになっていないかを見るために足した（#690）。realm は「サンプルの設定を変えずに通る」ように作った。
+**「違いの元」の列で、製品の仕様と、設定（realm で変えられる）を分ける。**
+
+| 項目 | MPAS（スタブ） | Keycloak | 違いの元 |
+|---|---|---|---|
+| `/token`・`/userinfo` の CORS | **秘密を持たないクライアントの戻り先から、許すオリジンを導く**（`SPA_Application` に秘密があると止まる。1.1 節） | クライアントの `webOrigins`（realm に登録した `http://localhost:5173`・`5177`・`5178`） | MPAS は製品の仕様、Keycloak は設定 |
+| 口の URL の形 | MPAS の口（無印版は口の URL ごと設定する） | `…/realms/sprp/protocol/openid-connect/…`（無印版は `.env.kck`・`appsettings.KCK.json` で口ごと替える。2 版は issuer だけ） | 製品の仕様 |
+| access_token の `aud` | client_id が入る（リソース サーバが照合する） | **既定では入らない**ので、realm の `SPA_Application`・`SPA_Hybrid` に audience mapper を足した | 設定 |
+| Hybrid（`SPA_Hybrid`） | `redirect_uri_token` に戻り先を登録 | **Implicit を開ける**（`implicitFlowEnabled`） | 設定 |
+| 秘密を持たないクライアントの refresh_token での更新 | 受ける（MultiPurposeAuthSite#506 から） | 受ける | 製品の仕様（どちらも同じ） |
+| PKCE の対照（`code_challenge` の書き換え）の応答 | 400、`invalid_grant`・`Invalid code_verifier.` | 400、`invalid_grant`・`PKCE verification failed: Code mismatch` | 製品の仕様（エラーの文言） |
+
+- サーバ・CLI の側で見つかった足りないところ（Keycloak の FAPI の強制が無い #771、無印版の一般の OIDC に PKCE が無い #772）は、[`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の冒頭。SPA は、どの版も PKCE で、FAPI は扱わない
 
 ---
 
@@ -202,3 +245,35 @@ dotnet run --no-build --no-launch-profile --urls https://localhost:44335
 | `StartUp.bat`（React）が `[WARN] node_modules is broken` と出して `npm ci` を流す | **`node_modules` の中が欠けている**（`npm ci` が途中で止まった、手で消した、など）。**`StartUp.bat` が `vite\bin\vite.js` の有無で見分け、入れ直す**（#668）。ネットワークが要る。**以前はビルドのクリーン（`CS\1_DeleteDir.bat`）が `node_modules` の中の `bin` を消していた**が、#669 で直した |
 | それでも `Cannot find module …\vite\bin\vite.js` | `npm run dev` を直接動かしていないか（`StartUp.bat` を使う）。または `node_modules` を消して `StartUp.bat` をやり直す |
 | Blazor の画面の下に黄色い帯（An unhandled error has occurred） | DevTools の Console に C# の例外が出ている（サインインの失敗は例外にせず、`/RedirectEndpoint` に出す） |
+
+## 8. Open棟梁 の形の部品を使う版と、使わない版（2 版）の比較
+
+**同じ MPAS に、Open棟梁 の形の部品でサインインする SPA と、ほかのライブラリでサインインする SPA（名前の末尾が 2）を比べる。**
+2 版は、ライブラリだけでなく、**扱うフローとファイルの分け方が違う**ので、ソースを突き合わせても、ほとんど一致しない（2026-12-10 に WinMerge で確かめた）。
+**違いは、重なるフロー（PKCE）に絞り、段ごとにどちらが受け持つかで見る。** CLI・MVC は [`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 4.9 節。
+
+### 8.1 扱うフロー
+
+| 組 | Open棟梁 の形の部品を使う版 | 使わない版 | 重なるフロー |
+|---|---|---|---|
+| React | `SpRp_React`：PKCE と Hybrid（`code id_token`。新しく使わない）。部品は **`src/touryo` にソースで持つ**（FrontendTemplates から取り込んだもの。npm の依存は react だけ） | `SpRp_React2`：PKCE と RP-Initiated Logout（oidc-client-ts） | **PKCE** |
+| Blazor | `SpRp_Blazor`：PKCE と Hybrid。部品は **`Touryo/OAuthOidc.cs` にソースで持つ** | `SpRp_Blazor2`：PKCE と RP-Initiated Logout（Blazor 標準の認証。中で oidc-client-js が動く） | **PKCE** |
+
+- MPAS に登録したクライアント（`client_id`）も、版ごとに別である
+
+### 8.2 段ごとの受け持ち（PKCE）
+
+**「自前」はサンプル（の部品）が書いている所、「ライブラリ」はライブラリの既定に任せている所。** React と Blazor の Open棟梁 の形の部品は、同じ作り（言語が違うだけ）である。
+
+| 段 | `SpRp_React`・`SpRp_Blazor`（Open棟梁 の形の部品） | `SpRp_React2`（oidc-client-ts） | `SpRp_Blazor2`（Blazor 標準の認証） |
+|---|---|---|---|
+| state・nonce・code_verifier を作る・控える | 自前（sessionStorage。使ったら消す） | ライブラリ（sessionStorage） | ライブラリ |
+| 認可要求 | 自前で URL を組み立てる（応答は fragment） | ライブラリ（`signinRedirect`。応答は query） | ライブラリ（`RemoteAuthenticatorView`） |
+| state・応答の iss（RFC 9207）の照合 | 自前 | ライブラリ（state） | ライブラリ |
+| トークン要求（秘密は送らない） | 自前（`fetch`・`HttpClient`） | ライブラリ（`signinRedirectCallback`） | ライブラリ |
+| id_token の署名 | **確かめない**（トークン エンドポイントから TLS で直に受けるので省いてよい。OIDC Core 3.1.3.7 の 6）。Hybrid の認可応答の id_token だけ確かめる | **確かめない** | ライブラリ（oidc-client-js） |
+| id_token の iss・aud・exp・nonce | 自前 | **nonce だけ**（iss・aud・exp は確かめない。[`CS/Samples4SpRp/README.md`](../../CS/Samples4SpRp/README.md) の 4.4 節） | ライブラリ |
+| UserInfo（sub の一致） | 自前 | ライブラリ（`loadUserInfo: true`） | ライブラリ |
+| refresh_token での更新 | 自前（クライアント認証なし。#752） | ライブラリ（`signinSilent`。自動の更新は止めてある） | ライブラリ（`RequestAccessToken` が、期限が近ければ更新してから返す）。**アプリから明示する口は無い** |
+| API の呼び出し（Bearer） | 自前 | 自前（`fetch` に access_token を付ける） | 取得はライブラリ（`RequestAccessToken`）、付けて送るのは自前（`HttpClient`） |
+| ログアウト | アプリの状態を消すだけ | RP-Initiated Logout（`signoutRedirect`） | RP-Initiated Logout（`NavigateToLogout`） |
