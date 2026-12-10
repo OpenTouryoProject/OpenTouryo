@@ -13,7 +13,7 @@
 | 系統 | アプリ | フロー | 状態 | 場所 |
 |---|---|---|---|---|
 | net | **EXE（CLI）** | **Device**・**PKCE** | **済** | [`DotNet/CLI/`](DotNet/CLI/) |
-| net | **EXE（CLI。サーバで動くバッチを模す）** | **Client Credentials**・**JWT Bearer**・**ROPC**（非推奨） | **済**（#668。MPAS の自己テストから移した。4 節） | 同上 |
+| net | **EXE（CLI。サーバで動くバッチを模す）** | **Client Credentials**・**JWT Bearer**・**ROPC**（非推奨） | **済**（#668。MPAS の自己テストから移した。4 節。#752 で、ROPC の refresh_token での更新を足した） | 同上 |
 | net | **EXE（CLI2。net10.0 のみ。Open棟梁 の部品を使わない）** | **Device**・**PKCE**（Duende.IdentityModel.OidcClient） | **済**（#762。PAR・refresh_token の更新もライブラリの既定のまま。4.6 節） | [`DotNet/CLI2/`](DotNet/CLI2/) |
 | net | EXE（CLI） | SAML2・AuthZCode・AuthNCode | 未（CLI には向かない。下記） | — |
 | net | EXE（CLI、旧サンプル・net10.0 のみ） | Device・PKCE（LIR） | **済**（スタブに合わせた。4 節） | `Samples4NetCore/Legacy/CLI_sample/` |
@@ -22,7 +22,7 @@
 | net | **MVC2（net10.0 のみ。Open棟梁 の部品を使わない）** | **OIDC**（ASP.NET Core の OpenIdConnect。PAR ＋ PKCE、`client_secret`・`private_key_jwt`、RP-Initiated Logout）・**SAML2**（ITfoxtec。SP 起点） | **済**（#762。SAML2 は、Open棟梁 の部品の不適合を #763 で直して通った。4.3 節） | [`DotNet/MVC2/`](DotNet/MVC2/) |
 | net | WebForms（net48 のみ） | 同上 | **一部**：既存の `WebForms_Sample`（C#・VB）の外部ログイン（OIDC・SAML2）をスタブで通す（2.1 節）。専用のサンプルは未 | `Samples/` の `WebForms_Sample` |
 | net | WinForms | 同上 | **一部**：既存の WS クライアント（`WSClientWin_sample`・`WSClientWinCone_sample`、VB・.NET 10 版）の外部ログインを、ROPC から PKCE（LIR）に替えた。専用のサンプルは未 | `Samples/WS_sample/WSClient_sample/` ほか |
-| browser | SPA（React・Blazor） | PKCE | **済**（Bearer でのリソース アクセスを含む。4.1 節） | [`JS/Samples4SpRp/`](../../JS/Samples4SpRp/) |
+| browser | SPA（React・Blazor） | PKCE | **済**（Bearer でのリソース アクセスを含む。4.1 節。#752 で、E2E（2.8.1 節）と refresh_token での更新を足した） | [`JS/Samples4SpRp/`](../../JS/Samples4SpRp/) |
 | browser | **SPA（React。Open棟梁 の部品を使わない）** | **認可コード ＋ PKCE**（oidc-client-ts）、RP-Initiated Logout | **済**（#762。refresh_token での更新を含む。4.4 節） | [`JS/Samples4SpRp/SpRp_React2/`](../../JS/Samples4SpRp/SpRp_React2/) |
 | browser | **SPA（Blazor。Open棟梁 の部品を使わない）** | **認可コード ＋ PKCE**（Blazor 標準の認証）、RP-Initiated Logout | **済**（#762。トークンの更新は、アプリから明示する口が無いので確かめていない。4.5 節） | [`JS/Samples4SpRp/SpRp_Blazor2/`](../../JS/Samples4SpRp/SpRp_Blazor2/) |
 | browser | SPA（React・Blazor） | **Hybrid（`code id_token`）**（**新しく使わない**） | **済**（#668。MPAS の自己テストから移した。4.1 節）。`code token`・`code id_token token` は扱わない（Implicit 相当） | 同上 |
@@ -648,6 +648,7 @@ UserInfo の `sub` が id_token と同じか。**乱数は Web Crypto API / `Ran
 **トークンの更新（refresh_token。#752）** : **Refresh（refresh_token）** のボタン。**秘密を持たないので、クライアント認証をせずに更新する**（`client_id` と `refresh_token` だけ。RFC 6749 §6。MPAS は MultiPurposeAuthSite#506 から受ける）。
 更新の応答の refresh_token は入れ替える（RFC 9700 §4.14.2）。id_token があれば `iss`・`aud`・`exp` と、**`sub` がサインインのときと同じか**（OpenID Connect Core 1.0 §12.2。`nonce` は見ない）。
 **更新に使う client_id は、サインインに使ったもの**（`SPA_Application` か `SPA_Hybrid`。sessionStorage に置く）。画面には access_token の指紋（SHA-256 の先頭 8 桁）を出す（更新で入れ替わったことを見る）。
+**基盤の `OAuth2AndOIDCClient` には、秘密を持たないクライアントの更新の口が無い**（秘密が空でも Basic のヘッダか空の `client_secret` を送る）ので、部品が自前で送る。基盤に口を足すのは #768。
 
 **Hybrid（`code id_token`。#668）** : MPAS の自己テストから移した。**ボタンを分けた**（**Sign In（Hybrid : code id_token。非推奨）**）。
 
@@ -998,6 +999,9 @@ E2E は 2.2 節。
   **CLI2（Open棟梁 の部品を使わない CLI）は `E2E/CliLoginE2E.ps1` の対象 `SpRp_CLI2`**（2.2 節。#762。スタブ・Keycloak とも。CI の `linux-stub`・`linux-kck` でも回る）。
   **MVC2（Open棟梁 の部品を使わない RP）は `E2E/Mvc2E2E.ps1`**（2.7 節。#762。CI の `linux-stub` が OIDC・SAML2 のケースを、`linux-kck` が OIDC のケースを回す。`-KeyRotation` は手元だけ）。
   **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）と、Open棟梁 の形の SPA（React・Blazor）は `E2E/Spa2E2E.ps1`**（2.8 節。#762・#752。`-Idp KCK` でも回る。CI にはまだ載せていない。ブラウザの E2E を CI に載せるのは #764）
+  **refresh_token の更新**（#752）：秘密を持つクライアント（`SpRp_CLI` の `ropc`）は、CI の `linux-kck` の `CliLoginE2E.ps1` で回る（MPAS は ROPC の応答に refresh_token を付けないので、`linux-stub` では更新まで進まない。2.2 節）。
+  SPA（React・Blazor）の更新は `Spa2E2E.ps1` なので、CI では回らない（#764）。
+  **鍵の入れ替え（`-KeyRotation`。`Spa2E2E.ps1`・`ExternalLoginE2E.ps1`・`Mvc2E2E.ps1`）は手元だけ**（スタブを止めて起こし直す。4.7 節。**施主に確かめてから回す**）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
   CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）
