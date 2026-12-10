@@ -18,7 +18,7 @@
 | net | EXE（CLI） | SAML2・AuthZCode・AuthNCode | 未（CLI には向かない。下記） | — |
 | net | EXE（CLI、旧サンプル・net10.0 のみ） | Device・PKCE（LIR） | **済**（スタブに合わせた。4 節） | `Samples4NetCore/Legacy/CLI_sample/` |
 | net | MVC | SAML2・AuthZCode・AuthNCode・PKCE・Device | **一部**：既存の `MVC_Sample`（C#・VB の net48、C# の net10.0）の外部ログイン（OIDC・SAML2）をスタブで通す（2.1 節）。専用のサンプルは未 | `Samples/`・`Samples4NetCore/` の `MVC_Sample` |
-| net | **MVC（net10.0 のみ）** | **FAPI 1.0**（認可コード ＋ `private_key_jwt` ＋ PKCE / PKCE だけ、JARM）、**FAPI 2.0**（PAR・`/ros` ＋ `private_key_jwt` ＋ PKCE、PAR ＋ `tls_client_auth`（MTLS）＋ PKCE、JARM） | **済**（#668。MPAS の自己テストから移した。`private_key_jwt` と PKCE の併用は #670。FAPI 2.0 は #668 の追加。4.2 節）。net48 は未 | [`DotNet/MVC/`](DotNet/MVC/) |
+| net | **MVC（net10.0 のみ）** | **FAPI 1.0**（PAR ＋ 署名した Request Object ＋ 認可コード ＋ `private_key_jwt` ＋ PKCE ＋ DPoP / PKCE だけ（MPAS では断られる）、JARM）、**FAPI 2.0**（PAR・`/ros`（MPAS では断られる）＋ `private_key_jwt` ＋ PKCE、PAR ＋ `tls_client_auth`（MTLS）＋ PKCE、JARM） | **済**（#668。MPAS の自己テストから移した。`private_key_jwt` と PKCE の併用は #670。FAPI 2.0 は #668 の追加。MultiPurposeAuthSite#512 の FAPI の強制への追随は #767。4.2 節）。net48 は未 | [`DotNet/MVC/`](DotNet/MVC/) |
 | net | **MVC2（net10.0 のみ。Open棟梁 の部品を使わない）** | **OIDC**（ASP.NET Core の OpenIdConnect。PAR ＋ PKCE、`client_secret`・`private_key_jwt`、RP-Initiated Logout）・**SAML2**（ITfoxtec。SP 起点） | **済**（#762。SAML2 は、Open棟梁 の部品の不適合を #763 で直して通った。4.3 節） | [`DotNet/MVC2/`](DotNet/MVC2/) |
 | net | WebForms（net48 のみ） | 同上 | **一部**：既存の `WebForms_Sample`（C#・VB）の外部ログイン（OIDC・SAML2）をスタブで通す（2.1 節）。専用のサンプルは未 | `Samples/` の `WebForms_Sample` |
 | net | WinForms | 同上 | **一部**：既存の WS クライアント（`WSClientWin_sample`・`WSClientWinCone_sample`、VB・.NET 10 版）の外部ログインを、ROPC から PKCE（LIR）に替えた。専用のサンプルは未 | `Samples/WS_sample/WSClient_sample/` ほか |
@@ -179,22 +179,29 @@ cd root\programs\CS\Samples4SpRp\container\Stub
 .\StubCompose.ps1                                     # 既定で Samples4SpRp.stub.json を渡す（SpRp_MVC ほか。雛形のクライアントも残る）
 
 cd ..\E2E
-.\MvcFapi1E2E.ps1                                  # 5 つのフロー × 正常・対照（13 件）
+.\MvcFapi1E2E.ps1                                  # 5 つのフロー × 正常・対照（スタブ 7 件。Keycloak は 12 件。2.5 節）
 .\MvcFapi1E2E.ps1 -Only "pkce" -SkipControl        # 絞る（ケース名の部分一致）
 ```
 
 | flow / response_mode | 正常 | 対照（書き換えると NG になること） |
 |---|---|---|
-| `oauth2` / `query` | access_token を得る | `state` を書き換える |
-| `oidc` / `query` | ＋ id_token の検証・UserInfo（`sub` の一致） | `state` を書き換える / **認可要求の `code_challenge` を書き換える** |
+| `oauth2` / `query` | access_token を得る（**スタブでは、IdP が断ることを見る**。対照 `NonJarm`） | `state` を書き換える |
+| `oidc` / `query` | ＋ id_token の検証・UserInfo（`sub` の一致）（スタブでは同上） | `state` を書き換える |
 | `oidc` / `query.jwt`（JARM） | 同上 | 応答（JWT）の署名を書き換える / **素の応答（`code`・`state`）に落とす** |
-| `pkce` / `query` | 同上 | `state` を書き換える / **認可要求の `code_challenge` を書き換える** |
-| `pkce` / `query.jwt` | 同上 | 応答（JWT）の署名を書き換える |
+| `pkce` / `query` | 同上（**スタブでは、IdP が断ることを見る**。対照 `PublicClient`） | `state` を書き換える / **認可要求の `code_challenge` を書き換える** |
+| `pkce` / `query.jwt` | 同上（スタブでは同上） | 応答（JWT）の署名を書き換える |
 
 - **戻り（スタブ → アプリ）のリダイレクトの手前で止め、URL を書き換えてからアプリへ届ける**
-- **PKCE（#670）：どの flow も、認可要求に `code_challenge`（S256）が付くことを見る。** 対照の `code_challenge` の書き換えは、
-  アプリ → スタブの認可要求で行う（code が別の値に結び付くので、アプリが正しい `code_verifier` を送っても `invalid_grant` で断られる）。
-  **アプリが `code_verifier` を送らなくなれば、正常の側が落ちる**（スタブは、`code_challenge` 付きの code の引き換えに `code_verifier` を求める。`private_key_jwt` でも同じ）
+- **`oauth2`・`oidc` は、署名した Request Object を PAR に預ける**ので、**認可要求が `client_id`・`request_uri` だけであることを見る**（2.4 節と同じ。#767）。
+  トークンは DPoP の鍵に縛られる（アプリが `token_type` を確かめる）
+- **PKCE（#670）：どの flow も `code_challenge`（S256）を送る。** `pkce` は、認可要求に付くことを見る（`oauth2`・`oidc` では、Request Object の中にある）。
+  対照の `code_challenge` の書き換えは、アプリ → IdP の認可要求で行う（code が別の値に結び付くので、アプリが正しい `code_verifier` を送っても `invalid_grant` で断られる）。
+  **`oauth2`・`oidc` には、この対照が無い**（署名した Request Object の中なので、書き換えると署名が合わない。#767 で外した）。
+  **アプリが `code_verifier` を送らなくなれば、正常の側が落ちる**（IdP は、`code_challenge` 付きの code の引き換えに `code_verifier` を求める。`private_key_jwt` でも同じ）
+- **スタブの IdP の対照**（MultiPurposeAuthSite#512 からの MPAS は、fapi1 の登録に FAPI 1.0 Advanced §5.2.2 を強制する。#767）
+  - `NonJarm`（`oauth2`・`oidc` の `query`）：JARM でない認可要求を、**PAR の口で** `invalid_request` で断る（MPAS#381）。アプリは預けられず、結果の画面で NG を出す
+  - `PublicClient`（`pkce`）：署名した Request Object を伴わない認可要求を、`/authorize` が `invalid_request` で断る（MPAS#498。公開クライアントは鍵を持たない。
+    FAPI 1.0 Advanced は公開クライアントを認めない（16））。**Keycloak では正常として通る**（FAPI を強制しない。2.5 節）
 - **対照は、NG になり、しかも狙った確認（理由の文言）で落ちたことを見る**（別の理由で落ちたのなら、狙いは確かめられていない）
 - **前提（起動はしない）** : スタブ（`StubCompose.ps1` の既定 = `Samples4SpRp.stub.json`）、ビルド（`CS\11_Build_SpRp_sample.bat`）、**ポート 44336 が空いている**。
   SQL Server は要らない。**足りなければ終了コード 2**（0 = すべて OK、1 = NG あり）
@@ -208,17 +215,16 @@ cd ..\E2E
 
 ```powershell
 cd root\programs\CS\Samples4SpRp\E2E
-.\MvcFapi2E2E.ps1                                  # 4 つのフロー × 正常・対照（12 件）
+.\MvcFapi2E2E.ps1                                  # 4 つのフロー × 正常・対照（8 件）
 .\MvcFapi2E2E.ps1 -Only "par" -SkipControl         # 絞る（ケース名の部分一致）
-.\MvcFapi2E2E.ps1 -Mtls                            # par_mtls（tls_client_auth）も回す（15 件。スタブは StubCompose.ps1 -Mtls で起動する）
+.\MvcFapi2E2E.ps1 -Mtls                            # par_mtls（tls_client_auth）も回す（11 件。スタブは StubCompose.ps1 -Mtls で起動する）
 ```
 
 | flow / response_mode | 正常 | 対照（NG になること） |
 |---|---|---|
 | `par` / `query` | id_token の検証・UserInfo（`sub` の一致） | `state` を書き換える / **使った `request_uri` を使い回す** / **認可要求の `client_id` を書き換える** |
 | `par` / `query.jwt`（JARM） | 同上 | 応答（JWT）の署名を書き換える / 素の応答に落とす |
-| `ros` / `query` | 同上 | `state` を書き換える / **使った `request_uri` を使い回す** |
-| `ros` / `query.jwt` | 同上 | 応答（JWT）の署名を書き換える |
+| `ros` / `query` | **IdP が断ることを見る**（対照 `Ros`。fapi2 の登録は、PAR を使わない認可要求を `invalid_request` で断る。MultiPurposeAuthSite#497。#767） | — |
 | `par_mtls` / `query`・`query.jwt`（**`-Mtls` のときだけ**） | 同上 | `state` を書き換える |
 
 - **`par_mtls` は、スタブが証明書を受け付けるときだけ通る**（`StubCompose.ps1 -Mtls`）。**既定のスタブでは、PAR が `invalid_client` で断られる**（証明書で認証していることの確かめになる。2026/11/10 に確かめた）
@@ -243,7 +249,7 @@ cd root\programs\CS\Samples4SpRp\container\KCK
 
 cd ..\..\E2E
 .\CliLoginE2E.ps1 -Idp KCK         # device・pkce・cc・ropc（jwtbearer は回さない。下記）
-.\MvcFapi1E2E.ps1 -Idp KCK         # FAPI 1.0（13 件）
+.\MvcFapi1E2E.ps1 -Idp KCK         # FAPI 1.0（12 件）
 .\MvcFapi2E2E.ps1 -Idp KCK -Mtls   # FAPI 2.0（par 7 件 ＋ par_mtls 3 件。ros は回さない。下記）
 .\ExternalLoginE2E.ps1 -Idp KCK    # 外部ログイン（OIDC・SAML2 の 10 件）
 .\BrowserLoginE2E.ps1 -Idp KCK     # 外部ログインの戻りを、ヘッドレス ブラウザで（2.6 節。3 対象 × 3 件）
@@ -294,10 +300,12 @@ cd ..\..\E2E
 | form_post の画面（`SpRp_MVC2`） | 小文字のタグ | **大文字のタグ**（`<FORM METHOD="POST" …>`。E2E は大文字・小文字を区別せずに読む） |
 | `private_key_jwt` の `kid`（`SpRp_MVC2`） | `kid` が登録と違っても受ける（登録の `kid` は、`SpRp_MVC` と同じ `EsH_…` で、RFC 7638 の値ではない） | **`kid` で鍵を選ぶ**（realm の `SpRp_MVC2_PKJWT` は、同じ公開鍵を、サンプルが付ける RFC 7638 の `kid` で登録した） |
 | `Device_Client` の PKCE | — | **強制しない**（Keycloak は、PKCE を強制したクライアントには、Device の要求にも `code_challenge` を求める。`pkce` は S256 を付けて送る） |
-| FAPI1 の `response_mode=query`（JARM でない認可要求） | **IdP が断ることを見る**（対照 `NonJarm`。MPAS#381 から、fapi1 の登録は JARM の認可要求だけを受ける。FAPI 1.0 Advanced §5.2.2 の 2。state・code_challenge の書き換えは省く） | 正常に通す（Keycloak は query も受ける） |
+| FAPI1 の `response_mode=query`（JARM でない認可要求） | **IdP が断ることを見る**（対照 `NonJarm`。MPAS#381 から、fapi1 の登録は JARM の認可要求だけを受ける。FAPI 1.0 Advanced §5.2.2 の 2。`oauth2`・`oidc` は PAR の口で断られる。state・code_challenge の書き換えは省く） | 正常に通す（Keycloak は query も受ける） |
+| FAPI1 の `pkce`（公開クライアント。平文のクエリ） | **IdP が断ることを見る**（対照 `PublicClient`。MultiPurposeAuthSite#498 から、fapi1 の登録は署名した Request Object を求める。#767。書き換えの対照は省く） | 正常に通す（Keycloak は FAPI を強制しない） |
+| FAPI1 の PAR・DPoP（`oauth2`・`oidc`。#767） | 署名した Request Object・送信者の拘束・クライアント認証を強制する（MPAS#498・#499・#500） | **強制しないが、PAR の `request` を受け、DPoP の証明が付いていれば縛る**（`token_type` は `DPoP`。26.8.1 で、手元で確かめた。realm は変えていない） |
 | 同意画面の送信先 | **フォームの `action`（`<認可の口>/consent`）**（MPAS#359 から。認可の URL へ送ると `invalid_request`（A parameter is included more than once.）。E2E は `Idp.ps1` の `Get-StubConsentUrl` で読む。#710） | `kc-form-login`・`/login-actions/consent` |
-| FAPI2 の `ros` | 回す | **回さない**（`/ros` は MPAS 独自。Keycloak の Discovery に `request_object_endpoint` が無い） |
-| FAPI2 の DPoP（`par`・`ros`） | **縛れないトークン要求を断る**（fapi2 の登録。`invalid_request`。MultiPurposeAuthSite#429）。`SpRp_MVC` は DPoP の証明を付けるので通る（#725） | **証明が付いていれば縛る**（クライアントに DPoP の設定が無くても。`token_type` は `DPoP`。26.8.1 で、手元で確かめた）。**証明の無い要求を断るかは、確かめていない**（E2E のケースの外。`SpRp_MVC` は常に付ける） |
+| FAPI2 の `ros` | **IdP が断ることを見る**（対照 `Ros` 1 件。MultiPurposeAuthSite#497 から、fapi2 の登録は PAR を求める。#767） | **回さない**（`/ros` は MPAS 独自。Keycloak の Discovery に `request_object_endpoint` が無い） |
+| FAPI2 の DPoP（`par`） | **縛れないトークン要求を断る**（fapi2 の登録。`invalid_request`。MultiPurposeAuthSite#429）。`SpRp_MVC` は DPoP の証明を付けるので通る（#725） | **証明が付いていれば縛る**（クライアントに DPoP の設定が無くても。`token_type` は `DPoP`。26.8.1 で、手元で確かめた）。**証明の無い要求を断るかは、確かめていない**（E2E のケースの外。`SpRp_MVC` は常に付ける） |
 | FAPI2 の `par_mtls` | `StubCompose.ps1 -Mtls` で起動したとき | **常に**（`-Mtls` を付けるだけ）。登録は `client-x509`（Subject DN と発行者の DN を照合） |
 | FAPI2 の id_token | 暗号化（JWE。RSA-OAEP・A256GCM） | **同じく暗号化させる**（同じ公開鍵を `use=enc` でも登録した）。PAR は必須にしてある |
 | FAPI2 の IdP の対照（Reuse・ClientId） | スタブのエラー画面 | Keycloak の「Invalid Request」（400）。理由はサーバのログ（`PAR not found, not issued or used multiple times`・`PAR was issued for a different client`） |
@@ -305,12 +313,12 @@ cd ..\..\E2E
 | 外部ログインの SAML2 の SP の登録 | — | `http://` ＋ client_id。要求の署名を確かめ、`mail` の属性を出す。**`saml.authnstatement` を `true` にする**（JSON で取り込むと既定で入らず、assertion に `AuthnStatement` が無くなる。Profiles §4.1.4.2 で必須） |
 | 外部ログインの SAML2 の応答の Binding | **HTTP-POST だけ**（MultiPurposeAuthSite#445 から。要求の `ProtocolBinding` によらない） | **要求の `ProtocolBinding` に従う**（`saml.force.post.binding` は `false`）。サンプルが POST を求めるので POST で返る。ACS は `saml_assertion_consumer_url_post` にも登録した（#737） |
 
-**IdP ごとのケースの数**（CI の run 46185688565。どれも NG は 0 件。数は E2E の結果の表の件数で、前提の確かめを含まない）
+**IdP ごとのケースの数**（CI の run 46185688565。どれも NG は 0 件。数は E2E の結果の表の件数で、前提の確かめを含まない。**FAPI の 2 行は、#767 の後に手元で回した数**）
 
 | E2E（ジョブ） | スタブ | Keycloak | 差の理由（上の表） |
 |---|---|---|---|
-| `MvcFapi1E2E.ps1`（linux-stub・linux-kck） | 8 件 | 13 件 | FAPI1 の `response_mode=query`（スタブは正常 3 件を対照 `NonJarm` に替え、query の `State`・`Challenge` の対照 5 件を省く） |
-| `MvcFapi2E2E.ps1 -Mtls`（同上） | 15 件 | 10 件 | FAPI2 の `ros`（5 件。Keycloak では回さない） |
+| `MvcFapi1E2E.ps1`（linux-stub・linux-kck） | 7 件 | 12 件 | FAPI1 の `response_mode=query` と `pkce`（スタブは、`oauth2`・`oidc` の query の正常 2 件を対照 `NonJarm` に、`pkce` の正常 2 件を対照 `PublicClient` に替え、query の `State` の対照 2 件と `pkce` の書き換えの対照 3 件を省く） |
+| `MvcFapi2E2E.ps1 -Mtls`（同上） | 11 件 | 10 件 | FAPI2 の `ros`（スタブだけ、IdP が断る対照 1 件。Keycloak では回さない） |
 | `CliLoginE2E.ps1`（同上。net10.0） | 14 件 | 12 件 | `jwtbearer`（2 件。Keycloak では回さない）。**この run の後に `SpRp_CLI2` を足した**（#762。スタブ・Keycloak とも 4 件） |
 | `Mvc2E2E.ps1`（同上。この run の後に足した。#762） | 12 件 | 7 件 | `SpRp_MVC2` の SAML2（5 件。Keycloak では回さない） |
 | `ExternalLoginE2E.ps1 -Lang CS`（同上。net10.0） | 2 件 | 2 件 | 無し |
@@ -694,27 +702,29 @@ cd root\programs\CS\Samples4SpRp\DotNet\MVC
 **前提** : 基盤のビルド（`Build_netcore100`）、**スタブには `Samples4SpRp.stub.json` が要る**（`StubCompose.ps1` の既定。2.3 節）。
 **待ち受けの URL は `appsettings.json` の `Kestrel` の節**（戻り先は登録と 1 文字も違ってはならないので、`launchSettings.json` に頼らない）。
 
-| flow | client_id（設定のキー） | トークン要求のクライアント認証 |
-|---|---|---|
-| `oauth2`（openid なし。`SpRp_Fapi1OAuth2Scope`） | `OAuth2AndOidcClientID` | **`private_key_jwt`（RFC 7523 §2.2。鍵は `SpRp_RsaPfxFilePath`）＋ PKCE S256**（`GetAccessTokenByCodeWithPkceAsync`。#670） |
-| `oidc`（`SpRp_Scope`） | 同上 | 同上 |
-| `pkce`（`SpRp_Scope`） | **`SpRp_Fapi1PkceClientID`**（サンプル独自のキー） | **無し**（PKCE S256 の `code_verifier` だけ） |
+| flow | client_id（設定のキー） | 認可要求 | トークン要求のクライアント認証 |
+|---|---|---|---|
+| `oauth2`（openid なし。`SpRp_Fapi1OAuth2Scope`） | `OAuth2AndOidcClientID` | **署名した Request Object（PS256）を PAR に預け（`private_key_jwt`）、`client_id` ＋ `request_uri` だけで送る**（#767） | **`private_key_jwt`（RFC 7523 §2.2。鍵は `SpRp_RsaPfxFilePath`）＋ PKCE S256 ＋ DPoP**（`TokenRequestWithDPoPAsync`。#670・#767） |
+| `oidc`（`SpRp_Scope`） | 同上 | 同上 | 同上 |
+| `pkce`（`SpRp_Scope`） | **`SpRp_Fapi1PkceClientID`**（サンプル独自のキー） | 平文のクエリ | **無し**（PKCE S256 の `code_verifier` だけ） |
 
-**response_mode は `query`（既定）か `query.jwt`（JARM）。** 画面のリンクで選ぶ。**どの flow も code_challenge（S256）を送る**（E2E も確かめる）。
+**response_mode は `query`（既定）か `query.jwt`（JARM）。** 画面のリンクで選ぶ。**どの flow も code_challenge（S256）を送る**（`oauth2`・`oidc` は Request Object の中に入れる。E2E も確かめる）。
+**`oauth2`・`oidc` は、`token_type` が `DPoP` でなければ NG にし、UserInfo も同じ鍵の証明を付けて呼ぶ**（FAPI2 の `par` と同じ。DPoP の鍵・Request Object の署名鍵は `Fapi1Controller` の internal で FAPI2 と共有する）。
+PAR にしたのは、MPAS 独自の `/ros` と違い、Keycloak にもあるため（FAPI 1.0 Advanced では PAR は任意（§5.2.2 の 11））。
 
 **FAPI 2.0（`Fapi2Controller`。`client_mode = fapi2`）** : **署名した Request Object（JAR。RFC 9101）を先に預け、`client_id` ＋ `request_uri` だけでリダイレクトする。**
 
 | flow | 預け先 | 預けるときのクライアント認証 | トークン要求のクライアント認証 |
 |---|---|---|---|
 | `par` | **PAR**（RFC 9126。Discovery の `pushed_authorization_request_endpoint`） | `private_key_jwt` | **`private_key_jwt` ＋ PKCE S256 ＋ DPoP**（DPoP の証明を付ける版の `TokenRequestWithDPoPAsync`。#725） |
-| `ros` | **MPAS 独自の `/ros`**（Discovery の `request_object_endpoint`。**後方互換の口**で、RFC の口は PAR） | 無し（Request Object の署名だけ） | 同上 |
+| `ros` | **MPAS 独自の `/ros`**（Discovery の `request_object_endpoint`。**後方互換の口**で、RFC の口は PAR）。**MultiPurposeAuthSite#497 から、MPAS の fapi2 の登録では `/authorize` で断られる**（PAR が必須。FAPI 2.0 Security Profile §5.3.2.2 の 2・3。#767） | 無し（Request Object の署名だけ） | 同上 |
 | `par_mtls` | PAR | **`tls_client_auth`**（RFC 8705 §2。クライアント証明書。本文には `client_id` だけ） | **`tls_client_auth` ＋ PKCE S256**（方式を問わない版の `GetAccessTokenByCodeAsync`。#676。トークンは証明書に縛られる） |
 
 - client_id は **`SpRp_Fapi2ClientID`**（`par_mtls` は **`SpRp_Fapi2MtlsClientID`**）、戻り先は **`SpRp_Fapi2RedirectUri`**（`/Fapi2/Callback`）。どれもサンプル独自のキーで、FAPI1 とは別の登録（`SpRp_MVC_FAPI2`・`SpRp_MVC_FAPI2_MTLS`）
 - **クライアント証明書は `SpRp_ClientCertPfxFilePath`**（テスト用の `SHA256RSAClientCert.pfx`。Subject は `CN=MPAS Test Client`）。**起動のときに、部品の `HttpClient` に載せる**（`Program.CreateHttpClient`）。
   **証明書は、サーバが求めたときだけ送られる**ので、既定のスタブにはこれまでどおり届く。**`HttpClient` は静的でプロセス全体に効く**ので、`-Mtls` のスタブでは、ほかの flow の要求にも証明書が付く（FAPI1・FAPI2 の E2E は、どちらのスタブでも通ることを確かめた）
 - **Request Object には、`code_challenge`（S256）と `exp`・`nbf`・`iat` を入れる**（`RequestObject.Create` の有効期間・PKCE を受ける版。#660・#675。FAPI 2.0 Security Profile §5.3.2.2、Message Signing §5.3.1）。署名鍵は `SpRp_RsaPfxFilePath`
-- **アクセス トークンは送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1）。**`par`・`ros` は DPoP**（RFC 9449。鍵はプロセスごとに作る EC の P-256。登録は要らない）、`par_mtls` は証明書（RFC 8705）。
+- **アクセス トークンは送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1）。**`par`・`ros`（MPAS では `/authorize` で断られる）は DPoP**（RFC 9449。鍵はプロセスごとに作る EC の P-256。登録は要らない）、`par_mtls` は証明書（RFC 8705）。
   **`par`・`ros` は、`token_type` が `DPoP` でなければ NG にし**（RFC 9449 §5）、UserInfo も同じ鍵の証明を付けて呼ぶ（§7.1）。
   MPAS は、fapi2 の登録で縛れないトークン要求を `invalid_request` で断る（MultiPurposeAuthSite#429。#725 で、それに合わせた）。結果の画面の `token_type` は `DPoP` になる
 - **`aud` は、Request Object も `client_assertion` も IdP の issuer**（RFC 9101 §4、FAPI 2.0 Security Profile §5.3.2.1。MPAS は fapi2 の登録の `client_assertion` の `aud` を issuer に限る）
@@ -740,10 +750,13 @@ cd root\programs\CS\Samples4SpRp\DotNet\MVC
 - **トークンそのものは画面に出さない**（id_token のクレームと UserInfo だけ）
 
 **MPAS の fapi1 の登録について（スタブで確かめたこと）**
-- **認可コードの引き換えは、PKCE S256 か `private_key_jwt`（か mTLS）だけが通る。** `client_secret` では通らない。Hybrid（`code id_token`）も通らない
+- **MultiPurposeAuthSite#512 から、FAPI 1.0 Advanced §5.2.2 を、登録の項目によらず強制する**（#767 で追随した）：
+  署名した Request Object（1。PAR の `request` か `/ros`。MPAS#498）、送信者に縛ったアクセス トークン（5。DPoP か mTLS。MPAS#499）、
+  クライアント認証（14・16。`private_key_jwt` か mTLS。**PKCE だけの引き換えは通らない**。MPAS#500）
+- **`client_secret` では通らない。** Hybrid（`code id_token`）も通らない
 - **`private_key_jwt` は、登録に `token_endpoint_auth_method` の明示が要る**（鍵を登録しただけでは、その方法で通らない。MPAS#307）
-- **`private_key_jwt` を登録したクライアントは、PKCE だけでは引き換えられない**（コンフィデンシャル クライアントの認証は省けない）。
-  **このため、`pkce` の flow は、秘密も鍵も持たない別のクライアント（`SpRp_MVC_PKCE`）で通す**
+- **`pkce` の flow（秘密も鍵も持たない別のクライアント `SpRp_MVC_PKCE`）は、MPAS では認可要求の段で断られる**（Request Object に署名する鍵が無い）。
+  FAPI を強制しない IdP（Keycloak）で、PKCE だけのクライアントの例として残す（E2E は、スタブでは断られることを見る）
 
 **扱っていないもの**（#668。FAPI 2.0 は #668 では見送ったが、部品（#670・#675・#676）がそろったので #668 の追加で入れた）
 
@@ -1073,7 +1086,7 @@ cd root\programs\CS\Samples4SpRp\E2E
   **SpRp のサンプルを足したら、このバッチに足す**（net48 と net10.0 の両方。`SpRp_MVC` は、いまは net10.0 だけ）
 - **単体テスト（`2_RunAllTests.ps1`）・疎通テスト（`3_SmokeTest.ps1`）には載っていない。**
   外部の IdP（スタブ）が要るため。
-  **CI では、Linux のジョブ `linux-kck` が、E2E の 4 本（と `Mvc2E2E.ps1`）の net10.0 の対象を、IdP を Keycloak（`-Idp KCK`）にして回し、`linux-stub` が、IdP を MPAS のスタブにして回す**（スタブでだけ回る CLI の jwtbearer・FAPI2 の ros を含む。#703。[`12_BUILDING.md`](../../12_BUILDING.md) 9 節）。
+  **CI では、Linux のジョブ `linux-kck` が、E2E の 4 本（と `Mvc2E2E.ps1`）の net10.0 の対象を、IdP を Keycloak（`-Idp KCK`）にして回し、`linux-stub` が、IdP を MPAS のスタブにして回す**（スタブでだけ回る CLI の jwtbearer・FAPI2 の ros（IdP が断る対照。#767）を含む。#703。[`12_BUILDING.md`](../../12_BUILDING.md) 9 節）。
   **net48・WebForms のうち、外部ログインの E2E（`ExternalLoginE2E.ps1 -Idp KCK -Only net48`。C#・VB の MVC・WebForms。OIDC・SAML2）は、Windows ランナー＋WSL2 の Docker のジョブ `win-kck` が、Keycloak（`KckCompose.ps1 -Wsl2`）で回す**（#712）。
   **MPAS のスタブでの外部ログイン・CLI の E2E の net48（`ExternalLoginE2E.ps1 -Only net48`・`CliLoginE2E.ps1 -Only net48`）は、ジョブ `win-stub` が、スタブ（`StubCompose.ps1 -Wsl2`）で回す**（#713）。
   FAPI の E2E は、SpRp_MVC が net10.0 だけなので `linux-stub` が回す。`linux-idp-compare` が、`linux-stub`・`linux-kck` の結果を比べる（2.5 節。#726）。
