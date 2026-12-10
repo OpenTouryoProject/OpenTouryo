@@ -56,6 +56,8 @@
 //*  2014/10/03  Rituparna         Added constants for RadioButtonList,CheckBoxList events and prefix. 
 //*  2015/04/16  Supragyan         Added constants for Textbox events and prefix. 
 //*  2017/08/28  西野 大介         非同期メソッドのリテラルを追加した。
+//*  2026/08/14  玄人 幸道         ConnectionGroupNameが現在は効果を持たない旨をremarksに明記（#546）
+//*  2026/10/03  玄人 幸道         Cookie名の接頭辞のキー（FxCookieNamePrefix）を追加（#594）
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Framework.Util
@@ -71,6 +73,13 @@ namespace Touryo.Infrastructure.Framework.Util
 
         /// <summary>セッションタイムアウト検出処理のON / OFFを設定するキー</summary>
         public const string SESSION_TIMEOUT_CHECK = "FxSessionTimeOutCheck";
+
+        /// <summary>フレームワークが発行するCookieの名前に付ける接頭辞を設定するキー</summary>
+        /// <remarks>
+        /// 空（未設定）なら接頭辞を付けない（従来どおり）。
+        /// 対象はセッションタイムアウト検出用Cookieだけ（FxCmnFunction.GetCookieName を参照）。
+        /// </remarks>
+        public const string COOKIE_NAME_PREFIX = "FxCookieNamePrefix";
 
         /// <summary>二重送信の検出処理のON / OFFを設定するキー</summary>
         public const string DOUBLE_TRANSMISSION_CHECK = "FxDoubleTransmissionCheck";
@@ -506,7 +515,7 @@ namespace Touryo.Infrastructure.Framework.Util
 
         /// <summary>インプロセス呼び出しで呼ぶメソッド名（非同期）</summary>
         public const string TRANSMISSION_INPROCESS_ASYNC_METHOD_NAME = "DoBusinessLogicAsync";
-        
+
         #endregion
 
         #endregion
@@ -549,6 +558,28 @@ namespace Touryo.Infrastructure.Framework.Util
         public const string TRANSMISSION_HTTP_PROP_USER_AGENT = "USERAGENT";
 
         /// <summary>接続グループ</summary>
+        /// <remarks>
+        /// **現在は効果が無い。**（#546）
+        ///
+        /// ＜何のための値だったか＞
+        ///   HttpWebRequest.ConnectionGroupName に渡し、ServicePoint
+        ///   （scheme＋host＋port）の接続プールを、さらに分割するための名前だった。
+        ///   NTLM / Kerberos やクライアント証明書は**接続に対して**認証が確立するため、
+        ///   ユーザ A で認証済みの接続をユーザ B が再利用しないよう仕切る必要があった。
+        ///
+        /// ＜なぜ効かなくなったか＞
+        ///   通信が HttpClient に移り、**設定する口が無くなった**。
+        ///   HttpClientHandler にも WebRequestHandler にも相当するプロパティは無い。
+        ///
+        /// ＜目的は別の形で満たされている＞
+        ///   HttpClient では、接続プールの単位が HttpClientHandler そのものである。
+        ///   CallController は**サービス名ごとにハンドラと HttpClient をプール**しており
+        ///   （_handlerCD / _httpClientCD）、資格情報もサービス名ごとの Prop で決まるため、
+        ///   接続が混ざることはない。
+        ///
+        ///   このため、定数は互換のために残すが、値を書いても読まれない。
+        ///   定義例（root/files/resource/Test/nw）からは外してある。
+        /// </remarks>
         public const string TRANSMISSION_HTTP_PROP_CONNECTION_GROUP_NAME = "CONNGROUPNAME";
 
         #endregion

@@ -35,6 +35,26 @@ Click [here](Readme.ja.md) for the Japanese version of this file.
 ### Deploy Open Touryo
 Copy the *root* folder to just under the C drive. If you copy it elsewhere, the build may fail because of the Windows maximum path length limitation.
 
+### Locations of the related repositories (environment variables)
+The E2E tests that use the stub of MultiPurposeAuthSite and the cross-DB tests that use LocalServicesOnDocker **read the locations of those repositories from environment variables** (#652).
+
+| Environment variable | Repository | Used by |
+|---|---|---|
+| `OT_MPAS_PATH` | MultiPurposeAuthSite | The stub and E2E tests in `programs\CS\Samples4SpRp` (`-MpasRoot`) |
+| `OT_LSOD_PATH` | LocalServicesOnDocker | `programs\2_RunAllTests.ps1 -CrossDb / -Coverage` (`-LocalServicesDir`) |
+
+The list (including `OT_OTR_PATH` and others used by other repositories) and the default locations are in `files\tools\PowerShell\RepoPaths\_RepoPaths.csv` (the template). **If your local layout differs from the template, copy it to `RepoPaths.csv` in the same folder and edit it** (it is ignored by `.gitignore`, and takes precedence over the template when present). Register them as follows (user environment variables).
+
+```powershell
+cd root\files\tools\PowerShell\RepoPaths
+.\Register-RepoPaths.ps1                       # Show what would be registered (no changes)
+Copy-Item .\_RepoPaths.csv .\RepoPaths.csv     # To match your local layout (copy, then edit DefaultPath)
+.\Register-RepoPaths.ps1 -Apply                # Register the default locations in RepoPaths.csv (or _RepoPaths.csv if absent)
+```
+
+- **An argument always wins** (`-MpasRoot` / `-LocalServicesDir`). **Without the environment variable, the default location in `RepoPaths.csv` (or `_RepoPaths.csv`) is used only when that folder exists.** A warning is shown when the template's default is used
+- After registering, reopen your consoles and Visual Studio (running processes do not see the new values)
+
 ### Set up the sample database
 
 #### Make use of [LocalServicesOnDocker](https://github.com/NetDevInfraWGinOSSConsortium/LocalServicesOnDocker)
@@ -133,10 +153,26 @@ cd C:\root\programs
 | `2_RunAllTests.ps1` | Runs the unit tests and compares the results with the previous ones |
 | `3_SmokeTest.ps1` | Starts the sample applications and checks that they work |
 
+The three can also be run individually. **In that case the order is fixed**,
+because the clean and the assembly deployment done by `1_` are prerequisites of `2_` and `3_`.
+
+`2_RunAllTests.ps1` has options such as running in a Linux container (`-Linux`), running against each DBMS (`-CrossDb`),
+and measuring coverage (`-Coverage`). The list is in section 1 of
+[`programs/10_CHEATSHEET.md`](programs/10_CHEATSHEET.md), and the details are in [`programs/14_TESTING.md`](programs/14_TESTING.md).
+
+If you changed only samples or tests, `SelectTargets.ps1` narrows down what to run.
+It examines the changes since the last verification and selects only the builds, tests and smoke tests that are needed.
+
+```powershell
+..\files\tools\PowerShell\Verify\SelectTargets.ps1 -Record   # After a full run passes, record the current commit
+..\files\tools\PowerShell\Verify\SelectTargets.ps1           # Show what to run, based on the changes since the record
+..\files\tools\PowerShell\Verify\SelectTargets.ps1 -Run      # Run 1 -> 2 -> 3 within that scope
+```
+
 For the procedures and the criteria, refer to
-[`BUILDING.md`](programs/BUILDING.md) / [`TESTING.md`](programs/TESTING.md) /
-[`SMOKETEST.md`](programs/SMOKETEST.md) in the same folder.
-The whole release procedure is summarized in [`RELEASE.md`](programs/RELEASE.md).
+[`12_BUILDING.md`](programs/12_BUILDING.md) / [`14_TESTING.md`](programs/14_TESTING.md) /
+[`15_SMOKETEST.md`](programs/15_SMOKETEST.md) in the same folder.
+The whole release procedure is summarized in [`16_RELEASE.md`](programs/16_RELEASE.md).
 
 ### Start the ASP.NET state service
 Open a command prompt as an administrator and execute the following commands.  
@@ -185,7 +221,6 @@ C:\root\programs\CS\Samples\WS_sample\WSClient_sample\WSClientWinCone_sample\WSC
 
 #### Infrastructure:
 - C:\root\programs\CS\Frameworks\Infrastructure
-- C:\root\programs\CS\Frameworks\Infrastructure\ServiceInterface\ASPNETWebServiceCore
 
 #### Tools:
 - C:\root\programs\CS\Frameworks\Tools

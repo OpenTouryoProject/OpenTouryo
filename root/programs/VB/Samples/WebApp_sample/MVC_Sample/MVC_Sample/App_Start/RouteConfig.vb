@@ -15,6 +15,7 @@
 '*  日時        更新者            内容
 '*  ----------  ----------------  -------------------------------------------------
 '*  20xx/xx/xx  ＸＸ ＸＸ         ＸＸＸＸ
+'*  2026/12/03  玄人 幸道         外部ログインの戻りの口（ExternalLoginController）のルートを足した（C# 版に合わせた。URL は /Home/... のまま。#738）
 '**********************************************************************************
 
 ''' <summary>
@@ -39,6 +40,20 @@ Public Class RouteConfig
         ' ・ name：ルート名。
         ' ・ url：URIパターン。
         ' ・ defaults：初期値。 
+
+        ' **外部ログインの戻りの口**（#738）
+        '   ExternalLoginController（画面の基底クラスを継がない）に置き、URL は /Home/... のまま当てる
+        '   （設定の SpRp_RedirectUri・SpRp_Saml2AcsUri と、IdP の登録を変えない）。
+        '   **既定のルートより前に置く**（既定のルートでは HomeController に当たり、見つからない）。
+        routes.MapRoute(name:="ExternalLoginOidc", url:="Home/OAuth2AuthorizationCodeGrantClient", defaults:=New With {
+            Key .controller = "ExternalLogin",
+            Key .action = "OAuth2AuthorizationCodeGrantClient"
+        })
+
+        routes.MapRoute(name:="ExternalLoginSaml2", url:="Home/Saml2AssertionConsumerService", defaults:=New With {
+            Key .controller = "ExternalLogin",
+            Key .action = "Saml2AssertionConsumerService"
+        })
 
         ' Defaultルートを定義
         routes.MapRoute(name:="Default", url:="{controller}/{action}/{id}", defaults:=New With {

@@ -1,4 +1,4 @@
-<?xml version="1.0"?>
+﻿<?xml version="1.0"?>
 <package >
   <metadata>
     <id>Touryo.Infrastructure.Framework</id>
@@ -15,6 +15,10 @@
     <releaseNotes>https://github.com/OpenTouryoProject/OpenTouryo/releases</releaseNotes>
     <copyright></copyright>
     <tags>OpenTouryo Open棟梁</tags>
+    <!--Source Link で参照するソースの位置（#531）。
+        commit は _NuGetPack.bat が渡す（$commit$）。
+        nuget.org 上で、どのコミットから作られたパッケージかを辿れるようにする。-->
+    <repository type="git" url="https://github.com/OpenTouryoProject/OpenTouryo" commit="$commit$" />
     <dependencies>
       <group targetFramework="net48">
         <dependency id="Touryo.Infrastructure.Public" version="$version$" />
@@ -26,10 +30,11 @@
       <group targetFramework="net10.0">
         <dependency id="Touryo.Infrastructure.Public" version="$version$" />
         <dependency id="Touryo.Infrastructure.Public.Security" version="$version$" />
-        <dependency id="Microsoft.AspNetCore.Http" version="2.3.0" />
-        <dependency id="Microsoft.AspNetCore.Http.Extensions" version="2.3.0" />
-        <dependency id="Microsoft.AspNetCore.Mvc" version="2.3.0" />
-        <dependency id="Microsoft.AspNetCore.Session" version="2.3.0" />
+        <dependency id="Microsoft.AspNetCore.Http" version="2.3.14" />
+        <dependency id="Microsoft.AspNetCore.Http.Extensions" version="2.3.14" />
+        <dependency id="Microsoft.AspNetCore.Mvc" version="2.3.14" />
+        <dependency id="Microsoft.AspNetCore.Session" version="2.3.14" />
+        <dependency id="Microsoft.AspNetCore.WebUtilities" version="2.3.14" />
         <dependency id="Microsoft.Extensions.PlatformAbstractions" version="1.1.0" />
       </group>
     </dependencies>

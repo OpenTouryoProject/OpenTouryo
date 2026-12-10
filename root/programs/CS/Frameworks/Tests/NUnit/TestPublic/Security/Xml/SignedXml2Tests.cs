@@ -1,0 +1,459 @@
+﻿#region Apache License
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+#endregion
+
+//**********************************************************************************
+//* クラス名        ：SignedXml2Tests
+//* クラス日本語名  ：SignedXml2（XML 署名）の単体テスト
+//*
+//* 作成者          ：玄人 幸道
+//* 更新履歴        ：
+//*
+//*  日時        更新者            内容
+//*  ----------  ----------------  -------------------------------------------------
+//*  2026/10/18  玄人 幸道         新規作成（カバレッジの拡充）
+//*  2026/10/19  玄人 幸道         署名の付け替え（XML Signature Wrapping）を弾くケースを追加
+//*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
+//*  2026/12/02  玄人 幸道         接頭辞の付いた署名（Keycloak の <dsig:Signature>）を検証できるケースを追加（#739）
+//*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+//*  2026/12/09  玄人 幸道         署名の SignedInfo の正規化が Exclusive C14N になること、以前の Inclusive C14N の署名も検証できることのテストを足した（#763）
+//*  2026/12/10  玄人 幸道         XXE（外へ取りに行かない）・XML 爆弾（上限で XmlException）のテストを足した（#753）
+//**********************************************************************************
+
+using System;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Xml;
+
+using NUnit.Framework;
+
+using TestCommon;
+
+using Touryo.Infrastructure.Public.Security.Xml;
+
+namespace TestPublic.Security.Xml
+{
+    /// <summary>SignedXml2（XML 署名）の単体テスト</summary>
+    /// <remarks>
+    /// 対象の要素は XmlLib.GetXmlNodeById で探す（ルートは ID 属性、ルート以下は要素名）。
+    /// 入れ子の署名の後退テストは Golden の EncAndDecUtilCUI にもある。
+    /// </remarks>
+    [TestFixture]
+    public class SignedXml2Tests
+    {
+        /// <summary>署名する XML（Golden と同じ形）</summary>
+        private const string Xml = "<xml><a ID=\"a\"><b ID=\"b\"><c>value</c></b></a></xml>";
+
+        /// <summary>署名した要素は、同じ鍵で検証できる。文字列でも XmlDocument でも作れる。</summary>
+        [Test]
+        public void CreateAndVerify()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+
+                string signed = sx.Create(Xml, "b").OuterXml;
+                Assert.That(signed, Does.Contain("<Signature"));
+                Assert.That(sx.Verify(signed, "b"), Is.True);
+
+                XmlDocument doc = new XmlDocument();
+                doc.LoadXml(Xml);
+                Assert.That(sx.Verify(sx.Create(doc, "a").OuterXml, "a"), Is.True);
+            }
+        }
+
+        /// <summary>入れ子（内側 b を署名した後、外側 a を署名）でも、両方とも検証できる。</summary>
+        [Test]
+        [Basis("設計：SignedXml2 の summary（ネストした XML の署名・検証）")]
+        public void Nested()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+
+                string signed = sx.Create(sx.Create(Xml, "b").OuterXml, "a").OuterXml;
+
+                Assert.That(sx.Verify(signed, "b"), Is.True);
+                Assert.That(sx.Verify(signed, "a"), Is.True);
+            }
+        }
+
+        /// <summary>署名した後で内容を書き換えると、検証に失敗する。違う鍵でも失敗する。</summary>
+        [Test]
+        public void Tampered_OrOtherKey_False()
+        {
+            using (RSA rsa = RSA.Create())
+            using (RSA other = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                string signed = sx.Create(Xml, "b").OuterXml;
+
+                Assert.That(sx.Verify(signed.Replace(">value<", ">evil<"), "b"), Is.False);
+                Assert.That(new SignedXml2(other).Verify(signed, "b"), Is.False);
+            }
+        }
+
+        /// <summary>
+        /// **署名の付け替え（XML Signature Wrapping）を弾く。**
+        /// 正当に署名された断片（Reference は「#b」）を文書内に残したまま、
+        /// 消費する要素（ここでは id="z"）を差し替えても、検証は通らない。
+        /// Verify は「署名が referenceId を指していること」を突き合わせる。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify の注記（署名の付け替え対策）（署名が、検証する要素ちょうど 1 つ（#referenceId）を指していること）")]
+        public void SignatureWrapping_WrongReference_False()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+
+                // b を署名（Reference は「#b」）。この断片は、それ自体は正当に署名されている。
+                XmlDocument signedDoc = sx.Create(Xml, "b");
+                string signatureXml = signedDoc
+                    .SelectSingleNode("//*[local-name()='Signature']").OuterXml;
+
+                // 付け替え：ルート z（消費される側）に、署名が守っていない evil を入れ、
+                //           署名が守っている b（署名時のまま）と、b を指す署名を同居させる。
+                string wrapped =
+                    "<z ID=\"z\"><c>evil</c>"
+                    + "<b ID=\"b\"><c>value</c></b>"
+                    + signatureXml
+                    + "</z>";
+
+                // 署名は「#b」を指すので、z としては通らない（Uri の不一致）。
+                Assert.That(sx.Verify(wrapped, "z"), Is.False);
+            }
+        }
+
+        /// <summary>
+        /// **同じ id の要素が複数ある応答を弾く。**
+        /// 署名された b のほかに、同じ id="b" の偽ノードを足しても、検証は通らない。
+        /// （CheckSignature がどちらを検証するかに依存させない。）
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify の注記（署名の付け替え対策）（referenceId の id を持つ要素が、文書内でちょうど 1 つで、それが検証する要素であること）")]
+        public void SignatureWrapping_DuplicateId_False()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+
+                string signed = sx.Create(Xml, "b").OuterXml;
+
+                // 署名済みの b の後ろに、同じ id="b" の偽ノードを足す。
+                string duplicated = signed.Replace(
+                    "</b></a>", "</b><b ID=\"b\"><c>evil</c></b></a>");
+
+                Assert.That(sx.Verify(duplicated, "b"), Is.False);
+            }
+        }
+
+        /// <summary>壊れた署名・対象に Signature が無い場合は、例外ではなく false を返す。</summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify の注記（署名が壊れている・解釈できない場合は、例外を投げずに検証失敗）")]
+        public void Malformed_False()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+
+                // Signature を持たない文書
+                Assert.That(sx.Verify("<xml><b ID=\"b\"><c>value</c></b></xml>", "b"), Is.False);
+
+                // 名前空間の無い Signature だけを持つ文書（XML 署名の要素ではない。#739）
+                Assert.That(sx.Verify("<xml><b ID=\"b\"><c>value</c><Signature /></b></xml>", "b"), Is.False);
+            }
+        }
+
+        #region 接頭辞の付いた署名（#739）
+
+        /// <summary>
+        /// **Keycloak（26.8.1）が返した SAML2 の応答**（HTTP-POST Binding の SAMLResponse を Base64 のまま）。
+        /// Response（ID="ID_de465c16-..."）に、**接頭辞の付いた署名 &lt;dsig:Signature&gt;**（RSA-SHA256・exc-c14n）がある。
+        /// 署名の鍵は、Samples4SpRp の Keycloak（テスト用の realm「sprp」）が起動時に作ったもので、証明書は応答の KeyInfo にある。
+        /// 値はテスト利用者のもの（秘密は含まない）。
+        /// </summary>
+        private const string KeycloakResponseBase64 =
+            "PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiIHhtbG5zOnNh"
+            + "bWw9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphc3NlcnRpb24iIERlc3RpbmF0aW9uPSJodHRwczovL2xvY2FsaG9zdDo0"
+            + "NDMzNC9Ib21lL1NhbWwyQXNzZXJ0aW9uQ29uc3VtZXJTZXJ2aWNlIiBJRD0iSURfZGU0NjVjMTYtNmNmZi00YTU1LTk5N2QtZjMw"
+            + "ZGJmODJjZGU1IiBJblJlc3BvbnNlVG89InMyM2NhOGNkNmQ4ZjQ0NGM5YTgzOTJkYjJhYzkzZTcxNWMiIElzc3VlSW5zdGFudD0i"
+            + "MjAyNi0xMi0wMlQwNTo1Mjo1OC4yMjBaIiBWZXJzaW9uPSIyLjAiPjxzYW1sOklzc3Vlcj5odHRwczovL2xvY2FsaG9zdDo0NDMy"
+            + "MC9yZWFsbXMvc3BycDwvc2FtbDpJc3N1ZXI+PGRzaWc6U2lnbmF0dXJlIHhtbG5zOmRzaWc9Imh0dHA6Ly93d3cudzMub3JnLzIw"
+            + "MDAvMDkveG1sZHNpZyMiPjxkc2lnOlNpZ25lZEluZm8+PGRzaWc6Q2Fub25pY2FsaXphdGlvbk1ldGhvZCBBbGdvcml0aG09Imh0"
+            + "dHA6Ly93d3cudzMub3JnLzIwMDEvMTAveG1sLWV4Yy1jMTRuIyIvPjxkc2lnOlNpZ25hdHVyZU1ldGhvZCBBbGdvcml0aG09Imh0"
+            + "dHA6Ly93d3cudzMub3JnLzIwMDEvMDQveG1sZHNpZy1tb3JlI3JzYS1zaGEyNTYiLz48ZHNpZzpSZWZlcmVuY2UgVVJJPSIjSURf"
+            + "ZGU0NjVjMTYtNmNmZi00YTU1LTk5N2QtZjMwZGJmODJjZGU1Ij48ZHNpZzpUcmFuc2Zvcm1zPjxkc2lnOlRyYW5zZm9ybSBBbGdv"
+            + "cml0aG09Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvMDkveG1sZHNpZyNlbnZlbG9wZWQtc2lnbmF0dXJlIi8+PGRzaWc6VHJhbnNm"
+            + "b3JtIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8xMC94bWwtZXhjLWMxNG4jIi8+PC9kc2lnOlRyYW5zZm9ybXM+"
+            + "PGRzaWc6RGlnZXN0TWV0aG9kIEFsZ29yaXRobT0iaHR0cDovL3d3dy53My5vcmcvMjAwMS8wNC94bWxlbmMjc2hhMjU2Ii8+PGRz"
+            + "aWc6RGlnZXN0VmFsdWU+MEdhMVkxeWh5TmFiNVVjQjEwSHM5V3NZcDRlcm1CZ0xSMzJXait3S0NMZz08L2RzaWc6RGlnZXN0VmFs"
+            + "dWU+PC9kc2lnOlJlZmVyZW5jZT48L2RzaWc6U2lnbmVkSW5mbz48ZHNpZzpTaWduYXR1cmVWYWx1ZT5oYzBYb2VDZWVJWWVqSGlo"
+            + "aTkwR3J2MzZRYzJHSHNoelNPOURaVUorbU9UcWxWQ25RT2lCRHM2KzRQK1hhMkhNa3lRcHB4QU1wNWtEMzNWM1A0SHFoTjRyQTJs"
+            + "TGJHMUtDdUs5RW5VU1hQMVVrZ215aG1tcUlDQlRnczE3a0ZyUmxCUXB2OWF2RFV4UUhrL1BhMXU5MnJFWlRYQzIwc211SVVRWmNS"
+            + "Q0N3NU9FYUQ1WEJBM3ZXMWdIY3BJK3ZhcmJwZnlNbzlpSml2dHR6ZmQzMDhhSzVjMkZ0NU9JaE5IU3B3UGJjQlpCT0NFTkhhNzk0"
+            + "aTdIc2ZES0dSRFFrKzFKK3dtUCtKTHU0ajNEdTNDTG5BNCtoTTFXblY4dGxtQ3czOHZ4ZVRYYy9KUzI3VUZXblJaSHhhbCtaa2ZV"
+            + "YTFybG4zRW9iQnBaYU9jY3RGVFF3cHVhRUE9PTwvZHNpZzpTaWduYXR1cmVWYWx1ZT48ZHNpZzpLZXlJbmZvPjxkc2lnOktleU5h"
+            + "bWU+VTVkTkdtU1NlQmM0bXhGUE1UXzBJQ3NDRUFrZm52eWJnWnR6OEZmb05nYzwvZHNpZzpLZXlOYW1lPjxkc2lnOlg1MDlEYXRh"
+            + "Pjxkc2lnOlg1MDlDZXJ0aWZpY2F0ZT5NSUlDbHpDQ0FYOENCZ0dpTlUwejF6QU5CZ2txaGtpRzl3MEJBUXNGQURBUE1RMHdDd1lE"
+            + "VlFRRERBUnpjSEp3TUI0WERUSTJNVEl3TWpBMU5EZ3dNVm9YRFRNMk1USXdNakExTkRrME1Wb3dEekVOTUFzR0ExVUVBd3dFYzNC"
+            + "eWNEQ0NBU0l3RFFZSktvWklodmNOQVFFQkJRQURnZ0VQQURDQ0FRb0NnZ0VCQVBIV3k1d1VBUFJ1bnBLNkNYYkxSa2pXcFV2eDB5"
+            + "bEhFcWNwamtjODdOM0h0SmNPeFpBN1ZOUENnbkhob1VpaEZJUkh4c1lHVlJJTHoxSEJ6THdESXQrUWJoejk3ejAvVkw3bytNR3By"
+            + "VWtUcTZuUENxL1MzMXkvanVPMXlxak5wVEozUUZRc3o5dHFhTlkzRE5iRElOdWdGZXkybnhJMlNuQUkzRXRScmNVR1pxUHdqNDJj"
+            + "RG5RY3A5T3A4ZTBhOVZDYW02dGNiTVpYenF4UG5VOXRVcUY1Tklac3k1eTR1dHZ0cDJ4UnJoNnVSU24wQm5PMExhN283d0dmbUh0"
+            + "UHRsemJGMU1DSGpqdU5yTzhGS1V1UnRSN3pyZnhZZ1JURUwyajZoZUUyQW1JNit2dmlPWUV3TWRPVEt4ZVFvbjJ5aThXWHJoRTVW"
+            + "OFIwRTdCUUhDOXFCTUNBd0VBQVRBTkJna3Foa2lHOXcwQkFRc0ZBQU9DQVFFQUxtMERtREswS2k4THJqSVJ2VkE1SkRyeERoRW5J"
+            + "ZzA1emliNk5iNXQyUjlXa2ZzNG16YXViSHFHeG96OWxTaThUSzZxM0oyTEhsYURwWUxhVkJxb2pCdkh4TWMwbEFQZnoyUHh6VkU0"
+            + "VU10MWd3WXlOa3F2WDZaOFJ5OWxzU0JxcVpDWXJIL1dyV0V4TGxIQnN2MXJEbE5IRDNuK0t6TnZIZENld1FwbmdrL0NMV2o1MHJp"
+            + "OXlEcFZXUzFwbjVzN1dUVEtvQmppQnZldEhQOTB2TjVIeVNkamR3S2ZaeVhNbUk1YXN5bnZKMFNoYUFZbm1OeXBJK1VJQlF5dXdM"
+            + "eXpCYk1iTHo5VjFsWFluUjhmVGJPUnMzaCtyYXpqUjMrTFU2anRsT1A5OEFiZmRKZUNmcDhOcVMybUZIbVdTTUFBT3BsL1FWMG8r"
+            + "Y0M0ZWlQbU1RV3BWdz09PC9kc2lnOlg1MDlDZXJ0aWZpY2F0ZT48L2RzaWc6WDUwOURhdGE+PC9kc2lnOktleUluZm8+PC9kc2ln"
+            + "OlNpZ25hdHVyZT48c2FtbHA6U3RhdHVzPjxzYW1scDpTdGF0dXNDb2RlIFZhbHVlPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoy"
+            + "LjA6c3RhdHVzOlN1Y2Nlc3MiLz48L3NhbWxwOlN0YXR1cz48c2FtbDpBc3NlcnRpb24gSUQ9IklEXzhhZTljOTk3LTAxNzQtNGJl"
+            + "Ny1iMDZmLTM0YmVjODQwM2RhNyIgSXNzdWVJbnN0YW50PSIyMDI2LTEyLTAyVDA1OjUyOjU4LjIyMFoiIFZlcnNpb249IjIuMCI+"
+            + "PHNhbWw6SXNzdWVyPmh0dHBzOi8vbG9jYWxob3N0OjQ0MzIwL3JlYWxtcy9zcHJwPC9zYW1sOklzc3Vlcj48c2FtbDpTdWJqZWN0"
+            + "PjxzYW1sOk5hbWVJRCBGb3JtYXQ9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDpuYW1laWQtZm9ybWF0OnBlcnNpc3RlbnQi"
+            + "PkctYTE2NDE5MjktNzNmMS00ODY4LWJiNDgtN2FkMzU2NDY5MmZlPC9zYW1sOk5hbWVJRD48c2FtbDpTdWJqZWN0Q29uZmlybWF0"
+            + "aW9uIE1ldGhvZD0idXJuOm9hc2lzOm5hbWVzOnRjOlNBTUw6Mi4wOmNtOmJlYXJlciI+PHNhbWw6U3ViamVjdENvbmZpcm1hdGlv"
+            + "bkRhdGEgSW5SZXNwb25zZVRvPSJzMjNjYThjZDZkOGY0NDRjOWE4MzkyZGIyYWM5M2U3MTVjIiBOb3RPbk9yQWZ0ZXI9IjIwMjYt"
+            + "MTItMDJUMDU6NTc6NTYuMjIwWiIgUmVjaXBpZW50PSJodHRwczovL2xvY2FsaG9zdDo0NDMzNC9Ib21lL1NhbWwyQXNzZXJ0aW9u"
+            + "Q29uc3VtZXJTZXJ2aWNlIi8+PC9zYW1sOlN1YmplY3RDb25maXJtYXRpb24+PC9zYW1sOlN1YmplY3Q+PHNhbWw6Q29uZGl0aW9u"
+            + "cyBOb3RCZWZvcmU9IjIwMjYtMTItMDJUMDU6NTI6NTYuMjIwWiIgTm90T25PckFmdGVyPSIyMDI2LTEyLTAyVDA1OjUzOjU2LjIy"
+            + "MFoiPjxzYW1sOkF1ZGllbmNlUmVzdHJpY3Rpb24+PHNhbWw6QXVkaWVuY2U+aHR0cDovL2Y1MzQ2OWMxN2M1YTQzMmY4NmNlNTYz"
+            + "Yjc4MDVhYjg5PC9zYW1sOkF1ZGllbmNlPjwvc2FtbDpBdWRpZW5jZVJlc3RyaWN0aW9uPjwvc2FtbDpDb25kaXRpb25zPjxzYW1s"
+            + "OkF1dGhuU3RhdGVtZW50IEF1dGhuSW5zdGFudD0iMjAyNi0xMi0wMlQwNTo1Mjo1OC4yMjBaIiBTZXNzaW9uSW5kZXg9Im5HZkpZ"
+            + "VXdoSUx3cGdMOGlBZ1h4a2xzbjo6YjM4NGZkOTItYjVhMi00NzlmLWI4MjEtZDgxMzcxNzVhZmIwIiBTZXNzaW9uTm90T25PckFm"
+            + "dGVyPSIyMDI2LTEyLTAyVDE1OjUyOjU4LjIyMFoiPjxzYW1sOkF1dGhuQ29udGV4dD48c2FtbDpBdXRobkNvbnRleHRDbGFzc1Jl"
+            + "Zj51cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6YWM6Y2xhc3Nlczp1bnNwZWNpZmllZDwvc2FtbDpBdXRobkNvbnRleHRDbGFz"
+            + "c1JlZj48L3NhbWw6QXV0aG5Db250ZXh0Pjwvc2FtbDpBdXRoblN0YXRlbWVudD48c2FtbDpBdHRyaWJ1dGVTdGF0ZW1lbnQ+PHNh"
+            + "bWw6QXR0cmlidXRlIE5hbWU9Im1haWwiIE5hbWVGb3JtYXQ9InVybjpvYXNpczpuYW1lczp0YzpTQU1MOjIuMDphdHRybmFtZS1m"
+            + "b3JtYXQ6YmFzaWMiPjxzYW1sOkF0dHJpYnV0ZVZhbHVlIHhtbG5zOnhzPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxL1hNTFNjaGVt"
+            + "YSIgeG1sbnM6eHNpPSJodHRwOi8vd3d3LnczLm9yZy8yMDAxL1hNTFNjaGVtYS1pbnN0YW5jZSIgeHNpOnR5cGU9InhzOnN0cmlu"
+            + "ZyI+dGFuYWthQGV4YW1wbGUuY29tPC9zYW1sOkF0dHJpYnV0ZVZhbHVlPjwvc2FtbDpBdHRyaWJ1dGU+PC9zYW1sOkF0dHJpYnV0"
+            + "ZVN0YXRlbWVudD48L3NhbWw6QXNzZXJ0aW9uPjwvc2FtbHA6UmVzcG9uc2U+";
+
+        /// <summary>Keycloak の応答の、署名した要素（Response）の ID</summary>
+        private const string KeycloakResponseId = "ID_de465c16-6cff-4a55-997d-f30dbf82cde5";
+
+        /// <summary>Keycloak の応答を XML の文字列にし、署名の証明書（KeyInfo）の公開鍵を取り出す</summary>
+        /// <param name="rsa">RSA（署名を検証する鍵）</param>
+        /// <returns>XML の文字列</returns>
+        private static string LoadKeycloakResponse(out RSA rsa)
+        {
+            string xml = Encoding.UTF8.GetString(Convert.FromBase64String(SignedXml2Tests.KeycloakResponseBase64));
+
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(xml);
+            XmlNamespaceManager ns = new XmlNamespaceManager(doc.NameTable);
+            ns.AddNamespace("ds", "http://www.w3.org/2000/09/xmldsig#");
+            string cert = doc.SelectSingleNode("//ds:X509Certificate", ns).InnerText;
+
+            rsa = new X509Certificate2(Convert.FromBase64String(cert)).GetRSAPublicKey();
+            return xml;
+        }
+
+        /// <summary>
+        /// **接頭辞の付いた署名（&lt;dsig:Signature&gt;）も検証できる**（#739）。
+        /// 接頭辞は名前空間の別名でしかない。直す前は、署名の要素を名前（Signature）だけで探していたので、見つからずに false だった。
+        /// </summary>
+        [Test]
+        [Basis("別実装：Keycloak 26.8.1 が署名した SAML2 の応答（.NET の SignedXml.CheckSignature でも検証できる）")]
+        [Basis("#739")]
+        public void PrefixedSignature_Keycloak_True()
+        {
+            RSA rsa;
+            string xml = SignedXml2Tests.LoadKeycloakResponse(out rsa);
+            using (rsa)
+            {
+                Assert.That(xml, Does.Contain("<dsig:Signature "));
+                Assert.That(new SignedXml2(rsa).Verify(xml, SignedXml2Tests.KeycloakResponseId), Is.True);
+            }
+        }
+
+        /// <summary>接頭辞の付いた署名でも、署名した後で内容を書き換えれば、検証に失敗する。違う鍵でも失敗する。</summary>
+        [Test]
+        [Basis("#739")]
+        public void PrefixedSignature_Keycloak_TamperedOrOtherKey_False()
+        {
+            RSA rsa;
+            string xml = SignedXml2Tests.LoadKeycloakResponse(out rsa);
+            using (rsa)
+            using (RSA other = RSA.Create())
+            {
+                string tampered = xml.Replace(">tanaka@example.com<", ">evil@example.com<");
+                Assert.That(tampered, Is.Not.EqualTo(xml));
+                Assert.That(new SignedXml2(rsa).Verify(tampered, SignedXml2Tests.KeycloakResponseId), Is.False);
+                Assert.That(new SignedXml2(other).Verify(xml, SignedXml2Tests.KeycloakResponseId), Is.False);
+            }
+        }
+
+        /// <summary>
+        /// **XML 署名の名前空間でない Signature 要素は、署名として読まない**（#739）。
+        /// 対象の要素の中に、別の名前空間の &lt;Signature&gt; を先に置いてから署名する（その後ろに xmldsig の署名が付く）。
+        /// 直す前は、名前だけで探して先頭の別の名前空間の要素を拾い、false だった。直した後は xmldsig の署名を読み、true になる。
+        /// </summary>
+        [Test]
+        [Basis("#739")]
+        public void SignatureInOtherNamespace_Ignored_True()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                string xml = "<xml><a ID=\"a\"><b ID=\"b\"><Signature xmlns=\"urn:example:other\" /><c>value</c></b></a></xml>";
+
+                string signed = sx.Create(xml, "b").OuterXml;
+                Assert.That(signed.IndexOf("urn:example:other"), Is.LessThan(signed.IndexOf("http://www.w3.org/2000/09/xmldsig#\"")));
+                Assert.That(sx.Verify(signed, "b"), Is.True);
+                Assert.That(sx.Verify(signed.Replace(">value<", ">evil<"), "b"), Is.False);
+            }
+        }
+
+        #endregion
+
+        #region 正規化（#763）
+
+        /// <summary>Exclusive C14N の URI</summary>
+        private const string ExcC14N = "http://www.w3.org/2001/10/xml-exc-c14n#";
+
+        /// <summary>Inclusive C14N の URI（SignedXml の既定）</summary>
+        private const string C14N = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
+
+        /// <summary>
+        /// **作る署名の SignedInfo の正規化は Exclusive C14N**（#763）。
+        /// 以前は SignedXml の既定（Inclusive C14N）のままで、Exclusive C14N しか受けない SAML の SP（ITfoxtec.Identity.Saml2）が検証できなかった。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 5.4.3（SAML のメッセージの署名は Exclusive Canonicalization を使うべき）")]
+        [Basis("#763")]
+        public void Create_SignedInfoIsExclusiveC14N()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                XmlDocument signed = new SignedXml2(rsa).Create(Xml, "b");
+
+                XmlNamespaceManager ns = new XmlNamespaceManager(signed.NameTable);
+                ns.AddNamespace("ds", "http://www.w3.org/2000/09/xmldsig#");
+                Assert.That(signed.SelectSingleNode("//ds:SignedInfo/ds:CanonicalizationMethod/@Algorithm", ns).Value, Is.EqualTo(ExcC14N));
+                Assert.That(signed.SelectSingleNode("//ds:Reference/ds:Transforms/ds:Transform[2]/@Algorithm", ns).Value, Is.EqualTo(ExcC14N));
+            }
+        }
+
+        /// <summary>
+        /// **以前に作った署名（SignedInfo が Inclusive C14N）も、検証できる**（#763 の前後の互換性）。
+        /// 以前の Create と同じ手順で、SignedXml の既定の正規化のまま署名する。
+        /// </summary>
+        [Test]
+        [Basis("#763（検証は署名に書かれた正規化の方式に従うので、以前の署名も検証できる）")]
+        public void Verify_InclusiveC14NSignature_True()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                XmlDocument doc = new XmlDocument();
+                doc.LoadXml(Xml);
+
+                System.Security.Cryptography.Xml.SignedXml old = new System.Security.Cryptography.Xml.SignedXml(doc) { SigningKey = rsa };
+                System.Security.Cryptography.Xml.Reference reference = new System.Security.Cryptography.Xml.Reference("#b");
+                reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigEnvelopedSignatureTransform());
+                reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigExcC14NTransform());
+                old.AddReference(reference);
+                old.ComputeSignature();
+                Assert.That(old.SignedInfo.CanonicalizationMethod, Is.EqualTo(C14N), "以前の署名の形");
+
+                XmlNode b = doc.SelectSingleNode("//b");
+                b.AppendChild(doc.ImportNode(old.GetXml(), true));
+
+                SignedXml2 sx = new SignedXml2(rsa);
+                Assert.That(sx.Verify(doc.OuterXml, "b"), Is.True);
+                Assert.That(sx.Verify(doc.OuterXml.Replace(">value<", ">evil<"), "b"), Is.False);
+            }
+        }
+
+        #endregion
+
+        #region XXE・XML 爆弾（#753）
+
+        /// <summary>署名した XML（c の値を Placeholder にしたもの。署名は合わなくなる）</summary>
+        private static string SignedWithPlaceholder(RSA rsa)
+        {
+            string signed = new SignedXml2(rsa).Create(Xml, "b").OuterXml;
+            Assert.That(signed, Does.Contain(">value<"), "前提：c の値が文字列に在る");
+            return signed.Replace(">value<", ">" + XmlAttackPayloads.Placeholder + "<");
+        }
+
+        /// <summary>false を返したか、XmlException を投げたか（それ以外の例外・true はそのまま失敗にする）</summary>
+        private static string FalseOrXmlException(Func<bool> verify)
+        {
+            try
+            {
+                return verify() ? "true" : "false";
+            }
+            catch (XmlException)
+            {
+                return "XmlException";
+            }
+        }
+
+        /// <summary>
+        /// Verify に XXE を入れた XML を渡しても、外へ取りに行かない（net48・net10.0 とも、XmlDocument の既定で外部の資源を解決しない）。
+        /// **本文で参照した外部の実体は、宣言されていない実体への参照として XmlException になる**（例外を受け止めるのは CryptographicException だけ）。
+        /// 外部の DTD・パラメタ実体は、本文で参照しないので false を返す。
+        /// </summary>
+        [Test]
+        [TestCase("外部の一般実体（URL）", "XmlException")]
+        [TestCase("外部の DTD（URL）", "false")]
+        [TestCase("外部のパラメタ実体（URL）", "false")]
+        [Basis("CWE-611（XML 外部実体参照の不適切な制限）")]
+        [Observation("読めない XML で XmlException を投げるのは今の振る舞い（Verify の remarks は、壊れた署名を false とするだけで、読めない XML の約束は無い）")]
+        public void Xxe_NotFetched(string name, string expected)
+        {
+            using (RSA rsa = RSA.Create())
+            using (LoopbackListener listener = new LoopbackListener())
+            {
+                string xml = SignedWithPlaceholder(rsa);
+                string url = listener.Url + "xxe";
+                string attacked =
+                    name == "外部の一般実体（URL）" ? XmlAttackPayloads.ExternalEntity(xml, url)
+                    : name == "外部の DTD（URL）" ? XmlAttackPayloads.ExternalDtd(xml, url)
+                    : XmlAttackPayloads.ExternalParameterEntity(xml, url);
+
+                Assert.That(FalseOrXmlException(() => new SignedXml2(rsa).Verify(attacked, "b")), Is.EqualTo(expected), name);
+                Assert.That(listener.Hits, Is.EqualTo(0), name + "：外へ取りに行かない");
+            }
+        }
+
+        /// <summary>
+        /// Verify に実体を展開しすぎる XML を渡すと、.NET の上限（MaxCharactersFromEntities）で XmlException になる（展開し続けない）。
+        /// </summary>
+        [Test]
+        [TestCase("Billion Laughs（10 倍を 9 段）")]
+        [TestCase("Quadratic Blowup（50,000 文字 × 2,000 回）")]
+        [Basis("CWE-776（DTD の再帰的な実体参照の不適切な制限）")]
+        [Observation("読めない XML で XmlException を投げるのは今の振る舞い（Verify の remarks は、壊れた署名を false とするだけで、読めない XML の約束は無い）")]
+        public void Bomb_Throws(string name)
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                string xml = SignedWithPlaceholder(rsa);
+                string attacked = name.StartsWith("Billion", StringComparison.Ordinal)
+                    ? XmlAttackPayloads.BillionLaughs(xml) : XmlAttackPayloads.QuadraticBlowup(xml);
+
+                Assert.That(() => new SignedXml2(rsa).Verify(attacked, "b"), Throws.InstanceOf<XmlException>(), name);
+            }
+        }
+
+        #endregion
+    }
+}

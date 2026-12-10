@@ -33,6 +33,17 @@
 //*  2019/08/01  西野 大介         client_secret_postのサポートを追加
 //*  2020/03/04  西野 大介         FAPI CIBAの認可リクエスト（WebAPI）を追加
 //*  2020/12/18  西野 大介         Device AuthZの認可リクエスト（WebAPI）を追加
+//*  2026/09/25  玄人 幸道         PAR（RFC 9126）とCIBAのRequest Object直接送信を追加
+//*  2026/09/25  玄人 幸道         FAPI 2.0向けにprivate_key_jwt / tls_client_authを追加
+//*  2026/09/26  玄人 幸道         private_key_jwtのトークン要求で、client_assertionも併せて送る
+//*  2026/10/22  玄人 幸道         HttpClientのget・SendAsync、DPoP（RFC 9449）で送る口、
+//*                                DCR（RFC 7591 / 7592）のクライアント側を追加（#634）
+//*  2026/10/22  玄人 幸道         処理区分ごとに partial クラスへ分割した（OAuth2AndOIDCClient.*.cs）
+//*  2026/10/22  玄人 幸道         公開情報を取りに行く GET を GetStringAsync（internal）に切り出した
+//*  2026/11/08  玄人 幸道         SetClientAuthentication で、空では認証として成り立たない値を送る前に ArgumentNullException にした（#678）
+//*  2026/11/09  玄人 幸道         SetClientAuthentication の remarks の根拠に、RFC 6749 §2.3.1 を足した（#678 の追補。#680 のレビューの指摘）
+//*  2026/11/20  玄人 幸道         GetStringAsync（internal）に、使う HttpClient を指定できる版を追加（RemoteJwkSetStore.HttpClient のため。#707）
+//*  2026/11/20  玄人 幸道         SendAsync に使う HttpClient を指定できる版を追加。送信を SendCoreAsync に寄せた（#719）
 //**********************************************************************************
 
 using System;
@@ -40,336 +51,124 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Diagnostics;
 
-using System.Web;
 using System.Net.Http;
 
-using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Util;
-using Touryo.Infrastructure.Public.Security;
 
 namespace Touryo.Infrastructure.Framework.Authentication
 {
     // ライブラリ内でawaitする場合は、ConfigureAwait(false)を使う。
 
     /// <summary>OAuth2AndOIDCClient（ライブラリ）</summary>
-    public class OAuth2AndOIDCClient
+    /// <remarks>
+    /// 処理区分ごとに partial クラスのファイルへ分けている（公開 API は 1 つの型のまま）。
+    ///
+    /// | ファイル | 区分 |
+    /// |---|---|
+    /// | OAuth2AndOIDCClient.cs | 共有基盤（HttpClient・送信・クライアント認証） |
+    /// | OAuth2AndOIDCClient.Grants.cs | 基本フロー（認可コード・PKCE・Client Credentials・ROPC） |
+    /// | OAuth2AndOIDCClient.TokenManagement.cs | トークン運用・管理（Refresh・Revoke・Introspect） |
+    /// | OAuth2AndOIDCClient.OpenIDConnect.cs | OpenID Connect・メタデータ・鍵（UserInfo・JWK Set・Discovery） |
+    /// | OAuth2AndOIDCClient.ExtensionGrants.cs | 拡張グラント・分離フロー（JWT Bearer・Device AuthZ・CIBA） |
+    /// | OAuth2AndOIDCClient.AuthZRequest.cs | 認可要求の保護（JAR の預け先・PAR） |
+    /// | OAuth2AndOIDCClient.DPoP.cs | 送信者制約トークン（DPoP） |
+    /// | OAuth2AndOIDCClient.ClientRegistration.cs | 動的クライアント登録（DCR） |
+    /// </remarks>
+    public partial class OAuth2AndOIDCClient
     {
+        #region HttpClient
+
         /// <summary>HttpClient</summary>
         private static HttpClient _HttpClient = null;
 
         /// <summary>HttpClient</summary>
+        /// <remarks>
+        /// get は #634（H-1）で足した。利用側が、自分の渡した共有の HttpClient
+        /// （TLS・プロキシ・クライアント証明書の扱いを揃えたもの）を、他のサーバ間通信にも使えるように。
+        /// </remarks>
         public static HttpClient HttpClient
         {
+            get
+            {
+                return OAuth2AndOIDCClient._HttpClient;
+            }
             set
             {
                 OAuth2AndOIDCClient._HttpClient = value;
             }
         }
 
-        #region 基本 4 フローのWebAPI
-
-        #region Authentication Code
-
-        /// <summary>
-        /// Authentication Code : codeからAccess Tokenを取得する。
-        /// </summary>
-        /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
-        /// <param name="client_id">client_id</param>
-        /// <param name="client_secret">client_secret</param>
-        /// <param name="redirect_uri">redirect_uri</param>
-        /// <param name="code">code</param>
-        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> GetAccessTokenByCodeAsync(
-            Uri tokenEndpointUri, string client_id, string client_secret, string redirect_uri, string code,
-            OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
+        /// <summary>この HttpClient で送る</summary>
+        /// <param name="httpRequestMessage">HttpRequestMessage</param>
+        /// <returns>HttpResponseMessage</returns>
+        /// <remarks>
+        /// 自由に利用できる（#634 の H-1）。
+        /// ライブラリが口を持たない要求（ヘッダを足したい・状態コードを見たいなど）を、
+        /// 同じ HttpClient で送るために使う。
+        /// </remarks>
+        public static Task<HttpResponseMessage> SendAsync(HttpRequestMessage httpRequestMessage)
         {
-            return await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                tokenEndpointUri, client_id, client_secret, redirect_uri, code, null, null, authMethod);
+            return OAuth2AndOIDCClient.SendAsync(httpRequestMessage, null);
         }
 
-        /// <summary>
-        ///PKCE : code, code_verifierからAccess Tokenを取得する。
-        /// </summary>
-        /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
-        /// <param name="client_id">client_id</param>
-        /// <param name="client_secret">client_secret</param>
-        /// <param name="redirect_uri">redirect_uri</param>
-        /// <param name="code">code</param>
-        /// <param name="code_verifier">code_verifier</param>
-        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> GetAccessTokenByCodeAsync(
-            Uri tokenEndpointUri, string client_id, string client_secret, string redirect_uri, string code, string code_verifier,
-            OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
+        /// <summary>この HttpClient で送る（使う HttpClient を指定する版。#719）</summary>
+        /// <param name="httpRequestMessage">HttpRequestMessage</param>
+        /// <param name="httpClient">HttpClient（この呼び出しで送るもの。null なら HttpClient プロパティの共有のもの）</param>
+        /// <returns>HttpResponseMessage</returns>
+        /// <remarks>
+        /// 自由に利用できる。動作は SendAsync(httpRequestMessage) と同じで、送る HttpClient だけを呼び出しごとに選べる。
+        /// 行き先の種類ごとに HttpClient を使い分けたいとき（登録できる相手が与えた URL は絞った HttpClient、
+        /// 上流の IdP は共有の HttpClient、など）に使う。引数の HttpClient が失敗しても、共有には倒さない。
+        /// </remarks>
+        public static async Task<HttpResponseMessage> SendAsync(HttpRequestMessage httpRequestMessage, HttpClient httpClient)
         {
-            return await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                tokenEndpointUri, client_id, client_secret, redirect_uri, code, code_verifier, null, authMethod);
-        }
-
-        /// <summary>
-        /// FAPI1 : code, assertionからAccess Tokenを取得する。
-        /// </summary>
-        /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
-        /// <param name="redirect_uri">redirect_uri</param>
-        /// <param name="code">code</param>
-        /// <param name="assertion">assertion</param>
-        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> GetAccessTokenByCodeAsync(
-            Uri tokenEndpointUri, string redirect_uri, string code, string assertion,
-            OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.private_key_jwt)
-        {
-            return await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                tokenEndpointUri, null, null, redirect_uri, code, null, assertion, authMethod);
-        }
-
-        /// <summary>
-        /// code, etc. からAccess Tokenを取得する。
-        /// </summary>
-        /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
-        /// <param name="client_id">client_id</param>
-        /// <param name="client_secret">client_secret</param>
-        /// <param name="redirect_uri">redirect_uri</param>
-        /// <param name="code">code</param>
-        /// <param name="code_verifier">code_verifier</param>
-        /// <param name="assertion">assertion</param>
-        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
-        /// <returns>結果のJSON文字列</returns>
-        private static async Task<string> GetAccessTokenByCodeAsync(Uri tokenEndpointUri,
-            string client_id, string client_secret, string redirect_uri,
-            string code, string code_verifier, string assertion,
-            OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
-        {
-            // 4.1.3.  アクセストークンリクエスト
-            // http://openid-foundation-japan.github.io/rfc6749.ja.html#token-req
-
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
+            if (httpRequestMessage == null)
             {
-                Method = HttpMethod.Post,
-                RequestUri = tokenEndpointUri,
-            };
-
-            if (string.IsNullOrEmpty(code_verifier) && string.IsNullOrEmpty(assertion))
-            {
-                // 通常のアクセストークン・リクエスト
-                Dictionary<string, string> body = new Dictionary<string, string>
-                {
-                    { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.AuthorizationCodeGrantType },
-                    { OAuth2AndOIDCConst.code, code },
-                    { OAuth2AndOIDCConst.redirect_uri, HttpUtility.HtmlEncode(redirect_uri) },
-                };
-
-                // 認証情報の付加
-                if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
-                {
-                    httpRequestMessage.Headers.Authorization
-                        = AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
-                }
-                else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
-                {
-                    body.Add(OAuth2AndOIDCConst.client_id, client_id);
-                    body.Add(OAuth2AndOIDCConst.client_secret, client_secret);
-                }
-                else
-                {
-                    throw new ArgumentException(
-                        PublicExceptionMessage.ARGUMENT_INCORRECT, "authMethod");
-                }
-
-                httpRequestMessage.Content = new FormUrlEncodedContent(body);
-            }
-            else if (!string.IsNullOrEmpty(code_verifier) &&
-                authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
-            {
-                // OAuth PKCEのアクセストークン・リクエスト
-                httpRequestMessage.Content = new FormUrlEncodedContent(
-                    new Dictionary<string, string>
-                    {
-                        { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.AuthorizationCodeGrantType },
-                        { OAuth2AndOIDCConst.code, code },
-                        { OAuth2AndOIDCConst.client_id, client_id },
-                        { OAuth2AndOIDCConst.code_verifier, code_verifier },
-                        { OAuth2AndOIDCConst.redirect_uri, HttpUtility.HtmlEncode(redirect_uri) },
-                    });
-            }
-            else if (!string.IsNullOrEmpty(assertion) &&
-                authMethod == OAuth2AndOIDCEnum.AuthMethods.private_key_jwt)
-            {
-                // FAPI1のアクセストークン・リクエスト
-                httpRequestMessage.Content = new FormUrlEncodedContent(
-                    new Dictionary<string, string>
-                    {
-                        { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.AuthorizationCodeGrantType },
-                        { OAuth2AndOIDCConst.code, code },
-                        { OAuth2AndOIDCConst.assertion, assertion },
-                        { OAuth2AndOIDCConst.redirect_uri, HttpUtility.HtmlEncode(redirect_uri) },
-                    });
-            }
-            else
-            {
-                throw new ArgumentException(
-                    PublicExceptionMessage.ARGUMENT_INCORRECT, "code_verifier, assertion, authMethod");
+                throw new ArgumentNullException(nameof(httpRequestMessage));
             }
 
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
+            return await OAuth2AndOIDCClient.SendCoreAsync(httpRequestMessage, httpClient).ConfigureAwait(false);
         }
 
-        #endregion
-
-        #region Client Credentials Grant
-
-        /// <summary>
-        /// Client Credentials Grant
-        /// </summary>
-        /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
-        /// <param name="client_id">string</param>
-        /// <param name="client_secret">string</param>
-        /// <param name="scopes">string</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> ClientCredentialsGrantAsync(
-            Uri tokenEndpointUri, string client_id, string client_secret, string scopes)
+        /// <summary>送る（引数の HttpClient、無ければ HttpClient プロパティの共有のもの）</summary>
+        /// <param name="httpRequestMessage">HttpRequestMessage</param>
+        /// <param name="httpClient">HttpClient（null なら、共有のもの）</param>
+        /// <returns>HttpResponseMessage</returns>
+        /// <remarks>
+        /// 各口の送信は、ここを通す（#719）。どちらも null なら、従来どおり NullReferenceException になる（挙動は変えない）。
+        /// 引数の HttpClient が失敗しても、共有には倒さない（絞った行き先を、共有で迂回しない。#707・#718 と同じ）。
+        /// </remarks>
+        private static Task<HttpResponseMessage> SendCoreAsync(HttpRequestMessage httpRequestMessage, HttpClient httpClient)
         {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = tokenEndpointUri,
-            };
-
-            // HttpRequestMessage (Headers & Content)
-            httpRequestMessage.Headers.Authorization = 
-                AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
-
-            httpRequestMessage.Content = new FormUrlEncodedContent(
-                new Dictionary<string, string>
-                {
-                    { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.ClientCredentialsGrantType },
-                    { OAuth2AndOIDCConst.scope, scopes },
-                });
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
+            return (httpClient ?? OAuth2AndOIDCClient._HttpClient).SendAsync(httpRequestMessage);
         }
 
-        #endregion
-
-        #region Resource Owner Password Credentials Grant
-
-        /// <summary>
-        /// Resource Owner Password Credentials Grant
-        /// </summary>
-        /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
-        /// <param name="client_id">client_id</param>
-        /// <param name="client_secret">client_secret</param>
-        /// <param name="userId">userId</param>
-        /// <param name="password">password</param>
-        /// <param name="scopes">scopes</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> ResourceOwnerPasswordCredentialsGrantAsync(
-            Uri tokenEndpointUri, string client_id, string client_secret, string userId, string password, string scopes)
+        /// <summary>URL を GET して、本文を返す（失敗しても例外にしない）</summary>
+        /// <param name="uri">Uri</param>
+        /// <returns>本文（HttpClient が無い・通信に失敗したときは空文字）</returns>
+        /// <remarks>
+        /// 相手の公開情報（JWK Set・Discovery・SAML2 メタデータ）を取りに行く口が共有する。
+        /// 以前は GetJwkSetAsync の中身で、名前が JwkSet のまま他の取得にも使われていた。
+        /// 取れなくても例外にしない（呼び出し側が、設定の値など別の手段に倒せるように）。
+        /// 状態コードは見ない（エラーの本文もそのまま返す。従来の GetJwkSetAsync と同じ）。
+        /// </remarks>
+        internal static Task<string> GetStringAsync(Uri uri)
         {
-            // 4.1.3.  アクセストークンリクエスト
-            // http://openid-foundation-japan.github.io/rfc6749.ja.html#token-req
-
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = tokenEndpointUri,
-            };
-
-            // HttpRequestMessage (Headers & Content)
-            httpRequestMessage.Headers.Authorization = 
-                AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
-
-            httpRequestMessage.Content = new FormUrlEncodedContent(
-                new Dictionary<string, string>
-                {
-                    { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.ResourceOwnerPasswordCredentialsGrantType },
-                    { "username", userId },
-                    { "password", password },
-                    { OAuth2AndOIDCConst.scope, scopes },
-                });
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
+            return OAuth2AndOIDCClient.GetStringAsync(uri, null);
         }
 
-        #endregion
-
-        #endregion
-
-        #region その他の 基本 WebAPI
-
-        #region Refresh Token
-
-        /// <summary>Refresh Tokenを使用してAccess Tokenを更新</summary>
-        /// <param name="tokenEndpointUri">tokenEndpointUri</param>
-        /// <param name="client_id">client_id</param>
-        /// <param name="client_secret">client_secret</param>
-        /// <param name="refreshToken">refreshToken</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> UpdateAccessTokenByRefreshTokenAsync(
-            Uri tokenEndpointUri, string client_id, string client_secret, string refreshToken)
+        /// <summary>URL を GET して、本文を返す（失敗しても例外にしない。使う HttpClient を指定できる版）</summary>
+        /// <param name="uri">Uri</param>
+        /// <param name="httpClient">HttpClient（null なら、HttpClient プロパティの共有のもの。#707）</param>
+        /// <returns>本文（HttpClient が無い・通信に失敗したときは空文字）</returns>
+        /// <remarks>
+        /// RemoteJwkSetStore.HttpClient（jwks_uri などを取りに行く専用の HttpClient）を使うための口。
+        /// 取れなくても例外にしない・状態コードを見ないことは、上の版と同じ。
+        /// </remarks>
+        internal static async Task<string> GetStringAsync(Uri uri, HttpClient httpClient)
         {
-            // 6.  アクセストークンの更新
-            // http://openid-foundation-japan.github.io/rfc6749.ja.html#token-refresh
+            HttpClient client = httpClient ?? OAuth2AndOIDCClient._HttpClient;
 
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = tokenEndpointUri,
-            };
-
-            // HttpRequestMessage (Headers & Content)
-            httpRequestMessage.Headers.Authorization = 
-                AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
-
-            httpRequestMessage.Content = new FormUrlEncodedContent(
-                new Dictionary<string, string>
-                {
-                    { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.RefreshTokenGrantType },
-                    { OAuth2AndOIDCConst.RefreshToken, refreshToken },
-                });
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
-        }
-
-        #endregion
-
-        #region UserInfo
-
-        /// <summary>認可したユーザのClaim情報を取得するWebAPIを呼び出す</summary>
-        /// <param name="userInfoEndpointUri">Uri</param>
-        /// <param name="accessToken">accessToken</param>
-        /// <returns>結果のJSON文字列（認可したユーザのClaim情報）</returns>
-        public static async Task<string> GetUserInfoAsync(Uri userInfoEndpointUri, string accessToken)
-        {
             // 通信用の変数
             HttpRequestMessage httpRequestMessage = null;
             HttpResponseMessage httpResponseMessage = null;
@@ -378,305 +177,28 @@ namespace Touryo.Infrastructure.Framework.Authentication
             httpRequestMessage = new HttpRequestMessage
             {
                 Method = HttpMethod.Get,
-                RequestUri = userInfoEndpointUri,
-            };
-
-            // HttpRequestMessage (Headers)
-            httpRequestMessage.Headers.Authorization = AuthenticationHeader.CreateBearerAuthenticationHeaderValue(accessToken);
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
-        }
-
-        #endregion
-
-        #endregion
-
-        #region OAuth2拡張
-
-        #region PKCE
-
-        /// <summary>
-        /// code_challenge_method=S256
-        /// BASE64URL-ENCODE(SHA256(ASCII(code_verifier)))</summary>
-        /// <param name="code_verifier">string</param>
-        /// <returns>code_challenge</returns>
-        public static string PKCE_S256_CodeChallengeMethod(string code_verifier)
-        {
-            return CustomEncode.ToBase64UrlString(GetHash.GetHashBytes(CustomEncode.StringToByte(
-                code_verifier, CustomEncode.us_ascii), EnumHashAlgorithm.SHA256));
-        }
-
-        #endregion
-
-        #region Revoke & Introspect
-
-        /// <summary>Revokeエンドポイントで、Tokenを無効化する。</summary>
-        /// <param name="revokeTokenEndpointUri">RevokeエンドポイントのUri</param>
-        /// <param name="client_id">client_id</param>
-        /// <param name="client_secret">client_secret</param>
-        /// <param name="token">token</param>
-        /// <param name="token_type_hint">token_type_hint</param>
-        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> RevokeTokenAsync(
-            Uri revokeTokenEndpointUri, string client_id, string client_secret, string token, string token_type_hint,
-            OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
-        {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = revokeTokenEndpointUri,
-            };
-
-            if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
-            {
-                // HttpRequestMessage (Headers & Content)
-                httpRequestMessage.Headers.Authorization =
-                    AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
-
-                httpRequestMessage.Content = new FormUrlEncodedContent(
-                    new Dictionary<string, string>
-                    {
-                        { OAuth2AndOIDCConst.token, token },
-                        { OAuth2AndOIDCConst.token_type_hint, token_type_hint },
-                    });
-            }
-            else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
-            {
-                // HttpRequestMessage (Content)
-                httpRequestMessage.Content = new FormUrlEncodedContent(
-                    new Dictionary<string, string>
-                    {
-                        { OAuth2AndOIDCConst.client_id, client_id },
-                        { OAuth2AndOIDCConst.client_secret, client_secret },
-                        { OAuth2AndOIDCConst.token, token },
-                        { OAuth2AndOIDCConst.token_type_hint, token_type_hint },
-                    });
-            }
-            else
-            {
-                throw new ArgumentException(
-                    PublicExceptionMessage.ARGUMENT_INCORRECT, "authMethod");
-            }
-            
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
-        }
-
-        /// <summary>Introspectエンドポイントで、Tokenを無効化する。</summary>
-        /// <param name="introspectTokenEndpointUri">IntrospectエンドポイントのUri</param>
-        /// <param name="client_id">client_id</param>
-        /// <param name="client_secret">client_secret</param>
-        /// <param name="token">token</param>
-        /// <param name="token_type_hint">token_type_hint</param>
-        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> IntrospectTokenAsync(
-            Uri introspectTokenEndpointUri, string client_id, string client_secret, string token, string token_type_hint,
-            OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
-        {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = introspectTokenEndpointUri,
-            };
-
-            if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
-            {
-                // HttpRequestMessage (Headers & Content)
-                httpRequestMessage.Headers.Authorization =
-                    AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
-
-                httpRequestMessage.Content = new FormUrlEncodedContent(
-                    new Dictionary<string, string>
-                    {
-                        { OAuth2AndOIDCConst.token, token },
-                        { OAuth2AndOIDCConst.token_type_hint, token_type_hint },
-                    });
-            }
-            else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
-            {
-                // HttpRequestMessage (Content)
-                httpRequestMessage.Content = new FormUrlEncodedContent(
-                    new Dictionary<string, string>
-                    {
-                        { OAuth2AndOIDCConst.client_id, client_id },
-                        { OAuth2AndOIDCConst.client_secret, client_secret },
-                        { OAuth2AndOIDCConst.token, token },
-                        { OAuth2AndOIDCConst.token_type_hint, token_type_hint },
-                    });
-            }
-            else
-            {
-                throw new ArgumentException(
-                    PublicExceptionMessage.ARGUMENT_INCORRECT, "authMethod");
-            }
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
-        }
-
-        #endregion
-
-        #region JWT Bearer Token Flow
-
-        /// <summary>
-        /// Token2エンドポイントで、
-        /// JWT bearer token authorizationグラント種別の要求を行う。</summary>
-        /// <param name="token2EndpointUri">Token2エンドポイントのUri</param>
-        /// <param name="assertion">string</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> JwtBearerTokenFlowAsync(Uri token2EndpointUri, string assertion)
-        {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = token2EndpointUri,
-            };
-
-            // HttpRequestMessage (Headers & Content)
-
-            // httpRequestMessage.Headers.Authorization = // ヘッダを使わない。
-
-            httpRequestMessage.Content = new FormUrlEncodedContent(
-                new Dictionary<string, string>
-                {
-                    { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.JwtBearerTokenFlowGrantType },
-                    { OAuth2AndOIDCConst.assertion, assertion },
-                });
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
-        }
-
-        #endregion
-
-        #region Device AuthZ
-        /// <summary>Device AuthZの認可リクエスト（WebAPI）</summary>
-        /// <param name="deviceAuthZUri">Uri</param>
-        /// <param name="clientId">string</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> DeviceAuthZRequestAsync(Uri deviceAuthZUri, string clientId)
-        {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = deviceAuthZUri,
-            };
-
-            httpRequestMessage.Content = new FormUrlEncodedContent(
-                new Dictionary<string, string>
-                {
-                    { OAuth2AndOIDCConst.client_id, clientId }
-                });
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
-        }
-
-        /// <summary>Device AuthZのTokenリクエスト</summary>
-        /// <param name="tokenEndpointUri">Uri</param>
-        /// <param name="client_id">client_id</param>
-        /// <param name="device_code">string</param>    
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> GetAccessTokenByDeviceAuthZAsync(
-            Uri tokenEndpointUri, string client_id, string device_code)
-        {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = tokenEndpointUri,
-            };
-
-            // body
-            Dictionary<string, string> body = new Dictionary<string, string>
-            {
-                { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.DeviceAuthZGrantType },
-                { OAuth2AndOIDCConst.client_id, client_id },
-                { OAuth2AndOIDCConst.device_code, device_code }
-            };
-
-            // 認証情報の付加（不要
-
-            httpRequestMessage.Content = new FormUrlEncodedContent(body);
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
-        }
-        #endregion
-
-        #endregion
-
-        #region OpenID Connect
-
-        /// <summary>JwkSetのWebAPIを呼び出す</summary>
-        /// <param name="jwkSetEndpointUri">Uri</param>
-        /// <returns>JwkSetのJSON文字列</returns>
-        public static async Task<string> GetJwkSetAsync(Uri jwkSetEndpointUri)
-        {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Get,
-                RequestUri = jwkSetEndpointUri,
+                RequestUri = uri,
             };
 
             // HttpResponseMessage
-            
+
             // ピーキーな jwks_uri 実装に例外処理を追加
-            if (OAuth2AndOIDCClient._HttpClient == null)
+            if (client == null)
             {
                 // HttpClientが無い。
-                Debug.WriteLine("HttpClient is not set in OAuth2AndOIDCClient.GetJwkSetAsync method.");
+                Debug.WriteLine("HttpClient is not set in OAuth2AndOIDCClient.GetStringAsync method.");
             }
             else
             {
                 try
                 {
-                    httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
+                    httpResponseMessage = await client.SendAsync(httpRequestMessage).ConfigureAwait(false);
                     return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
                     // HttpClientで失敗。
-                    Debug.WriteLine("Exception was catched in OAuth2AndOIDCClient.GetJwkSetAsync method: " + ex.ToString());
+                    Debug.WriteLine("Exception was catched in OAuth2AndOIDCClient.GetStringAsync method: " + ex.ToString());
                 }
             }
 
@@ -685,118 +207,105 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         #endregion
 
-        #region FAPI (Financial-grade API) 
+        #region クライアント認証（RFC 6749 2.3 / RFC 7523 2.2 / RFC 8705）
 
-        #region PAR (Pushed Authorization Requests)
-        /// <summary>RequestObjectを登録する</summary>
-        /// <param name="requestObjectRegUri">Uri</param>
-        /// <param name="requestObject">string</param>
-        /// <returns>RequestObjectの登録結果</returns>
-        public static async Task<string> RegisterRequestObjectAsync(
-            Uri requestObjectRegUri, string requestObject)
-        {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = requestObjectRegUri,
-            };
-
-            httpRequestMessage.Content = new StringContent(requestObject);
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
-        }
-
-        #endregion
-
-        #region FAPI CIBA
-        /// <summary>FAPI CIBAの認可リクエスト（WebAPI）</summary>
-        /// <param name="cibaAuthZUri">Uri</param>
-        /// <param name="requestObjectUri">string</param>
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> CibaAuthZRequestAsync(Uri cibaAuthZUri, string requestObjectUri)
-        {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = cibaAuthZUri,
-            };
-
-            httpRequestMessage.Content = new FormUrlEncodedContent(
-                   new Dictionary<string, string>
-                   {
-                        { OAuth2AndOIDCConst.request_uri, requestObjectUri }
-                   });
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
-        }
-
-        /// <summary>FAPI CIBAのTokenリクエスト</summary>
-        /// <param name="tokenEndpointUri">Uri</param>
+        /// <summary>クライアント認証を付加する</summary>
+        /// <param name="httpRequestMessage">HttpRequestMessage</param>
+        /// <param name="body">Dictionary（本文。client_idと資格情報を追加する）</param>
         /// <param name="client_id">client_id</param>
-        /// <param name="client_secret">client_secret</param>
-        /// <param name="auth_req_id">string</param>
-        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>     
-        /// <returns>結果のJSON文字列</returns>
-        public static async Task<string> GetAccessTokenByCibaAsync(
-            Uri tokenEndpointUri, string client_id, string client_secret, string auth_req_id,
-            OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
+        /// <param name="client_secret">client_secret（client_secret_basic / client_secret_postで使用）</param>
+        /// <param name="client_assertion">client_assertion（private_key_jwt / client_secret_jwtで使用）</param>
+        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
+        /// <param name="alwaysSetClientId">bool（認証方式に依らずclient_idを本文に載せるか）</param>
+        /// <remarks>
+        /// FAPI 2.0 は、秘密ベースの方式（client_secret_basic / client_secret_post）をprofileから外し、
+        /// private_key_jwt と MTLS（tls_client_auth）だけを認めている。
+        /// 
+        /// client_idを本文に載せるかは、エンドポイントによって違う。
+        /// PARは認可リクエストのパラメタを送る口なので、client_idが必須（RFC 9126 §2.1）だが、
+        /// CIBAのバックチャネル認証は「認証方式が要求するパラメタ以外をJWTの外に置いてはならない」
+        /// （CIBA Core 1.0 §7.1.1）ため、client_secret_postとtls_client_authのときだけになる。
+        /// そこで、常に載せるかどうかをalwaysSetClientIdで受け取る。
+        /// 
+        /// tls_client_authは、クライアント証明書がTLSの層で示されている必要があるため、
+        /// HttpClientプロパティに、証明書を載せたHttpClientHandlerのHttpClientを設定しておく
+        /// （証明書は、CmnClientParams.ClientCertPfxFilePath / ClientCertPfxPasswordで取得できる）。
+        /// HttpClientプロパティはstaticなので、差し替えはプロセス全体に効く。
+        /// 1つのプロセスが複数のクライアントとして振る舞い、一部だけmTLSという構成では、
+        /// 差し替えの順序に注意する。
+        ///
+        /// **空では認証として成り立たない値は、送る前に ArgumentNullException にする**（#676・#678）。
+        /// 空のまま送ると、認可サーバに断られるまで気付けないため。
+        /// 例外にするのは、本当にあり得ない組合せに絞る（組めるはずのプロファイルを塞がない）。
+        /// - private_key_jwt / client_secret_jwt：client_assertion（アサーションが資格情報そのもの。RFC 7523 §2.2）
+        /// - client_secret_basic / client_secret_post：client_id（RFC 6749 §2.3.1）
+        /// - tls_client_auth：client_id（RFC 8705 §2）
+        /// - alwaysSetClientId（PAR）：方式によらず client_id（RFC 9126 §2.1）
+        /// client_secret は検査しない（秘密を持たない公開クライアントが client_id だけを送る使い方がある。RFC 6749 §4.1.3。
+        /// 秘密が空文字列なら client_secret を省いてよい：§2.3.1）。
+        /// 知らない方式は、値を見る前に ArgumentException にする。
+        /// </remarks>
+        private static void SetClientAuthentication(
+            HttpRequestMessage httpRequestMessage, Dictionary<string, string> body,
+            string client_id, string client_secret, string client_assertion,
+            OAuth2AndOIDCEnum.AuthMethods authMethod, bool alwaysSetClientId)
         {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
+            // 方式と、空では成り立たない値を先に確かめる（本文・ヘッダに手を付ける前に）
+            if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic
+                || authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post
+                || authMethod == OAuth2AndOIDCEnum.AuthMethods.tls_client_auth)
             {
-                Method = HttpMethod.Post,
-                RequestUri = tokenEndpointUri,
-            };
-
-            // body
-            Dictionary<string, string> body = new Dictionary<string, string>
+                if (string.IsNullOrEmpty(client_id)) throw new ArgumentNullException(nameof(client_id));
+            }
+            else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.private_key_jwt
+                || authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_jwt)
             {
-                { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.CibaGrantType },
-                { OAuth2AndOIDCConst.auth_req_id, auth_req_id }
-            };
+                if (string.IsNullOrEmpty(client_assertion)) throw new ArgumentNullException(nameof(client_assertion));
+            }
+            else
+            {
+                throw new ArgumentException(
+                    PublicExceptionMessage.ARGUMENT_INCORRECT, nameof(authMethod));
+            }
 
-            // 認証情報の付加
+            if (alwaysSetClientId)
+            {
+                // PAR（RFC 9126 §2.1）。basic・post・tls は上で確かめ済みなので、実際に効くのは jwt 系のとき
+                if (string.IsNullOrEmpty(client_id)) throw new ArgumentNullException(nameof(client_id));
+                body[OAuth2AndOIDCConst.client_id] = client_id;
+            }
+
             if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
             {
+                // RFC 6749 §2.3.1
                 httpRequestMessage.Headers.Authorization
                     = AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
             }
             else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
             {
-                body.Add(OAuth2AndOIDCConst.client_id, client_id);
-                body.Add(OAuth2AndOIDCConst.client_secret, client_secret);
+                // RFC 6749 §2.3.1（この方式はclient_idも本文で送る）
+                body[OAuth2AndOIDCConst.client_id] = client_id;
+                body[OAuth2AndOIDCConst.client_secret] = client_secret;
+            }
+            else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.private_key_jwt
+                || authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_jwt)
+            {
+                // RFC 7523 §2.2（署名の鍵が違うだけで、送り方は同じ）
+                body[OAuth2AndOIDCConst.client_assertion_type] = OAuth2AndOIDCConst.JwtBearerClientAssertionType;
+                body[OAuth2AndOIDCConst.client_assertion] = client_assertion;
+            }
+            else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.tls_client_auth)
+            {
+                // RFC 8705 §2.1（本文はclient_idだけで、証明書はTLSの層で示す）
+                body[OAuth2AndOIDCConst.client_id] = client_id;
             }
             else
             {
+                // 知らない方式は上で弾くので、ここには来ない（上の分岐と、方式を足すときの漏れの備え）
                 throw new ArgumentException(
-                    PublicExceptionMessage.ARGUMENT_INCORRECT, "authMethod");
+                    PublicExceptionMessage.ARGUMENT_INCORRECT, nameof(authMethod));
             }
-
-            httpRequestMessage.Content = new FormUrlEncodedContent(body);
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient._HttpClient.SendAsync(httpRequestMessage).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
         }
-        #endregion
 
         #endregion
     }

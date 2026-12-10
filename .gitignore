@@ -311,7 +311,28 @@ __pycache__/
 #      .cer は正本 (root/files/resource/X509/*.cer) を追跡し続ける必要があるため、
 #      汎用パターンにはせず、複製先のフォルダに限定する。
 # --------------------------------------------------
-/root/programs/*/Frameworks/Tests/EncAndDecUtilCUI/*.cer
+/root/programs/*/Frameworks/Tests/Golden/EncAndDecUtilCUI/*.cer
+
+# --------------------------------------------------
+# Open棟梁 NUnit test results (#610)
+#   y_Build_TestCode_NUnit.bat が書き出す *.trx とカバレッジ。
+#   2_RunAllTests.ps1 が読んで判定する。実行のたびに作り直す。
+# --------------------------------------------------
+/root/programs/*/Frameworks/Tests/NUnit/TestResults/
+
+# --------------------------------------------------
+# Open棟梁 NUnit coverage HTML
+#   2_RunAllTests.ps1 -Coverage が ReportGenerator で書き出す HTML。
+#   TestResults のカバレッジから作り直せる生成物なので、共有しない（表は COVERAGE.md）。
+# --------------------------------------------------
+/root/programs/*/Frameworks/Tests/CoverageHtml/
+
+# --------------------------------------------------
+# Open棟梁 verified commit (#610)
+#   SelectTargets.ps1 が記録する「検証の済んだコミット」。
+#   手元の検証の状態なので、共有しない。
+# --------------------------------------------------
+/root/programs/.verified-commit
 
 # --------------------------------------------------
 # DeployZipPackWithHTTP のサンプル（配布物）
@@ -322,3 +343,35 @@ __pycache__/
 # --------------------------------------------------
 /root/programs/*/Frameworks/Tools/DeployZipPackWithHTTP/Sample/FormAppRootWeb/
 /root/programs/*/Frameworks/Tools/DeployZipPackWithHTTP/Sample/FormAppRootWeb2/
+
+# --------------------------------------------------
+# NuGet パッケージング（#531）
+#   in\  … Build_* からの複製（_NuGetPack.bat の xcopy）
+#   out\ … 生成した .nupkg / .snupkg
+#   いずれも毎回作り直すため追跡しない。
+#   ※ 各フォルダの説明用 .txt と _NuGetPush.bat は追跡し続ける必要があるため、
+#      フォルダごとではなく、生成物の種類で除外する。
+#   ※ .nupkg は上の汎用パターンで既に無視される。.snupkg は形式が
+#      後から使われるようになったため、指定が漏れていた。
+# --------------------------------------------------
+/root/programs/*/NuGet/in/*/*.dll
+/root/programs/*/NuGet/in/*/*.pdb
+/root/programs/*/NuGet/in/*/*.xml
+/root/programs/*/NuGet/in/*/*.XML
+/root/programs/*/NuGet/in/*/*.config
+/root/programs/*/NuGet/in/*/*.json
+/root/programs/*/NuGet/in/*/*/
+*.snupkg
+
+# エージェント用スキル（#577）
+#   本体は OpenTouryoCodingAgentAssets にあり、ここに在るのは複製である。
+#   **コミットすると、向こうが更新されたときに古くなる。**
+#   取得は root/files/tools/PowerShell/Dev/GetAgentSkills.ps1 で行う。
+/.claude/skills/
+
+# 関連リポジトリの場所の、手元用の一覧（#652）
+#   雛形は _RepoPaths.csv（コミットする）。手元の配置に直すなら、写して RepoPaths.csv にする。
+/root/files/tools/PowerShell/RepoPaths/RepoPaths.csv
+
+# 作業の見える化のダッシュボード（主のセッションが書き続ける。OpenTouryoCodingAgentAssets#19）
+AGENT-DASHBOARD.md

@@ -29,6 +29,25 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/06/19  西野 大介         新規作成
 //*  2020/03/03  西野 大介         CIBA対応
+//*  2026/11/05  玄人 幸道         Verify・VerifyCiba：必須のクレームが欠けていたら false にし、exp・nbf の値を確かめる（#653）。
+//*                                必須の範囲を仕様に合わせた（Verify は state・nonce を外し、VerifyCiba は iat・jti を足して
+//*                                client_notification_token・binding_message を外し、ヒントはちょうど 1 つ）
+//*  2026/11/05  玄人 幸道         ペイロードを、日付の形の文字列を日付に変えずに読む（DateParseHandling.None）。
+//*                                iat の確認を VerifyTimeClaims にまとめた（#653 ph1 のレビューの指摘 1・2）
+//*  2026/11/05  玄人 幸道         Verify・VerifyCiba に、期待する aud を受けて照合するオーバーロードを追加（#653 ph2）
+//*  2026/11/05  玄人 幸道         aud を受ける版の remarks に、正規化しないことを書いた（#653 ph2 のレビューの指摘 3）
+//*  2026/11/05  玄人 幸道         aud を受けない Verify・VerifyCiba を Obsolete（警告）にした（#653）
+//*  2026/11/05  玄人 幸道         クレームの読み取りを CmnJwtToken に移した（JwtAssertion と共有する。#654。振る舞いは変えていない）
+//*  2026/11/05  玄人 幸道         形の壊れた入力でも、例外にせず false を返す（CmnJwtToken.TryVerifySignature。#654 のレビューの指摘 5）
+//*  2026/11/06  玄人 幸道         Create に、有効期間を受けて exp・nbf・iat を入れるオーバーロードを追加（#660）
+//*  2026/11/06  玄人 幸道         remarks に、時計のずれの余裕を取らないこと・上限で溢れないことを書いた（#660 のレビューの指摘 2・3）
+//*  2026/11/06  玄人 幸道         Verify・VerifyCiba に、検証鍵（JWS）を受けて署名の alg を選べるオーバーロードを追加（#664）
+//*  2026/11/06  玄人 幸道         remarks に、登録どおりの鍵の型だけを渡すことを書いた（#664 のレビューの指摘 2）
+//*  2026/11/08  玄人 幸道         Create に、code_challenge・code_challenge_method（PKCE）を入れるオーバーロードを追加（#675）
+//*  2026/11/08  玄人 幸道         有効期間の検査を CreateCore にまとめた（#675 のレビューの指摘 1。例外の型・引数名・メッセージは変えていない）
+//*  2026/11/19  玄人 幸道         Create に、署名の alg（RS* / PS*）を選べるオーバーロードを追加（FAPI の登録は PS256・ES256 に限る。#709）
+//*  2026/11/20  玄人 幸道         Verify・VerifyCiba：nbf の時計のずれを許容し（CmnJwtToken.ClockSkewSeconds。既定 10 秒）、未来の iat を断る（#689）
+//*  2026/12/07  玄人 幸道         Verify（RSAParameters の新旧。JWK を受ける版も通る）：RSA の鍵が 2048 ビットより短ければ false（RFC 7518 3.3。#754）
 //**********************************************************************************
 
 using System;
@@ -123,6 +142,268 @@ namespace Touryo.Infrastructure.Framework.Authentication
             string redirect_uri, string scopes, string state, string nonce,
             string max_age, string prompt, string login_hint, ClaimsInRO claims, RSAParameters rsaPrivateKey)
         {
+            // exp・nbf・iat は入れない（従来どおり）
+            return RequestObject.CreateCore(
+                iss, aud, response_type, response_mode,
+                redirect_uri, scopes, state, nonce,
+                max_age, prompt, login_hint, claims,
+                "", "", null, rsaPrivateKey);
+        }
+
+        /// <summary>Create（exp・nbf・iat を入れる）</summary>
+        /// <param name="iss">string</param>
+        /// <param name="aud">string</param>
+        /// <param name="response_type">string</param>
+        /// <param name="response_mode">string</param>
+        /// <param name="redirect_uri">string</param>
+        /// <param name="scopes">string</param>
+        /// <param name="state">string</param>
+        /// <param name="nonce">string</param>
+        /// <param name="max_age">string</param>
+        /// <param name="prompt">string</param>
+        /// <param name="login_hint">string</param>
+        /// <param name="claims">ClaimsInRO</param>
+        /// <param name="lifetime">有効期間（1 秒以上。exp = nbf + 有効期間）</param>
+        /// <param name="jwkPrivateKey">RS256用のJWK秘密鍵</param>
+        /// <returns>RequestObject</returns>
+        /// <remarks>
+        /// 振る舞いは RSAParameters を受ける版（有効期間を受けるもの）の remarks を参照。
+        /// </remarks>
+        public static string Create(
+            string iss, string aud, string response_type, string response_mode,
+            string redirect_uri, string scopes, string state, string nonce,
+            string max_age, string prompt, string login_hint, ClaimsInRO claims,
+            TimeSpan lifetime, string jwkPrivateKey)
+        {
+            RsaPrivateKeyConverter rpkc = new RsaPrivateKeyConverter();
+            return RequestObject.Create(
+                iss, aud, response_type, response_mode,
+                redirect_uri, scopes, state, nonce,
+                max_age, prompt, login_hint, claims,
+                lifetime, rpkc.JwkToParam(jwkPrivateKey));
+        }
+
+        /// <summary>Create（exp・nbf・iat を入れる）</summary>
+        /// <param name="iss">string</param>
+        /// <param name="aud">string</param>
+        /// <param name="response_type">string</param>
+        /// <param name="response_mode">string</param>
+        /// <param name="redirect_uri">string</param>
+        /// <param name="scopes">string</param>
+        /// <param name="state">string</param>
+        /// <param name="nonce">string</param>
+        /// <param name="max_age">string</param>
+        /// <param name="prompt">string</param>
+        /// <param name="login_hint">string</param>
+        /// <param name="claims">ClaimsInRO</param>
+        /// <param name="lifetime">有効期間（1 秒以上。exp = nbf + 有効期間）</param>
+        /// <param name="rsaPrivateKey">RS256用のRSAParameters秘密鍵</param>
+        /// <returns>RequestObject</returns>
+        /// <remarks>
+        /// - **nbf・iat に今の時刻（UTC）、exp に nbf + 有効期間を入れる**（#660）。
+        ///   FAPI（1.0 Advanced 5.2.3-11・14）は、クライアントに exp・nbf を送ることを求めている。
+        ///   有効期間を受けない版は、どれも入れない（従来どおり）
+        /// - 値は **JSON の数値**（秒。小数は切り捨て）で入れる（RFC 7519 2 の NumericDate）。
+        ///   CreateCiba・CmnJwtToken.CreateExpClaim は文字列で入れているが、こちらは数値にした
+        /// - **有効期間の上限は見ない。** FAPI の「60 分以内」はプロファイルの制約なので、呼び出し側が決める。
+        ///   TimeSpan.MaxValue（約 9.2 × 10^11 秒）でも long は溢れない
+        /// - **nbf は今の時刻ちょうどで、時計のずれの余裕を取らない。** 認可サーバの時計がクライアントより遅れていて、
+        ///   nbf を許容幅なしで確かめる相手なら、nbf で断られうる
+        ///   （この基盤の Verify・VerifyCiba は、既定で 10 秒先までの nbf を受ける。CmnJwtToken.ClockSkewSeconds。#689）
+        /// - 1 秒未満の有効期間は ArgumentOutOfRangeException
+        /// </remarks>
+        public static string Create(
+            string iss, string aud, string response_type, string response_mode,
+            string redirect_uri, string scopes, string state, string nonce,
+            string max_age, string prompt, string login_hint, ClaimsInRO claims,
+            TimeSpan lifetime, RSAParameters rsaPrivateKey)
+        {
+            // 1 秒未満の有効期間は、CreateCore で断る
+            return RequestObject.CreateCore(
+                iss, aud, response_type, response_mode,
+                redirect_uri, scopes, state, nonce,
+                max_age, prompt, login_hint, claims,
+                "", "", lifetime, rsaPrivateKey);
+        }
+
+        /// <summary>Create（code_challenge・code_challenge_method（PKCE）と、exp・nbf・iat を入れる）</summary>
+        /// <param name="iss">string</param>
+        /// <param name="aud">string</param>
+        /// <param name="response_type">string</param>
+        /// <param name="response_mode">string</param>
+        /// <param name="redirect_uri">string</param>
+        /// <param name="scopes">string</param>
+        /// <param name="state">string</param>
+        /// <param name="nonce">string</param>
+        /// <param name="max_age">string</param>
+        /// <param name="prompt">string</param>
+        /// <param name="login_hint">string</param>
+        /// <param name="claims">ClaimsInRO</param>
+        /// <param name="code_challenge">code_challenge（空なら PKCE のクレームを入れない）</param>
+        /// <param name="code_challenge_method">code_challenge_method（空なら S256）</param>
+        /// <param name="lifetime">有効期間（1 秒以上。exp = nbf + 有効期間）</param>
+        /// <param name="jwkPrivateKey">RS256用のJWK秘密鍵</param>
+        /// <returns>RequestObject</returns>
+        /// <remarks>
+        /// 振る舞いは RSAParameters を受ける版（code_challenge を受けるもの）の remarks を参照。
+        /// </remarks>
+        public static string Create(
+            string iss, string aud, string response_type, string response_mode,
+            string redirect_uri, string scopes, string state, string nonce,
+            string max_age, string prompt, string login_hint, ClaimsInRO claims,
+            string code_challenge, string code_challenge_method,
+            TimeSpan lifetime, string jwkPrivateKey)
+        {
+            RsaPrivateKeyConverter rpkc = new RsaPrivateKeyConverter();
+            return RequestObject.Create(
+                iss, aud, response_type, response_mode,
+                redirect_uri, scopes, state, nonce,
+                max_age, prompt, login_hint, claims,
+                code_challenge, code_challenge_method,
+                lifetime, rpkc.JwkToParam(jwkPrivateKey));
+        }
+
+        /// <summary>Create（code_challenge・code_challenge_method（PKCE）と、exp・nbf・iat を入れる）</summary>
+        /// <param name="iss">string</param>
+        /// <param name="aud">string</param>
+        /// <param name="response_type">string</param>
+        /// <param name="response_mode">string</param>
+        /// <param name="redirect_uri">string</param>
+        /// <param name="scopes">string</param>
+        /// <param name="state">string</param>
+        /// <param name="nonce">string</param>
+        /// <param name="max_age">string</param>
+        /// <param name="prompt">string</param>
+        /// <param name="login_hint">string</param>
+        /// <param name="claims">ClaimsInRO</param>
+        /// <param name="code_challenge">code_challenge（空なら PKCE のクレームを入れない）</param>
+        /// <param name="code_challenge_method">code_challenge_method（空なら S256）</param>
+        /// <param name="lifetime">有効期間（1 秒以上。exp = nbf + 有効期間）</param>
+        /// <param name="rsaPrivateKey">RS256用のRSAParameters秘密鍵</param>
+        /// <returns>RequestObject</returns>
+        /// <remarks>
+        /// - **code_challenge・code_challenge_method を、Request Object のクレームとして入れる**（#675）。
+        ///   PAR と Request Object を使うとき、PKCE のパラメタは Request Object の中に入る（RFC 9101 4）。
+        ///   FAPI 2.0（Security Profile 5.3.3.2）は、クライアントに PAR と、S256 の PKCE を求めている
+        /// - code_challenge は、OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod(code_verifier) で作る
+        /// - **code_challenge_method が空なら S256 を入れる。** RFC 7636 4.3 では、省くと plain として扱われるので、明示して入れる
+        /// - **code_challenge_method は、渡された値をそのまま入れる**（plain も断らない）。
+        ///   受けるかは認可サーバが決める。FAPI 2.0・OAuth 2.1 は S256 だけを認める（有効期間の上限と同じく、プロファイルの制約は呼び出し側が決める）
+        /// - code_challenge・code_challenge_method が両方空なら、どちらも入れない
+        /// - **code_challenge が空で code_challenge_method だけがあれば ArgumentException**（code_challenge の作り忘れ）
+        /// - exp・nbf・iat と、1 秒未満の有効期間の扱いは、有効期間を受ける版（code_challenge を受けないもの）と同じ
+        /// - **code_challenge と有効期間の両方が誤っていれば、先に code_challenge の ArgumentException を投げる**（有効期間は CreateCore で検査する）
+        /// </remarks>
+        public static string Create(
+            string iss, string aud, string response_type, string response_mode,
+            string redirect_uri, string scopes, string state, string nonce,
+            string max_age, string prompt, string login_hint, ClaimsInRO claims,
+            string code_challenge, string code_challenge_method,
+            TimeSpan lifetime, RSAParameters rsaPrivateKey)
+        {
+            // 1 秒未満の有効期間は、CreateCore で断る
+            if (string.IsNullOrEmpty(code_challenge))
+            {
+                if (!string.IsNullOrEmpty(code_challenge_method))
+                {
+                    throw new ArgumentException("The code_challenge is required when the code_challenge_method is specified.", "code_challenge");
+                }
+            }
+            else if (string.IsNullOrEmpty(code_challenge_method))
+            {
+                // 省くと plain として扱われる（RFC 7636 4.3）ので、S256 を明示する
+                code_challenge_method = OAuth2AndOIDCConst.PKCE_S256;
+            }
+
+            return RequestObject.CreateCore(
+                iss, aud, response_type, response_mode,
+                redirect_uri, scopes, state, nonce,
+                max_age, prompt, login_hint, claims,
+                code_challenge, code_challenge_method,
+                lifetime, rsaPrivateKey);
+        }
+
+        /// <summary>Create（署名の alg を選ぶ。code_challenge（PKCE）と、exp・nbf・iat を入れる）</summary>
+        /// <param name="iss">string</param>
+        /// <param name="aud">string</param>
+        /// <param name="response_type">string</param>
+        /// <param name="response_mode">string</param>
+        /// <param name="redirect_uri">string</param>
+        /// <param name="scopes">string</param>
+        /// <param name="state">string</param>
+        /// <param name="nonce">string</param>
+        /// <param name="max_age">string</param>
+        /// <param name="prompt">string</param>
+        /// <param name="login_hint">string</param>
+        /// <param name="claims">ClaimsInRO</param>
+        /// <param name="code_challenge">code_challenge（空なら PKCE のクレームを入れない）</param>
+        /// <param name="code_challenge_method">code_challenge_method（空なら S256）</param>
+        /// <param name="lifetime">有効期間（1 秒以上。exp = nbf + 有効期間）</param>
+        /// <param name="rsaPrivateKey">RSAParameters秘密鍵</param>
+        /// <param name="alg">署名の alg（JwtConst の RS256・RS384・RS512・PS256・PS384・PS512）</param>
+        /// <returns>RequestObject</returns>
+        /// <remarks>
+        /// - **署名の alg 以外は、alg を受けない版（RSAParameters を受ける、code_challenge を受けるもの）と同じ**。
+        ///   alg に JwtConst.RS256 を渡せば、その版と同じ Request Object ができる（既存の版は変えていない）
+        /// - **FAPI は、JWS の署名に PS256 か ES256 を使うとする**（FAPI 1.0 Advanced 8.6、FAPI 2.0 Security Profile 5.4.1）。
+        ///   汎用認証サイト（MPAS）は、FAPI の登録の Request Object の署名を、それに限る。
+        ///   RSA の鍵なら、JwtConst.PS256（RSASSA-PSS using SHA-256。RFC 7518 3.5）を渡す。同じ RSA の鍵で、RS256 と PS256 を使い分けられる
+        /// - **この版は RSA の鍵だけ**（ES256 の口は無い。ES256 が要るなら、別に足す。JwtAssertion には CreateByECDsa がある）
+        /// - **alg が RSA の alg（RS* / PS*）でなければ ArgumentException**（null・空・ES256・HS256 など。黙って RS256 にしない）
+        /// </remarks>
+        public static string Create(
+            string iss, string aud, string response_type, string response_mode,
+            string redirect_uri, string scopes, string state, string nonce,
+            string max_age, string prompt, string login_hint, ClaimsInRO claims,
+            string code_challenge, string code_challenge_method,
+            TimeSpan lifetime, RSAParameters rsaPrivateKey, string alg)
+        {
+            // 1 秒未満の有効期間は、CreateCore で断る
+            if (string.IsNullOrEmpty(code_challenge))
+            {
+                if (!string.IsNullOrEmpty(code_challenge_method))
+                {
+                    throw new ArgumentException("The code_challenge is required when the code_challenge_method is specified.", "code_challenge");
+                }
+            }
+            else if (string.IsNullOrEmpty(code_challenge_method))
+            {
+                // 省くと plain として扱われる（RFC 7636 4.3）ので、S256 を明示する
+                code_challenge_method = OAuth2AndOIDCConst.PKCE_S256;
+            }
+
+            return RequestObject.CreateCore(
+                iss, aud, response_type, response_mode,
+                redirect_uri, scopes, state, nonce,
+                max_age, prompt, login_hint, claims,
+                code_challenge, code_challenge_method,
+                lifetime, rsaPrivateKey, alg);
+        }
+
+        /// <summary>Create の本体</summary>
+        /// <param name="code_challenge">空なら code_challenge・code_challenge_method を入れない</param>
+        /// <param name="code_challenge_method">code_challenge が空でないときに入れる（呼び出し側で既定を決めておく）</param>
+        /// <param name="lifetime">有効期間。null なら exp・nbf・iat を入れない。1 秒未満なら ArgumentOutOfRangeException</param>
+        private static string CreateCore(
+            string iss, string aud, string response_type, string response_mode,
+            string redirect_uri, string scopes, string state, string nonce,
+            string max_age, string prompt, string login_hint, ClaimsInRO claims,
+            string code_challenge, string code_challenge_method,
+            TimeSpan? lifetime, RSAParameters rsaPrivateKey, string alg = JwtConst.RS256)
+        {
+            // **署名の alg は RSA のものだけ**（黙って RS256 にしない。Create の前に確かめ、不正な alg で署名の鍵を作らない）
+            JWS jws = JwsFactory.CreateFromRsaParameters(alg, rsaPrivateKey);
+            if (jws == null)
+            {
+                throw new ArgumentException("The alg must be an RSA alg (RS256, RS384, RS512, PS256, PS384 or PS512).", "alg");
+            }
+
+            // **有効期間の検査は、ここ 1 か所で行う**（有効期間を受ける版のすべてが通る。#675 のレビューの指摘 1）
+            if (lifetime.HasValue && lifetime.Value < TimeSpan.FromSeconds(1))
+            {
+                throw new ArgumentOutOfRangeException("lifetime", lifetime.Value, "The lifetime must be at least one second.");
+            }
+
             string json = "";
 
             #region ClaimSetの生成
@@ -131,6 +412,15 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.iss, iss); // client_id
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.aud, aud); // ROS EndPointのuri。
+
+            if (lifetime.HasValue)
+            {
+                // NumericDate（JSON の数値）で入れる
+                long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                requestObjectClaimSet.Add(OAuth2AndOIDCConst.exp, now + (long)lifetime.Value.TotalSeconds);
+                requestObjectClaimSet.Add(OAuth2AndOIDCConst.nbf, now);
+                requestObjectClaimSet.Add(OAuth2AndOIDCConst.iat, now);
+            }
 
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.response_type, response_type);
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.client_id, iss);
@@ -152,6 +442,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             if (!string.IsNullOrEmpty(login_hint))
                 requestObjectClaimSet.Add(OAuth2AndOIDCConst.login_hint, login_hint);
 
+            // PKCE（#675）
+            if (!string.IsNullOrEmpty(code_challenge))
+            {
+                requestObjectClaimSet.Add(OAuth2AndOIDCConst.code_challenge, code_challenge);
+                requestObjectClaimSet.Add(OAuth2AndOIDCConst.code_challenge_method, code_challenge_method);
+            }
+
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.claims, claims.Claims);
 
             json = JsonConvert.SerializeObject(requestObjectClaimSet);
@@ -160,8 +457,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             #region JWT化
 
-            JWS_RS256_Param jwtRS256 = new JWS_RS256_Param(rsaPrivateKey);
-            return jwtRS256.Create(json);
+            return jws.Create(json);
 
             #endregion
         }
@@ -173,6 +469,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="iss">string</param>
         /// <param name="jwkPublicKey">RS256用のJWK公開鍵</param>
         /// <returns>検証結果</returns>
+        /// <remarks>**RSA の鍵が 2048 ビットより短ければ false**（RFC 7518 3.3。#754。RSAParameters の版を通る）。</remarks>
+        [Obsolete("This overload does not verify the aud claim, please use the overload that takes the expected aud instead.")]
         public static bool Verify(string ro, out string iss, string jwkPublicKey)
         {
             RsaPublicKeyConverter rpkc = new RsaPublicKeyConverter();
@@ -185,52 +483,150 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="iss">string</param>
         /// <param name="rsaPublicKey">RS256用のRSAParameters公開鍵</param>
         /// <returns>検証結果</returns>
+        /// <remarks>
+        /// **署名に加えて、必須のクレームと、時刻のクレームを確かめる**（#653）。
+        /// 2026/11/05 までは、署名が正しければクレームによらず true を返していた。
+        /// - 必須：iss・aud（RFC 9101 4 : 署名した Request Object は iss・aud を含める）、
+        ///   response_type・client_id（RFC 6749 4.1.1。RFC 9101 6.3 : AS は Request Object の中のパラメタだけを使う）、
+        ///   scope（OIDC Core 3.1.2.1）。**空の文字列は無いのと同じ**に扱う
+        /// - **state・nonce は必須にしない**（どちらも RFC 6749・OIDC Core の認可コード フローでは任意。Create も空なら入れない）
+        /// - exp・nbf は、**在れば**値を確かめる（RFC 7519 4.1.4・4.1.5。読み方は CmnJwtToken.TryReadNumericDate。#647）。
+        ///   **nbf は、時計のずれの許容幅（CmnJwtToken.ClockSkewSeconds。既定 10 秒）までは、未来でも受ける**。
+        ///   iat も、**在れば**、読めて「いま＋許容幅」以前であること（どれだけ古いかは見ない）（#689）
+        ///   有効期間を受けない Create は exp を入れないので、無くてもよい（受ける版は入れる。#660）
+        /// - **aud の値は照合しない**（期待する値を受けない版のため）。**照合するなら aud を受ける版を使う**（#653 ph2）
+        /// 欠けている・読めない・期限の過ぎたものは false（例外にしない）。iss は、署名が正しければ読めた値を返す。
+        /// **RSA の鍵が 2048 ビットより短ければ false**（署名を見る前に断る。RFC 7518 3.3。#754）。JWK を受ける版も、ここを通る。
+        /// </remarks>
+        [Obsolete("This overload does not verify the aud claim, please use the overload that takes the expected aud instead.")]
         public static bool Verify(string ro, out string iss, RSAParameters rsaPublicKey)
         {
-            iss = "";
-            string aud = "";
-            string response_type = "";
-            string scopes = "";
-            string state = "";
-            string nonce = "";
-
-            JWS_RS256_Param jwtRS256 = new JWS_RS256_Param(rsaPublicKey);
-
-            if (jwtRS256.Verify(ro))
+            // RSA の鍵は 2048 ビット以上（RFC 7518 3.3・3.5。#754）
+            if (!JwsFactory.HasAcceptableKeyLength(rsaPublicKey))
             {
-                string jwtPayload = CustomEncode.ByteToString(
-                    CustomEncode.FromBase64UrlString(ro.Split('.')[1]), CustomEncode.UTF_8);
-
-                JObject jobj = ((JObject)JsonConvert.DeserializeObject(jwtPayload));
-
-                iss = (string)jobj[OAuth2AndOIDCConst.iss];
-                aud = (string)jobj[OAuth2AndOIDCConst.aud];
-                response_type = (string)jobj[OAuth2AndOIDCConst.response_type];
-                scopes = (string)jobj[OAuth2AndOIDCConst.scope];
-                state = (string)jobj[OAuth2AndOIDCConst.state];
-                nonce = (string)jobj[OAuth2AndOIDCConst.nonce];
-
-                if (!string.IsNullOrEmpty(iss) &&
-                    !string.IsNullOrEmpty(aud) &&
-                    !string.IsNullOrEmpty(response_type) &&
-                    !string.IsNullOrEmpty(scopes) &&
-                    !string.IsNullOrEmpty(state) &&
-                    !string.IsNullOrEmpty(nonce))
-                {
-                    // OK
-                    return true;
-                }
-                else
-                {
-                    // 必須項目の不足
-                    return true;
-                }
+                iss = "";
+                return false;
             }
-            else
+
+            return RequestObject.VerifyCore(ro, null, out iss, new JWS_RS256_Param(rsaPublicKey));
+        }
+
+        /// <summary>Verify（期待する aud と照合する）</summary>
+        /// <param name="ro">string</param>
+        /// <param name="aud">期待する aud（認可サーバの issuer。RFC 9101 4）</param>
+        /// <param name="iss">string</param>
+        /// <param name="jwkPublicKey">RS256用のJWK公開鍵</param>
+        /// <returns>検証結果</returns>
+        /// <remarks>aud を受けない版と同じ確認に加えて、aud を照合する（RSAParameters の版を参照。**RSA の鍵が 2048 ビットより短ければ false**。#754）。</remarks>
+        public static bool Verify(string ro, string aud, out string iss, string jwkPublicKey)
+        {
+            RsaPublicKeyConverter rpkc = new RsaPublicKeyConverter();
+            return RequestObject.Verify(ro, aud, out iss,
+                rpkc.JwkToParam(jwkPublicKey));
+        }
+
+        /// <summary>Verify（期待する aud と照合する）</summary>
+        /// <param name="ro">string</param>
+        /// <param name="aud">期待する aud（認可サーバの issuer。RFC 9101 4）</param>
+        /// <param name="iss">string</param>
+        /// <param name="rsaPublicKey">RS256用のRSAParameters公開鍵</param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// aud を受けない版と同じ確認に加えて、**aud が期待する値と一致する**（配列なら、それを含む）ことを確かめる（#653 ph2）。
+        /// 比較は大文字・小文字を区別する完全一致（RFC 7519 4.1.3 : StringOrURI の比較）。
+        /// **正規化はしない**（末尾のスラッシュの有無も別物）ので、メタデータの issuer の文字列をそのまま渡す。
+        /// RFC 9101 4 は、aud を認可サーバの issuer（RFC 8414）にすると書く。何を期待するかは呼び出し側が決める。
+        /// **RSA の鍵が 2048 ビットより短ければ false**（署名を見る前に断る。RFC 7518 3.3。#754）。JWK を受ける版も、ここを通る。
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">aud が null か空</exception>
+        public static bool Verify(string ro, string aud, out string iss, RSAParameters rsaPublicKey)
+        {
+            if (string.IsNullOrEmpty(aud))
+            {
+                throw new ArgumentNullException(nameof(aud));
+            }
+
+            // RSA の鍵は 2048 ビット以上（RFC 7518 3.3・3.5。#754）
+            if (!JwsFactory.HasAcceptableKeyLength(rsaPublicKey))
+            {
+                iss = "";
+                return false;
+            }
+
+            return RequestObject.VerifyCore(ro, aud, out iss, new JWS_RS256_Param(rsaPublicKey));
+        }
+
+        /// <summary>Verify（期待する aud と照合する。署名の alg は、渡した検証鍵で選ぶ）</summary>
+        /// <param name="ro">string</param>
+        /// <param name="aud">期待する aud（認可サーバの issuer。RFC 9101 4）</param>
+        /// <param name="iss">string</param>
+        /// <param name="jws">
+        /// 署名の検証に使う、クライアントの鍵（JWS_PS256_Param など）。
+        /// JWK からなら JwsFactory.CreateFromJwk(alg, jwk) で作る
+        /// </param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// RSAParameters の版と同じ確認をする。違いは、**署名の alg を呼び出し側が選べる**ことだけである（#664）。
+        /// FAPI 1.0 Advanced 8.6 は、PS256 か ES256 を使うとする（RS256 は使わないほうがよい）。
+        /// - **ヘッダの alg が、渡した鍵の alg と違えば false**（大文字・小文字を区別する。RFC 8725 3.1）
+        /// - **受ける alg は、呼び出し側が決める**（クライアントの登録など）。ヘッダの alg を読んで鍵を作ると、照合の意味が無くなる
+        /// - 渡せる鍵の型は制限しない
+        /// - **鍵の型は、クライアントの登録どおりのものだけを渡す。** 公開鍵の値を HS* の鍵に使うと、alg の取り違えになる（RFC 8725 3.1 : 鍵は 1 つの alg だけで使う）
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">aud が null か空、jws が null</exception>
+        public static bool Verify(string ro, string aud, out string iss, JWS jws)
+        {
+            if (string.IsNullOrEmpty(aud))
+            {
+                throw new ArgumentNullException(nameof(aud));
+            }
+
+            if (jws == null)
+            {
+                throw new ArgumentNullException(nameof(jws));
+            }
+
+            return RequestObject.VerifyCore(ro, aud, out iss, jws);
+        }
+
+        /// <summary>Verify の本体</summary>
+        /// <param name="ro">string</param>
+        /// <param name="expectedAud">期待する aud。null なら照合しない</param>
+        /// <param name="iss">string</param>
+        /// <param name="jws">検証鍵（ヘッダの alg と、この鍵の alg が一致すること。#664）</param>
+        /// <returns>検証結果</returns>
+        private static bool VerifyCore(string ro, string expectedAud, out string iss, JWS jws)
+        {
+            iss = "";
+
+            if (!CmnJwtToken.TryVerifySignature(jws, ro))
             {
                 // JWTの署名検証に失敗
                 return false;
             }
+
+            JObject jobj = RequestObject.ReadPayload(ro);
+
+            if (jobj == null)
+            {
+                // ペイロードが JSON のオブジェクトでない
+                return false;
+            }
+
+            iss = RequestObject.ReadString(jobj, OAuth2AndOIDCConst.iss) ?? "";
+
+            if (string.IsNullOrEmpty(iss) ||
+                !RequestObject.HasAud(jobj[OAuth2AndOIDCConst.aud], expectedAud) ||
+                RequestObject.ReadString(jobj, OAuth2AndOIDCConst.response_type) == null ||
+                RequestObject.ReadString(jobj, OAuth2AndOIDCConst.client_id) == null ||
+                RequestObject.ReadString(jobj, OAuth2AndOIDCConst.scope) == null)
+            {
+                // 必須項目の不足
+                return false;
+            }
+
+            // 時刻のクレーム（在れば確かめる）
+            return RequestObject.VerifyTimeClaims(jobj, false);
         }
         #endregion
 
@@ -347,6 +743,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="iss">string</param>
         /// <param name="jwkPublicKey">ES256用のJWK公開鍵</param>
         /// <returns>検証結果</returns>
+        [Obsolete("This overload does not verify the aud claim, please use the overload that takes the expected aud instead.")]
         public static bool VerifyCiba(string ro, out string iss, string jwkPublicKey)
         {
             EccPublicKeyConverter epkc = new EccPublicKeyConverter();
@@ -359,62 +756,222 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="iss">string</param>
         /// <param name="ecPublicKey">ES256用のECParameters公開鍵</param>
         /// <returns>検証結果</returns>
+        /// <remarks>
+        /// **署名に加えて、必須のクレームと、時刻のクレームを確かめる**（#653）。
+        /// 2026/11/05 までは、署名が正しければクレームによらず true を返していた。
+        /// - 必須：aud・iss・exp・iat・nbf・jti（CIBA Core 7.1.1 : 署名した認証要求の JWT のクレーム）、
+        ///   scope（CIBA Core 7.1）。**空の文字列は無いのと同じ**に扱う
+        /// - **ヒントは、login_hint_token・id_token_hint・login_hint のうち、ちょうど 1 つ**（CIBA Core 7.1 : one (and only one)）
+        /// - exp・nbf は値を確かめる（RFC 7519 4.1.4・4.1.5。読み方は CmnJwtToken.TryReadNumericDate。#647）。
+        ///   **nbf は、時計のずれの許容幅（CmnJwtToken.ClockSkewSeconds。既定 10 秒）までは、未来でも受ける**（#689）。
+        ///   iat は NumericDate として読めて、「いま＋許容幅」以前であることを見る（どれだけ古いかは見ない）
+        /// - **client_notification_token・binding_message は必須にしない**（CIBA Core 7.1 : 前者は Ping・Push のときだけ必須、後者は任意。
+        ///   どの方式で登録されたクライアントかは、この関数には分からない）
+        /// - **aud の値は照合しない**（期待する値を受けない版のため）。**照合するなら aud を受ける版を使う**（#653 ph2）
+        /// 欠けている・読めない・期限の過ぎたものは false（例外にしない）。iss は、署名が正しければ読めた値を返す。
+        /// </remarks>
+        [Obsolete("This overload does not verify the aud claim, please use the overload that takes the expected aud instead.")]
         public static bool VerifyCiba(string ro, out string iss, ECParameters ecPublicKey)
         {
-            iss = "";
-            string aud = "";
-            string exp = "";
-            string nbf = "";
-            string scopes = "";
-            string client_notification_token = "";
-            string binding_message = "";
-            string login_hint = "";
+            return RequestObject.VerifyCibaCore(ro, null, out iss, new JWS_ES256_Param(ecPublicKey, false));
+        }
 
-            JWS_ES256_Param jwtES256 = new JWS_ES256_Param(ecPublicKey, false);
+        /// <summary>VerifyCiba（期待する aud と照合する）</summary>
+        /// <param name="ro">string</param>
+        /// <param name="aud">期待する aud（OP の Issuer Identifier。CIBA Core 7.1.1）</param>
+        /// <param name="iss">string</param>
+        /// <param name="jwkPublicKey">ES256用のJWK公開鍵</param>
+        /// <returns>検証結果</returns>
+        /// <remarks>aud を受けない版と同じ確認に加えて、aud を照合する（ECParameters の版を参照）。</remarks>
+        public static bool VerifyCiba(string ro, string aud, out string iss, string jwkPublicKey)
+        {
+            EccPublicKeyConverter epkc = new EccPublicKeyConverter();
+            return RequestObject.VerifyCiba(ro, aud, out iss,
+                epkc.JwkToParam(jwkPublicKey));
+        }
 
-            if (jwtES256.Verify(ro))
+        /// <summary>VerifyCiba（期待する aud と照合する）</summary>
+        /// <param name="ro">string</param>
+        /// <param name="aud">期待する aud（OP の Issuer Identifier。CIBA Core 7.1.1）</param>
+        /// <param name="iss">string</param>
+        /// <param name="ecPublicKey">ES256用のECParameters公開鍵</param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// aud を受けない版と同じ確認に加えて、**aud が期待する値と一致する**（配列なら、それを含む）ことを確かめる（#653 ph2）。
+        /// 比較は大文字・小文字を区別する完全一致（RFC 7519 4.1.3 : StringOrURI の比較）。
+        /// **正規化はしない**（末尾のスラッシュの有無も別物）ので、メタデータの issuer の文字列をそのまま渡す。
+        /// CIBA Core 7.1.1 は、aud に OP の Issuer Identifier を入れるとする。
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">aud が null か空</exception>
+        public static bool VerifyCiba(string ro, string aud, out string iss, ECParameters ecPublicKey)
+        {
+            if (string.IsNullOrEmpty(aud))
             {
-                string jwtPayload = CustomEncode.ByteToString(
-                    CustomEncode.FromBase64UrlString(ro.Split('.')[1]), CustomEncode.UTF_8);
-
-                JObject jobj = ((JObject)JsonConvert.DeserializeObject(jwtPayload));
-
-                iss = (string)jobj[OAuth2AndOIDCConst.iss];
-                aud = (string)jobj[OAuth2AndOIDCConst.aud];
-                exp = (string)jobj[OAuth2AndOIDCConst.exp];
-                nbf = (string)jobj[OAuth2AndOIDCConst.nbf];
-                scopes = (string)jobj[OAuth2AndOIDCConst.scope];
-                client_notification_token = (string)jobj[OAuth2AndOIDCConst.client_notification_token];
-                binding_message = (string)jobj[OAuth2AndOIDCConst.binding_message];
-                login_hint = (string)jobj[OAuth2AndOIDCConst.login_hint];
-
-                //if (...requestContextAndIntent
-
-                if (!string.IsNullOrEmpty(iss) &&
-                    !string.IsNullOrEmpty(aud) &&
-                    !string.IsNullOrEmpty(exp) &&
-                    !string.IsNullOrEmpty(nbf) &&
-                    !string.IsNullOrEmpty(scopes) &&
-                    !string.IsNullOrEmpty(client_notification_token) &&
-                    !string.IsNullOrEmpty(binding_message) &&
-                    !string.IsNullOrEmpty(login_hint))
-                {
-                    // OK
-                    return true;
-                }
-                else
-                {
-                    // 必須項目の不足
-                    return true;
-                }
+                throw new ArgumentNullException(nameof(aud));
             }
-            else
+
+            return RequestObject.VerifyCibaCore(ro, aud, out iss, new JWS_ES256_Param(ecPublicKey, false));
+        }
+
+        /// <summary>VerifyCiba（期待する aud と照合する。署名の alg は、渡した検証鍵で選ぶ）</summary>
+        /// <param name="ro">string</param>
+        /// <param name="aud">期待する aud（OP の Issuer Identifier。CIBA Core 7.1.1）</param>
+        /// <param name="iss">string</param>
+        /// <param name="jws">
+        /// 署名の検証に使う、クライアントの鍵（JWS_PS256_Param・JWS_ES256_Param など）。
+        /// JWK からなら JwsFactory.CreateFromJwk(alg, jwk) で作る
+        /// </param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// ECParameters の版と同じ確認をする。違いは、**署名の alg を呼び出し側が選べる**ことだけである（#664）。
+        /// FAPI CIBA 7.6 は、FAPI 1.0 Advanced 8.6 に従うとする（PS256 か ES256。RS256 は使わないほうがよい）。
+        /// - **ヘッダの alg が、渡した鍵の alg と違えば false**（大文字・小文字を区別する。RFC 8725 3.1）
+        /// - **受ける alg は、呼び出し側が決める**（クライアントの登録など）。ヘッダの alg を読んで鍵を作ると、照合の意味が無くなる
+        /// - 渡せる鍵の型は制限しない
+        /// - **鍵の型は、クライアントの登録どおりのものだけを渡す。** 公開鍵の値を HS* の鍵に使うと、alg の取り違えになる（RFC 8725 3.1 : 鍵は 1 つの alg だけで使う）
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">aud が null か空、jws が null</exception>
+        public static bool VerifyCiba(string ro, string aud, out string iss, JWS jws)
+        {
+            if (string.IsNullOrEmpty(aud))
+            {
+                throw new ArgumentNullException(nameof(aud));
+            }
+
+            if (jws == null)
+            {
+                throw new ArgumentNullException(nameof(jws));
+            }
+
+            return RequestObject.VerifyCibaCore(ro, aud, out iss, jws);
+        }
+
+        /// <summary>VerifyCiba の本体</summary>
+        /// <param name="ro">string</param>
+        /// <param name="expectedAud">期待する aud。null なら照合しない</param>
+        /// <param name="iss">string</param>
+        /// <param name="jws">検証鍵（ヘッダの alg と、この鍵の alg が一致すること。#664）</param>
+        /// <returns>検証結果</returns>
+        private static bool VerifyCibaCore(string ro, string expectedAud, out string iss, JWS jws)
+        {
+            iss = "";
+
+            if (!CmnJwtToken.TryVerifySignature(jws, ro))
             {
                 // JWTの署名検証に失敗
                 return false;
             }
+
+            JObject jobj = RequestObject.ReadPayload(ro);
+
+            if (jobj == null)
+            {
+                // ペイロードが JSON のオブジェクトでない
+                return false;
+            }
+
+            iss = RequestObject.ReadString(jobj, OAuth2AndOIDCConst.iss) ?? "";
+
+            if (string.IsNullOrEmpty(iss) ||
+                !RequestObject.HasAud(jobj[OAuth2AndOIDCConst.aud], expectedAud) ||
+                RequestObject.ReadString(jobj, OAuth2AndOIDCConst.jti) == null ||
+                RequestObject.ReadString(jobj, OAuth2AndOIDCConst.scope) == null)
+            {
+                // 必須項目の不足
+                return false;
+            }
+
+            int hints = 0;
+            foreach (string hint in new string[] {
+                OAuth2AndOIDCConst.login_hint_token, OAuth2AndOIDCConst.id_token_hint, OAuth2AndOIDCConst.login_hint })
+            {
+                if (RequestObject.ReadString(jobj, hint) != null)
+                {
+                    hints++;
+                }
+            }
+
+            if (hints != 1)
+            {
+                // ヒントが無い、または複数
+                return false;
+            }
+
+            // 時刻のクレーム（exp・nbf・iat は必須）
+            return RequestObject.VerifyTimeClaims(jobj, true);
         }
         #endregion
+
+        #endregion
+
+        #region 共通部分（#653）
+
+        /// <summary>ペイロードを読む（署名を確かめた後に呼ぶ。CmnJwtToken.ReadPayloadObject）</summary>
+        /// <param name="ro">要求オブジェクト（JWS）</param>
+        /// <returns>JSON のオブジェクト。オブジェクトでなければ null</returns>
+        private static JObject ReadPayload(string ro)
+        {
+            return CmnJwtToken.ReadPayloadObject(ro);
+        }
+
+        /// <summary>文字列のクレームを読む（CmnJwtToken.ReadStringClaim）</summary>
+        /// <param name="jobj">ペイロード</param>
+        /// <param name="name">クレーム名</param>
+        /// <returns>空でない文字列なら、その値。無い・空・文字列でないなら null</returns>
+        private static string ReadString(JObject jobj, string name)
+        {
+            return CmnJwtToken.ReadStringClaim(jobj, name);
+        }
+
+        /// <summary>aud が在るか。期待する値があれば照合する（CmnJwtToken.ContainsAud）</summary>
+        /// <param name="aud">aud のクレーム</param>
+        /// <param name="expectedAud">期待する aud。null なら照合しない（在ることだけを見る）</param>
+        /// <returns>bool</returns>
+        private static bool HasAud(JToken aud, string expectedAud)
+        {
+            return CmnJwtToken.ContainsAud(aud, (expectedAud == null) ? null : new string[] { expectedAud });
+        }
+
+        /// <summary>exp・nbf（と iat）を確かめる</summary>
+        /// <param name="jobj">ペイロード</param>
+        /// <param name="required">
+        /// true なら、exp・nbf・iat を必須とし、無いものも失敗にする（VerifyCiba）。iat は読めて、未来すぎないことだけを見る（どれだけ古いかは見ない）。
+        /// false なら、exp・nbf・iat のうち在るものだけを確かめる（Verify）
+        /// </param>
+        /// <returns>bool</returns>
+        /// <remarks>
+        /// **nbf と iat は、時計のずれを許容する**（CmnJwtToken.ClockSkewSeconds。既定 10 秒。#689）。
+        /// iat は、在れば（読めて）「いま＋許容幅」以前でなければ false（どれだけ古いかは見ない）。
+        /// exp は許容しない（許容幅 0。IdToken などの Verify と同じ。#647）。
+        /// </remarks>
+        private static bool VerifyTimeClaims(JObject jobj, bool required)
+        {
+            long now = DateTimeOffset.Now.ToUnixTimeSeconds();
+
+            JToken exp = jobj[OAuth2AndOIDCConst.exp];
+            if ((required || exp != null) && !CmnJwtToken.VerifyExpClaim(exp, now))
+            {
+                // 期限切れ・読めない（・無い）
+                return false;
+            }
+
+            JToken nbf = jobj[OAuth2AndOIDCConst.nbf];
+            if ((required || nbf != null) && !CmnJwtToken.VerifyNbfClaimWithClockSkew(nbf, now))
+            {
+                // まだ使えない（時計のずれの許容幅を超えて未来）・読めない（・無い）
+                return false;
+            }
+
+            // iat：必須なら無いものも false（読めることを見る）。在れば、未来すぎないこと（#689）
+            JToken iat = jobj[OAuth2AndOIDCConst.iat];
+            if ((required || iat != null) && !CmnJwtToken.VerifyIatClaim(iat, now))
+            {
+                // iat が無い・読めない・未来すぎる
+                return false;
+            }
+
+            return true;
+        }
 
         #endregion
     }

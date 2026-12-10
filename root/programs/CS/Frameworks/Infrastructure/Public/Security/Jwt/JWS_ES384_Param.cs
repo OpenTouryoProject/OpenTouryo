@@ -28,50 +28,32 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/06/25  西野 大介         新規作成（分割
+//*  2026/10/03  玄人 幸道         Windows（Cng）でもダイジェストを SHA-384 に指定（#595）
+//*  2026/12/02  玄人 幸道         OS の分岐を EcdsaParamSigner に寄せた（#729。Windows は CNG、Linux は OpenSSL、それ以外は NotImplementedException。Windows・Linux の振る舞いは不変）
 //**********************************************************************************
 
-using System;
 using System.Security.Cryptography;
-
-using Touryo.Infrastructure.Public.Util;
-using Touryo.Infrastructure.Public.Security;
 
 namespace Touryo.Infrastructure.Public.Security.Jwt
 {
     /// <summary>ParamによるJWS ES384生成クラス</summary>
+    /// <remarks>
+    /// Windows は CNG、Linux は OpenSSL（net10.0 だけ）で署名・検証する。
+    /// **それ以外の OS（macOS など）では、どの構築子も NotImplementedException**（#729。振り分けは EcdsaParamSigner）。
+    /// </remarks>
     public class JWS_ES384_Param : JWS_ES384
     {
         #region mem & prop & constructor
 
-        /// <summary>DigitalSignECDsaCng</summary>
-        private DigitalSignECDsaCng DigitalSignECDsaCng { get; set; }
-
-#if NETSTD
-        /// <summary>DigitalSignECDsaOpenSsl</summary>
-        private DigitalSignECDsaOpenSsl DigitalSignECDsaOpenSsl { get; set; }
-#endif
-
-        /// <summary>OperatingSystem</summary>
-        private OperatingSystem os = Environment.OSVersion;
+        /// <summary>OS ごとの ECDSA の実装</summary>
+        private readonly EcdsaParamSigner Signer;
 
         /// <summary>秘密鍵のECParameters</summary>
         public ECParameters ECDsaPrivateParameters
         {
             get
             {
-                // Cng or OpenSsl
-                if (os.Platform == PlatformID.Win32NT)
-                {
-                    return ((ECDsa)this.DigitalSignECDsaCng.AsymmetricAlgorithm).ExportParameters(true);
-                }
-                else
-                {
-#if NETSTD
-                    return ((ECDsa)this.DigitalSignECDsaOpenSsl.AsymmetricAlgorithm).ExportParameters(true);
-#else
-                    throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
-#endif
-                }
+                return this.Signer.ExportParameters(true);
             }
         }
 
@@ -80,72 +62,24 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         {
             get
             {
-                // Cng or OpenSsl
-                if (os.Platform == PlatformID.Win32NT)
-                {
-                    return ((ECDsa)this.DigitalSignECDsaCng.AsymmetricAlgorithm).ExportParameters(false);
-                }
-                else
-                {
-#if NETSTD
-                    return ((ECDsa)this.DigitalSignECDsaOpenSsl.AsymmetricAlgorithm).ExportParameters(false);
-#else
-                    throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
-#endif
-                }
+                return this.Signer.ExportParameters(false);
             }
         }
 
         /// <summary>Constructor</summary>
+        /// <remarks>鍵を生成する。Windows・Linux 以外では NotImplementedException（#729）。</remarks>
         public JWS_ES384_Param()
         {
-            // Cng or OpenSsl
-            if (os.Platform == PlatformID.Win32NT)
-            {
-                this.DigitalSignECDsaCng = new DigitalSignECDsaCng(JWS_ES384.DigitalSignAlgorithm);
-            }
-            else
-            {
-#if NETSTD
-                this.DigitalSignECDsaOpenSsl = new DigitalSignECDsaOpenSsl(
-                    JWS_ES384.DigitalSignAlgorithm, SHA384.Create());
-                //HashAlgorithmCmnFunc.CreateHashAlgorithmSP(EnumHashAlgorithm.SHA384_M));
-#else
-                throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
-#endif
-            }
+            this.Signer = new EcdsaParamSigner(JWS_ES384.DigitalSignAlgorithm, SHA384.Create());
         }
 
         /// <summary>Constructor</summary>
         /// <param name="param">ECParameters</param>
         /// <param name="isPrivate">bool</param>
+        /// <remarks>Windows・Linux 以外では NotImplementedException（#729）。</remarks>
         public JWS_ES384_Param(ECParameters param, bool isPrivate)
         {
-            // Cng or OpenSsl
-#if NETSTD
-            if (OperatingSystem.IsWindows())
-#else
-            if (os.Platform == PlatformID.Win32NT)
-#endif
-            {
-                this.DigitalSignECDsaCng = new DigitalSignECDsaCng(param, isPrivate);
-            }
-#if NETSTD
-            else if (OperatingSystem.IsLinux())
-#else
-            else if (os.Platform == PlatformID.Unix)
-#endif
-            {
-#if NETSTD
-                this.DigitalSignECDsaOpenSsl = new DigitalSignECDsaOpenSsl(param, SHA384.Create());
-#else
-                throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
-#endif
-            }
-            else
-            {
-                throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
-            }
+            this.Signer = new EcdsaParamSigner(param, isPrivate, SHA384.Create());
         }
 
         #endregion
@@ -157,30 +91,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <returns>byte[]</returns>
         protected override byte[] Create2(byte[] data)
         {
-#if NETSTD
-            if (OperatingSystem.IsWindows())
-#else
-            if (os.Platform == PlatformID.Win32NT)
-#endif
-            {
-                return this.DigitalSignECDsaCng.Sign(data);
-            }
-#if NETSTD
-            else if (OperatingSystem.IsLinux())
-#else
-            else if (os.Platform == PlatformID.Unix)
-#endif
-            {
-#if NETSTD
-                return this.DigitalSignECDsaOpenSsl.Sign(data);
-#else
-                throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
-#endif
-            }
-            else
-            {
-                throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
-            }
+            return this.Signer.Sign(data);
         }
 
         /// <summary>Verify2</summary>
@@ -189,31 +100,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <returns>bool</returns>
         protected override bool Verify2(byte[] data, byte[] sign)
         {
-            // Cng or OpenSsl
-#if NETSTD
-            if (OperatingSystem.IsWindows())
-#else
-            if (os.Platform == PlatformID.Win32NT)
-#endif
-            {
-                return this.DigitalSignECDsaCng.Verify(data, sign);
-            }
-#if NETSTD
-            else if (OperatingSystem.IsLinux())
-#else
-            else if (os.Platform == PlatformID.Unix)
-#endif
-            {
-#if NETSTD
-                return this.DigitalSignECDsaOpenSsl.Verify(data, sign);
-#else
-                throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
-#endif
-            }
-            else
-            {
-                throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
-            }
+            return this.Signer.Verify(data, sign);
         }
 
         #endregion

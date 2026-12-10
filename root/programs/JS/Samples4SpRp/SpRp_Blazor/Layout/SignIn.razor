@@ -1,0 +1,116 @@
+﻿@*
+    サインイン・サインアウト（#649）
+      サインインは、認可要求の URL へ移るだけ（応答は Pages/RedirectEndpoint.razor が受ける）。
+      **表示名は UserInfo の email**（識別子は sub。WebApp のサンプルと同じ）。
+      **Hybrid（code id_token）のボタンを足した**（#668。クライアントは SPA_Hybrid）。**新しく使わない**（PKCE ＋ openid で代替できる）。
+      **E2E（Samples4SpRp/E2E/Spa2E2E.ps1）が読む目印（data-testid）と、状態の表示を足した**（#752）。
+      目印の名前は SpRp_Blazor2 と同じ（state・claim-sub・claim-email・has-access-token・signin・signout）。
+      **トークンの更新（refresh_token）のボタンを足した**（#752。renew・has-refresh-token・message）。
+      **access_token の指紋（SHA-256 の先頭 8 桁）を出す**（access-token-hash。更新で入れ替わったことを、トークンを出さずに見る）。
+*@
+@using System.Text.Json
+@using SpRp_Blazor.Touryo
+@inject OAuthOidc OAuthOidc
+@inject NavigationManager Navigation
+
+@if (_userInfo is JsonElement userInfo)
+{
+    <button type="button" class="btn btn-link" data-testid="signout" @onclick="SignOutAsync">Sign Out（@DisplayName(userInfo)）</button>
+    <button type="button" class="btn btn-link" data-testid="renew" @onclick="RenewAsync">Refresh（refresh_token）</button>
+}
+else
+{
+    <button type="button" class="btn btn-link" data-testid="signin" @onclick="() => SignInAsync(OAuthOidc.FlowPkce)">Sign In</button>
+    <button type="button" class="btn btn-link" data-testid="signin-hybrid" @onclick="() => SignInAsync(OAuthOidc.FlowHybrid)">Sign In（Hybrid : code id_token。非推奨）</button>
+}
+@* 状態（E2E が読む。#752）。**初期化が済むまでは出さない**（E2E は state が出たら描き終えたとみなす） *@
+@if (_loaded)
+{
+    <span>状態 : <span data-testid="state">@(_userInfo is null ? "SIGNED_OUT" : "SIGNED_IN")</span></span>
+    @if (_userInfo is JsonElement u)
+    {
+        <span>&nbsp;・ sub : <span data-testid="claim-sub">@Claim(u, "sub")</span></span>
+        <span>&nbsp;・ email : <span data-testid="claim-email">@Claim(u, "email")</span></span>
+        <span>&nbsp;・ access_token : <span data-testid="has-access-token">@(_tokenHash != "" ? "あり" : "なし")</span>（<span data-testid="access-token-hash">@_tokenHash</span>）</span>
+        <span>&nbsp;・ refresh_token : <span data-testid="has-refresh-token">@(_hasRefreshToken ? "あり" : "なし")</span></span>
+    }
+}
+@if (!string.IsNullOrEmpty(_notice))
+{
+    <span data-testid="message">@_notice</span>
+}
+@if (!string.IsNullOrEmpty(_message))
+{
+    <span class="text-danger" data-testid="error">@_message</span>
+}
+
+@code {
+    private JsonElement? _userInfo;
+    private string _tokenHash = "";
+    private bool _hasRefreshToken;
+    private bool _loaded;
+    private string _message = "";
+    private string _notice = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userInfo = await OAuthOidc.GetUserInfoAsync();
+        await LoadTokenStateAsync();
+        _loaded = true;
+    }
+
+    // access_token の指紋と、refresh_token の有無（#752）。**トークンそのものは画面に出さない**
+    private async Task LoadTokenStateAsync()
+    {
+        string? accessToken = await OAuthOidc.GetAccessTokenAsync();
+        _tokenHash = string.IsNullOrEmpty(accessToken) ? ""
+            : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(accessToken)).AsSpan(0, 4));
+        _hasRefreshToken = await OAuthOidc.HasRefreshTokenAsync();
+    }
+
+    // refresh_token で access_token を更新する（#752）
+    private async Task RenewAsync()
+    {
+        _message = "";
+        _notice = "";
+        try
+        {
+            bool idToken = await OAuthOidc.RefreshAccessTokenAsync();
+            await LoadTokenStateAsync();
+            _notice = "更新しました（id_token " + (idToken ? "あり。iss・aud・exp・sub を確かめた" : "なし") + "）";
+        }
+        catch (Exception ex)
+        {
+            _message = ex.Message;
+        }
+    }
+
+    // flow : pkce（認可コード ＋ PKCE）/ hybrid（code id_token ＋ PKCE。#668）
+    private async Task SignInAsync(string flow)
+    {
+        try
+        {
+            Navigation.NavigateTo(await OAuthOidc.CreateAuthorizationRequestUrlAsync(flow), forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            _message = ex.Message;
+        }
+    }
+
+    private async Task SignOutAsync()
+    {
+        await OAuthOidc.ClearSignInStatusAsync();
+        _userInfo = null;
+        _tokenHash = "";
+        _hasRefreshToken = false;
+        _notice = "";
+    }
+
+    private static string Claim(JsonElement userInfo, string name)
+        => userInfo.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+
+    private static string DisplayName(JsonElement userInfo)
+        => userInfo.TryGetProperty("email", out JsonElement email) ? email.GetString() ?? ""
+         : userInfo.TryGetProperty("sub", out JsonElement sub) ? sub.GetString() ?? "" : "";
+}

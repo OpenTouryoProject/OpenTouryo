@@ -1,0 +1,11 @@
+@* SpRp_Blazor2（#762）。認証の状態を画面へ配る（CascadingAuthenticationState） *@
+<CascadingAuthenticationState>
+    <Router AppAssembly="@typeof(App).Assembly">
+        <Found Context="routeData">
+            <RouteView RouteData="@routeData" />
+        </Found>
+        <NotFound>
+            <p>Not found.</p>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>

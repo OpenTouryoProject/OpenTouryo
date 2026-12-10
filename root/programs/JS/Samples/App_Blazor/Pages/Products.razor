@@ -1,0 +1,238 @@
+﻿@*
+    Products の表編集（選択肢付き。#573）
+
+    Products は、ほかのマスタを指す列（SupplierID → Suppliers、CategoryID → Categories）を持つ。
+    リソース サーバ（ASPNETWebService の ProductsController）は、一覧と一緒に選択肢の表を返す。
+      一覧   : POST api/products/SelectAll
+               → { "products": "<DTTables の JSON>" }（Products・Suppliers・Categories の 3 つの表）
+      更新   : POST api/products/BatchUpdate ← { "products": "<DTTables の JSON>" }（Products の表だけ）
+               → { "insertCount", "updateCount", "deleteCount" }
+
+    **選択肢（Suppliers・Categories）は読むだけで、送り返さない。** マスタは更新しない。
+    外部キーの列はドロップダウンで選び、値（ID）を Products の行に入れる。
+*@
+@page "/products"
+@using System.Text.Json
+@using Touryo.Infrastructure.Public.Dto
+@using Touryo.Frontend.Dto.Binding
+@using App_Blazor.Services
+@inject DtoApi Api
+
+<PageTitle>Products</PageTitle>
+
+<h1>Products の表編集（選択肢付き）</h1>
+
+<p class="small">
+    SupplierID・CategoryID はドロップダウンで選ぶ（選択肢は Suppliers・Categories を読むだけで、更新しない）。
+</p>
+
+<div class="mb-2">
+    <button type="button" class="btn btn-primary" @onclick="LoadAsync" disabled="@_busy">読み込む</button>
+    <button type="button" class="btn btn-secondary" @onclick="AddRow" disabled="@(_binder == null || _busy)">行を追加</button>
+    <button type="button" class="btn btn-secondary" @onclick="Reject" disabled="@(_binder == null || _busy)">変更を取り消す</button>
+    <button type="button" class="btn btn-success" @onclick="UpdateAsync" disabled="@(_binder == null || _busy)">更新する</button>
+</div>
+
+@if (_binder != null)
+{
+    <p class="small">
+        追加 @_binder.CountRows(DTRowState.Added) 行・変更 @_binder.CountRows(DTRowState.Modified) 行・削除 @_binder.CountRows(DTRowState.Deleted) 行
+        （削除した行は表に出さないが、更新で送る）
+    </p>
+}
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-info")" style="white-space: pre-wrap">@_message</div>
+}
+
+@if (_binder != null)
+{
+    <div class="table-responsive">
+        <table class="table table-sm table-bordered">
+            <thead>
+                <tr>
+                    <th></th>
+                    @foreach (DTColumn col in _binder.Columns)
+                    {
+                        <th>@col.ColName</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (DTRowBinder row in _binder.Rows)
+                {
+                    <tr class="@(row.RowState == DTRowState.Added ? "table-success" : "")">
+                        <td class="text-nowrap">
+                            <button type="button" class="btn btn-sm btn-outline-danger text-nowrap" @onclick="() => _binder.DeleteRow(row)">削除</button>
+                        </td>
+                        @foreach (DTColumn col in _binder.Columns)
+                        {
+                            string colName = col.ColName;
+                            string? error = row.GetError(colName);
+                            string cellClass = row.IsModified(colName) ? "table-warning" : "";
+
+                            @if (colName == KeyColumn)
+                            {
+                                @* IDENTITY 列。追加した行は空のまま送り、DB が採番する *@
+                                <td>@row[colName]</td>
+                            }
+                            else if (_choices.TryGetValue(colName, out List<KeyValuePair<string, string>>? choices))
+                            {
+                                @* 外部キー：選択肢から選ぶ。値は ID（文字列）で行に入れる *@
+                                <td class="@cellClass">
+                                    <select class="form-select form-select-sm" style="min-width: 12em" @bind="row[colName]">
+                                        <option value="">（なし）</option>
+                                        @foreach (KeyValuePair<string, string> choice in choices)
+                                        {
+                                            <option value="@choice.Key">@choice.Value</option>
+                                        }
+                                    </select>
+                                </td>
+                            }
+                            else if (col.ColType == DTType.Boolean)
+                            {
+                                <td class="@cellClass text-center">
+                                    <input type="checkbox" class="form-check-input" checked="@IsTrue(row[colName])"
+                                           @onchange="e => row[colName] = (e.Value is bool b && b) ? bool.TrueString : bool.FalseString" />
+                                </td>
+                            }
+                            else
+                            {
+                                <td class="@cellClass">
+                                    <input class="form-control form-control-sm @(error != null ? "is-invalid" : "")"
+                                           @bind="row[colName]" title="@error" />
+                                </td>
+                            }
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    /// <summary>主キー（IDENTITY）の列</summary>
+    private const string KeyColumn = "ProductID";
+
+    /// <summary>編集の対象の表の名前</summary>
+    private const string TableName = "Products";
+
+    private DTTableBinder? _binder;
+
+    /// <summary>外部キーの列名 → 選択肢（ID・名前）</summary>
+    private Dictionary<string, List<KeyValuePair<string, string>>> _choices = new();
+
+    private string _message = "";
+    private bool _isError;
+    private bool _busy;
+
+    /// <summary>一覧と選択肢を読み込む</summary>
+    private async Task LoadAsync()
+    {
+        await RunAsync(async () =>
+        {
+            DTTables dtts = await Api.PostForTablesAsync(Constants.ProductsSelectAllUrl, null, "products");
+            _binder = new DTTableBinder(dtts[TableName]);
+
+            _choices = new()
+            {
+                ["SupplierID"] = ToChoices(dtts["Suppliers"], "SupplierID", "CompanyName"),
+                ["CategoryID"] = ToChoices(dtts["Categories"], "CategoryID", "CategoryName"),
+            };
+
+            ShowInfo(_binder.Rows.Count + " 行を読み込みました。");
+        });
+    }
+
+    /// <summary>選択肢の表を、（ID・名前）の並びにする</summary>
+    private static List<KeyValuePair<string, string>> ToChoices(DTTable table, string idColumn, string nameColumn)
+    {
+        DTTableBinder binder = new DTTableBinder(table);
+        return binder.Rows
+            .Select(r => new KeyValuePair<string, string>(r[idColumn], r[nameColumn] + "（" + r[idColumn] + "）"))
+            .ToList();
+    }
+
+    /// <summary>Boolean の列の文字列が真か</summary>
+    private static bool IsTrue(string value)
+    {
+        return bool.TryParse(value, out bool b) && b;
+    }
+
+    /// <summary>行を追加する</summary>
+    /// <remarks>Discontinued（NOT NULL）は、チェックボックスの見た目に合わせて False にしておく。</remarks>
+    private void AddRow()
+    {
+        DTRowBinder row = _binder!.AddRow();
+        row["Discontinued"] = bool.FalseString;
+    }
+
+    /// <summary>変更を取り消す（追加は消え、削除は戻り、値も戻る）</summary>
+    private void Reject()
+    {
+        _binder!.RejectChanges();
+        ShowInfo("変更を取り消しました。");
+    }
+
+    /// <summary>変更をまとめて送る</summary>
+    private async Task UpdateAsync()
+    {
+        if (_binder!.HasErrors)
+        {
+            ShowError("入力に誤りがあります（赤い枠の欄。マウスを当てると理由が出る）。");
+            return;
+        }
+
+        if (_binder.CountRows(DTRowState.Added | DTRowState.Modified | DTRowState.Deleted) == 0)
+        {
+            ShowInfo("変更がありません。");
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            // 送るのは Products の表だけ（選択肢の表は送らない）
+            JsonElement root = await Api.PostAsync(
+                Constants.ProductsBatchUpdateUrl, new { products = DtoApi.ToJson(_binder.Table) });
+            string result = "追加 " + root.GetProperty("insertCount").GetInt32()
+                + " 行・変更 " + root.GetProperty("updateCount").GetInt32()
+                + " 行・削除 " + root.GetProperty("deleteCount").GetInt32() + " 行を更新しました。";
+
+            // 追加した行の ProductID は DB が採番しているので、読み込み直す
+            await LoadAsync();
+            ShowInfo(result);
+        });
+    }
+
+    /// <summary>通信を伴う処理を、ボタンを止めて走らせる</summary>
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex.Message);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ShowInfo(string message)
+    {
+        _message = message;
+        _isError = false;
+    }
+
+    private void ShowError(string message)
+    {
+        _message = message;
+        _isError = true;
+    }
+}

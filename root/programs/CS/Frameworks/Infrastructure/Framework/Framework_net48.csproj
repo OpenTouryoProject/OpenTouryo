@@ -41,7 +41,13 @@
     <BootstrapperEnabled>true</BootstrapperEnabled>
     <SolutionDir Condition="$(SolutionDir) == '' Or $(SolutionDir) == '*Undefined*'">..\</SolutionDir>
     <RestorePackages>true</RestorePackages>
-  </PropertyGroup>
+      <!--Source Link（#531）
+        .NET 8 以降の SDK は Source Link を自動で組み込むが、**旧形式 csproj には効かない**
+        （Microsoft.Common.props を通らないため）。net48 側は明示的に入れる。
+        これが無いと、利用者は lib\net48 を参照したときにソースへ踏み込めない。-->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+</PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <DebugSymbols>true</DebugSymbols>
     <DebugType>full</DebugType>
@@ -89,15 +95,65 @@
     <Compile Include="Authentication\ResponseObject.cs" />
     <Compile Include="Authentication\JwtAssertion.cs" />
     <Compile Include="Authentication\OAuth2AndOIDCClient.cs" />
+    <Compile Include="Authentication\OAuth2AndOIDCClient.AuthZRequest.cs">
+      <DependentUpon>OAuth2AndOIDCClient.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\OAuth2AndOIDCClient.ClientRegistration.cs">
+      <DependentUpon>OAuth2AndOIDCClient.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\OAuth2AndOIDCClient.DPoP.cs">
+      <DependentUpon>OAuth2AndOIDCClient.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\OAuth2AndOIDCClient.ExtensionGrants.cs">
+      <DependentUpon>OAuth2AndOIDCClient.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\OAuth2AndOIDCClient.Grants.cs">
+      <DependentUpon>OAuth2AndOIDCClient.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\OAuth2AndOIDCClient.OpenIDConnect.cs">
+      <DependentUpon>OAuth2AndOIDCClient.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\OAuth2AndOIDCClient.TokenManagement.cs">
+      <DependentUpon>OAuth2AndOIDCClient.cs</DependentUpon>
+    </Compile>
     <Compile Include="Authentication\OAuth2AndOIDCConst.cs" />
     <Compile Include="Authentication\OAuth2AndOIDCEnum.cs" />
     <Compile Include="Authentication\CmnClientParams.cs" />
+    <Compile Include="Authentication\CmnServerParams.cs" />
     <Compile Include="Authentication\OAuth2AndOIDCParams.cs" />
     <Compile Include="Authentication\SAML2Client.cs" />
+    <Compile Include="Authentication\SAML2Client.VerifyResponse.cs">
+      <DependentUpon>SAML2Client.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\SAML2Client.VerifyResponseWithReason.cs">
+      <DependentUpon>SAML2Client.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\SAML2Client.VerifyRequest.cs">
+      <DependentUpon>SAML2Client.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\SAML2Client.CreateResponse.cs">
+      <DependentUpon>SAML2Client.cs</DependentUpon>
+    </Compile>
     <Compile Include="Authentication\SAML2Bindings.cs" />
+    <Compile Include="Authentication\SAML2Bindings.Encoding.cs">
+      <DependentUpon>SAML2Bindings.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\SAML2Bindings.IdP.cs">
+      <DependentUpon>SAML2Bindings.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Authentication\SAML2Bindings.SP.cs">
+      <DependentUpon>SAML2Bindings.cs</DependentUpon>
+    </Compile>
     <Compile Include="Authentication\SAML2Const.cs" />
     <Compile Include="Authentication\SAML2Enum.cs" />
     <Compile Include="Authentication\SAML2Params.cs" />
+    <Compile Include="Authentication\DPoPProof.cs" />
+    <Compile Include="Authentication\OAuth2AndOIDCSpec.cs" />
+    <Compile Include="Authentication\RemoteJwkSetStore.cs" />
+    <Compile Include="Authentication\JwkSetDocument.cs" />
+    <Compile Include="Authentication\SAML2Attributes.cs" />
+    <Compile Include="Authentication\SAML2Metadata.cs" />
+    <Compile Include="Authentication\SAML2VerifyResult.cs" />
     <Compile Include="Business\BaseLogic.cs" />
     <Compile Include="Business\TransactionControl.cs" />
     <Compile Include="Common\BaseParameterValue.cs" />
@@ -189,4 +245,13 @@
     <PostBuildEvent>
     </PostBuildEvent>
   </PropertyGroup>
+  <ItemGroup>
+    <!--Source Link（#531）。**ビルド時にだけ使う**ので PrivateAssets=all にし、
+        NuGet パッケージの依存関係には出さない。-->
+    <PackageReference Include="Microsoft.SourceLink.GitHub">
+      <Version>10.0.303</Version>
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
 </Project>

@@ -1,10 +1,13 @@
-# ANALYSIS.md — Open棟梁 フレームワーク本体（CS/Frameworks）コード分析
+﻿# ANALYSIS.md — Open棟梁 フレームワーク本体（CS/Frameworks）コード分析
 
 対象: `root/programs/CS/Frameworks` / ブランチ: `develop`
-最終更新: 2026-07-31
+最終更新: 2026-10-17
 
 本書は **コーディング・エージェントが本リポジトリで作業する際の Context** を目的とした分析結果である。
 「どこに何があるか」「どの規約に従うべきか」「何を壊しやすいか」を記す。
+
+**本書は俯瞰である。** アセンブリごとの詳細は、下の案内表の文書が一次情報を持つ（#613）。
+本書には、**領域をまたいで効くこと**（呼び出しの流れ、例外モデル、条件コンパイル、ビルド順、バージョン管理、横断の落とし穴）を残す。
 
 ---
 
@@ -20,62 +23,58 @@
   → **エージェントは git 操作（add/commit/push/checkout/branch/reset/restore/stash）を行わない。**
   作業結果はワーキング ツリーに残し、変更内容を報告するに留める。
 
+### 下位の文書（案内表）
+
+**作業対象のディレクトリに近い文書から読む。** 各文書の末尾に「落とし穴」と「作業チェックリスト」がある。
+
+| ディレクトリ | 文書 | 扱うこと |
+|---|---|---|
+| `Infrastructure/` | [`Infrastructure/ANALYSIS.md`](Infrastructure/ANALYSIS.md) | **部品とテンプレートの区別**、アセンブリの依存の向き、ソリューションと参照の方式、TFM と出力先、ビルド対象外のファイル、`ServiceInterface`、VB 版 |
+| `Infrastructure/Public/` | [`Public/ANALYSIS.md`](Infrastructure/Public/ANALYSIS.md) | 汎用ライブラリ（Db / Dto / Str / IO / Log / Util / Reflection ほか）と `Dam*` |
+| `Infrastructure/Public/Security/` | [`Public/Security/ANALYSIS.md`](Infrastructure/Public/Security/ANALYSIS.md) | 暗号・署名・JWT・鍵交換・パスワード ハッシュ |
+| `Infrastructure/Framework/` | [`Framework/ANALYSIS.md`](Infrastructure/Framework/ANALYSIS.md) | P/B/D の親クラス、通信制御、例外、**認証（OAuth2 / OIDC / SAML2）**、`Framework.RichClient` |
+| `Infrastructure/Business/` | [`Business/ANALYSIS.md`](Infrastructure/Business/ANALYSIS.md) | 業務フレームワーク（サーバ側のテンプレート）。データ プロバイダの選択、`MyBaseDao` / `CmnDao`、`_3TierEngine` |
+| `Infrastructure/Business/RichClient/` | [`Business/RichClient/ANALYSIS.md`](Infrastructure/Business/RichClient/ANALYSIS.md) | 同上（WinForms / WPF） |
+| `Infrastructure/CustomControl/` | [`CustomControl/ANALYSIS.md`](Infrastructure/CustomControl/ANALYSIS.md) | ASP.NET Web Forms のカスタム コントロール |
+| `Infrastructure/CustomControl/RichClient/` | [`CustomControl/RichClient/ANALYSIS.md`](Infrastructure/CustomControl/RichClient/ANALYSIS.md) | WinForms のカスタム コントロール |
+| `Tools/` | [`Tools/ANALYSIS.md`](Tools/ANALYSIS.md) | 開発支援ツール（墨壺・DPQuery・ZIP の HTTP 配布） |
+| `Tests/` | [`Tests/README.md`](Tests/README.md) | テストの区分（`Golden` / `NUnit` / `Else`）と置き場の決め方 |
+| （横断） | [`REFACTORING.md`](REFACTORING.md) | **リファクタリングの候補**（03-20 からの差分の分析。#607）。事情の一次情報ではなく、直し終えた項目は消す |
+
 ---
 
 ## 2. ディレクトリとアセンブリの対応
 
 ### 2.1 `Infrastructure/`（フレームワーク本体）
 
-| ディレクトリ | アセンブリ | ルート名前空間 | 役割 |
+| ディレクトリ | アセンブリ | 種類 | 役割 |
 |---|---|---|---|
-| `Public/` | `OpenTouryo.Public` | `Touryo.Infrastructure.Public` | 汎用ライブラリ。フレームワーク非依存で単体利用可 |
-| `Public/Security/` | `OpenTouryo.Public.Security` | `...Public.Security` | 暗号・署名・JWT/JWS/JWE・鍵交換・パスワードハッシュ |
-| `Public/Db/Dam*/` | `OpenTouryo.Dam*` | `...Public.Db` | DBMS 別データアクセス制御（Dam）の別アセンブリ |
-| `Framework/` | `OpenTouryo.Framework` | `...Framework` | フレームワーク中核（P/B/D の親クラス、通信、認証、例外） |
-| `Framework/RichClient/` | `OpenTouryo.Framework.RichClient` | `...Framework.RichClient` | WinForms/WPF 向け |
-| `Business/` | `OpenTouryo.Business` | `...Business` | **業務フレームワーク＝テンプレート層**。アプリ側でカスタマイズ前提 |
-| `Business/RichClient/` | `OpenTouryo.Business.RichClient` | `...Business.RichClient` | 同上（リッチクライアント） |
-| `CustomControl/` | `OpenTouryo.CustomControl` | `...CustomControl` | ASP.NET Web Forms カスタム コントロール（net48 のみ） |
-| `CustomControl/RichClient/` | `OpenTouryo.CustomControl.RichClient` | `...CustomControl.RichClient` | WinForms カスタム コントロール |
-| `ServiceInterface/` | — | — | サービス公開ホスト（ASP.NET WebAPI / WCF-TCP）。net48 のみ |
+| `Public/` | `OpenTouryo.Public` | 部品 | 汎用ライブラリ。フレームワーク非依存で単体利用可 |
+| `Public/Security/` | `OpenTouryo.Public.Security` | 部品 | 暗号・署名・JWT/JWS/JWE・鍵交換・パスワードハッシュ |
+| `Public/Db/Dam*/` | `OpenTouryo.Dam*` | 部品 | DBMS 別データアクセス制御（Dam）の別アセンブリ |
+| `Framework/` | `OpenTouryo.Framework` | 部品 | フレームワーク中核（P/B/D の親クラス、通信、認証、例外） |
+| `Framework/RichClient/` | `OpenTouryo.Framework.RichClient` | 部品 | WinForms/WPF 向け |
+| `Business/` | `OpenTouryo.Business` | **テンプレート** | **業務フレームワーク**。アプリ側でカスタマイズ前提 |
+| `Business/RichClient/` | `OpenTouryo.Business.RichClient` | テンプレート | 同上（リッチクライアント） |
+| `CustomControl/` | `OpenTouryo.CustomControl` | テンプレート | ASP.NET Web Forms カスタム コントロール（net48 のみ） |
+| `CustomControl/RichClient/` | `OpenTouryo.CustomControl.RichClient` | テンプレート | WinForms カスタム コントロール |
+| `ServiceInterface/` | — | ホスト | サービス公開ホスト（ASP.NET WebAPI / WCF-TCP）。net48 のみ |
 
-ファイル数の目安: Public 188 / Framework 76 / CustomControl 50 / Business 42 / ServiceInterface 10。
+**部品とテンプレートで、変更の影響の読み方が違う**（部品は公開 API の互換、テンプレートは VB 版の追随）。
+依存の向き・参照の方式・出力先は [`Infrastructure/ANALYSIS.md`](Infrastructure/ANALYSIS.md) 3〜5 節。
 
-### 2.2 `Tools/` — 開発支援 GUI ツール（WinForms）
+### 2.2 `Tools/` — 開発支援ツール（WinForms）
 
-- `DaoGen_Tool` : DB スキーマから D層 Dao クラス＋SQL(XML) を自動生成
-- `DPQuery_Tool` : DPQ（動的パラメタライズド・クエリ）XML の編集・検証
-- `DeployZipPackWithHTTP` : ZIP を HTTP で配布し、クライアントで展開する（#528 で復元）
+`DaoGen_Tool`（墨壺。D 層の自動生成）/ `DPQuery_Tool`（DPQ の編集・検証）/ `DeployZipPackWithHTTP`（ZIP の HTTP 配布）。
+構成・検証・落とし穴は [`Tools/ANALYSIS.md`](Tools/ANALYSIS.md)、CLI での使い方は各ツールの `README.md`。
 
-> `DeployZipPackWithHTTP` は `ZipperV2` / `UnZipperV2` を使う唯一の利用者。
-> **ZIP 部品を変えたら、このツールのビルドと疎通も確かめること**
-> （`4_Build_Framework_Tool.bat` / `4_Build_Framework_ToolCore.bat` に入れてある）。
-> **実行方法・マニフェストの書式・疎通の手順は
-> [`README.md`](Tools/DeployZipPackWithHTTP/README.md) が一次情報。**
-> IIS Express で完結するので、IIS を立てなくても確かめられる。
+### 2.3 `Tests/` — テスト（**`Golden` / `Else` は xUnit/NUnit ではない**）
 
-### 2.3 `Tests/` — テスト（**xUnit/NUnit ではない**）
+**判定の方式でフォルダを分けている**（#610）。区分ごとの中身と、置き場の決め方は
+[`Tests/README.md`](Tests/README.md) が一次情報。運用（何をいつ回すか）は [`14_TESTING.md`](../../14_TESTING.md)。
 
-| 名前 | 内容 | 専用の文書 |
-|---|---|---|
-| `TestCode` | コンソール EXE。`Program.cs` から `Test*.Root()` を順次呼ぶ手動確認型。期待値は `Result48.txt` / `ResultCore100.txt` と比較。**DB には接続しない** | [`README.md`](Tests/TestCode/README.md) |
-| `TestDataAccess` | データ アクセスのテスト（#520）。`TestCode` と同じ構成だが**DB に接続する**。`/MODE` で対象 DBMS を切り替える（既定は SQL Server のみ） | [`README.md`](Tests/TestDataAccess/README.md) |
-| `TestLog` | ログ出力確認（log4net/NLog、1〜3） | — |
-| `TestBatch` | バッチ起動確認 | — |
-| `EncAndDecUtil` / `EncAndDecUtilCUI` | 暗号・署名ユーティリティの GUI/CUI 確認 | — |
-
-**`TestCode` と `TestDataAccess` は専用の `README.md` を持つ。**
-「何をテストしているか」「ケースを書き足すときの決まり」「ケース設計の根拠」は
-そちらが一次情報。`TESTING.md` は 8 ケース全体の運用を扱い、この詳細は持たない。
-
-**テストを書き足す前に `TestCode/README.md` を読むこと。**
-結果ファイルとの比較で判定するため、**環境で変わる値を出してはならない**という制約がある
-（例外はメッセージを出さず型名だけ、日時は固定値、`csproj` は net48 / core100 の両方を直す）。
-
-**重要:** テスト プロジェクトはフレームワークを `ProjectReference` ではなく
-**`HintPath` で `Infrastructure/Build_netcore100/net10.0/*.dll` を参照**する。
+**テスト プロジェクトはフレームワークを `ProjectReference` ではなく `HintPath` で参照する。**
 → **フレームワークを先にビルドしないとテストは古い DLL を見る。**
-また `net48` / `core100` の 2 プロジェクトが `..\*.cs` を `Link` で共有する（実体は 1 つ）。
 
 ---
 
@@ -103,8 +102,12 @@
       ↓
 [D層] BaseDao ← MyBaseDao ← CmnDao / アプリ個別 Dao
       ↓
-[DAM] BaseDam ← DamSqlSvr / DamODBC / DamOLEDB / DamMySQL / DamPstGrS / DamManagedOdp / DamDB2 / DamHiRDB
+[DAM] BaseDam ← DamSqlSvr / DamODBC / DamOLEDB / DamMySQL / DamPstGrS / DamManagedOdp
 ```
+
+各層の中身: 通信は [`Framework/ANALYSIS.md`](Infrastructure/Framework/ANALYSIS.md) 3 節、
+`UOC_ConnectionOpen`（データ プロバイダの選択）は [`Business/ANALYSIS.md`](Infrastructure/Business/ANALYSIS.md) 3.1 節、
+Dam は [`Public/ANALYSIS.md`](Infrastructure/Public/ANALYSIS.md) 4 節。
 
 ### 3.1 引数・戻り値クラス
 
@@ -116,8 +119,9 @@
 
 - `[Serializable]`。WS 越えのため。
 - `ActionType` は `"SQL%common"` のように **`%` 区切りの複合文字列**。
-  先頭要素が **データ プロバイダ選択キー**（`SQL`/`OLE`/`ODB`/`ODP`/`MCN`/`NPS`/`DB2`/`HIR`）として
-  `MyBaseLogic.UOC_ConnectionOpen` / `MyFcBaseLogic.UOC_ConnectionOpen` で分岐する。
+  **先頭要素だけがフレームワーク（`Business` のテンプレート）の解釈するデータ プロバイダ選択キー**で、
+  `UOC_ConnectionOpen` で分岐する。使えるキーと、**どれにも当たらなければ黙って SQL Server になる**ことは
+  [`Business/ANALYSIS.md`](Infrastructure/Business/ANALYSIS.md) 3.1 節。2 番目以降はアプリ（サンプル）側の約束である。
 
 ### 3.2 自動振り分け（重要なマジック）
 
@@ -172,17 +176,14 @@ private void UOC_SelectCount(TestParameterValue p)   // private でよい
 
 ### 4.2 Dam / Dao の責務
 
-- `BaseDam`（3198 行、`Public/Db/BaseDam.cs`）… SQL ロード、パラメタ記号変換（`@`/`:`/`?`）、DPQ 展開、
-  トランザクション制御、コマンド タイムアウトを担う。DBMS 差異はここに集約。
-- `BaseDao` … `SetSqlByFile` / `SetSqlByCommand` / `SetParameter` / `ExecSelectFill_DT` /
-  `ExecSelect_DR` / `ExecSelectScalar` / `ExecInsUpDel_NonQuery` を `protected` で提供。
-  UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
-- `MyBaseDao` … `SetSqlByFile2`（`appSettings:sqlTextFilePath` を基点にパス解決。
-  `MyBaseDao.UseEmbeddedResource = true` で埋め込みリソースへ切替）＋ SQLTRACE ログ・性能測定。
-- `CmnDao` … Dao クラスを書かずに使える汎用 Dao。パラメタを `Dictionary` に溜め、実行直前に反映。
-  `BaseDao` のメソッドを `new` で隠蔽して `public` 化している（**`override` ではない点に注意**）。
-- `_3TierEngine`（1452 行）… `_3TierParameterValue` の検索条件辞書から SQL を生成する CRUD エンジン。
-  `DaoGen_Tool` が生成するコードとセットで使う。
+| 層 | クラス | 所管の文書 |
+|---|---|---|
+| Dam（DBMS 差異の吸収） | `BaseDam` と `Dam*` | [`Public/ANALYSIS.md`](Infrastructure/Public/ANALYSIS.md) 4 節 |
+| Dao の親 | `BaseDao` | [`Framework/ANALYSIS.md`](Infrastructure/Framework/ANALYSIS.md) 6 節 |
+| Dao のテンプレート | `MyBaseDao`（`SetSqlByFile2`・SQLTRACE）/ `CmnDao`（汎用 Dao）/ `_3TierEngine` | [`Business/ANALYSIS.md`](Infrastructure/Business/ANALYSIS.md) 3.3・4 節 |
+
+- `CmnDao` は `BaseDao` のメソッドを **`new` で隠蔽**して `public` 化している（**`override` ではない**。12 節 3）。
+- `_3TierEngine` は `DaoGen_Tool` が生成するコードとセットで使う。**net48 専用**（6.3 節）。
 
 ### 4.3 分離レベル
 
@@ -192,7 +193,71 @@ private void UOC_SelectCount(TestParameterValue p)   // private でよい
 
 ---
 
+### 4.4 **非同期の実体（`~Async` は「別スレッドで同期実行」）**（#402）
+
+**D層に非同期の API は無い。** `BaseDam` は `ExecuteReader` / `ExecuteScalar` /
+`ExecuteNonQuery` の同期版だけを持つ。
+
+上位の `~Async` も、**別スレッドで同期版を走らせているだけ**である。
+
+```csharp
+// CallController.cs / BaseLogic.cs
+return Task<...>.Factory.StartNew(() => {
+    return this.Invoke(...);           // 同期版
+});
+```
+
+**これはブロックの移動であって、除去ではない。**
+呼び出し元のスレッドは解放されるが、**プールのスレッドが 1 本、DB 応答の間ずっと塞がる。**
+
+#### **非同期化しない、と判断している**（#402）
+
+業務系の DBMS アプリケーションでは、**非同期のサポートは重要ではない**と判断した。
+
+**1 要求が 1 コネクションを保持する設計だからである。**
+
+```
+UOC_ConnectionOpen で Dam を作り、コネクションとトランザクションを開く
+  → B層の処理がすべて終わるまで保持 → Commit / Rollback
+```
+
+**同時実行数は、スレッド数ではなくコネクション プールの上限で決まる。**
+スレッドを解放できても、プールが空かなければ次には進めない。
+非同期化で増えるのは「**待てる要求の数**」であって、
+「**同時に処理できる要求の数**」ではない。
+
+| 論点 | 既存の機構 |
+|---|---|
+| 同時実行数の制御 | コネクション プール（上限） |
+| 応答しない処理の打ち切り | `FxSqlCommandTimeout`（既定 30 秒） |
+
+**非同期化でしか得られないのは「実行中の中断」だけ**だが、
+業務システムでは利用者が処理を中断する場面が限られ、多くは `CommandTimeout` で足りる。
+
+#### **プロバイダによって非同期の実体が違う**
+
+**足すとしても、一様には効かない。**
+`DbCommand` の `~Async` は、プロバイダが上書きしなければ
+**基底クラスの既定実装＝呼び出し元スレッドで同期実行**になる。
+**`await` してもそこで止まる**ため、今より悪くなり得る。
+
+| Dam | ライブラリ | 非同期の実体 |
+|---|---|---|
+| `DamSqlSvr` | `Microsoft.Data.SqlClient` | 真の非同期 |
+| `DamPstGrS` | `Npgsql` | 真の非同期 |
+| `DamMySQL` | `MySql.Data` | **要検証** |
+| `DamManagedOdp` | `Oracle.ManagedDataAccess` | **要検証** |
+| `DamODBC` / `DamOLEDB` | 標準 | **効果なし**（既定実装） |
+
+> **`~Async` という名前は「非同期である」と読まれる。**
+> 効かないプロバイダに足すと、名前だけが非同期になり、実態を隠す。
+
+---
+
 ## 5. 設定（XML 定義ファイル ＋ appSettings）
+
+**設定ファイルの仕組み（種類・読み込み順・環境変数での上書き・`%変数%` の展開・パスの落とし穴）は
+[`13_CONFIGURATION.md`](../../13_CONFIGURATION.md) が一次情報。** 本節は、フレームワークが読む定義ファイルとキーの俯瞰に留める。
 
 ### 5.1 XML 定義ファイル（`root/files/resource/Xml/`）
 
@@ -206,29 +271,26 @@ private void UOC_SelectCount(TestParameterValue p)   // private でよい
 | `FxXMLTMProtocolDefinition` | `TMProtocolDefinition.xml` | プロトコル／URL／タイムアウト／プロパティ |
 
 読み込み順は **埋め込みリソース → 物理ファイル → 未設定なら空 XML（OFF 扱い）→ それ以外はエラー**。
-パスには `%ENV%` 形式の環境変数を展開できる（`StringVariableOperator.BuiltStringIntoEnvironmentVariable`）。
+パスには `%ENV%` 形式の環境変数を展開できる（[`13_CONFIGURATION.md`](../../13_CONFIGURATION.md) 5 節）。
 
 ### 5.2 主な appSettings キー（`Fx` プレフィクス）
 
-- 画面制御: `FxSessionTimeOutCheck` `FxDoubleTransmissionCheck` `FxScreenTransitionMode`
-  `FxScreenTransitionCheck` `FxErrorScreenPath` `FxOKMessageDialogPath` `FxYesNoMessageDialogPath`
-  `FxDialogFramePath` `Fx*IconPath` `Fx*MaxQueueLength` `FxDefault*Style` `FxCacheControl`
-- コントロール接頭辞（集約イベント ハンドラの識別に使う）: `FxPrefixOfButton` `FxPrefixOfTextBox` … 等 15 種
-- DB: `FxSqlCacheSwitch` `FxSqlCommandTimeout` `FxSqlDotnetTypeInfo` `FxSqlEncoding` `FxSqlTraceLog`
-- ログ: `FxLog4NetConfFile` / `LogLib`（`"nlog"` で NLog、既定は log4net）
-- 国際化: `FxExceptionMessageCulture` `FxBusinessMessageCulture`
-- 実行環境: `FxContainerization`（**true のとき環境変数を appSettings より優先**。JSON キーの `:` は `__` で表現）
-- `_3TierEngine` 用: `MethodNameHeaderS/FooterS` `MethodNameHeaderD/FooterD`
-  `MethodLabel_Ins/Sel/Upd/Del/SelCnt` `UpdateParamHeader/Footer` `LikeParamHeader/Footer`
-- Dao: `sqlTextFilePath` / 接続文字列 `ConnectionString_SQL|OLE|ODBC|ODP|MCN|NPS|DB2|HIR`
+| 分類 | 代表的なキー | 読む側 |
+|---|---|---|
+| 画面制御（Web Forms） | `FxSessionTimeOutCheck` `FxDoubleTransmissionCheck` `FxScreenTransitionMode` `FxErrorScreenPath` `FxPrefixOf*` | `Framework` の P 層 |
+| DB | `FxSqlCacheSwitch` `FxSqlCommandTimeout` `FxSqlTraceLog` / `sqlTextFilePath` / `ConnectionString_*` | `Public/Db`・`MyBaseDao` |
+| ログ | `FxLog4NetConfFile` / `LogLib`（`"nlog"` で NLog、既定は log4net） | `Public/Log` |
+| 国際化 | `FxExceptionMessageCulture` `FxBusinessMessageCulture` | `Framework` |
+| 実行環境 | `FxContainerization`（**true のとき環境変数を appSettings より優先**） | `GetConfigParameter`（[`13_CONFIGURATION.md`](../../13_CONFIGURATION.md) 4-2） |
+| `_3TierEngine` | `MethodNameHeaderS/FooterS` `MethodLabel_*` `UpdateParamHeader/Footer` `LikeParamHeader/Footer` | `Business`（net48） |
+
+**キーの全量は各サンプルの `app.config` / `appsettings.json` を見る。** 本表は目安である。
 
 ### 5.3 設定の読み取り API
 
-`Public/Util/GetConfigParameter.cs` に集約。
-- net48: `System.Configuration`（`app.config` / `web.config`）
-- .NET (Core): `Microsoft.Extensions.Configuration`。**使用前に `GetConfigParameter.InitConfiguration(...)` が必須**
-  （`IConfiguration` / `IConfigurationBuilder` / JSON ファイル名 / 引数なし=`appsettings.json` の 4 オーバーロード）。
-  JSON は `"appSettings": { ... }` セクション配下に置く慣習。
+`Public/Util/GetConfigParameter.cs` に集約。**.NET では使用前に `GetConfigParameter.InitConfiguration(...)` が必須**
+（呼ばないと `NOT_INITIALIZED` の `ArgumentException`。例外を握る API では黙って false になる）。オーバーロードと、初期化前に読みに来る部品は
+[`Public/ANALYSIS.md`](Infrastructure/Public/ANALYSIS.md) 6.1 節。
 
 ---
 
@@ -242,7 +304,8 @@ private void UOC_SelectCount(TestParameterValue p)   // private でよい
 | .NET | `*_netcore100.csproj` / `*_netcore100.sln` | `net10.0`（SDK 形式） |
 | リッチクライアント (.NET) | 同上 | `net10.0-windows7.0` |
 
-出力先は `Infrastructure/Build_net48/` と `Infrastructure/Build_netcore100/net10.0/`（`.gitignore` 対象）。
+出力先は `Infrastructure/Build_net48/` と `Infrastructure/Build_netcore100/net10.0/`（`.gitignore` 対象。
+詳細は [`Infrastructure/ANALYSIS.md`](Infrastructure/ANALYSIS.md) 5 節）。
 
 ### 6.2 プリプロセッサ シンボル
 
@@ -303,50 +366,56 @@ private void UOC_SelectCount(TestParameterValue p)   // private でよい
 
 SDK 形式 csproj はワイルドカード込みなので、**プラットフォーム非対応ファイルを `Compile Remove` で明示的に外している**。
 新規ファイルを追加すると **net10.0 側に自動で含まれてしまう**ため、Windows 専用 API を使う場合は
-`Compile Remove` の追加が必要。主な除外例:
+`Compile Remove` の追加が必要。逆に旧形式（net48）は列挙なので、**書き足さないと入らない。**
 
-- `Public_netcore100`: `Win32/**` `WinProc/**` `Security/**` `Db/Dam*/**`、
-  `IO/BinarySerialize.cs` `IO/Zip*.cs` `Log/CustomEventLog.cs` `Log/SecurityEventLog.cs`
-  `Db/DamOLEDB.cs` `Db/DamOraClient.cs` `Util/SharedMemory.cs`
-- `Framework_netcore100`: `RichClient/**`、`Presentation/BaseController.cs`（Web Forms）
-  `Presentation/BaseMasterController.cs` `Presentation/BaseMVController.cs` `Presentation/FxEventArgs.cs`
-  `Transmission/IWCFTCPSvcForFx.cs` `Util/FxSessionUtil.cs` `Util/FxHttpQueryStringIndex.cs`
-- `Business_netcore100`: `Csp/**` `RichClient/**`、
-  **`Business/MyBaseLogic.cs` と `Business/_3TierEngine.cs` / `Common/_3Tier*Value.cs`**、
-  `Presentation/MyBaseController.cs` `MyBaseMVController.cs` `MyBaseAsyncApiController.cs` 他
-- `Public.Security_netcore100`: `IdentityImpersonation.cs` `KeyExg/EcdhCng*.cs`
+**外しているファイルの一覧は、各下位文書の「TFM 差」の節にある**
+（[`Public`](Infrastructure/Public/ANALYSIS.md) 3 節 / [`Public.Security`](Infrastructure/Public/Security/ANALYSIS.md) 3 節 /
+[`Framework`](Infrastructure/Framework/ANALYSIS.md) 10 節 / [`Business`](Infrastructure/Business/ANALYSIS.md) 6 節）。
 
 → **`_3TierEngine` と `MyBaseLogic` は net48 専用**。.NET (Core) 側で使うのは `MyFcBaseLogic` 系。
 
 ### 6.4 net48 専用の機能
 
-- ASP.NET Web Forms 一式（`BaseController` 4836 行、`CustomControl/`）
-- `CallController` のリモート プロトコル（`FxEnum.TmProtocol` は .NET (Core) では `InProcess` のみ）:
+- ASP.NET Web Forms 一式（`BaseController`、`CustomControl/`）
+- `CallController` のリモート プロトコル（**`FxEnum.TmProtocol` は .NET (Core) では `InProcess` のみ**）:
   ASP.NET WS / WCF-HTTP / WCF-TCP / ASP.NET WebAPI(JSON-RPC)
-- `ServiceInterface/`（WCF ホスト、ASP.NET WebAPI ホスト）
+  （[`Framework/ANALYSIS.md`](Infrastructure/Framework/ANALYSIS.md) 3.2 節）
+- `ServiceInterface/`（WCF ホスト、ASP.NET WebAPI ホスト。[`Infrastructure/ANALYSIS.md`](Infrastructure/ANALYSIS.md) 7 節）
 
 ---
 
 ## 7. ビルド
 
+**検証としてのビルドの手順（`1_BuildAll.ps1`、判定基準、既知のエラー）は [`12_BUILDING.md`](../../12_BUILDING.md) が一次情報。**
+本節は、その下にある bat の構成と、ビルド順・バージョン管理の仕組みを扱う。
+
 `root/programs/CS/` 直下の連番 `.bat` をダブルクリック実行する運用（`_Please run with a double-click...txt`）。
 
 | bat | 内容 |
 |---|---|
-| `2_Build_NuGet_net48.bat` / `2_Build_NuGet_netcore100.bat` | `Nuget_*.sln` + `Nuget_RichClient_*.sln` をビルド（＝フレームワーク本体） |
-| `3_Build_Business_*.bat` / `3_Build_BusinessRichClient_*.bat` | Business 層 |
-| `4_Build_CopyAssemblies.bat` / `4_Build_Framework_Tool*.bat` | 成果物コピー・ツール |
-| `5〜8_*` | サンプル各種 |
-| `y_Build_TestCode*.bat` | テスト |
+| `1_DeleteDir.bat` / `1_DeleteFile.bat` | 生成物の削除 |
+| `2_Build_NuGet_net48.bat` / `2_Build_NuGet_netcore100.bat` | `Nuget_*.sln` + `Nuget_RichClient_*.sln` をビルド（＝部品） |
+| `3_Build_Business_*.bat` / `3_Build_BusinessRichClient_*.bat` | テンプレート（`Business` / `CustomControl` 系） |
+| `4_Build_CopyAssemblies.bat` | `Build_net48\` → `Build\` の複写（7.1 節） |
+| `4_Build_Framework_Tool.bat` / `4_Build_Framework_ToolCore.bat` | ツール |
+| `5_Build_*_sample.bat` / `5_Build_*Core_sample.bat` | サンプル（2CS / Bat / CLI） |
+| `6_Build_WSSrv*_sample.bat` | `WSServer_sample` をビルドし `WS_sample\Build\` へ複写（続けてサンプルの `ASPNETWebService`） |
+| `7_Build_Framework_WS.bat` | **`ServiceInterface`**（基盤側のホスト。`WS_sample\Build\` を参照するので `6_` の後） |
+| `7_Build_Framework_WSCore.bat` | **何もしない**（net10.0 にホストが無い。`1_BuildAll.ps1` の段を残すための空の手順） |
+| `8_Build_WSClnt*_sample.bat` | WS クライアント |
+| `10_Build_WebApp*_sample.bat` | Web アプリのサンプル |
+| `11_Build_SpRp_sample.bat` | **SpRp のサンプル**（`Samples4SpRp/`。net48 と net10.0。**SpRp 系は全部ここ**。動作は手で確かめる。#649） |
+| `y_Build_Test*.bat` | テスト |
 | `0_ExecAllBat.bat` | 全実行 |
+| `0_Release4Nuget.bat` | NuGet パッケージ用のビルド（[`NuGet/README.md`](../NuGet/README.md)） |
 | `z_Common.bat` / `z_Common2.bat` | ビルド ツールのパス解決（各 bat が冒頭で `call` する） |
+
+サンプル側の bat の詳細は [`Samples/ANALYSIS.md`](../Samples/ANALYSIS.md) 8 節と
+[`Samples4NetCore/ANALYSIS.md`](../Samples4NetCore/ANALYSIS.md) 6 節。
 
 .NET (Core) 側は `dotnet restore` → `dotnet msbuild` を呼ぶだけなので、
 **エージェントは bat を経由せず直接 `dotnet build "Frameworks\Infrastructure\Nuget_netcore100.sln"` してよい。**
 net48 側は MSBuild / devenv が必要（Windows + VS 前提）。
-
-`dotnet build Nuget_netcore100.sln` は **0 エラー / 20 警告**。
-警告はすべて NuGet 脆弱性警告（12 節）で、コンパイル警告ではない。
 
 #### `z_Common.bat` と `z_Common2.bat`（MSBuild 版 / devenv 版）
 
@@ -356,8 +425,30 @@ net48 側は MSBuild / devenv が必要（Windows + VS 前提）。
 
 | | ビルド ツール | `%COMMANDLINE%` |
 |---|---|---|
-| `z_Common.bat` | MSBuild.exe | `/p:Configuration=<構成> /p:DebugType=<型> -v:d` |
+| `z_Common.bat` | MSBuild.exe | `/p:Configuration=<構成> /p:DebugType=<型> /p:ContinuousIntegrationBuild=<真偽> /p:DeterministicSourcePaths=<真偽> -v:d` |
 | `z_Common2.bat` | devenv.com / devenv.exe | `/build <構成>`（devenv 構文） |
+
+`z_Common.bat` の次の 2 つは、**呼び出し側が先に設定していればその値を尊重する**（#531）。
+NuGet パッケージ用のビルド（`0_Release4Nuget.bat`）だけが既定と異なる値を渡す。
+
+| 変数 | 既定 | `0_Release4Nuget.bat` | 目的 |
+|---|---|---|---|
+| `DEBUG_TYPE` | `full` | `portable` | `.snupkg` は portable PDB でなければ受け付けられない |
+| `CI_BUILD` | `false` | `true` | PDB のソース パスを `/_/...` に正規化する |
+
+`CI_BUILD` は `ContinuousIntegrationBuild` と `DeterministicSourcePaths` の
+**両方**に渡している。前者から後者への変換は `Microsoft.NET.Sdk` のターゲットが
+行うため、**旧形式 csproj には効かない**（Source Link の自動組み込みが効かないのと
+同じ構図。渡さないと **net48 側だけ絶対パスのまま残る**）。
+
+**以前は `z_Common.bat` を手で書き換えて戻す運用だった。**
+戻し忘れると `full` のまま公開してしまうため、呼び出し側から渡す形にした。
+
+`ContinuousIntegrationBuild` を有効にすると、PDB に**ビルドしたマシンの
+ローカル パスが残らない**。これは体裁の問題ではない。Visual Studio は
+**PDB のパスにファイルが在れば、それを開く**ため、絶対パスのままだと
+**ビルドしたマシンでは Source Link を通らず、動作確認にならない**。
+詳細は [`NuGet/README.md`](../NuGet/README.md)。
 
 `z_Common2.bat` は、**MSBuild.exe ではエラーになるが devenv.com では通る、というケースが
 散在していた時期に、ビルド ツールを devenv へ差し替えるために用意されたもの**。
@@ -373,14 +464,21 @@ net48 側は MSBuild / devenv が必要（Windows + VS 前提）。
 Public → Public.Security → Framework → Business → Tools / Tests / Samples
 ```
 
+**部品（`2_`）→ テンプレート（`3_`）の順は、`HintPath` 参照による制約である。**
+`Business` 系は `Nuget_*.sln` の出力 DLL を拾うだけなので、`Framework` を直して `3_` だけを回しても変更は入らない
+（[`Infrastructure/ANALYSIS.md`](Infrastructure/ANALYSIS.md) 4.2 節）。
+
 **`4_Build_CopyAssemblies.bat`（`Build_net48` → `Build\` の xcopy）を飛ばすと、
 net48 のサンプルとツールが一切ビルドできない。**
-`Frameworks\Infrastructure\Build\` を `HintPath` 参照するプロジェクトが CS/VB 合わせて **42 件**あるため
-（`Samples/*` の全 net48 サンプル、`Tools/DaoGen_Tool`・`DPQuery_Tool`、`Tests/TestLog*`）。
+`Frameworks\Infrastructure\Build\` を `HintPath` 参照するプロジェクトが CS/VB 合わせて **46 件**あるため
+（2026-10-17 の実測。net48 のサンプル CS 20・VB 18、`Tools` 3、`Tests` 3、`ServiceInterface` 2）。
 `0_ExecAllBat.bat` が `2_`/`3_` → `4_CopyAssemblies` → `5_`〜`10_`（サンプル）の順で呼ぶのはこのため。
 
 `Build\` に入るのは **net48 の成果物のみ**で、.NET (Core) 側に相当物は無い
 （`Samples4NetCore` は `Build_netcore100\net10.0\` を直接参照する）。この非対称は設計どおり。
+
+**`ServiceInterface`（`7_`）はサンプルの `WS_sample\Build\`（`6_`）に依存する。** 基盤側のホストが
+サンプルのビルド結果を参照している（[`Infrastructure/ANALYSIS.md`](Infrastructure/ANALYSIS.md) 7 節）。
 
 ### 7.2 バージョン番号の一元管理
 
@@ -388,10 +486,12 @@ net48 のサンプルとツールが一切ビルドできない。**
 
 ```xml
 <PropertyGroup>
-  <OpenTouryoVersion>3.0.0</OpenTouryoVersion>
+  <OpenTouryoVersion>3.3.0-alpha1</OpenTouryoVersion>   <!-- 2026-10-17 時点の値 -->
   <Company>Hitachi Solutions</Company>
 </PropertyGroup>
 ```
+
+**手で書き換えない。** `0_SetVersion.ps1` が、ここと net48 の `AssemblyInfo.cs` を一括で書き換える（手順は [`16_RELEASE.md`](../../16_RELEASE.md) フェーズ 0）。
 
 | 反映先 | 仕組み |
 |---|---|
@@ -401,7 +501,7 @@ net48 のサンプルとツールが一切ビルドできない。**
 - **旧形式 csproj（`*_net48.csproj`）には効かない。** `Microsoft.Common.props` をインポートしないため。
   net48 のバージョンは各プロジェクトの `Properties\AssemblyInfo.cs` が持つ。
 - **`Business` 系は 1.0.0 で別系統。** `Business/Properties/AssemblyInfo.cs` が `AssemblyVersion("1.0.0.0")` であり、
-  Public / Framework / Public.Security の 3.0.0.0 とは意図的に分けている。
+  Public / Framework / Public.Security の版（`OpenTouryoVersion` に追随する）とは意図的に分けている。
   そのため `Directory.Build.props` では `<Version>` を全体に設定せず、
   `OpenTouryoVersion` という独自プロパティをパッケージ対象の 7 プロジェクトだけが参照する形にしている。
 
@@ -411,183 +511,32 @@ net48 のサンプルとツールが一切ビルドできない。**
 ### 7.3 NuGet パッケージ化
 
 `root/programs/CS/NuGet/`（`*.nuspec` + `_NuGetPack.bat`、`in/` に DLL を staging）。
-手順は `NuGet/_手順の説明.txt` を参照。
+手順は [`NuGet/README.md`](../NuGet/README.md) を参照。
 
-- **nuspec の `<dependencies>` は csproj の `PackageReference` と一致している**（余分・不足・版ズレなし）。
+- **nuspec の `<dependencies>` は csproj の `PackageReference` と一致させる**（余分・不足・版ズレなし）。
   依存を増減したら nuspec 側も合わせること。
 - パッケージ自身と `Touryo.Infrastructure.*` の相互依存のバージョンは `$version$` トークンで自動追随する（7.2 節）。
-- `Symbol_Framework.RichClient.nuspec` のみ、`net10.0-windows7.0` ビルドを `lib\net10.0` に配置している（12 節）。
+- `Symbol_Framework.RichClient.nuspec` のみ、`net10.0-windows7.0` ビルドを `lib\net10.0` に配置している（12 節 14）。
 
 ---
 
-## 8. コーディング規約（既存コードに合わせること）
+## 8. コーディング規約
 
-### 8.1 ファイル ヘッダ（**新規追加時も必須**。ただし新規と既存で書式が異なる）
+**[`11_CODING.md`](../../11_CODING.md) に移した（`root/programs/11_CODING.md`）。**
 
-#### 新規ファイルに付けるヘッダ（これが現行の書式）
+ファイル ヘッダの書式と更新者名、`ArgumentException` 系の引数の順、
+`.bat` / `.ps1` の文字コードは、いずれもそちらが一次情報である。
 
-```csharp
-#region Apache License
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// ...（定型 15 行）
-//
-#endregion
+`root/programs/` 配下に共通で効く規約であり、
+本書（Frameworks の分析）に置くと他領域から参照しにくいため分離した。
 
-//**********************************************************************************
-//* クラス名        ：CallController
-//* クラス日本語名  ：クライアント ライブラリ
-//*
-//* 作成者          ：xxx
-//* 更新履歴        ：
-//*
-//*  日時        更新者            内容
-//*  ----------  ----------------  -------------------------------------------------
-//*  2026/07/31  xxx               新規作成
-//**********************************************************************************
-```
-
-※ 更新者は ClaudeCode：玄人 幸道、GitHubCopilot：後輩 郎党 で。
-
-> **`Copyright (C) ... Hitachi Solutions,Ltd.` のブロックは、新規ファイルには付けない。**
-> 開発元が企業からコミュニティに移ったため。
-> Apache License の region と、クラス名・日本語名・更新履歴のブロックは従来どおり必要。
-
-#### 既存ファイルの場合
-
-既存ファイルの先頭には次の Copyright ブロックが付いている。**これは削除せず、そのまま残す。**
-
-```csharp
-//**********************************************************************************
-//* Copyright (C) 2007,2016 Hitachi Solutions,Ltd.
-//**********************************************************************************
-```
-
-**既存ファイルを変更した場合は、更新履歴に 1 行追記するのがこのリポジトリの慣習。**
-
-### 8.2 その他の規約
-
-- **コメント・XML ドキュメントは日本語**。`<summary>` は全 public/protected メンバに付与
-  （`DocumentationFile` を出力しているため、欠けると警告）。
-- `#region` / `#endregion` による細かいブロック分割が徹底されている（`BaseController` は 100 以上）。
-- `<remarks>自由に利用できる。</remarks>` … 業務コードから直接呼んでよい API の目印。
-  `<remarks>業務コード親クラス１から利用される派生の末端</remarks>` … オーバーライド専用の目印。
-- 拡張ポイントは **`UOC_` プレフィクス**（`FxLiteral.UOC_METHOD_HEADER`）。
-  P層の集約イベント ハンドラも `UOC_<ControlId>_Click` のような命名規則でリフレクション解決される。
-- 定数は `FxLiteral`（Framework, 777 行）/ `MyLiteral`（Business）/ `PubLiteral`（Public）に集約。
-  **文字列リテラル直書きではなく、これらに定数を追加する。**
-- **利用者に見せる文言は `Resources` の `.resx` に置く**（国際化のため）。
-  `FxLiteral` 等は「変わらない値」、`.resx` は「訳し分ける文言」で、役割が違う。
-  **フレームワークにもツールにもある。** 対応は次のとおり。
-
-  | 場所 | リソース | 取り出し方 |
-  |---|---|---|
-  | `Infrastructure/Public/Resources/` | `PublicExceptionMessageResource` | `PublicExceptionMessage.XXX`（プロパティ名がキー） |
-  | `Infrastructure/Framework/Resources/` | `FrameworkExceptionMessageResource` | `FrameworkExceptionMessage.XXX` |
-  | `Infrastructure/Business/Resources/` | `MyBusiness{Application,System}ExceptionMessageResource` | 同上 |
-  | `Tools/*/Resources/` | `Resource` | `ResourceMgr.GetString("キー")` |
-
-  **`.resx` は 2 つ 1 組。** 既定（英語）と `*.ja-JP.resx`（日本語）の**両方**に足す。
-  `*.Designer.cs` も更新が要る（VS でデザイナを開けば再生成される）。
-
-  例外メッセージには別系統もある。**`MSGDefinition.xml` / `MSGDefinition_ja-JP.xml`**
-  を `GetMessage.GetMessageDescription("I0011")` で引く形で、
-  こちらは `root/files/resource/Xml/` と各ツールの配下にある。**既存に合わせること。**
-- 命名: `Base*`（Framework 提供の抽象）→ `My*`（Business 層テンプレート、アプリで改変前提）。
-  アプリ側は `LayerB` / `LayerD` / `TestParameterValue` / `TestReturnValue` を実装（`Samples/` 参照）。
-- 変数はプライベート フィールド `_xxx` ＋ 明示的プロパティ（自動プロパティは新しい箇所のみ）。
-
-### 8.3 引数を検査する例外（`ArgumentException` だけ引数の順が違う）
-
-**3 つとも「引数名」を渡すが、渡す位置が違う。**
-`ArgumentException` **だけメッセージが先**で、ここが取り違えの温床になる。
-
-| 例外 | 第 1 引数 | 第 2 引数 |
-|---|---|---|
-| `ArgumentNullException` | **引数名** | メッセージ |
-| `ArgumentOutOfRangeException` | **引数名** | 実際の値（3 引数版）→ メッセージ |
-| `ArgumentException` | **メッセージ** | **引数名** |
-
-`ArgumentException("userId")` と書くと、**引数名ではなくメッセージが "userId" になる**。
-引数名を伝えたいなら第 2 引数に置く。
-
-```csharp
-throw new ArgumentNullException(nameof(bytes));
-throw new ArgumentOutOfRangeException("ecc", ecc, "Invalid");
-throw new ArgumentException("Length is less than 128 bits.", "cek");   // 引数名は第 2
-```
-
-既存コードは 148 箇所すべてこの規約どおり
-（`ArgumentException` は 139 箇所あり、大半はメッセージのみ。
-メッセージは `PublicExceptionMessage` の定数を使う）。
-
-**引数名は `nameof` で書く。** 引数名を変えたときに追随するため。
-文字列リテラルだと乖離しても誰も気付かない。実際、`ArrayOperator.GetLongFromByte` は
-分割時（2019/05/28）の旧名 `"bytData"` が残り、**存在しない引数名**を渡していた
-（2026/08/06 に修正、#522）。
-
-> **既存箇所の一括置換はしない。** 下位互換の維持が最優先のため
-> （[`Contributing.ja.md`](../../../Contributing.ja.md)）、新規・修正箇所から適用する。
-
-### 8.4 bat ファイルの文字コード
-
-**非 ASCII 文字（日本語）を含む `.bat` は UTF-8 BOM 付きにする。**
-
-BOM が無いと、cmd.exe がバッチをバイト オフセットで読み進める際に文字境界がずれ、
-**`@rem` コメントの途中から先がコマンドとして実行される**ことがある
-（`'xxx' は、内部コマンドまたは外部コマンド…として認識されていません` が出る）。
-
-| BOM | 起動 CP=932 | 起動 CP=65001 |
-|---|---|---|
-| なし | エラーなし | **エラーあり（間欠）** |
-| **あり** | **エラーなし** | **エラーなし** |
-
-- 実害は「紛らわしいエラー表示」に留まり、**後続の実コマンドは飛ばない**。
-- `chcp 65001` は**画面出力の文字化け対策**であって、この解析ずれの対策ではない。
-  日本語を `echo` する場合に併用する。
-- 純粋に ASCII のみの bat に BOM は不要（差分ノイズになるだけ）。
-  **日本語を書き足すときに BOM の有無を確認すること。**
-
-`root/programs/CS/` 配下で非 ASCII を含む bat は、すべて BOM 付きになっている。
-
-### 8.5 ps1 ファイルの文字コードと、PowerShell 5.1 / 7 の両対応
-
-**`.ps1` は Windows PowerShell 5.1 と PowerShell 7 の両方で動くこと。**
-
-開発時は `pwsh`（7）で確認しがちだが、利用者は `powershell.exe`（5.1）で実行する。
-7 だけで確認すると 5.1 で落ちる。既踏の落とし穴は次の 4 点。
-
-| 事象 | 原因 | 対処 |
-|---|---|---|
-| 構文エラー・文字化け（`繧ｹ繝・ャ繝・`） | 5.1 は BOM 無しの `.ps1` を **ANSI（Shift_JIS）**として読む | **UTF-8 BOM 付き**で保存する |
-| 同じファイルなのに差分が出る | `Get-Content` の既定エンコードが 5.1 は ANSI、7 は UTF-8 | **`-Encoding UTF8`** を明示する |
-| HTTP が常に失敗（状態コード `-1`） | `-SkipHttpErrorCheck` は **7 以降にしかない** | バージョンを見て付け外しする |
-| 実行中に画面がクリアされ、それまでの結果が消える | 子プロセスの `chcp 65001` はコンソール全体に影響する | スクリプト冒頭で先に切り替える |
-
-```powershell
-# 7 専用の引数は、バージョンを見て付け外しする
-if ($PSVersionTable.PSVersion.Major -ge 6) { $p.SkipHttpErrorCheck = $true }
-
-# コンソールのコード ページと、PowerShell の出力エンコードは別物。判定を分けること
-if ((cmd /c chcp) -notmatch '65001') { cmd /c chcp 65001 | Out-Null }
-if ([Console]::OutputEncoding.CodePage -ne 65001)
-{
-    [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
-}
-```
-
-- **`.bat` は「非 ASCII を含むときだけ」BOM 付き**（8.4）だが、
-  **`.ps1` は非 ASCII を含むなら必ず BOM 付き**。5.1 が既定で ANSI として読むため。
-- 5.1 の `[Console]::OutputEncoding` は**起動時の値のまま**で、実行中にコード ページが
-  変わっても追随しない。同じ画面で 2 回目を実行したときに化ける原因になる。
-- **変更したら 5.1 でも実行して確かめること。**
-
-```powershell
-powershell.exe -NoProfile -Command "Set-Location 'root\programs'; .\3_SmokeTest.ps1"
-```
-
-検証スクリプト側での具体的な適用例は
-[`SMOKETEST.md`](../../SMOKETEST.md) 「PowerShell 5.1 と 7 の両対応」を参照。
+| | `11_CODING.md` の節 |
+|---|---|
+| ファイル ヘッダ（**新規と既存で書式が違う**） | 1 |
+| その他の規約（コメント・リソース・命名） | 2 |
+| 引数を検査する例外 | 3 |
+| bat ファイルの文字コード | 4 |
+| ps1 の文字コードと PowerShell 5.1 / 7 の両対応 | 5 |
 
 ---
 
@@ -598,7 +547,7 @@ powershell.exe -NoProfile -Command "Set-Location 'root\programs'; .\3_SmokeTest.
 | `Public.Db` | `BaseDam` `SQLUtility` `DbEnum` `Dam*` |
 | `Public.Dto` | `DTTable/DTRow/DTColumn`（マーシャリング可能な自前 DataTable）、`DataToPoco` `PocoToPoco` `DataToDictionary` |
 | `Public.Str` | `CustomEncode`(Base64/Hex/URL) `StringChecker` `FormatChecker` `StringConverter` `FormatConverter` `CheckCharCode` `JIS2k4Checker` |
-| `Public.Security` | `SymmetricCryptography` `ASymmetricCryptography` `GetHash` `GetKeyedHash` `MsgAuthCode` `DigitalSign*` `PrivacyEnhancedMail`、`Jwt/`（JWS RS/ES/HS 256-512、JWE RSA1_5+A128CBC-HS256 / RSA-OAEP+AES-GCM、`JwkSet`、鍵コンバータ）、`Aead/`、`KeyExg/`（ECDH/RSA）、`Pwd/GetPasswordHashV1/V2` |
+| `Public.Security` | 共通鍵・公開鍵暗号、ハッシュ、署名、`Jwt/`（JWS・JWE・JWK）、`Aead/`、`KeyExg/`、`Pwd/`（[`Public/Security/ANALYSIS.md`](Infrastructure/Public/Security/ANALYSIS.md)） |
 | `Public.Log` | `LogIF`（静的 façade）。ロガー名は慣習的に `"ACCESS"` と `"SQLTRACE"`。バックエンドは `LogLib` 設定で log4net / NLog |
 | `Public.Reflection` | `Latebind`（フレームワークの動的呼び出しの心臓部）、`MyAssemblies` |
 | `Public.FastReflection` | `AccessorCacher` `CompiledExpressionCreater` `InstanceCreator<T>` `EnumToString*Extensions` |
@@ -607,45 +556,55 @@ powershell.exe -NoProfile -Command "Set-Location 'root\programs'; .\3_SmokeTest.
 | `Public.Diagnostics` | `MyDebug`（`OutputDebugAndConsole`）`ObjectInspector` `StackFrameOperator` |
 | `Public.Win32` / `WinProc` | P/Invoke 群（net48 のみ） |
 
+各名前空間の中身と落とし穴は [`Public/ANALYSIS.md`](Infrastructure/Public/ANALYSIS.md)。
+
 ---
 
 ## 10. 認証まわり（`Framework/Authentication/`）
 
-比較的新しく、直近も更新されている領域（`fixed #503` / `#504` は `SAML2Client.cs`）。
+**[`Framework/ANALYSIS.md`](Infrastructure/Framework/ANALYSIS.md) 8 節に移した。** 比較的新しく、直近も更新されている領域（#600〜#606）。
 
-- `OAuth2AndOIDCClient` … Authorization Code / PKCE(S256) / Client Credentials / ROPC /
-  Refresh / UserInfo / Revoke / Introspect / JWT Bearer / Device AuthZ / CIBA / Request Object / JWK Set。
-  **すべて `static async Task<string>`（生 JSON を返す）**。`HttpClient` は `static` プロパティで差し替え可能。
-- `OAuth2AndOIDCConst` / `OAuth2AndOIDCEnum` / `OAuth2AndOIDCParams` / `CmnClientParams`
-- トークン型: `CmnJwtToken` `AccessToken` `IdToken` `JwtAssertion` `RequestObject` `ResponseObject` `ClaimsInRO`
-- `JwkSetStore` … JWK Set のキャッシュ
-- SAML2: `SAML2Client`（`CreateRedirectRequest` / `CreatePostRequest` / `VerifyResponse`）、
-  `SAML2Bindings` `SAML2Const` `SAML2Enum` `SAML2Params`
-- 依存: `jose-jwt` 5.1.1 / `BouncyCastle.NetCore` 2.2.1（`Public.Security`）
+| 内容 | 節 |
+|---|---|
+| `OAuth2AndOIDCClient`（すべて `static async Task<string>`）、`CmnClientParams`（`SpRp_*`）は**クライアント役の設定**であること | 8.1 |
+| トークンの検証（`CmnJwtToken` / `IdToken` / `AccessToken` の `aud` の扱い、相手の値を受けるオーバーロード） | 8.2 |
+| SAML2（相手ごとの証明書と署名鍵、`SigAlg`、`VerifyRedirect` の 2 つの版） | 8.3 |
+
+**既存の版のシグネチャを変えず、オーバーロードを足す**という方針が、この領域の変更すべてに通っている
+（ビルド済みの呼び出し元が `MissingMethodException` で落ちるため）。
 
 ---
 
 ## 11. 主要な依存パッケージ（netcore100）
 
-| プロジェクト | パッケージ |
-|---|---|
-| Public | `log4net` 3.3.0, `NLog` 5.5.0, `Microsoft.Data.SqlClient` 6.0.1, `System.Data.Odbc` 9.0.4, `Newtonsoft.Json` 13.0.3, `Microsoft.Extensions.Configuration*` 9.0.4, `Zipangu` 1.1.8 |
-| Public.Security | `jose-jwt` 5.1.1, `BouncyCastle.NetCore` 2.2.1, `System.Security.Cryptography.Xml` 9.0.18, `Newtonsoft.Json` 13.0.3 |
-| Framework | `Microsoft.AspNetCore.{Http,Http.Extensions,Mvc,Session}` 2.3.0, `Microsoft.Extensions.PlatformAbstractions` 1.1.0 |
-| Business | `Microsoft.AspNetCore.Authentication{,.Cookies}` 2.3.0, `Microsoft.AspNetCore.{Http,Mvc}` 2.3.0, `System.Security.Cryptography.Xml` 9.0.18, `Newtonsoft.Json` 13.0.3 ほか |
+**版は csproj を直接見ること。** Dependabot と #610 の運用で随時変わるため、本書には版を書かない。
+
+| プロジェクト | パッケージ | 一次情報 |
+|---|---|---|
+| Public | `log4net` `NLog` `Microsoft.Data.SqlClient` `System.Data.Odbc` `Microsoft.Extensions.Configuration*` `Newtonsoft.Json` `SharpZipLib` `Zipangu`、推移的依存を引き上げる `System.Security.Cryptography.Pkcs` | [`Public/ANALYSIS.md`](Infrastructure/Public/ANALYSIS.md) 9 節 |
+| Public.Security | `BouncyCastle.NetCore` `System.Security.Cryptography.Xml` `Newtonsoft.Json` | [`Public/Security/ANALYSIS.md`](Infrastructure/Public/Security/ANALYSIS.md) 7 節 |
+| Framework | `Microsoft.AspNetCore.{Http,Http.Extensions,Mvc,Session}` `Microsoft.Extensions.PlatformAbstractions` | [`Framework/ANALYSIS.md`](Infrastructure/Framework/ANALYSIS.md) 10 節 |
+| Business | `Microsoft.AspNetCore.Authentication{,.Cookies}` `Microsoft.AspNetCore.{Http,Mvc}` `System.Security.Cryptography.Xml` `Newtonsoft.Json` ほか | [`Business/ANALYSIS.md`](Infrastructure/Business/ANALYSIS.md) 6 節 |
+
+`jose-jwt` は**部品の依存ではない**（`Tests/Golden/EncAndDecUtilCUI` が相互運用の確認相手として参照する）。
 
 **注意 1:** `Microsoft.AspNetCore.*` は **2.3.0（互換シム パッケージ）** を使い続けている。
 net10.0 のフレームワーク参照（`Microsoft.AspNetCore.App`）ではない。安易に上げると壊れる可能性が高い。
 
 **注意 2:** `System.Security.Cryptography.Xml` は **4 箇所すべてを同じ版で揃える**こと。
-Dependabot が 1 プロジェクトずつしか上げないため、放っておくと版が割れて NU1903 が残る
-（12 節に advisory と該当箇所を挙げてある）。
+Dependabot が 1 プロジェクトずつしか上げないため、放っておくと版が割れて NU1903 が残る（12 節 11）。
 
-依存は Dependabot で随時更新される。**上表は目安であり、正確な値は csproj を直接見ること。**
+**注意 3:** 部品の依存を上げたら、**`HintPath` で部品を拾うサンプル（`Samples4NetCore`）の csproj と、
+net48 の `packages.config`・`bindingRedirect` も見る**（`ComparePackage.ps1` / `CompareRedirect.ps1`。
+[`Samples4NetCore/Legacy/ANALYSIS.md`](../Samples4NetCore/Legacy/ANALYSIS.md) 6 節）。
+脆弱性の警告を見つけたときの扱いは `AGENTS.md`「依存パッケージの脆弱性を見つけたら」と [`12_BUILDING.md`](../../12_BUILDING.md) 13 節。
 
 ---
 
 ## 12. 落とし穴 / 既知の不整合（作業前に把握しておく）
+
+**領域をまたぐもの、または経緯として残すものを置く。** 各アセンブリに閉じた落とし穴は、下位文書の「落とし穴」の節にある。
+番号は他の文書から参照されているので、**詰めずに残す。**
 
 1. **`4_Build_CopyAssemblies.bat` を飛ばすと net48 のサンプル・ツールが全滅する**（7.1 節）。
 2. **`Compile Remove` を忘れると .NET (Core) ビルドが壊れる**（6.3 節）。
@@ -653,51 +612,32 @@ Dependabot が 1 プロジェクトずつしか上げないため、放ってお
 4. **`ReturnValue` を設定し忘れると戻り値が null** になる（3.2 節）。例外時も同様。
 5. **`_dams` ディクショナリと `_dam` の二重管理**。Commit/Rollback/Close は両方に対して行われる。
    複数 DB を使う場合は `SetDam(key, dam)` を使い、`GetDam(key)` で取り出す。
-6. **`BaseController.cs`（4836 行）と `BaseDam.cs`（3198 行）は巨大**。
+6. **`BaseController.cs`（Web Forms）と `BaseDam.cs` は巨大**。
    変更時は該当 `#region` に閉じた修正に留め、全体リファクタは避ける（互換性維持が最優先の設計）。
 7. **VB 版ミラーが存在**: `root/programs/VB/Frameworks/Infrastructure/` に
    `Business` / `CustomControl` / `ServiceInterface` の VB.NET 版がある（`Public` / `Framework` は C# 版を共有）。
-   Business 層テンプレートの仕様を変えると **VB 側も追随が必要**。
-8. **作業ツリーに未追跡の生成物が残る**。`Build*/` と `ServiceInterface/*/dll/` は `.gitignore` 済み。
-   残るのは `*.cer`（テスト生成物）と `SAML2Client.cs.bak`（残骸）で、いずれもコミット対象ではない。
+   Business 層テンプレートの仕様を変えると **VB 側も追随が必要**（[`Infrastructure/ANALYSIS.md`](Infrastructure/ANALYSIS.md) 8 節）。
+8. **生成物は `.gitignore` 済み。** `Build*/` と `ServiceInterface/*/dll/`、テストが出力先に作る `*.cer` は、
+   `git status` に出ない（2026-10-17 の実測で未追跡は 0 件）。**出てきたら、それは新しい生成物か残骸なので、コミットせずに報告する。**
 9. `Public/Security/MyDebug.cs` は `Public/Diagnostics/MyDebug.cs` の**派生クラス**（重複ではない。
    アセンブリ分割の都合）。
 10. `TMProtocolDefinition2.xml` など「2」付きの定義ファイルが並存する。用途は用例違い。
-11. **`System.Security.Cryptography.Xml` は 9.0.18 で揃える**（NU1903 / 高、2026/08/08 に解消）。
-
-    2 件の advisory が出ており、**9.0.15 では片方しか直っていない**。
-
-    | Advisory | 影響（9 系） | 修正版 |
-    |---|---|---|
-    | `GHSA-23rf-6693-g89p`（CVE-2026-50648） | `>= 9.0.0, <= 9.0.17` | **9.0.18** |
-    | `GHSA-37gx-xxp4-5rgx`（CVE-2026-33116） | `>= 9.0.0, <= 9.0.14` | 9.0.15 |
-
-    参照は次の 4 箇所。**すべて netcore100 側だけ**である。
-
-    ```
-    Public/Security/Public.Security_netcore100.csproj
-    Business/Business_netcore100.csproj
-    Tests/EncAndDecUtilCUI/core100/EncAndDecUtilCUICore.csproj
-    NuGet/Symbol_Public.Security.nuspec
-    ```
-
-    > **net48 は、このパッケージを参照しない。** .NET Framework は
-    > `System.Security.dll` を BCL として持つため（`<Reference Include="System.Security" />`）。
-    > 「net48 / netcore100 の両方を直す」という一般則は、**このパッケージには当てはまらない。**
-
+11. **`System.Security.Cryptography.Xml` は参照している 4 箇所を同じ版で揃える**（NU1903 / 高、2026/08/08 に一度解消）。
     **Dependabot は 1 プロジェクトずつしか上げない。** #507 が `Public.Security` だけを
-    9.0.15 にし、#510 がテスト プロジェクトだけを 9.0.18 にしたため、
-    一時 4 箇所が 3 通りの版に割れていた（84 警告）。
+    上げ、#510 がテスト プロジェクトだけを上げたため、一時 4 箇所が 3 通りの版に割れていた（84 警告）。
     **セキュリティ更新は、Dependabot の PR を取り込んだら他の参照も揃えること。**
     揃えておけば「もう脆弱でない」ため、同じ箇所への PR が後から来て競合することも無い
-    （運用は [`BUILDING.md`](../../BUILDING.md) 9 節）。
+    （運用は [`12_BUILDING.md`](../../12_BUILDING.md) 9 節）。
+    4 箇所と、net48 がこのパッケージを参照しない（BCL を使う）ことは
+    [`Public/Security/ANALYSIS.md`](Infrastructure/Public/Security/ANALYSIS.md) 7 節。
 12. **結果ファイル比較のテストは、検算しないと不具合を「正」として固定する。**
-    `ArrayOperator.GetLongFromByte` は桁の重みを `256 * j`（掛け算）で求めており、
-    **3 byte 目から誤った値**を返していた（2026/08/06 に修正、#522）。
-    1〜2 byte は `256 * 1 == 256 ^ 1` でたまたま一致するため、呼び出し元
-    （`CheckCharCode` → Shift_JIS の 1〜2 byte）では顕在化していなかった。
-    **期待値を作るときは、出力をそのまま貼らず実装から検算し、境界を跨いだケースを置く**
-    （[`Tests/TestCode/README.md`](Tests/TestCode/README.md)）。
+    実例が 2 つある。`ArrayOperator.GetLongFromByte` が 3 byte 目から誤った値を返していた（#522。
+    [`Public/ANALYSIS.md`](Infrastructure/Public/ANALYSIS.md) 10 節）。
+    `EncAndDecUtilCUI` が ES384 / ES512 の `Verify` を `False` で記録していた（#595。
+    [`Public/Security/ANALYSIS.md`](Infrastructure/Public/Security/ANALYSIS.md) 3.1 節）。
+    **期待値を作るときは、出力をそのまま貼らず実装から検算し、境界を跨いだケースを置く。**
+    **`Verify` の期待値が `False` なら、それが仕様か不具合かを確かめること**
+    （[`Tests/Golden/TestCode/README.md`](Tests/Golden/TestCode/README.md)）。
 13. **`Public/IO` に、ビルド対象外の旧 ZIP 部品が残っている**。
     `ZipBase.cs` / `Zipper.cs` / `UnZipper.cs` は DotNetZip（非推奨・既知脆弱性
     `GHSA-xhg6-9j5j-w4vf`）に依存しており、**net48 / netcore100 の両方で除外**してある。
@@ -708,26 +648,25 @@ Dependabot が 1 プロジェクトずつしか上げないため、放ってお
     旧ファイルを直しても何も起きない。**触るなら V2 の方。**
     I/F 互換は無いが、**引数の並びと名前、列挙体のメンバ名は旧に合わせて**ある。
     自己解凍書庫・選択条件の文字列・`StatusMSG` は落とした（代替は `ExtractedFiles`）。
+    ビルド対象外のファイルは他にもある（[`Infrastructure/ANALYSIS.md`](Infrastructure/ANALYSIS.md) 6 節）。
 14. **`Symbol_Framework.RichClient.nuspec` の lib TFM が不正確**。
     `net10.0-windows7.0` ビルドを `lib\net10.0` に配置している。本来は `lib\net10.0-windows` が正しく、
     現状は Linux 上の net10.0 消費者も解決してしまう。直すとパッケージ解決セマンティクスが変わるため据え置き。
+15. **オーバーロードへの委譲で引数を落とすと、自分自身を呼んでもコンパイルが通る**（警告も出ない）。
+    `SymmetricCryptography.GenerateKeyFromPassword` で、**`EncryptString` / `DecryptString` が
+    `StackOverflowException` でプロセスごと落ちていた**（**`catch` できない**。#608）。
+    **呼ばれないコードは結果ファイルに現れない。** 経緯と、鍵の導出を変えてはいけない理由は
+    [`Public/Security/ANALYSIS.md`](Infrastructure/Public/Security/ANALYSIS.md) 6 節。
 
 ---
 
 ## 13. サンプル（フレームワークの正しい使い方の参照先）
 
-> **詳細な分析は各ディレクトリの ANALYSIS.md を参照:**
-> - `../Samples/ANALYSIS.md`（net48 版サンプル）
-> - `../Samples4NetCore/ANALYSIS.md`（.NET 10 版サンプル）
-
-| パス | 内容 |
-|---|---|
-| `Samples/WebApp_sample/` | ASP.NET Web Forms / MVC5（net48） |
-| `Samples/2CS_sample/` | 2層 C/S（WinForms / WPF） |
-| `Samples/Bat_sample/` | バッチ（`SimpleBatch` / `RerunnableBatch` 1〜3） |
-| `Samples/CLI_sample/` `Samples/WS_sample/` | CLI / Web サービス |
-| `Samples4NetCore/Backend/MVC_Sample` `ASPNETWebService` | .NET (Core) 版 |
-| `Samples4NetCore/Legacy/` | 上記の .NET (Core) 移植版 |
+| パス | 内容 | 文書 |
+|---|---|---|
+| `Samples/` | net48 版サンプル（Web Forms / MVC5 / 2 層 C/S / バッチ / WS） | [`Samples/ANALYSIS.md`](../Samples/ANALYSIS.md) |
+| `Samples4NetCore/Backend/` | .NET 10 版の Web アプリ（`MVC_Sample` / `ASPNETWebService`） | [`Samples4NetCore/ANALYSIS.md`](../Samples4NetCore/ANALYSIS.md) |
+| `Samples4NetCore/Legacy/` | 上記 net48 版の .NET 10 移植 | 同上 |
 
 典型的な B層実装は `Samples/Bat_sample/SimpleBatch_sample/Business/LayerB.cs`（`MyFcBaseLogic` 継承）。
 「テンプレ」`#region` に `UOC_メソッド名` という雛形がそのまま残っているのが本フレームワークの流儀。
@@ -737,11 +676,12 @@ Dependabot が 1 プロジェクトずつしか上げないため、放ってお
 ## 14. エージェント向け作業チェックリスト
 
 - [ ] `AGENTS.md` のポリシー遵守（**git 操作をしない**）
+- [ ] 作業対象の**下位文書**（1 節の案内表）の「落とし穴」と「作業チェックリスト」を読む
 - [ ] 変更対象が net48 / netcore100 / 両方のどれか判定（`Compile Remove` を確認）
 - [ ] 条件コンパイルは **`#if NETCOREAPP`（＝非 net48）を使う**。
       `#if NETSTD` は `Framework` / `Public.Security` / `Dam*` でしか真にならないので新規には使わない（6.2 節）
 - [ ] 新規 .cs にはヘッダ コメント（Apache License / クラス名・日本語名・更新履歴）を付与。
-      **Copyright ブロックは新規には付けない**（8.1 節）
+      **Copyright ブロックは新規には付けない**（[`11_CODING.md`](../../11_CODING.md) 1 節）
 - [ ] 既存 .cs 変更時は更新履歴に 1 行追記
 - [ ] public/protected メンバに日本語 `<summary>` を付与（DocumentationFile 出力のため）
 - [ ] 文字列リテラルは `FxLiteral` / `MyLiteral` / `PubLiteral` に定数として追加

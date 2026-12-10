@@ -36,11 +36,19 @@
 //*  2014/01/30  Santoshkumar      added code for batch processing supporting DB2
 //*  2014/03/04  Santoshkumar      Modified code for converting char data type for batch processing supporting DB2 and Oracle
 //*  2026/08/02  玄人 幸道         GetUpdateSQLParts：複合主キーで誤ったUPDATE文を生成する問題を修正
+//*  2026/10/15  玄人 幸道         ConvertParameterToSQL：null で落ちる、PostgreSQL の byte で落ちる、
+//*                                char の ' をエスケープしない、の 3 点を修正（#612）
+//*  2026/10/28  玄人 幸道         文字列リテラルと識別子を SQLSanitizer で作るように変更
+//*                                （MySQL で \ を含む値のリテラルが正しく閉じない問題を修正）
+//*  2026/10/28  玄人 幸道         SQL Server の文字列リテラルを N'～' にする（SQLSanitizer 側。#636）
+//*  2026/10/28  玄人 幸道         ConvertParameterToSQL：数値・日時をカルチャに依らず文字列化する、
+//*                                bool を DBMS ごとの値にする（#637）
 //**********************************************************************************
 
 using System;
 using System.Text;
 using System.Data;
+using System.Globalization;
 using System.Collections.Generic;
 
 using Touryo.Infrastructure.Public.Str;
@@ -303,7 +311,7 @@ namespace Touryo.Infrastructure.Public.Db
 
             foreach (DataColumn dc in dt.Columns)
             {
-                sb.Append(this.OpeningBracket + dc.ColumnName + this.ClosingBracket + ", ");
+                sb.Append(SQLSanitizer.QuoteIdentifier(dc.ColumnName, this._dbms) + ", ");
             }
 
             // 最後の文字を置き換える（[,]→[)]）。
@@ -439,7 +447,7 @@ namespace Touryo.Infrastructure.Public.Db
                     }
                     isFirstSet = false;
 
-                    sbSet.Append(this.OpeningBracket + set + this.ClosingBracket + " = CASE");
+                    sbSet.Append(SQLSanitizer.QuoteIdentifier(set, this._dbms) + " = CASE");
 
                     // 行ごとに「主キーの組み合わせ ＝ その行の値」を条件とする。
                     foreach (DataRow dr in dt.Rows)
@@ -449,7 +457,7 @@ namespace Touryo.Infrastructure.Public.Db
                     }
 
                     // どのWHENにも一致しない行は、現在の値を保つ。
-                    sbSet.Append("\r\n        ELSE " + this.OpeningBracket + set + this.ClosingBracket);
+                    sbSet.Append("\r\n        ELSE " + SQLSanitizer.QuoteIdentifier(set, this._dbms));
                     sbSet.Append("\r\n      END");
                 }
 
@@ -486,7 +494,7 @@ namespace Touryo.Infrastructure.Public.Db
                     {
                         // パラメタをSQLに変換する。
                         sbWhere.Append(
-                            this.OpeningBracket + where + this.ClosingBracket
+                            SQLSanitizer.QuoteIdentifier(where, this._dbms)
                             + " = " + this.ConvertParameterToSQL(dr[where]) + " AND ");
                     }
 
@@ -494,7 +502,7 @@ namespace Touryo.Infrastructure.Public.Db
                     foreach (string set in colSet)
                     {
                         sbSet.Append(
-                            this.OpeningBracket + set + this.ClosingBracket
+                            SQLSanitizer.QuoteIdentifier(set, this._dbms)
                             + " = " + this.ConvertParameterToSQL(dr[set]) + ", ");
                     }
 
@@ -536,7 +544,7 @@ namespace Touryo.Infrastructure.Public.Db
                 }
                 isFirst = false;
 
-                sb.Append(this.OpeningBracket + pk + this.ClosingBracket
+                sb.Append(SQLSanitizer.QuoteIdentifier(pk, this._dbms)
                     + " = " + this.ConvertParameterToSQL(dr[pk]));
             }
 
@@ -546,30 +554,62 @@ namespace Touryo.Infrastructure.Public.Db
         /// <summary>パラメタをSQLに変換する。</summary>
         /// <param name="obj">パラメタ</param>
         /// <returns>SQL化したパラメタ</returns>
+        /// <remarks>
+        /// 文字列（string・char）は SQLSanitizer.ToStringLiteral で DBMS ごとの文字列リテラルにする
+        /// （SQL Server は N'～'、PostgreSQL は E'～'、MySQL は 16 進リテラル。理由は SQLSanitizer の remarks）。
+        /// 数値・日時は InvariantCulture で文字列化する（カルチャに依らない。#637）。
+        /// bool は SQL Server・Oracle・DB2 で 1 / 0、PostgreSQL・MySQL で TRUE / FALSE。
+        /// </remarks>
         public string ConvertParameterToSQL(object obj)
         {
             StringBuilder sb = new StringBuilder();
 
-            if (obj.GetType() == typeof(char))
+            // **null の判定は先頭で行う**（#612）。
+            //   以前は obj.GetType() の後ろにあり、null を渡すと NullReferenceException になっていた。
+            if (obj == null)
             {
                 switch (this._dbms)
                 {
                     case DbEnum.DBMSType.SQLServer:
+                    case DbEnum.DBMSType.Oracle:
+                    case DbEnum.DBMSType.MySQL:
+                    case DbEnum.DBMSType.DB2:
+                        // NULL
+                        sb.Append("NULL");
+                        break;
+
+                    case DbEnum.DBMSType.PstGrS:
+                        // For Postgre DEFAULT
+                        sb.Append("DEFAULT");
+                        break;
+
+                    default:
+                        throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
+                }
+            }
+            else if (obj.GetType() == typeof(char))
+            {
+                // サニタイジング（string と同じく SQLSanitizer で文字列リテラルにする）
+                string c = SQLSanitizer.ToStringLiteral(obj.ToString(), this._dbms);
+
+                switch (this._dbms)
+                {
+                    case DbEnum.DBMSType.SQLServer:
                         // コンバート
-                        sb.Append("Convert(" + this._convertString + ", '" + obj.ToString() + "')");
+                        sb.Append("Convert(" + this._convertString + ", " + c + ")");
                         break;
 
                     case DbEnum.DBMSType.MySQL:
                     case DbEnum.DBMSType.PstGrS:
-                        sb.Append("Cast('" + obj.ToString() + "' as " + this._convertString + ")");
+                        sb.Append("Cast(" + c + " as " + this._convertString + ")");
                         break;
 
                     case DbEnum.DBMSType.Oracle:
-                        sb.Append("TO_CHAR('" + obj.ToString() + "')");
+                        sb.Append("TO_CHAR(" + c + ")");
                         break;
 
                     case DbEnum.DBMSType.DB2:
-                        sb.Append("CHAR('" + obj.ToString() + "')");
+                        sb.Append("CHAR(" + c + ")");
                         break;
 
                     default:
@@ -596,8 +636,8 @@ namespace Touryo.Infrastructure.Public.Db
                             // 30文字以上はサイズ指定する（エスケープ前の文字数）。
                             sb.Append(
                                 "Convert("
-                                + this._convertString + "(" + obj.ToString().Length + "), '"
-                                + obj.ToString().Replace("'", "''") + "')");
+                                + this._convertString + "(" + obj.ToString().Length + "), "
+                                + SQLSanitizer.ToStringLiteral(obj.ToString(), this._dbms) + ")");
                         }
 
                         break;
@@ -611,8 +651,8 @@ namespace Touryo.Infrastructure.Public.Db
                         else
                         {
                             sb.Append(
-                                "Cast('"
-                                + obj.ToString().Replace("'", "''") + "' as "
+                                "Cast("
+                                + SQLSanitizer.ToStringLiteral(obj.ToString(), this._dbms) + " as "
                                 + this._convertString + ")");
                         }
 
@@ -630,8 +670,8 @@ namespace Touryo.Infrastructure.Public.Db
                         {
                             //use CAST to 
                             sb.Append(
-                                "CAST('"
-                                + obj.ToString().Replace("'", "''") + "' AS "
+                                "CAST("
+                                + SQLSanitizer.ToStringLiteral(obj.ToString(), this._dbms) + " AS "
                                 + this._convertString + "(" + obj.ToString().Length + ")" + ")");
                         }
 
@@ -646,8 +686,8 @@ namespace Touryo.Infrastructure.Public.Db
                         else
                         {
                             sb.Append(
-                                "Cast('"
-                                + obj.ToString().Replace("'", "''") + "' as "
+                                "Cast("
+                                + SQLSanitizer.ToStringLiteral(obj.ToString(), this._dbms) + " as "
                                 + this._convertString + "(" + obj.ToString().Length + "))");
                         }
                         break;
@@ -661,8 +701,8 @@ namespace Touryo.Infrastructure.Public.Db
                         else
                         {
                             sb.Append(
-                                "CAST('"
-                                + obj.ToString().Replace("'", "''") + "' AS "
+                                "CAST("
+                                + SQLSanitizer.ToStringLiteral(obj.ToString(), this._dbms) + " AS "
                                 + this._convertString + "(" + obj.ToString().Length + ")" + ")");
                         }
                         break;
@@ -682,7 +722,8 @@ namespace Touryo.Infrastructure.Public.Db
                         break;
 
                     case DbEnum.DBMSType.PstGrS:
-                        sb.Append("decode('" + (CustomEncode.ToHexString((byte[])obj).Replace(" ", "")) + "', 'hex')");
+                        // 単体の byte なので配列に包む（他の DBMS と同じ。以前は (byte[]) へのキャストで落ちていた。#612）
+                        sb.Append("decode('" + (CustomEncode.ToHexString((new byte[] { (byte)obj })).Replace(" ", "")) + "', 'hex')");
                         break;
 
                     case DbEnum.DBMSType.Oracle:
@@ -732,11 +773,12 @@ namespace Touryo.Infrastructure.Public.Db
                     case DbEnum.DBMSType.MySQL:
                     case DbEnum.DBMSType.DB2:
                         // DateTime文字列化
-                        sb.Append("'" + ((DateTime)(obj)).ToString(this._dateTimeFormatString) + "'");
+                        // InvariantCulture で書式化する（書式の / はカルチャの日付区切りに置き換わるため。#637）
+                        sb.Append("'" + ((DateTime)(obj)).ToString(this._dateTimeFormatString, CultureInfo.InvariantCulture) + "'");
                         break;
-		    
+
                     case DbEnum.DBMSType.PstGrS:
-                        sb.Append("Cast('" + ((DateTime)(obj)).ToString(this._dateTimeFormatString) + "' as date)");
+                        sb.Append("Cast('" + ((DateTime)(obj)).ToString(this._dateTimeFormatString, CultureInfo.InvariantCulture) + "' as date)");
                         break;
 
                     default:
@@ -760,21 +802,22 @@ namespace Touryo.Infrastructure.Public.Db
                         throw new NotImplementedException(PublicExceptionMessage.NOT_IMPLEMENTED);
                 }
             }
-            else if (obj == null)
+            else if (obj.GetType() == typeof(bool))
             {
+                // 以前は ToString() の True / False で、SQL として解釈できない DBMS があった（#637）。
                 switch (this._dbms)
                 {
                     case DbEnum.DBMSType.SQLServer:
                     case DbEnum.DBMSType.Oracle:
-                    case DbEnum.DBMSType.MySQL:
                     case DbEnum.DBMSType.DB2:
-                        // NULL
-                        sb.Append("NULL");
+                        // bit・NUMBER(1) などの 1 / 0
+                        sb.Append((bool)obj ? "1" : "0");
                         break;
 
                     case DbEnum.DBMSType.PstGrS:
-                        // For Postgre DEFAULT
-                        sb.Append("DEFAULT");
+                    case DbEnum.DBMSType.MySQL:
+                        // boolean（MySQL は TRUE = 1、FALSE = 0）
+                        sb.Append((bool)obj ? "TRUE" : "FALSE");
                         break;
 
                     default:
@@ -783,10 +826,47 @@ namespace Touryo.Infrastructure.Public.Db
             }
             else
             {
-                sb.Append(obj.ToString());
+                sb.Append(SQLUtility.ToNumberOrString(obj));
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>数値は InvariantCulture で、それ以外は ToString() で文字列化する。</summary>
+        /// <param name="obj">値</param>
+        /// <returns>文字列</returns>
+        /// <remarks>
+        /// 数値の ToString() はカルチャに従い、小数点が , のカルチャ（de-DE など）では 1.5 が 1,5 になる。
+        /// SQL では , は区切りなので、値の数がずれる（#637）。
+        /// double・float は "R"（往復できる桁）にする。.NET Framework の既定の書式は 15 桁で丸める。
+        /// </remarks>
+        private static string ToNumberOrString(object obj)
+        {
+            // 列挙型は GetTypeCode が基になる整数型を返すので、先に除く（従来どおり名前になる）。
+            if (obj.GetType().IsEnum)
+            {
+                return obj.ToString();
+            }
+
+            switch (Type.GetTypeCode(obj.GetType()))
+            {
+                case TypeCode.SByte:
+                case TypeCode.Int16:
+                case TypeCode.UInt16:
+                case TypeCode.Int32:
+                case TypeCode.UInt32:
+                case TypeCode.Int64:
+                case TypeCode.UInt64:
+                case TypeCode.Decimal:
+                    return ((IFormattable)obj).ToString(null, CultureInfo.InvariantCulture);
+
+                case TypeCode.Single:
+                case TypeCode.Double:
+                    return ((IFormattable)obj).ToString("R", CultureInfo.InvariantCulture);
+
+                default:
+                    return obj.ToString();
+            }
         }
     }
 }
