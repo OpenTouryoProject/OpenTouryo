@@ -90,6 +90,11 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// SAML 2.0 Core 5.4.3 のとおり（#763）。**2026/12/09 より前は、SignedInfo だけが Inclusive C14N だった**
         /// （SAML2 の応答・POST の要求の署名も同じ）。Exclusive C14N を受けない検証の側は、まず無いが、そうであれば署名を検証できなくなる。
         /// **検証（Verify）は署名に書かれた方式で正規化するので、以前に作った署名も検証できる。**
+        ///
+        /// **署名を付ける先は、ID 属性が referenceId に一致する、文書の中でただ 1 つの要素**（入れ子でもよい。#769）。
+        /// 一致する要素が 0 個か 2 個以上なら、従来の探し方（XmlLib.GetXmlNodeById：文書の要素の ID か、referenceId と同じ名前の要素）に任せる。
+        /// ただし、署名の参照（#referenceId）を .NET の SignedXml が解決できないので、**署名は作れない**
+        /// （2 個以上なら CryptographicException。Verify も、ID の一致する要素がただ 1 つであることを求める）。
         /// </remarks>
         public XmlDocument Create(XmlDocument xmlDoc, string referenceId, bool preserveWhitespace = false)
         {

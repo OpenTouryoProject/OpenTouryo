@@ -214,15 +214,23 @@ namespace TestFramework.Authentication
             public SAML2VerifyResult WithReason;
             public bool BoolOk;
             public string BoolNameId;
+            public string BoolIssuer;
+            public string BoolInResponseTo;
         }
 
         /// <summary>理由つきの版と bool 版で検証する（IdP の証明書）</summary>
         private static Outcome Verify(XmlDocument doc)
         {
+            return Verify(doc, new RSA[] { TestCertificates.RsaPublicKey() });
+        }
+
+        /// <summary>理由つきの版は、渡した鍵で検証する（bool 版は IdP の証明書）</summary>
+        private static Outcome Verify(XmlDocument doc, RSA[] keys)
+        {
             string saml = Encode(doc);
             Outcome o = new Outcome();
 
-            o.WithReason = SAML2Client.VerifyResponseWithReason(null, saml, new RSA[] { TestCertificates.RsaPublicKey() },
+            o.WithReason = SAML2Client.VerifyResponseWithReason(null, saml, keys,
                 SAML2BindingsTests.Issuer, "", "", null, null);
 
             string iss, aud, inResponseTo, recipient;
@@ -234,6 +242,8 @@ namespace TestFramework.Authentication
             o.BoolOk = SAML2Client.VerifyResponse(null, saml, TestCertificates.RsaCer,
                 out o.BoolNameId, out iss, out aud, out inResponseTo, out recipient, out notOnOrAfter,
                 out statusCode, out nameIDFormat, out authnContextClassRef, out parsed);
+            o.BoolIssuer = iss;
+            o.BoolInResponseTo = inResponseTo;
 
             return o;
         }
@@ -282,7 +292,12 @@ namespace TestFramework.Authentication
         /// <summary>通すなら、署名した要素の値（user01）を返すこと</summary>
         private static void AssertSignedValues(XmlDocument doc, string label)
         {
-            Outcome o = Verify(doc);
+            AssertSignedValues(Verify(doc), label);
+        }
+
+        /// <summary>通すなら、署名した要素の値（user01）を返すこと（検証の結果から）</summary>
+        private static void AssertSignedValues(Outcome o, string label)
+        {
             Assert.That(o.WithReason.IsValid, Is.True, label + "：理由つきの版（" + o.WithReason.ReasonDescription + "）");
             Assert.That(o.WithReason.NameId, Is.EqualTo(SAML2BindingsTests.NameID), label + "：理由つきの版の NameID");
             Assert.That(o.WithReason.Issuer, Is.EqualTo(SAML2BindingsTests.Issuer), label + "：Issuer");
@@ -293,6 +308,8 @@ namespace TestFramework.Authentication
             Assert.That(o.WithReason.NotOnOrAfter.Value, Is.LessThan(DateTime.UtcNow.AddDays(1)), label + "：有効期限も署名した側（1 時間。差し込んだ側は 30 日）");
             Assert.That(o.BoolOk, Is.True, label + "：bool 版");
             Assert.That(o.BoolNameId, Is.EqualTo(SAML2BindingsTests.NameID), label + "：bool 版の NameID");
+            Assert.That(o.BoolIssuer, Is.EqualTo(SAML2BindingsTests.Issuer), label + "：bool 版の Issuer");
+            Assert.That(o.BoolInResponseTo, Is.EqualTo(SAML2BindingsTests.InResponseTo), label + "：bool 版の InResponseTo");
         }
 
         #endregion
@@ -567,6 +584,54 @@ namespace TestFramework.Authentication
             assertionId = SignedAssertion(obj).GetAttribute(SAML2Const.AttrID);
             AppendObject(AssertionSignature(obj)).AppendChild(EvilAssertion(obj, assertionId));
             AssertRejected(obj, "Assertion だけを署名：同じ ID の別の Assertion を、Assertion の署名の ds:Object に置く");
+        }
+
+        /// <summary>
+        /// Assertion だけを署名した応答の Response の直下に、中身の無い ds:Signature を足す。
+        /// **Response に署名が在れば Response の署名で判定する**ので、正しい Assertion の署名には逃げずに断る（#769。quality-reviewer の指摘）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Client.VerifyResponseWithReason の <remarks>（POST の応答は Response の署名を確かめ、無いときだけ Assertion の署名を確かめる。#769）")]
+        public void AssertionOnlySigned_EmptyResponseSignature_Rejected()
+        {
+            XmlDocument doc = SignedResponse(SignMode.Assertion);
+            XmlElement empty = doc.CreateElement("ds", "Signature", SignedXml.XmlDsigNamespaceUrl);
+            XmlNode issuer = doc.SelectSingleNode(SAML2Const.XPathIssuerInResponse, Ns(doc));
+            issuer.ParentNode.InsertAfter(empty, issuer);
+
+            AssertRejected(doc, "Assertion だけを署名：Response の直下に空の ds:Signature を足す");
+        }
+
+        /// <summary>
+        /// Assertion だけを署名した応答の Assertion の ID を空にする（署名の参照と合わなくなる）。断ること（#769。quality-reviewer の指摘）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 2.3.3（Assertion の ID は必須）")]
+        public void AssertionOnlySigned_EmptyAssertionId_Rejected()
+        {
+            XmlDocument doc = SignedResponse(SignMode.Assertion);
+            SignedAssertion(doc).SetAttribute(SAML2Const.AttrID, "");
+
+            Outcome o = Verify(doc);
+            Assert.That(o.WithReason.IsValid, Is.False, "理由つきの版");
+            Assert.That(o.WithReason.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.SignatureInvalid), "理由（" + o.WithReason.ReasonDescription + "）");
+            Assert.That(o.BoolOk, Is.False, "bool 版");
+        }
+
+        /// <summary>
+        /// Assertion だけを署名した応答を、鍵が複数（ロールオーバー中。先の鍵は合わない）で検証する。
+        /// 合う鍵で通り、署名した Assertion の値を返すこと（#769。quality-reviewer の指摘）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Client.VerifyResponseWithReason の <remarks>（鍵が複数なら、署名が通るまで順に試す）")]
+        public void AssertionOnlySigned_KeyRollover_SignedValues()
+        {
+            XmlDocument doc = SignedResponse(SignMode.Assertion);
+            using (RSA other = RSA.Create(2048))
+            {
+                AssertSignedValues(Verify(doc, new RSA[] { other, TestCertificates.RsaPublicKey() }),
+                    "Assertion だけを署名：先の鍵は合わない");
+            }
         }
 
         /// <summary>

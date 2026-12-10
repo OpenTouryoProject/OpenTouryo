@@ -117,6 +117,23 @@ namespace TestPublic.Security.Xml
             }
         }
 
+        /// <summary>
+        /// ID の一致する要素が 2 つある文書には、署名を作れない（#769。quality-reviewer の指摘。SignedXml2.Create の remarks）。
+        /// Create は従来の探し方（XmlLib.GetXmlNodeById。ID と同じ名前の要素）に任せるが、.NET の SignedXml が参照（#x）を解決できずに例外にする。
+        /// </summary>
+        [Test]
+        [Observation("例外の型（CryptographicException）は .NET の SignedXml の振る舞いを写した。SignedXml2 に約束は無い")]
+        public void DuplicateId_Create_Throws()
+        {
+            const string xml = "<R ID='r1'><x ID='x'><V>1</V></x><A ID='x'><V>2</V></A></R>";
+
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                Assert.That(() => sx.Create(xml, "x"), Throws.InstanceOf<CryptographicException>(), "ID の一致する要素が 2 つ");
+            }
+        }
+
         /// <summary>署名した後で内容を書き換えると、検証に失敗する。違う鍵でも失敗する。</summary>
         [Test]
         public void Tampered_OrOtherKey_False()
