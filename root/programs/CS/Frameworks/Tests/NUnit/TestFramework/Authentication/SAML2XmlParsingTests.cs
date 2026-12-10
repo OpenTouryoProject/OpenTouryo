@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規作成（#753）
+//*  2026/12/10  玄人 幸道         リスナが接続を数えることの対照を足した。外部の DTD・パラメタ実体で false になる理由を書いた（#753 のレビュー）
 //**********************************************************************************
 
 using System;
@@ -154,6 +155,34 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
+        /// **対照**：外部の実体を解決する設定（XmlUrlResolver）の XmlDocument に同じ XXE を読ませると、リスナに接続が来る。
+        /// 「外へ取りに行かない」（Hits が 0）の判定が、リスナや URL の誤りで素通りしていないことを確かめる。
+        /// </summary>
+        [Test]
+        [TestCaseSource(nameof(XxeCases))]
+        [Basis("別実装：.NET の XmlUrlResolver（解決する設定なら、外部の実体・DTD を取りに来る。テストの対照）")]
+        public void Xxe_Listener_CountsFetch_Control(string name, Func<string, string, string> payload)
+        {
+            using (LoopbackListener listener = new LoopbackListener())
+            {
+                string xml = payload(ResponseWithPlaceholder(), listener.Url + "xxe");
+
+                XmlDocument doc = new XmlDocument();
+                doc.XmlResolver = new XmlUrlResolver();
+                try
+                {
+                    doc.LoadXml(xml);
+                }
+                catch (Exception)
+                {
+                    // 取りに来た後の読み込みの成否は問わない（接続が来たかだけを見る）
+                }
+
+                Assert.That(listener.Hits, Is.GreaterThan(0), name + "：解決する設定なら、取りに来る");
+            }
+        }
+
+        /// <summary>
         /// 応答に XXE を入れても、SP の部品（理由つきの版・bool 版・VerifyPost）は外へ取りに行かない。
         /// 理由つきの版は、例外を投げずに断る。
         /// </summary>
@@ -184,6 +213,8 @@ namespace TestFramework.Authentication
         /// XXE を入れた応答で、bool 版の VerifyResponse と SAML2Bindings.VerifyPost が、false を返すか XmlException を投げるか。
         /// **取りに行かない外部の実体を本文で参照すると、SignedXml2.Verify の中で XmlException になる**（宣言されていない実体への参照）。
         /// 外部の DTD・パラメタ実体は、本文で参照しないので false を返す。
+        /// **この false は、DTD の扱いによるものではない**：Placeholder（NameID の値）を消すので、署名の対象が変わり、署名が合わない
+        /// （DTD を足しただけで署名が合う応答は通る。Doctype_SignedResponse_Accepted）。外へ取りに行かないことは、Xxe_Url_NotFetched の Hits で見る。
         /// </summary>
         [Test]
         [TestCase("外部の一般実体（URL）", "XmlException")]

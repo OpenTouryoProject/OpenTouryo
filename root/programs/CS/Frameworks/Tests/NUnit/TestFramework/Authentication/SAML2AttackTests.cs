@@ -25,6 +25,8 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規作成（署名の付け替え。#753）
 //*  2026/12/10  玄人 幸道         Assertion だけを署名した応答を断る観測に、起票した #769 を書いた
+//*  2026/12/10  玄人 幸道         Extensions を StatusResponseType の並び（Signature の後）に置き、差し込む Assertion の Audience・有効期限を変えて、
+//*                                通ったときに署名した側の値を返すかを見るようにした（#753 のレビュー）
 //**********************************************************************************
 
 using System;
@@ -67,6 +69,12 @@ namespace TestFramework.Authentication
 
         /// <summary>差し込む Assertion の利用者（攻撃する側が名乗りたい利用者）</summary>
         private const string EvilNameID = "admin";
+
+        /// <summary>差し込む Assertion の Audience（署名した側は Recipient）</summary>
+        private const string EvilAudience = "https://evil.example.com/sp";
+
+        /// <summary>差し込む Assertion の有効期間（秒。署名した側は 3600）</summary>
+        private const double EvilExpiresIn = 86400 * 30;
 
         /// <summary>どの要素を署名するか</summary>
         [Flags]
@@ -131,7 +139,11 @@ namespace TestFramework.Authentication
         private static XmlElement EvilAssertion(XmlDocument doc, string id = null)
         {
             string evilId;
-            XmlDocument evil = CreateAssertion(EvilNameID, out evilId);
+            // **NameID・Audience・有効期限を、署名した側と変える**（通ったときに、どちらの値を読んだかが分かるように）
+            XmlDocument evil = SAML2Bindings.CreateAssertion(
+                SAML2BindingsTests.InResponseTo, SAML2BindingsTests.Issuer, EvilNameID,
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                EvilExpiresIn, SAML2BindingsTests.Recipient, EvilAudience, out evilId);
             XmlElement e = (XmlElement)doc.ImportNode(evil.DocumentElement, true);
             if (id != null) e.SetAttribute(SAML2Const.AttrID, id);
             return e;
@@ -155,6 +167,17 @@ namespace TestFramework.Authentication
         private static XmlElement ResponseSignature(XmlDocument doc)
         {
             return (XmlElement)doc.SelectSingleNode(SAML2Const.XPathResponse + "/ds:Signature", Ns(doc));
+        }
+
+        /// <summary>
+        /// Response に Extensions を置く。**StatusResponseType の並び（Issuer・Signature・Extensions・Status）に合わせ、
+        /// Response の署名があればその後ろ、無ければ Issuer の後ろ**（SAML 2.0 Core 3.2.2）
+        /// </summary>
+        private static void InsertExtensions(XmlDocument doc, XmlElement extensions)
+        {
+            XmlNode before = ResponseSignature(doc);
+            if (before == null) before = doc.SelectSingleNode(SAML2Const.XPathIssuerInResponse, Ns(doc));
+            before.ParentNode.InsertAfter(extensions, before);
         }
 
         /// <summary>署名の中に ds:Object を足して返す（Signature は enveloped の変換で署名の対象から外れる）</summary>
@@ -227,6 +250,9 @@ namespace TestFramework.Authentication
             Assert.That(o.WithReason.IsValid, Is.True, label + "：理由つきの版（" + o.WithReason.ReasonDescription + "）");
             Assert.That(o.WithReason.NameId, Is.EqualTo(SAML2BindingsTests.NameID), label + "：理由つきの版の NameID");
             Assert.That(o.WithReason.Attributes.Count, Is.EqualTo(0), label + "：属性も差し込んだ側から読まない");
+            Assert.That(o.WithReason.Audience, Is.EqualTo(SAML2BindingsTests.Recipient), label + "：Audience も署名した側");
+            Assert.That(o.WithReason.NotOnOrAfter, Is.Not.Null, label + "：NotOnOrAfter");
+            Assert.That(o.WithReason.NotOnOrAfter.Value, Is.LessThan(DateTime.UtcNow.AddDays(1)), label + "：有効期限も署名した側（1 時間。差し込んだ側は 30 日）");
             Assert.That(o.BoolOk, Is.True, label + "：bool 版");
             Assert.That(o.BoolNameId, Is.EqualTo(SAML2BindingsTests.NameID), label + "：bool 版の NameID");
         }
@@ -279,12 +305,10 @@ namespace TestFramework.Authentication
             signed.ParentNode.InsertAfter(EvilAssertion(after), signed);
             AssertRejected(after, mode + "：署名した Assertion の後");
 
-            // Extensions は Issuer の直後（SAML 2.0 Core 3.2.2 の StatusResponseType）
             XmlDocument ext = SignedResponse(mode);
             XmlElement extensions = ext.CreateElement("samlp", "Extensions", SAML2Const.UrnProtocol);
             extensions.AppendChild(EvilAssertion(ext));
-            XmlNode issuer = ext.SelectSingleNode(SAML2Const.XPathIssuerInResponse, Ns(ext));
-            issuer.ParentNode.InsertAfter(extensions, issuer);
+            InsertExtensions(ext, extensions);
             AssertRejected(ext, mode + "：Extensions の中");
         }
 
@@ -305,8 +329,7 @@ namespace TestFramework.Authentication
 
             XmlElement extensions = doc.CreateElement("samlp", "Extensions", SAML2Const.UrnProtocol);
             extensions.AppendChild(signed);
-            XmlNode issuer = doc.SelectSingleNode(SAML2Const.XPathIssuerInResponse, Ns(doc));
-            response.InsertAfter(extensions, issuer);
+            InsertExtensions(doc, extensions);
 
             AssertRejected(doc, mode + "：署名した Assertion を Extensions へ移し、同じ ID の別の Assertion を置く");
         }
