@@ -31,6 +31,7 @@
 //*  2026/11/08  玄人 幸道         redirect_uri が記号を含んでも受けた値のまま届くことのテストを追加（#677）
 //*  2026/12/08  玄人 幸道         PKCE の版が秘密を送ることに合わせ、Code_Pkce の期待値を反転し（client_secret を送る）、
 //*                                client_secret_basic・公開クライアント・tls_client_auth のテストを追加した（#758）
+//*  2026/12/11  玄人 幸道         秘密を持たない公開クライアントの更新・取り消し（client_id だけを送る）のテストを追加した（#768）
 //**********************************************************************************
 
 using System;
@@ -512,6 +513,160 @@ namespace TestFramework.Authentication
                 AssertArgumentException(() => OAuth2AndOIDCClient.IntrospectTokenAsync(introspect, "client01", "secret01", "t", "h",
                     OAuth2AndOIDCEnum.AuthMethods.tls_client_auth).Wait());
                 Assert.That(http.Requests, Is.Empty, "送らない");
+            }
+        }
+
+        #endregion
+
+        #region 秘密を持たない公開クライアントの更新・取り消し（#768）
+
+        /// <summary>更新（authMethod を受ける版）と取り消し（両方の版）を、指定した秘密と方式で送る</summary>
+        private static Tuple<HttpRequestMessage, string>[] SendRefreshAndRevoke(string client_secret, OAuth2AndOIDCEnum.AuthMethods authMethod)
+        {
+            Uri revoke = new Uri("https://as.example.com/revoke");
+
+            return new Tuple<HttpRequestMessage, string>[]
+            {
+                Send(() => OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(
+                    TokenEndpoint, "client01", client_secret, null, "rt01", authMethod).Result),
+                Send(() => OAuth2AndOIDCClient.RevokeTokenAsync(
+                    revoke, "client01", client_secret, null, "rt01", "refresh_token", authMethod).Result),
+                Send(() => OAuth2AndOIDCClient.RevokeTokenAsync(
+                    revoke, "client01", client_secret, "rt01", "refresh_token", authMethod).Result)
+            };
+        }
+
+        /// <summary>
+        /// 秘密が空（null も）で、方式が client_secret_basic・client_secret_post なら、更新・取り消しとも、
+        /// 認証を付けず（Authorization ヘッダが無い）、本文に client_id だけを載せる（client_secret は無い）。
+        /// 2026/12/11 までは、空の Basic のヘッダか、空の client_secret= を送っていた（#768）。
+        /// </summary>
+        [Test]
+        [TestCase(OAuth2AndOIDCEnum.AuthMethods.client_secret_basic, "")]
+        [TestCase(OAuth2AndOIDCEnum.AuthMethods.client_secret_basic, null)]
+        [TestCase(OAuth2AndOIDCEnum.AuthMethods.client_secret_post, "")]
+        [TestCase(OAuth2AndOIDCEnum.AuthMethods.client_secret_post, null)]
+        [Basis("RFC 6749 2.3.1（秘密が空文字列なら client_secret を省いてよい）")]
+        [Basis("RFC 6749 3.2.1（client_id で自身を示してよい）・6（grant_type=refresh_token・refresh_token）")]
+        [Basis("RFC 7009 2.1（token と token_type_hint）・5（公開クライアントの要求は client_id を含む）")]
+        [Basis("#768")]
+        public void PublicClient_RefreshAndRevoke_ClientIdOnly(OAuth2AndOIDCEnum.AuthMethods authMethod, string client_secret)
+        {
+            Tuple<HttpRequestMessage, string>[] rs = SendRefreshAndRevoke(client_secret, authMethod);
+
+            foreach (Tuple<HttpRequestMessage, string> r in rs)
+            {
+                Assert.That(r.Item1.Headers.Authorization, Is.Null, "認証のヘッダは付けない");
+                Dictionary<string, string> form = Form(r.Item2);
+                Assert.That(form[OAuth2AndOIDCConst.client_id], Is.EqualTo("client01"));
+                Assert.That(form.ContainsKey(OAuth2AndOIDCConst.client_secret), Is.False, "client_secret は送らない");
+                Assert.That(form.ContainsKey(OAuth2AndOIDCConst.client_assertion), Is.False);
+            }
+
+            Dictionary<string, string> refresh = Form(rs[0].Item2);
+            Assert.That(refresh[OAuth2AndOIDCConst.grant_type], Is.EqualTo(OAuth2AndOIDCConst.RefreshTokenGrantType));
+            Assert.That(refresh[OAuth2AndOIDCConst.RefreshToken], Is.EqualTo("rt01"));
+
+            foreach (Tuple<HttpRequestMessage, string> r in new Tuple<HttpRequestMessage, string>[] { rs[1], rs[2] })
+            {
+                Dictionary<string, string> form = Form(r.Item2);
+                Assert.That(form[OAuth2AndOIDCConst.token], Is.EqualTo("rt01"));
+                Assert.That(form[OAuth2AndOIDCConst.token_type_hint], Is.EqualTo("refresh_token"));
+            }
+        }
+
+        /// <summary>
+        /// 秘密が在れば、更新・取り消しとも、今までどおり認証する（client_secret_basic はヘッダ、client_secret_post は本文）。
+        /// </summary>
+        [Test]
+        [TestCase(OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)]
+        [TestCase(OAuth2AndOIDCEnum.AuthMethods.client_secret_post)]
+        [Basis("RFC 6749 6（秘密を持つクライアントは認証する）・2.3.1（Basic か、本文の client_id・client_secret）")]
+        [Basis("RFC 7009 2.1（クライアント認証は RFC 6749 2.3）")]
+        public void ConfidentialClient_RefreshAndRevoke_Authenticated(OAuth2AndOIDCEnum.AuthMethods authMethod)
+        {
+            foreach (Tuple<HttpRequestMessage, string> r in SendRefreshAndRevoke("secret01", authMethod))
+            {
+                Dictionary<string, string> form = Form(r.Item2);
+                if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
+                {
+                    AssertBasic(r.Item1);
+                    Assert.That(form.ContainsKey(OAuth2AndOIDCConst.client_secret), Is.False);
+                }
+                else
+                {
+                    Assert.That(r.Item1.Headers.Authorization, Is.Null);
+                    Assert.That(form[OAuth2AndOIDCConst.client_id], Is.EqualTo("client01"));
+                    Assert.That(form[OAuth2AndOIDCConst.client_secret], Is.EqualTo("secret01"));
+                }
+            }
+        }
+
+        /// <summary>公開クライアントとして送るとき、client_id が空（null も）なら、送らずに ArgumentNullException。</summary>
+        [Test]
+        [TestCase("")]
+        [TestCase(null)]
+        [Basis("RFC 7009 5（公開クライアントの要求は client_id を含む）")]
+        [Basis("RFC 6749 4.1.3（認証しないクライアントは client_id が必須）")]
+        public void PublicClient_EmptyClientId_NotSent(string client_id)
+        {
+            Uri revoke = new Uri("https://as.example.com/revoke");
+
+            using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                foreach (Action wait in new Action[]
+                {
+                    () => OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(TokenEndpoint, client_id, "", null, "rt01",
+                        OAuth2AndOIDCEnum.AuthMethods.client_secret_post).Wait(),
+                    () => OAuth2AndOIDCClient.RevokeTokenAsync(revoke, client_id, "", null, "rt01", "refresh_token",
+                        OAuth2AndOIDCEnum.AuthMethods.client_secret_basic).Wait(),
+                    () => OAuth2AndOIDCClient.RevokeTokenAsync(revoke, client_id, "", "rt01", "refresh_token").Wait()
+                })
+                {
+                    AggregateException ex = Assert.Throws<AggregateException>(() => wait());
+                    Assert.That(ex.InnerException, Is.InstanceOf<ArgumentNullException>());
+                }
+
+                Assert.That(http.Requests, Is.Empty, "送らない");
+            }
+        }
+
+        /// <summary>
+        /// Basic だけの更新の版（authMethod を受けない）は、秘密が空でも Basic のヘッダ（client01: ）を付ける（変えていない）。
+        /// </summary>
+        [Test]
+        [Basis("設計：OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync（Basic の版）の remarks（秘密が空でも Basic のヘッダを付ける。#768）")]
+        public void RefreshBasicOnly_EmptySecret_Unchanged()
+        {
+            Tuple<HttpRequestMessage, string> r = Send(() => OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(
+                TokenEndpoint, "client01", "", "rt01").Result);
+
+            Assert.That(r.Item1.Headers.Authorization.Scheme, Is.EqualTo("Basic"));
+            Assert.That(r.Item1.Headers.Authorization.Parameter,
+                Is.EqualTo(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("client01:"))));
+            Assert.That(Form(r.Item2).ContainsKey(OAuth2AndOIDCConst.client_id), Is.False);
+        }
+
+        /// <summary>
+        /// Introspect は、秘密が空でも、公開クライアントの扱いをしない（client_secret_post なら空の client_secret= を送る）。
+        /// </summary>
+        [Test]
+        [Observation("Introspect で秘密が空のときに送るものは、仕様で決まらない（呼ぶのは保護されたリソースで、認可を求める：RFC 7662 2.1）。今の振る舞いを写した（#768 で変えていない）")]
+        public void Introspect_EmptySecret_NotPublicClient()
+        {
+            Uri introspect = new Uri("https://as.example.com/introspect");
+
+            foreach (Tuple<HttpRequestMessage, string> r in new Tuple<HttpRequestMessage, string>[]
+            {
+                Send(() => OAuth2AndOIDCClient.IntrospectTokenAsync(introspect, "client01", "", null, "at01", "access_token",
+                    OAuth2AndOIDCEnum.AuthMethods.client_secret_post).Result),
+                Send(() => OAuth2AndOIDCClient.IntrospectTokenAsync(introspect, "client01", "", "at01", "access_token",
+                    OAuth2AndOIDCEnum.AuthMethods.client_secret_post).Result)
+            })
+            {
+                Dictionary<string, string> form = Form(r.Item2);
+                Assert.That(form[OAuth2AndOIDCConst.client_id], Is.EqualTo("client01"));
+                Assert.That(form[OAuth2AndOIDCConst.client_secret], Is.EqualTo(""));
             }
         }
 

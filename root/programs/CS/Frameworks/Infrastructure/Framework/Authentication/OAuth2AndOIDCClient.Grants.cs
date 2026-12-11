@@ -319,8 +319,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
 
             // 認証情報を付けて送る（OAuth2AndOIDCClient.TokenManagement.cs）
+            //   公開クライアントの扱い（#768）は入れない（振る舞いを変えない。公開クライアントは PKCE の版を使う。#758）
             return await OAuth2AndOIDCClient.PostWithClientAuthenticationAsync(
-                tokenEndpointUri, body, client_id, client_secret, client_assertion, authMethod, httpClient).ConfigureAwait(false);
+                tokenEndpointUri, body, client_id, client_secret, client_assertion, authMethod, httpClient, false).ConfigureAwait(false);
         }
 
         /// <summary>
