@@ -285,7 +285,8 @@ NG : 0 件
 - **`HttpListener` を使わない。** URL の予約（`netsh http add urlacl`）が要る場合があり、
   `TcpListener` ならその手当てなしに動く
 - **プロセスを分けない。** 起動順と後始末が要らず、`BinaryFormatter` の型解決も確実になる
-- 使うポートは **51090（オリジン）／ 51091（プロキシ）／ 51092（オリジン・TLS）**
+- 使うポートは **51090（オリジン）／ 51091（プロキシ）／ 51092（オリジン・TLS）／ 51093（WCF の `net.tcp`）**
+  （51093 は ResourceServer の OpenAPI と同じだが、対象は順に動くのでぶつからない）
 
 #### クライアント証明書は TLS で確認する
 
@@ -530,13 +531,7 @@ WinForms / WPF 系は、リリース チェックリスト（段階 4）の**手
 - **IIS Express** がインストールされていること（net48 の Web アプリ）
 - **ASP.NET 状態サービスが開始されている**こと（net48 の Web アプリ）
 - **ポート 51081 - 51093 が空いている**こと
-  - 51081 - 51083 … Web アプリ（net48 の 2 つと net10.0）
-  - 51084 … `DeployZipPackWithHTTP` の配信
-  - 51085 - 51086 … VB 側の Web アプリ（`-Lang VB`。10 節）
-  - 51087 - 51088 … `TestWebAPIClient` の相手（net48 / net10.0）
-  - **51089 … `DeployZipPackWithHTTP` のプロキシ（3 節）**
-  - **51093 … ResourceServer の OpenAPI（3 節）**
-  - **51090 - 51092 … 通信制御のオリジン・プロキシ・オリジン（TLS）（3 節）**
+  - どの対象が何番を使うかは [`13_CONFIGURATION.md`](13_CONFIGURATION.md) 13-5 節（リポジトリ全体のポートの一覧。疎通以外のポートとの関係もそこで見る）
 
 > **GitHub Actions でも実行している。** 前提の揃え方（SQL Server の導入と Northwind の
 > ロード、`C:\root`、ロケール、`aspnet_state` の開始）は

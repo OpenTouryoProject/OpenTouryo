@@ -17,6 +17,7 @@
 | **仕組み**（読み込み順・上書き・展開・落とし穴） | **本書だけ** | 「環境変数は `__` 区切りで上書きする」 |
 | **そのキーが何か**（値の意味・既定値・選択肢） | **値の隣のコメント** | 「`FxSqlTraceLog` : Ｄ層のパフォーマンス ログ出力の on / off」 |
 | **そのサンプル固有の事情** | そのサンプルの `ANALYSIS.md` / `README.md` | 「`Legacy/*` は相対パスで書く」 |
+| **使うポート**（例外：値の索引） | **本書の 13 節**（値の一次情報は、そこに挙げた定義する場所） | 「44334 は `MVC_Sample`（CS・VB・net10.0）」 |
 
 **設定ファイルに仕組みを書き足したくなったら、本書に書いて、そこから参照する。**
 一部のファイルにだけ詳しい説明がある状態は、**書かれていないファイルを「該当しない」と
@@ -661,3 +662,94 @@ cd root\programs
 | net48 の Web（`machineKey` / 転送ヘッダの注記） | `CS/Samples/WebApp_sample/MVC_Sample/MVC_Sample/Web.config` |
 | 相対パスで自己完結させる書き方 | `CS/Samples4NetCore/Legacy/Bat_sample/*/appsettings.json` |
 | 領域ごとの事情 | 各 `ANALYSIS.md`（[Frameworks](CS/Frameworks/ANALYSIS.md) / [Samples](CS/Samples/ANALYSIS.md) / [Samples4NetCore](CS/Samples4NetCore/ANALYSIS.md)） |
+
+---
+
+## 13. 使うポート
+
+**ポートは、本書の 0 節の例外として、値の一覧（索引）をここに置く。**
+ポートは、プロジェクト（`IISUrl`）・`launchSettings.json`・設定ファイル（戻り先・IdP の URL）・スクリプト（疎通・E2E）・`docker-compose.yml`・**IdP の登録**に散らばる。
+**値の隣だけを見て 1 か所を変えると、ほかが食い違う**（戻り先が登録と合わない、別の対象とぶつかる）。それを避けるための索引である。
+
+- **値の一次情報は「定義する場所」の列**（ここは写し）。**ポートを足す・変えるときは、ここも直す**
+- 用途ごとの詳しい事情は「詳しくは」の列の文書にある
+
+### 13-1. 変える・足すときに踏むところ
+
+| 踏むところ | すること |
+|---|---|
+| **戻り先は IdP に登録してある** | 変えるなら、MPAS のスタブ（`CS/Samples4SpRp/container/Stub/Samples4SpRp.stub.json`。雛形のクライアントは MPAS 側）と Keycloak（`CS/Samples4SpRp/container/KCK/realm/sprp-realm.json`）の登録も揃える |
+| **同じポートを使う対象がある**（下の表の「同時に動かさない」） | 順に動かす。E2E のスクリプトも 1 つずつ動かす前提で書いてある |
+| **IIS Express の HTTPS は、開発用の証明書が登録された 44300〜44399 で動かす** | net48 の Web を HTTPS で動かすポートは、この範囲に置く |
+| **Windows の除外ポート範囲**（Hyper-V・WSL2 が予約する） | 当たると、待ち受けが 10013（アクセス許可が無い）で失敗する。`netsh interface ipv4 show excludedportrange protocol=tcp` で確かめる（範囲は機械と起動のたびに変わる） |
+| **同じ機械で MultiPurposeAuthSite を動かす** | 44310（MPAS のスタブ）は向こうのものを借りている。MPAS 自身の E2E が使うポートは、MPAS の文書を見る。**IIS Express を名前だけで止めない**（#778） |
+| **net48 の Web の `IISExpressSSLPort` が `IISUrl` と違うものがある** | CS の `MVC_Sample`（44306）・`WebForms_Sample`（44371）、VB の `MVC_Sample`（44366）・`WebForms_Sample`（44314）。**ほかのファイル（設定・E2E・戻り先の登録）は `IISUrl` のポートに合わせてある** |
+
+### 13-2. Web アプリ・サービス
+
+| ポート | 使うもの | 定義する場所 | 同時に動かさない | 詳しくは |
+|---|---|---|---|---|
+| 44333 | `WebForms_Sample`（CS・VB。net48。IIS Express） | `*.csproj` / `*.vbproj` の `IISUrl` | CS と VB | [`Samples4SpRp/README.md`](CS/Samples4SpRp/README.md) 2.1 節（外部ログインの E2E） |
+| 44334 | `MVC_Sample`（CS・VB の net48 は IIS Express、net10.0 は Kestrel） | 同上、net10.0 は `Properties/launchSettings.json` | CS・VB・net10.0 | 同上 |
+| 44335 | WebAPI のサンプル（net48：`Samples/WS_sample/ASPNETWebService`、net10.0：`Samples4NetCore/Backend/ASPNETWebService`。SPA のリソース サーバ） | net48 は `IISUrl`、net10.0 は起動する側（`Spa2E2E.ps1`・`JS/Samples/App_Blazor/StartUp.ps1` の `--urls`） | net48 と net10.0 | [`Samples4SpRp/README.md`](CS/Samples4SpRp/README.md) 2.8 節 |
+| 44349 | 基盤の `ServiceInterface/ASPNETWebService`（CS・VB。IIS Express） | `IISUrl`。呼ぶ側は `TMProtocolDefinition2.xml` の `url_d` | CS と VB | — |
+| 7777 | 基盤の `ServiceInterface/WCFService`（`net.tcp`） | `WCFService/App.config` の endpoint。呼ぶ側は `TMProtocolDefinition*.xml` の `url_c` | — | — |
+| 42424 | **ASP.NET 状態サービス**（`aspnet_state`。net48 の Web のセッション） | 各 `Web.config` の `sessionState` の `stateConnectionString`（Windows の既定のポート） | — | [`root/Readme.ja.md`](../Readme.ja.md) |
+
+### 13-3. 外部ログイン（SpRp）の IdP・アプリ・戻り先
+
+| ポート | 使うもの | 定義する場所 | 同時に動かさない | 詳しくは |
+|---|---|---|---|---|
+| 44300 | MultiPurposeAuthSite の URL（`https://localhost:44300/MultiPurposeAuthSite/`。基盤の `ServiceInterface` の `SpRp_JwkSetUri` が指す。スタブ（44310）より前の値） | `ServiceInterface/*/app.config` | — | — |
+| 44310 | **MPAS のスタブ**（コンテナ。issuer） | MPAS の `container/Stub`。こちらは `CS/Samples4SpRp/container/Stub/StubCompose.ps1`・各サンプルの `SpRp_Issuer` など | Keycloak（44320）と同時に起動しない（メモリ） | [`Samples4SpRp/README.md`](CS/Samples4SpRp/README.md) 2 節 |
+| 44320 | **Keycloak**（コンテナ。中は 8443） | `CS/Samples4SpRp/container/KCK/docker-compose.yml`・`E2E/Idp.ps1` | MPAS のスタブと同時に起動しない | 同上 2.5 節 |
+| 44336 | `SpRp_MVC`（Kestrel） | `SpRp_MVC/appsettings.json` の `Kestrel` | — | 同上 4.2 節 |
+| 44337 | `SpRp_MVC2`（Kestrel） | `SpRp_MVC2/appsettings.json` の `Kestrel` | — | 同上 4.3 節 |
+| 12345 | **CLI の戻り先**（ループバック。RFC 8252 §7.3）：`SpRp_CLI`・`SpRp_CLI2`・旧 `LIR_Login_CLI`、`WSClientWin_sample`・`WSClientWinCone_sample` のログイン | 各 `App.config` / `appsettings.json` の `SpRp_RedirectUri` | **すべて**（同じ戻り先で待ち受ける） | 同上 2.2 節・4 節 |
+| 5173 | `SpRp_React`（Vite）・`SpRp_Blazor` | `vite.config.ts` / `Properties/launchSettings.json` | React と Blazor | [`JS/Samples4SpRp/README.md`](JS/Samples4SpRp/README.md) |
+| 5177 | `SpRp_React2`（Vite） | `vite.config.ts` | — | 同上 |
+| 5178 | `SpRp_Blazor2` | 起動する側（`Spa2E2E.ps1` など）と `Settings.cs` | — | 同上 |
+
+### 13-4. JS のサンプル（DTO）
+
+| ポート | 使うもの | 定義する場所 |
+|---|---|---|
+| 5174 | `JS/Samples/App_Blazor` | `StartUp.ps1` / `StartUp.bat`・`Constants.cs` |
+| 5175 | `JS/Samples/App_React`（Vite） | `vite.config.ts`・`StartUp.ps1` / `StartUp.bat` |
+| 5176 | `JS/Samples/App_Flutter` | `StartUp.ps1` / `StartUp.bat` |
+
+どれも、リソース サーバは 44335（13-2）。
+
+### 13-5. 疎通テスト（`3_SmokeTest.ps1`）
+
+**51081〜51093 を使う。** 定義する場所は `root/files/tools/PowerShell/SmokeTest/st_Targets.ps1`・`st_Utility.ps1` と、テストの EXE（`Tests/Else/TestTransmission`・`TestWebAPIClient`）。
+**疎通のポートの一覧は、ここだけに置く**（[`15_SMOKETEST.md`](15_SMOKETEST.md) 4 節の前提はここを指す）。各対象の事情は同書の 3 節（対象）・10 節（VB 側）。
+
+| ポート | 使うもの |
+|---|---|
+| 51081・51082 | Web アプリ（net48。IIS Express） |
+| 51083 | Web アプリ（net10.0。Kestrel） |
+| 51084 | `DeployZipPackWithHTTP` の配信（IIS Express） |
+| 51085・51086 | VB 側の Web アプリ（`-Lang VB`） |
+| 51087・51088 | `TestWebAPIClient` の相手（net48 / net10.0） |
+| 51089 | `DeployZipPackWithHTTP` のプロキシ |
+| 51090〜51092 | 通信制御のオリジン・プロキシ・オリジン（TLS）（`TestTransmission`） |
+| 51093 | ResourceServer の OpenAPI（Kestrel）と、`TestTransmission` の WCF（`net.tcp`）。**順に動くので、ぶつからない** |
+
+### 13-6. コンテナ（リポジトリ直下の `container/`）
+
+| ポート | 使うもの | 定義する場所 |
+|---|---|---|
+| 8080・8081 | `container/MVC_Sample`（HTTP・HTTPS） | `docker-compose.yml` |
+| 8090・8091 | `container/ASPNETWebService`（HTTP・HTTPS。中は 8080・8081） | `docker-compose.yml` |
+
+### 13-7. DB（単体テスト・疎通）
+
+| ポート | DBMS | 定義する場所 |
+|---|---|---|
+| 1433 | SQL Server（LocalServicesOnDocker） | 接続文字列（各 `App.config` / `appsettings.json` の `ConnectionString_SQL`） |
+| 1521 | Oracle（クロス DB） | `2_RunAllTests.ps1` のクロス DB の表 |
+| 3306 | MySQL（クロス DB） | 同上 |
+| 5432 | PostgreSQL（クロス DB。net10.0 だけ） | 同上 |
+
+DB のコンテナの起動と止め方は [`14_TESTING.md`](14_TESTING.md) の冒頭。
