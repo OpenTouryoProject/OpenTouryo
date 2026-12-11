@@ -33,6 +33,7 @@
 //*  2026/12/10  玄人 幸道         署名の対象を ID 属性で探すようになったので、ID と名前が違う入れ子の要素を署名・検証できるテストを足した（#769）
 //*  2026/12/11  玄人 幸道         Verify が DTD を処理せず、DTD を含む・読めない XML で false を返すようになったので、XXE・XML 爆弾の期待値を替え、
 //*                                DTD を付けた正しい署名・整形式でない XML・署名の要素の中身を壊した XML のテストを足した（#770）
+//*  2026/12/11  玄人 幸道         Create が署名を付ける先をただ 1 つに決められないとき（ID と wsu:Id が同じ値・ID が無い）、署名を作らないテストを足した（#776）
 //**********************************************************************************
 
 using System;
@@ -121,7 +122,8 @@ namespace TestPublic.Security.Xml
 
         /// <summary>
         /// ID の一致する要素が 2 つある文書には、署名を作れない（#769。quality-reviewer の指摘。SignedXml2.Create の remarks）。
-        /// Create は従来の探し方（XmlLib.GetXmlNodeById。ID と同じ名前の要素）に任せるが、.NET の SignedXml が参照（#x）を解決できずに例外にする。
+        /// #776 からは、Create が署名を付ける先を決められずに、署名を計算する前に CryptographicException を投げる
+        /// （以前は .NET の SignedXml が参照（#x）を解決できずに、同じ型の例外を投げていた）。
         /// </summary>
         [Test]
         [Observation("例外の型（CryptographicException）は .NET の SignedXml の振る舞いを写した。SignedXml2 に約束は無い")]
@@ -133,6 +135,36 @@ namespace TestPublic.Security.Xml
             {
                 SignedXml2 sx = new SignedXml2(rsa);
                 Assert.That(() => sx.Create(xml, "x"), Throws.InstanceOf<CryptographicException>(), "ID の一致する要素が 2 つ");
+            }
+        }
+
+        /// <summary>
+        /// .NET の SignedXml が参照（#x）を解決できても、ID 属性の数え方（ローカル名が id。接頭辞の付いた wsu:Id も）で 2 つあれば、署名を作らない（#776）。
+        /// 以前は従来の探し方（XmlLib.GetXmlNodeById：名前で探す）に任せて、NullReferenceException になっていた。
+        /// ID の一致する要素が無いときも、署名を作らない。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Create の remarks（署名を付ける先がただ 1 つに決まらなければ、CryptographicException。#776）")]
+        public void TargetNotUnique_Create_Throws()
+        {
+            const string xml = "<R xmlns:wsu='urn:wsu'><A ID='x'><V>1</V></A><B wsu:Id='x'><V>2</V></B></R>";
+
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                Assert.That(() => sx.Create(xml, "x"),
+                    Throws.InstanceOf<CryptographicException>().With.Message.Contains("Found: 2"), "ID（ID と wsu:Id）の一致する要素が 2 つ");
+                Assert.That(() => sx.Create("<R ID='x' xmlns:wsu='urn:wsu'><A wsu:Id='x' /></R>", "x"),
+                    Throws.InstanceOf<CryptographicException>().With.Message.Contains("Found: 2"), "ルート要素と入れ子の要素（quality-reviewer の指摘）");
+                Assert.That(() => sx.Create("<R xmlns:wsu='urn:wsu'><A ID='x' /><x wsu:Id='x' /></R>", "x"),
+                    Throws.InstanceOf<CryptographicException>().With.Message.Contains("Found: 2"), "ID と同じ名前の要素（以前は、そこに署名を付けていた）");
+                Assert.That(() => sx.Create(xml, "none"),
+                    Throws.InstanceOf<CryptographicException>().With.Message.Contains("Found: 0"), "ID の一致する要素が無い");
+
+                // 接頭辞の付いた ID 属性（wsu:Id）でも、ただ 1 つなら、そこに署名を付ける
+                XmlDocument signed = sx.Create("<R xmlns:wsu='urn:wsu'><A ID='a'><V>1</V></A><B wsu:Id='b'><V>2</V></B></R>", "a");
+                Assert.That(signed.DocumentElement["A"]["Signature", "http://www.w3.org/2000/09/xmldsig#"], Is.Not.Null);
+                Assert.That(sx.Verify(signed.OuterXml, "a"), Is.True);
             }
         }
 

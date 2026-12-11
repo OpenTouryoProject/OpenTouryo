@@ -206,7 +206,7 @@ namespace TestPublic.Xml
 
         /// <summary>
         /// GetXmlNodeByName は、名前が一致する最初の要素を返す（ルートも。#776）。ID 属性では探さない。
-        /// ノード名として妥当でない値は、XPath に使わずに null（XPath インジェクションを防ぐ）。
+        /// ノード名として妥当でない値は、XPath に使わずに null（XPath インジェクションを防ぐ）。接頭辞の付いた名前は XPathException。
         /// </summary>
         [Test]
         [Basis("設計：XmlLib.GetXmlNodeByName の remarks（名前で探す。妥当でない名前は null）")]
@@ -223,6 +223,8 @@ namespace TestPublic.Xml
             Assert.That(XmlLib.GetXmlNodeByName(doc, ""), Is.Null);
             Assert.That(XmlLib.GetXmlNodeByName(doc, null), Is.Null);
             Assert.That(() => XmlLib.GetXmlNodeByName(null, "item"), Throws.InstanceOf<ArgumentNullException>());
+            Assert.That(() => XmlLib.GetXmlNodeByName(doc, "a:item"), Throws.InstanceOf<System.Xml.XPath.XPathException>(),
+                "接頭辞の付いた名前は、接頭辞を解決できない（remarks。quality-reviewer の指摘）");
         }
 
         #endregion
