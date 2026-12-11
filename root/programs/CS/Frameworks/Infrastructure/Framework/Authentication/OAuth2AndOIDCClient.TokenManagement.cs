@@ -28,6 +28,7 @@
 //*  2026/11/08  玄人 幸道         空の値の検査を SetClientAuthentication に移した（#678）
 //*  2026/11/20  玄人 幸道         Refresh・Revoke・Introspect の各形に、使う HttpClient を指定できる版を追加した（#719）
 //*  2026/12/11  玄人 幸道         Refresh（authMethod を受ける版）・Revoke で、client_secret が空なら、公開クライアントとして client_id だけを送るようにした（#768）
+//*  2026/12/12  玄人 幸道         Basic だけの更新、authMethod を受ける古い Revoke・Introspect で、client_id が空なら送らずに ArgumentNullException にした（#784）
 //**********************************************************************************
 
 using System;
@@ -54,6 +55,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// 秘密を持つクライアント（Basic）の版。client_secret が空でも、Basic のヘッダを付ける（変えていない）。
         /// **秘密を持たない公開クライアントは、authMethod を受ける版を、client_secret を空にして使う**（client_id だけを送る。#768）。
+        ///
+        /// client_id が空（null も）なら、送らずに ArgumentNullException（#784）。2026/12/12 まで、Authorization ヘッダを付けずに送っていた。
         /// </remarks>
         public static Task<string> UpdateAccessTokenByRefreshTokenAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string refreshToken)
@@ -91,6 +94,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             };
 
             // HttpRequestMessage (Headers & Content)
+            OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
             httpRequestMessage.Headers.Authorization = 
                 AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
 
@@ -177,6 +181,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **client_secret が空なら、秘密を持たない公開クライアントとして、本文に client_id だけを載せる**
         /// （RFC 7009 §2.1・§5、RFC 6749 §2.3.1。#768）。2026/12/11 までは、空の Basic のヘッダか、空の client_secret= を送っていた。
         /// **client_id も空なら、送らずに ArgumentNullException にする**（RFC 7009 §5 : 公開クライアントは client_id で名乗る。以前は送っていた）。
+        ///
+        /// client_secret_basic・client_secret_post で client_id が空（null も）なら、送らずに ArgumentNullException（#784）。2026/12/12 まで、Basic は Authorization ヘッダを付けずに、post は空の client_id で送っていた。
         /// </remarks>
         public static Task<string> RevokeTokenAsync(
             Uri revokeTokenEndpointUri, string client_id, string client_secret, string token, string token_type_hint,
@@ -224,6 +230,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
             {
                 // HttpRequestMessage (Headers & Content)
+                OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                 httpRequestMessage.Headers.Authorization =
                     AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
 
@@ -237,6 +244,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
             {
                 // HttpRequestMessage (Content)
+                OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                 httpRequestMessage.Content = new FormUrlEncodedContent(
                     new Dictionary<string, string>
                     {
@@ -317,6 +325,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="token_type_hint">token_type_hint</param>
         /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
         /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// client_secret_basic・client_secret_post で client_id が空（null も）なら、送らずに ArgumentNullException（#784）。2026/12/12 まで、Basic は Authorization ヘッダを付けずに、post は空の client_id で送っていた。
+        /// </remarks>
         public static Task<string> IntrospectTokenAsync(
             Uri introspectTokenEndpointUri, string client_id, string client_secret, string token, string token_type_hint,
             OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
@@ -353,6 +364,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
             {
                 // HttpRequestMessage (Headers & Content)
+                OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                 httpRequestMessage.Headers.Authorization =
                     AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
 
@@ -366,6 +378,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
             {
                 // HttpRequestMessage (Content)
+                OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                 httpRequestMessage.Content = new FormUrlEncodedContent(
                     new Dictionary<string, string>
                     {

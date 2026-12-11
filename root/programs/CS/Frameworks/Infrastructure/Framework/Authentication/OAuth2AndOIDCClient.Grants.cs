@@ -33,6 +33,7 @@
 //*                                ConfigureAwait(false) を付けた（net48 の ASP.NET で同期で待つ呼び出し元と待ち合わないように。#727）
 //*  2026/12/08  玄人 幸道         PKCE の版（code_verifier を受ける GetAccessTokenByCodeAsync）が、client_secret を渡されても送らなかったのを直した。
 //*                                秘密が在れば SetClientAuthentication で認証を付ける（client_secret_basic・client_secret_post。#758）
+//*  2026/12/12  玄人 幸道         認可コード（client_id・client_secret を受ける版）・Client Credentials・ROPC で、client_id が空なら送らずに ArgumentNullException にした（#784）
 //**********************************************************************************
 
 using System;
@@ -62,6 +63,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="code">code</param>
         /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
         /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// client_secret_basic・client_secret_post で client_id が空（null も）なら、送らずに ArgumentNullException（#784）。2026/12/12 まで、Basic は Authorization ヘッダを付けずに、post は空の client_id で送っていた。
+        /// </remarks>
         public static Task<string> GetAccessTokenByCodeAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string redirect_uri, string code,
             OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
@@ -113,6 +117,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///   （この版で private_key_jwt・client_secret_jwt を渡すと、client_assertion が無いので ArgumentNullException。送らない）
         ///
         /// #758 の前は、client_secret を渡しても送らず（client_id だけ）、client_secret_basic は ArgumentException だった。
+        ///
+        /// client_secret_basic・client_secret_post で client_id が空（null も）なら、秘密の有無によらず、送らずに ArgumentNullException（#784。秘密が在れば #758 から）。2026/12/12 まで、秘密が空なら空の client_id を送っていた。
         /// </remarks>
         public static Task<string> GetAccessTokenByCodeAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string redirect_uri, string code, string code_verifier,
@@ -373,11 +379,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 // 認証情報の付加
                 if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
                 {
+                    OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                     httpRequestMessage.Headers.Authorization
                         = AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
                 }
                 else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
                 {
+                    OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                     body.Add(OAuth2AndOIDCConst.client_id, client_id);
                     body.Add(OAuth2AndOIDCConst.client_secret, client_secret);
                 }
@@ -405,6 +413,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                         || authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic))
                 {
                     // 秘密を持たない公開クライアント：client_id だけを送る（RFC 6749 §4.1.3。秘密が空なら省いてよい：§2.3.1）
+                    OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                     body.Add(OAuth2AndOIDCConst.client_id, client_id);
                 }
                 else
@@ -488,6 +497,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="client_secret">string</param>
         /// <param name="scopes">string</param>
         /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// client_id が空（null も）なら、送らずに ArgumentNullException（#784）。2026/12/12 まで、Authorization ヘッダを付けずに送っていた。
+        /// </remarks>
         public static Task<string> ClientCredentialsGrantAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string scopes)
         {
@@ -519,6 +531,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             };
 
             // HttpRequestMessage (Headers & Content)
+            OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
             httpRequestMessage.Headers.Authorization = 
                 AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
 
@@ -548,6 +561,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="password">password</param>
         /// <param name="scopes">scopes</param>
         /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// client_id が空（null も）なら、送らずに ArgumentNullException（#784）。2026/12/12 まで、Authorization ヘッダを付けずに送っていた。
+        /// </remarks>
         public static Task<string> ResourceOwnerPasswordCredentialsGrantAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string userId, string password, string scopes)
         {
@@ -586,6 +602,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             };
 
             // HttpRequestMessage (Headers & Content)
+            OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
             httpRequestMessage.Headers.Authorization = 
                 AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
 

@@ -32,6 +32,7 @@
 //*  2026/12/08  玄人 幸道         PKCE の版が秘密を送ることに合わせ、Code_Pkce の期待値を反転し（client_secret を送る）、
 //*                                client_secret_basic・公開クライアント・tls_client_auth のテストを追加した（#758）
 //*  2026/12/11  玄人 幸道         秘密を持たない公開クライアントの更新・取り消し（client_id だけを送る）のテストを追加した（#768）
+//*  2026/12/12  玄人 幸道         SetClientAuthentication を通らない版とデバイス フローが、client_id が空なら送らずに ArgumentNullException にすることのテストを追加した（#784）
 //**********************************************************************************
 
 using System;
@@ -667,6 +668,91 @@ namespace TestFramework.Authentication
                 Dictionary<string, string> form = Form(r.Item2);
                 Assert.That(form[OAuth2AndOIDCConst.client_id], Is.EqualTo("client01"));
                 Assert.That(form[OAuth2AndOIDCConst.client_secret], Is.EqualTo(""));
+            }
+        }
+
+        #endregion
+
+        #region client_id が空のとき（#784）
+
+        /// <summary>
+        /// SetClientAuthentication を通らない版（クライアント認証を自分で組み立てる版）とデバイス フローは、client_id が空（null も）なら、送らずに ArgumentNullException（#784）。
+        /// 2026/12/12 まで、Basic の版は Authorization ヘッダを付けずに、本文で送る版は空の client_id で送っていた。
+        /// </summary>
+        [Test]
+        [TestCase("")]
+        [TestCase(null)]
+        [Basis("RFC 6749 2.3.1（client_secret_basic は client_id を user-id として送る。client_secret_post は client_id が必須）")]
+        [Basis("RFC 8628 3.1・3.4（認証しないクライアントは client_id が必須）")]
+        [Basis("設計：OAuth2AndOIDCClient の各版の remarks（client_id が空なら ArgumentNullException）")]
+        [Basis("#784")]
+        public void OldOverloads_EmptyClientId_NotSent(string client_id)
+        {
+            Uri revoke = new Uri("https://as.example.com/revoke");
+            Uri introspect = new Uri("https://as.example.com/introspect");
+            Uri device = new Uri("https://as.example.com/device");
+            OAuth2AndOIDCEnum.AuthMethods basic = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic;
+            OAuth2AndOIDCEnum.AuthMethods post = OAuth2AndOIDCEnum.AuthMethods.client_secret_post;
+
+            using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                Dictionary<string, Action> calls = new Dictionary<string, Action>
+                {
+                    { "Code（Basic）", () => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(TokenEndpoint, client_id, "secret01", RedirectUri, "code01").Wait() },
+                    { "Code（post）", () => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(TokenEndpoint, client_id, "secret01", RedirectUri, "code01", post).Wait() },
+                    { "Code PKCE 公開（Basic）", () => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(TokenEndpoint, client_id, "", RedirectUri, "code01", "verifier01", basic).Wait() },
+                    { "Code PKCE 公開（post）", () => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(TokenEndpoint, client_id, null, RedirectUri, "code01", "verifier01", post).Wait() },
+                    { "ClientCredentials", () => OAuth2AndOIDCClient.ClientCredentialsGrantAsync(TokenEndpoint, client_id, "secret01", "scope01").Wait() },
+                    { "ROPC", () => OAuth2AndOIDCClient.ResourceOwnerPasswordCredentialsGrantAsync(TokenEndpoint, client_id, "secret01", "user01", "pass01", "scope01").Wait() },
+                    { "Refresh（Basic だけの版）", () => OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(TokenEndpoint, client_id, "secret01", "rt01").Wait() },
+                    { "Revoke（Basic）", () => OAuth2AndOIDCClient.RevokeTokenAsync(revoke, client_id, "secret01", "rt01", "refresh_token", basic).Wait() },
+                    { "Revoke（post）", () => OAuth2AndOIDCClient.RevokeTokenAsync(revoke, client_id, "secret01", "rt01", "refresh_token", post).Wait() },
+                    { "Introspect（Basic）", () => OAuth2AndOIDCClient.IntrospectTokenAsync(introspect, client_id, "secret01", "at01", "access_token", basic).Wait() },
+                    { "Introspect（post）", () => OAuth2AndOIDCClient.IntrospectTokenAsync(introspect, client_id, "secret01", "at01", "access_token", post).Wait() },
+                    { "CIBA（Basic）", () => OAuth2AndOIDCClient.GetAccessTokenByCibaAsync(TokenEndpoint, client_id, "secret01", "req01", basic).Wait() },
+                    { "CIBA（post）", () => OAuth2AndOIDCClient.GetAccessTokenByCibaAsync(TokenEndpoint, client_id, "secret01", "req01", post).Wait() },
+                    { "DeviceAuthZ", () => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(device, client_id).Wait() },
+                    { "DeviceAuthZ（scope）", () => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(device, client_id, "openid").Wait() },
+                    { "DeviceToken", () => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(TokenEndpoint, client_id, "dc01").Wait() },
+                };
+
+                foreach (KeyValuePair<string, Action> call in calls)
+                {
+                    AggregateException ex = Assert.Throws<AggregateException>(() => call.Value(), call.Key);
+                    Assert.That(ex.InnerException, Is.InstanceOf<ArgumentNullException>(), call.Key);
+                    Assert.That(((ArgumentNullException)ex.InnerException).ParamName,
+                        Is.EqualTo(call.Key.StartsWith("DeviceAuthZ") ? "clientId" : "client_id"), call.Key);
+                }
+
+                Assert.That(http.Requests, Is.Empty, "送らない");
+            }
+        }
+
+        /// <summary>知らない方式は、client_id が空でも、今までどおり ArgumentException（方式の誤りを先に知らせる。#784）。</summary>
+        [Test]
+        [Basis("設計：OAuth2AndOIDCClient.GetAccessTokenByCodeAsync・RevokeTokenAsync・IntrospectTokenAsync・GetAccessTokenByCibaAsync（client_assertion を受けず、authMethod を受ける版）の実装（知らない方式は ArgumentException）")]
+        [Basis("#784")]
+        public void OldOverloads_UnknownMethod_EmptyClientId_ArgumentException()
+        {
+            using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                // これらの版は、JWT の方式も tls_client_auth も受けない（SetClientAuthentication に寄せていない。#784）
+                foreach (OAuth2AndOIDCEnum.AuthMethods m in new OAuth2AndOIDCEnum.AuthMethods[] {
+                    OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, OAuth2AndOIDCEnum.AuthMethods.tls_client_auth })
+                {
+                    foreach (Action wait in new Action[]
+                    {
+                        () => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(TokenEndpoint, "", "secret01", RedirectUri, "code01", m).Wait(),
+                        () => OAuth2AndOIDCClient.IntrospectTokenAsync(new Uri("https://as.example.com/introspect"), "", "secret01", "at01", "access_token", m).Wait(),
+                        () => OAuth2AndOIDCClient.GetAccessTokenByCibaAsync(TokenEndpoint, "", "secret01", "req01", m).Wait(),
+                    })
+                    {
+                        AggregateException ex = Assert.Throws<AggregateException>(() => wait(), m.ToString());
+                        Assert.That(ex.InnerException, Is.TypeOf<ArgumentException>(), m.ToString());
+                    }
+                }
+
+                Assert.That(http.Requests, Is.Empty, "送らない");
             }
         }
 
