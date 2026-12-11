@@ -30,6 +30,7 @@
 //*                                Response の側の値の書き換え・Response の壊れた署名）
 //*  2026/12/10  玄人 幸道         Extensions を StatusResponseType の並び（Signature の後）に置き、差し込む Assertion の Audience・有効期限を変えて、
 //*                                通ったときに署名した側の値を返すかを見るようにした（#753 のレビュー）
+//*  2026/12/11  玄人 幸道         Response の Issuer を省いた応答（任意。SAML 2.0 Core 3.2.2・Profiles 4.1.4.2）を通すテストを足した（#777）
 //**********************************************************************************
 
 using System;
@@ -116,19 +117,36 @@ namespace TestFramework.Authentication
         /// <summary>IdP が正しく署名した応答（利用者 user01）を作る</summary>
         private static XmlDocument SignedResponse(SignMode mode)
         {
+            return SignedResponse(mode, SAML2Enum.StatusCode.Success, null);
+        }
+
+        /// <summary>
+        /// IdP が正しく署名した応答を作る。editResponse は、署名する前の Response（Assertion を入れる前）を書き換える（IdP がそう作った形）。
+        /// StatusCode が Success でなければ、Assertion を入れない（エラー応答）。
+        /// </summary>
+        private static XmlDocument SignedResponse(SignMode mode, SAML2Enum.StatusCode statusCode, Action<XmlDocument> editResponse)
+        {
             string responseId;
             XmlDocument response = SAML2Bindings.CreateResponse(SAML2BindingsTests.Issuer, SAML2BindingsTests.Recipient,
-                SAML2BindingsTests.InResponseTo, SAML2Enum.StatusCode.Success, out responseId);
+                SAML2BindingsTests.InResponseTo, statusCode, out responseId);
 
-            string assertionId;
-            XmlDocument assertion = CreateAssertion(SAML2BindingsTests.NameID, out assertionId);
-
-            if ((mode & SignMode.Assertion) != 0)
+            if (editResponse != null)
             {
-                assertion = new SignedXml2(TestCertificates.RsaPrivateKey()).Create(assertion, assertionId);
+                editResponse(response);
             }
 
-            response.DocumentElement.AppendChild(response.ImportNode(assertion.DocumentElement, true));
+            if (statusCode == SAML2Enum.StatusCode.Success)
+            {
+                string assertionId;
+                XmlDocument assertion = CreateAssertion(SAML2BindingsTests.NameID, out assertionId);
+
+                if ((mode & SignMode.Assertion) != 0)
+                {
+                    assertion = new SignedXml2(TestCertificates.RsaPrivateKey()).Create(assertion, assertionId);
+                }
+
+                response.DocumentElement.AppendChild(response.ImportNode(assertion.DocumentElement, true));
+            }
 
             if ((mode & SignMode.Response) != 0)
             {
@@ -646,6 +664,118 @@ namespace TestFramework.Authentication
             AppendObject(ResponseSignature(doc)).AppendChild(EvilAssertion(doc, assertionId));
 
             AssertSignedValues(doc, "Assertion と同じ ID の別の Assertion を ds:Object に置く");
+        }
+
+        #endregion
+
+        #region Response の Issuer（任意。#777）
+
+        /// <summary>Response の直下の Issuer を外す（IdP が省いた形）</summary>
+        private static void RemoveResponseIssuer(XmlDocument response)
+        {
+            XmlNode issuer = response.SelectSingleNode(SAML2Const.XPathIssuerInResponse, Ns(response));
+            issuer.ParentNode.RemoveChild(issuer);
+        }
+
+        /// <summary>Response の直下の Issuer を 2 つにする（同じ値）</summary>
+        private static void DuplicateResponseIssuer(XmlDocument response)
+        {
+            XmlNode issuer = response.SelectSingleNode(SAML2Const.XPathIssuerInResponse, Ns(response));
+            issuer.ParentNode.InsertAfter(issuer.CloneNode(true), issuer);
+        }
+
+        /// <summary>
+        /// IdP が Response の Issuer を省いた応答（Response を署名・両方を署名・Assertion だけを署名）は通り、
+        /// Issuer は Assertion の Issuer になる（理由つきの版・bool 版とも）。
+        /// 2026/12/11 までは、構造の確かめ（VerifyByXPath）が Response の Issuer をちょうど 1 つ求め、SignatureInvalid で断っていた（#777）。
+        /// </summary>
+        [Test]
+        [TestCase(SignMode.Response)]
+        [TestCase(SignMode.Both)]
+        [TestCase(SignMode.Assertion)]
+        [Basis("SAML 2.0 Core 3.2.2（StatusResponseType の Issuer は [Optional]）")]
+        [Basis("SAML 2.0 Profiles 4.1.4.2（Response の Issuer は MAY be omitted）")]
+        public void ResponseIssuerOmitted_Accepted(SignMode mode)
+        {
+            XmlDocument doc = SignedResponse(mode, SAML2Enum.StatusCode.Success, RemoveResponseIssuer);
+            Assert.That(doc.SelectNodes(SAML2Const.XPathIssuerInResponse, Ns(doc)).Count, Is.EqualTo(0), "前提：Response の Issuer が無い");
+
+            AssertSignedValues(doc, mode + "：Response の Issuer を省く");
+        }
+
+        /// <summary>
+        /// Response の Issuer を省いた応答でも、Assertion の Issuer は照合する。期待する Issuer と違えば IssuerMismatch で断る
+        /// （省くことが、照合を外す経路にならない。#777 の quality-reviewer の指摘）。
+        /// </summary>
+        [Test]
+        [TestCase(SignMode.Response)]
+        [TestCase(SignMode.Assertion)]
+        [Basis("SAML 2.0 Profiles 4.1.4.2（Response の Issuer を省くなら、Assertion の Issuer が IdP を示す）")]
+        public void ResponseIssuerOmitted_OtherIssuer_IssuerMismatch(SignMode mode)
+        {
+            XmlDocument doc = SignedResponse(mode, SAML2Enum.StatusCode.Success, RemoveResponseIssuer);
+
+            SAML2VerifyResult r = SAML2Client.VerifyResponseWithReason(null, Encode(doc), new RSA[] { TestCertificates.RsaPublicKey() },
+                "https://other-idp.example.com/", "", "", null, null);
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.IssuerMismatch), r.ReasonDescription);
+            Assert.That(r.Issuer, Is.EqualTo(SAML2BindingsTests.Issuer), "照合したのは Assertion の Issuer");
+        }
+
+        /// <summary>
+        /// Response の Issuer が 2 つある応答は、署名が正しくても断る（在るなら 1 つ。構造の確かめは残す）。
+        /// </summary>
+        [Test]
+        [TestCase(SignMode.Response)]
+        [TestCase(SignMode.Assertion)]
+        [Basis("SAML 2.0 Core 3.2.2（StatusResponseType の Issuer は 0 か 1 つ。[Optional]）")]
+        public void ResponseIssuerDuplicated_Rejected(SignMode mode)
+        {
+            XmlDocument doc = SignedResponse(mode, SAML2Enum.StatusCode.Success, DuplicateResponseIssuer);
+            Assert.That(doc.SelectNodes(SAML2Const.XPathIssuerInResponse, Ns(doc)).Count, Is.EqualTo(2), "前提：Response の Issuer が 2 つ");
+
+            Outcome o = Verify(doc);
+            Assert.That(o.WithReason.IsValid, Is.False, "理由つきの版");
+            Assert.That(o.WithReason.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.SignatureInvalid), "理由（" + o.WithReason.ReasonDescription + "）");
+            Assert.That(o.BoolOk, Is.False, "bool 版");
+        }
+
+        /// <summary>
+        /// Response の Issuer を省いたエラー応答（Assertion を持たない）は、ErrorStatus で断る（Issuer が無いことでは断らない）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 3.2.2（StatusResponseType の Issuer は [Optional]）")]
+        [Basis("SAML 2.0 Profiles 4.1.4.2（エラーを返すなら Assertion を含めない）")]
+        public void ResponseIssuerOmitted_ErrorResponse_ErrorStatus()
+        {
+            XmlDocument doc = SignedResponse(SignMode.Response, SAML2Enum.StatusCode.Requester, RemoveResponseIssuer);
+
+            Outcome o = Verify(doc);
+            Assert.That(o.WithReason.IsValid, Is.False, "理由つきの版");
+            Assert.That(o.WithReason.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.ErrorStatus), "理由（" + o.WithReason.ReasonDescription + "）");
+            Assert.That(o.WithReason.StatusCode, Is.EqualTo(SAML2Enum.StatusCode.Requester));
+            Assert.That(o.BoolOk, Is.False, "bool 版");
+        }
+
+        /// <summary>
+        /// VerifyByXPath（Response）は、Response の Issuer が 0 個・1 個なら true、2 個なら false（Assertion の Issuer は、今までどおり 1 つ必須）。
+        /// </summary>
+        [Test]
+        [TestCase(0, true)]
+        [TestCase(1, true)]
+        [TestCase(2, false)]
+        [Basis("SAML 2.0 Core 3.2.2（StatusResponseType の Issuer は [Optional]。0 か 1 つ）")]
+        public void VerifyByXPath_ResponseIssuerCount(int count, bool expected)
+        {
+            Action<XmlDocument> edit = count == 0 ? RemoveResponseIssuer : count == 2 ? DuplicateResponseIssuer : (Action<XmlDocument>)null;
+            XmlDocument doc = SignedResponse(SignMode.Response, SAML2Enum.StatusCode.Success, edit);
+
+            Assert.That(SAML2Bindings.VerifyByXPath(doc, SAML2Enum.SamlSchema.Response, Ns(doc)), Is.EqualTo(expected));
+
+            // Assertion の Issuer は必須のまま
+            XmlNode assertionIssuer = doc.SelectSingleNode(SAML2Const.XPathIssuerInAssertion, Ns(doc));
+            assertionIssuer.ParentNode.RemoveChild(assertionIssuer);
+            Assert.That(SAML2Bindings.VerifyByXPath(doc, SAML2Enum.SamlSchema.Response, Ns(doc)), Is.False, "Assertion の Issuer が無い");
         }
 
         #endregion

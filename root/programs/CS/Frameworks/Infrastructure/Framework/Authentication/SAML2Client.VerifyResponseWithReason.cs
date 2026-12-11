@@ -37,6 +37,7 @@
 //*  2026/12/10  玄人 幸道         Response に署名が無ければ、Response の直下の Assertion の署名を確かめるようにした（SAML 2.0 Profiles 4.1.4.3・4.1.4.5）。
 //*                                そのときは、Issuer・InResponseTo を署名した Assertion から採る（#769）
 //*  2026/12/11  玄人 幸道         応答の XML を、DTD を処理せずに読むようにした（DTD を含む応答は Unreadable。#770）
+//*  2026/12/11  玄人 幸道         Response の Issuer が無い応答を、Assertion の Issuer で照合して通すことを remarks に書いた（#777）
 //**********************************************************************************
 
 using System;
@@ -121,6 +122,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - **POST の応答は、Response の署名を確かめる。Response に署名が無ければ、Response の直下の Assertion の署名を確かめる**
         ///   （SAML 2.0 Profiles 4.1.4.3・4.1.4.5。2026/12/10 までは、Assertion だけを署名した応答を SignatureInvalid で断っていた。#769）。
         ///   Assertion だけを署名した応答では、Issuer・InResponseTo を Assertion から採る（Response の値は署名されていない）
+        /// - **Response の Issuer は任意**（SAML 2.0 Core 3.2.2・Profiles 4.1.4.2）。無ければ Assertion の Issuer で照合する。
+        ///   両方に在って食い違えば Conflicted（2026/12/11 までは、Response の Issuer が無い応答を SignatureInvalid で断っていた。#777）
         /// - Redirect の SigAlg は sigAlgs から選ぶ（SAML2Bindings.VerifyRedirect の RSA の版）
         /// - 外から来た値なので、読めなくても例外にせず、結果を返す
         /// - **DTD（&lt;!DOCTYPE ...&gt;）を含む応答は、読めないもの（Unreadable）として断る**（DTD を処理しない。
