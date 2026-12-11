@@ -36,6 +36,7 @@
 //*  2026/10/30  玄人 幸道         Verifyで、error の応答も iss / aud / exp を確かめるようにした（JARM 2.4。#644）
 //*  2026/10/30  玄人 幸道         Verifyで、exp が無い・読めない応答を、例外にせず false にした
 //*  2026/11/05  玄人 幸道         Verifyで、exp を小数の NumericDate でも読むようにした（#647）
+//*  2026/12/12  玄人 幸道         設定を読む Verify で、期待する iss（SpRp_Issuer）が空なら false にした（iss の無い応答を通していた。#779）
 //**********************************************************************************
 
 using System;
@@ -157,6 +158,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// aud は、OAuth2AndOIDCParams.ClientID / ClientIDs のいずれかを含むことを確認する（JARM 4.4）。
         /// 2026/10/12 まで、OAuth2AndOIDCParams.JwkSetFilePath が在る配備（認可サーバ兼クライアント）では
         /// aud を確認していなかった（#603）。
+        /// **期待する iss（CmnClientParams.Isser。設定 SpRp_Issuer、空なら改名前の SpRp_Isser）が空なら false**
+        /// （照合できないため。JARM 2.4 は、iss が期待する発行者であることを確かめ、違えば応答を拒否するとしている）。
+        /// 2026/12/12 まで、設定が無いと、iss の無い応答を通していた（#779。iss の在る応答は、以前から false）。
         /// 相手（認可サーバ）の ResponseObject を検証する場合は、jws / iss / aud を受けるオーバーロードを使う（#601）。
         ///
         /// **error の応答も、iss・aud・exp を確かめる**（JARM 2.1・2.4）。通れば true で、エラーの内容は jobj で受け取る。
@@ -252,7 +256,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
                 // exp が無い・読めない場合は、例外にせず検証の失敗にする（以前は long.Parse が例外を投げた）。
                 // exp は小数の NumericDate も読む（RFC 7519 2。#647）
-                if (iss == expectedIss &&
+                // 期待する iss が空なら、照合できないので断る（設定を読む版で、SpRp_Issuer が無いとき。#779）。
+                //   2026/12/12 まで、null どうしが一致し、iss の無い応答を通していた
+                if (!string.IsNullOrEmpty(expectedIss) && iss == expectedIss &&
                     CmnJwtToken.VerifyExpClaim(jobj[OAuth2AndOIDCConst.exp], unixTimeSeconds))
                 {
                     if (verifyAud(aud))
