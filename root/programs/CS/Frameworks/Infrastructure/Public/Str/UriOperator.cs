@@ -30,11 +30,12 @@
 //*  2026/10/22  玄人 幸道         GetUrlWithoutQueryAndFragment を http / https に限った（Linux でパスが file:// の絶対 URI として読め、OS で結果が変わったため）
 //*  2026/12/02  玄人 幸道         OS・TFM によらず、書かれたとおりの絶対 URI を読む TryCreateAbsoluteUri を追加し、
 //*                                IsHttpsOrLoopback・GetUrlWithoutQueryAndFragment をそれに寄せた（#728。汎用認証サイトの MultiPurposeAuthSite#437 と同じ読み方）
+//*  2026/12/11  玄人 幸道         GetParameterFromQueryString を、部分文字列の照合から「?・&・#」で区切った「名前=値」の名前の一致にした
+//*                                （後方の一致する別の名前に当たる、値が空だと続く文字列を返す、素片が付く、を直した）
 //**********************************************************************************
 
 using System;
 using System.Linq;
-using System.Text.RegularExpressions;
 
 namespace Touryo.Infrastructure.Public.Str
 {
@@ -165,29 +166,37 @@ namespace Touryo.Infrastructure.Public.Str
         /// <remarks>
         /// 自由に利用できる（StringExtractor から移した）。
         /// 値は URL デコードしない。「値が空」と「名前が無い」は区別できない（どちらも空文字）。
+        ///
+        /// **「?」「&amp;」「#」で区切った「名前=値」のうち、名前が paramName と一致する（大文字・小文字を区別する）最初のものの値を返す。**
+        /// rawUrl は、URL でも、クエリ文字列だけ（a=1&amp;b=2）でもよい。素片（#）の中の「名前=値」も見る（インプリシットの応答など）。
+        /// paramName が空、rawUrl が null なら空文字。
+        ///
+        /// **2026/12/11 より前**は、rawUrl の中を「paramName=」の部分文字列で探していた（正規表現）ので、次の誤りがあった。
+        /// - 名前の後方が一致する別のパラメタに当たった（xstate=1&amp;state=2 の state が 1）
+        /// - 値が空だと、続く文字列を返した（state=&amp;a=b の state が &amp;a=b）
+        /// - 末尾の値に、素片（#…）が付いたまま返った
+        /// - paramName を正規表現に埋め込んでおり、記号を含む名前で例外になりえた。rawUrl が null なら NullReferenceException
         /// </remarks>
         public static string GetParameterFromQueryString(string paramName, string rawUrl)
         {
-            string retVal = "";
-            string cmnPattern = paramName + "=";
-
-            if (rawUrl.IndexOf(cmnPattern) != -1)
+            if (string.IsNullOrEmpty(paramName) || string.IsNullOrEmpty(rawUrl))
             {
-                string regexPattern = "";
+                return "";
+            }
 
-                // 先頭 or 中間
-                regexPattern ="(" + cmnPattern + ")(?<" + paramName + ">.+?)(\\&)";
-                retVal = Regex.Match(rawUrl, regexPattern).Groups[paramName].Value;
+            // 「?」「&」「#」で区切り、「名前=値」の名前が一致する最初のものを返す（名前は = の前まで）
+            foreach (string pair in rawUrl.Split('?', '&', '#'))
+            {
+                int eq = pair.IndexOf('=');
+                if (eq < 0) continue;
 
-                // 末端
-                if (string.IsNullOrEmpty(retVal))
+                if (string.Equals(pair.Substring(0, eq), paramName, StringComparison.Ordinal))
                 {
-                    regexPattern = "(" + cmnPattern + ")(?<" + paramName + ">.+?)($)";
-                    retVal = Regex.Match(rawUrl, regexPattern).Groups[paramName].Value;
+                    return pair.Substring(eq + 1);
                 }
             }
 
-            return retVal;
+            return "";
         }
 
         #endregion

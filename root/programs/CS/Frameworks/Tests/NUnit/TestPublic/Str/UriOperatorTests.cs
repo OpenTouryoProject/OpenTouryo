@@ -31,6 +31,8 @@
 //*  2026/10/22  玄人 幸道         GetUrlWithoutQueryAndFragment が http / https 以外を空文字にすること（file:// を含む）のケースを足した
 //*  2026/12/02  玄人 幸道         TryCreateAbsoluteUri のテストと、寄せた IsHttpsOrLoopback・GetUrlWithoutQueryAndFragment の、
 //*                                結果が変わる入力のケースを足した（#728。Linux でも回る）
+//*  2026/12/11  玄人 幸道         GetParameterFromQueryString が名前の一致で探すようになったので、後方の一致・空の値・素片・
+//*                                クエリ文字列だけ・null・記号を含む名前のケースを足した
 //**********************************************************************************
 
 using System;
@@ -55,6 +57,29 @@ namespace TestPublic.Str
         [TestCase("d", "http://x/y?a=1&b=2&c=3", ExpectedResult = "")]
         [TestCase("code", "https://x/cb?code=abc%2Fdef&state=xyz", ExpectedResult = "abc%2Fdef")]
         public string GetParameterFromQueryString(string paramName, string rawUrl)
+        {
+            return UriOperator.GetParameterFromQueryString(paramName, rawUrl);
+        }
+
+        /// <summary>
+        /// 「?」「&amp;」「#」で区切った「名前=値」の、名前の一致で探す。
+        /// 以前は部分文字列で探しており、後方の一致する別の名前に当たる・空の値で続く文字列を返す・素片が付く、の誤りがあった。
+        /// </summary>
+        [TestCase("state", "https://x/cb?xstate=1&state=2", ExpectedResult = "2", TestName = "GetParameterFromQueryString_後方の一致する別の名前に当たらない")]
+        [TestCase("state", "https://x/cb?xstate=1", ExpectedResult = "", TestName = "GetParameterFromQueryString_後方の一致だけなら無し")]
+        [TestCase("state", "https://x/cb?state=&a=b", ExpectedResult = "", TestName = "GetParameterFromQueryString_空の値は空文字")]
+        [TestCase("state", "https://x/cb?a=b&state=", ExpectedResult = "", TestName = "GetParameterFromQueryString_末尾の空の値は空文字")]
+        [TestCase("code", "https://x/cb?code=abc#frag", ExpectedResult = "abc", TestName = "GetParameterFromQueryString_素片を値に含めない")]
+        [TestCase("access_token", "https://x/cb#access_token=t&state=s", ExpectedResult = "t", TestName = "GetParameterFromQueryString_素片の中の値")]
+        [TestCase("b", "a=1&b=2", ExpectedResult = "2", TestName = "GetParameterFromQueryString_クエリ文字列だけ")]
+        [TestCase("a", "?a=1&a=2", ExpectedResult = "1", TestName = "GetParameterFromQueryString_同じ名前は最初のもの")]
+        [TestCase("a", "?b=x=y&a=1=2", ExpectedResult = "1=2", TestName = "GetParameterFromQueryString_値の中の等号")]
+        [TestCase("a(", "?a(=1", ExpectedResult = "1", TestName = "GetParameterFromQueryString_記号を含む名前")]
+        [TestCase("A", "?a=1", ExpectedResult = "", TestName = "GetParameterFromQueryString_名前の大文字小文字を区別する")]
+        [TestCase("a", null, ExpectedResult = "", TestName = "GetParameterFromQueryString_URLがnull")]
+        [TestCase("", "?a=1", ExpectedResult = "", TestName = "GetParameterFromQueryString_名前が空")]
+        [Basis("設計：UriOperator.GetParameterFromQueryString の remarks（「?」「&」「#」で区切った「名前=値」の名前の一致）")]
+        public string GetParameterFromQueryString_MatchesWholeName(string paramName, string rawUrl)
         {
             return UriOperator.GetParameterFromQueryString(paramName, rawUrl);
         }
