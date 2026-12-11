@@ -28,12 +28,15 @@
 //*  2026/10/28  玄人 幸道         文字列リテラル・識別子を SQLSanitizer で作るようにした変更に合わせて期待値を変更
 //*  2026/10/28  玄人 幸道         SQL Server の文字列リテラルを N'～' にした変更に合わせて期待値を変更（#636）
 //*  2026/10/28  玄人 幸道         bool・列挙型と、de-DE で数値・日時がカルチャに依らないことを確かめるケースを追加（#637）
+//*  2026/12/11  玄人 幸道         GetUpdateSQLParts が、DataTable に無い主キーで空の配列を返し、主キーを大文字・小文字を区別せずに照合するケースを追加
 //**********************************************************************************
 
 using System;
 using System.Data;
 
 using NUnit.Framework;
+
+using TestCommon;
 
 using Touryo.Infrastructure.Public.Db;
 
@@ -354,6 +357,37 @@ namespace TestPublic.Db
 
             Assert.That(u.GetUpdateSQLParts(CreateTable(), new string[0]), Is.Empty);
             Assert.That(u.GetUpdateSQLParts(CreateTable(), new[] { "OrderID", "Qty", "Note" }), Is.Empty);
+        }
+
+        /// <summary>
+        /// 主キーに、DataTable に無い列名があれば、何も返さない（以前は黙って捨て、WHERE が残りの主キーだけに緩んでいた）。
+        /// 主キーが null・空の列名でも、何も返さない。
+        /// </summary>
+        [TestCase(DbEnum.DBMSType.SQLServer)]
+        [TestCase(DbEnum.DBMSType.PstGrS)]
+        [TestCase(DbEnum.DBMSType.MySQL)]
+        [TestCase(DbEnum.DBMSType.Oracle)]
+        [Basis("設計：SQLUtility.GetUpdateSQLParts の remarks（DataTable に無い主キーの列名があれば、空の配列）")]
+        public void GetUpdateSQLParts_UnknownKey_Empty(DbEnum.DBMSType dbms)
+        {
+            SQLUtility u = new SQLUtility(dbms);
+
+            Assert.That(u.GetUpdateSQLParts(CreateTable(), new[] { "OrderID", "ProductID" }), Is.Empty, "複合主キーの一方が DataTable に無い");
+            Assert.That(u.GetUpdateSQLParts(CreateTable(), new[] { "OrderId_typo" }), Is.Empty, "綴りの誤り");
+            Assert.That(u.GetUpdateSQLParts(CreateTable(), new[] { "OrderID", "" }), Is.Empty, "空の列名");
+            Assert.That(u.GetUpdateSQLParts(CreateTable(), null), Is.Empty, "null");
+        }
+
+        /// <summary>主キーの列名は、DataTable の列名と同じく、大文字・小文字を区別しない（以前は区別して、WHERE から落としていた）。同じ列を 2 度渡しても WHERE は 1 度。</summary>
+        [Test]
+        [Basis("設計：SQLUtility.GetUpdateSQLParts の remarks（主キーの列名は大文字・小文字を区別せずに照合する）")]
+        public void GetUpdateSQLParts_KeyCaseInsensitive()
+        {
+            SQLUtility u = new SQLUtility(DbEnum.DBMSType.SQLServer);
+            string[] expected = u.GetUpdateSQLParts(CreateTable(), new[] { "OrderID" });
+
+            Assert.That(u.GetUpdateSQLParts(CreateTable(), new[] { "orderid" }), Is.EqualTo(expected));
+            Assert.That(u.GetUpdateSQLParts(CreateTable(), new[] { "OrderID", "ORDERID" }), Is.EqualTo(expected));
         }
 
         #endregion
