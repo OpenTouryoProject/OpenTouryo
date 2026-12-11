@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/15  玄人 幸道         新規作成（#610）
 //*  2026/12/11  玄人 幸道         LoadXmlWithoutDtd（DTD を処理せずに読む）のテストを足した（#770）
+//*  2026/12/11  玄人 幸道         GetXmlElementById・GetXmlNodeByName のテストを足し、GetXmlNodeById に根拠を付けた（#776）
 //**********************************************************************************
 
 using System;
@@ -155,6 +156,7 @@ namespace TestPublic.Xml
         /// 子要素の id 属性は見ない。
         /// </summary>
         [Test]
+        [Basis("設計：XmlLib.GetXmlNodeById の remarks（名前で探し、無ければルート要素の id 属性。入れ子の ID 属性は見ない。#776）")]
         public void GetXmlNodeById()
         {
             XmlDocument doc = Load();
@@ -162,6 +164,65 @@ namespace TestPublic.Xml
             Assert.That(XmlLib.GetXmlNodeById(doc, "item").Name, Is.EqualTo("item"));
             Assert.That(XmlLib.GetXmlNodeById(doc, "r1").Name, Is.EqualTo("root"));
             Assert.That(XmlLib.GetXmlNodeById(doc, "i1"), Is.Null);
+        }
+
+        /// <summary>
+        /// GetXmlElementById は、入れ子も含めて ID 属性で探す（#776）。属性名の大文字・小文字と接頭辞（wsu:Id）を問わない。
+        /// 名前が同じ要素は、ID 属性が一致しなければ当たらない（GetXmlNodeById との違い）。
+        /// </summary>
+        [Test]
+        [Basis("設計：XmlLib.GetXmlElementById の remarks（入れ子も ID 属性で探す。属性の見方は GetElementsById と同じ）")]
+        public void GetXmlElementById_FindsNestedById()
+        {
+            XmlDocument doc = Load();
+
+            Assert.That(XmlLib.GetXmlElementById(doc, "i1").GetAttribute("name"), Is.EqualTo("first"));
+            Assert.That(XmlLib.GetXmlElementById(doc, "i2").GetAttribute("name"), Is.EqualTo("second"));
+            Assert.That(XmlLib.GetXmlElementById(doc, "r1").Name, Is.EqualTo("root"));
+            Assert.That(XmlLib.GetXmlElementById(doc, "item"), Is.Null, "名前では探さない");
+            Assert.That(XmlLib.GetXmlElementById(doc, "none"), Is.Null);
+
+            XmlDocument ns = new XmlDocument();
+            ns.LoadXml("<R xmlns:wsu=\"urn:wsu\"><A ID=\"a1\"><B wsu:Id=\"b1\" /></A></R>");
+            Assert.That(XmlLib.GetXmlElementById(ns, "a1").Name, Is.EqualTo("A"));
+            Assert.That(XmlLib.GetXmlElementById(ns, "b1").Name, Is.EqualTo("B"), "接頭辞の付いた属性（wsu:Id）");
+        }
+
+        /// <summary>ID 属性の一致する要素が 2 つ以上なら、どれを指すか決まらないので null（#776）。空の ID も null。xmlDoc が null なら ArgumentNullException。</summary>
+        [Test]
+        [Basis("設計：XmlLib.GetXmlElementById の remarks（ただ 1 つのときだけ返す。id が空なら null）")]
+        public void GetXmlElementById_DuplicateOrEmpty_Null()
+        {
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml("<R><A ID=\"x\" /><B id=\"x\" /><C ID=\"y\" /></R>");
+
+            Assert.That(XmlLib.GetElementsById(doc, "x").Length, Is.EqualTo(2));
+            Assert.That(XmlLib.GetXmlElementById(doc, "x"), Is.Null, "2 つある");
+            Assert.That(XmlLib.GetXmlElementById(doc, "y").Name, Is.EqualTo("C"));
+            Assert.That(XmlLib.GetXmlElementById(doc, ""), Is.Null);
+            Assert.That(XmlLib.GetXmlElementById(doc, null), Is.Null);
+            Assert.That(() => XmlLib.GetXmlElementById(null, "y"), Throws.InstanceOf<ArgumentNullException>());
+        }
+
+        /// <summary>
+        /// GetXmlNodeByName は、名前が一致する最初の要素を返す（ルートも。#776）。ID 属性では探さない。
+        /// ノード名として妥当でない値は、XPath に使わずに null（XPath インジェクションを防ぐ）。
+        /// </summary>
+        [Test]
+        [Basis("設計：XmlLib.GetXmlNodeByName の remarks（名前で探す。妥当でない名前は null）")]
+        public void GetXmlNodeByName()
+        {
+            XmlDocument doc = Load();
+
+            Assert.That(XmlLib.GetXmlNodeByName(doc, "item").Attributes["id"].Value, Is.EqualTo("i1"), "文書の順で最初のもの");
+            Assert.That(XmlLib.GetXmlNodeByName(doc, "root").Name, Is.EqualTo("root"));
+            Assert.That(XmlLib.GetXmlNodeByName(doc, "r1"), Is.Null, "ID 属性では探さない");
+            Assert.That(XmlLib.GetXmlNodeByName(doc, "none"), Is.Null);
+            Assert.That(XmlLib.GetXmlNodeByName(doc, "item[@id='i2']"), Is.Null, "XPath の式は使わない");
+            Assert.That(XmlLib.GetXmlNodeByName(doc, "*"), Is.Null);
+            Assert.That(XmlLib.GetXmlNodeByName(doc, ""), Is.Null);
+            Assert.That(XmlLib.GetXmlNodeByName(doc, null), Is.Null);
+            Assert.That(() => XmlLib.GetXmlNodeByName(null, "item"), Throws.InstanceOf<ArgumentNullException>());
         }
 
         #endregion

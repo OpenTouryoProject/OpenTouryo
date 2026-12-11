@@ -35,6 +35,8 @@
 //*  2026/10/19  玄人 幸道         GetXmlNodeByIdがidをXPathに連結していたのを直し、
 //*                                GetElementsById（id で要素を数える）を追加した。
 //*  2026/12/11  玄人 幸道         LoadXmlWithoutDtd（外から受けた XML を、DTD を処理せずに読む）を追加した（#770）。
+//*  2026/12/11  玄人 幸道         GetXmlElementById（ID 属性で、入れ子も、ただ 1 つのときだけ）と GetXmlNodeByName（名前で）を追加し、
+//*                                GetXmlNodeById の remarks を実際の振る舞い（名前で探す。振る舞いは変えていない）に直した（#776）。
 //**********************************************************************************
 
 using System;
@@ -145,27 +147,27 @@ namespace Touryo.Infrastructure.Public.Xml
             return "";
         }
 
-        /// <summary>GetXmlNodeById</summary>
+        /// <summary>GetXmlNodeById（名前で探し、無ければルート要素の id 属性で探す）</summary>
         /// <param name="xmlDoc">XmlDocument</param>
         /// <param name="referenceId">string</param>
+        /// <returns>見つかったノード（無ければ null）</returns>
         /// <remarks>
-        /// xmlDoc.GetElementById(referenceId).AppendChild(signatureNode); // DTD問題で使えない。
-        /// ...と言う事で、SelectSingleNode(XPath)を使用するが、対象ノードがルートかルート以下でXPathが異なる。
-        /// 処理対象を必ず、ルートノードに追加するとすれば問題ないのだが、それは利用者にとって不便。
+        /// **名前に反して、入れ子の要素を ID 属性では探さない**（#776）。次の 2 段で探す。
+        /// 1. **referenceId と同じ名前の要素**（GetXmlNodeByName と同じ。XPath の「//＜referenceId＞」）
+        /// 2. 1 で無ければ、**ルート要素の** id 属性（属性名の大文字・小文字を問わない）が referenceId に一致すれば、ルート要素
+        ///
+        /// そのため、入れ子の要素は、ID 属性が一致しても見つからない（`&lt;R ID="r1"&gt;&lt;A ID="a1"/&gt;&lt;/R&gt;` の a1 は null）。
+        /// 逆に、ID 属性に関係なく、referenceId と同じ名前の要素が見つかる。
+        /// **2019 年からこの振る舞いなので、変えていない。**
+        /// **ID 属性で探すなら GetXmlElementById**（入れ子も。ただ 1 つのときだけ返す）、**名前で探すなら GetXmlNodeByName** を使う。
+        ///
+        /// 経緯：xmlDoc.GetElementById(referenceId) は、DTD で ID 型を宣言していないと使えないので、
+        /// SelectSingleNode(XPath) を使った。対象ノードがルートかルート以下かで探し方を分けている。
         /// </remarks>
         public static XmlNode GetXmlNodeById(XmlDocument xmlDoc, string referenceId)
         {
-            XmlNode targetNode = null;
-
-            // ルート以下を検索
-            // **素の値を XPath に連結しない。**
-            //   referenceId は外部入力のことがあり（SAML の応答の ID 等）、
-            //   そのまま "//" に足すと式として解釈される（XPath インジェクション）か、
-            //   不正な式で例外になる。ノード名として妥当なときだけ XPath に使う。
-            if (XmlLib.IsSafeNodeName(referenceId))
-            {
-                targetNode = xmlDoc.SelectSingleNode("//" + referenceId);
-            }
+            // ルート以下を検索（名前で）
+            XmlNode targetNode = XmlLib.SelectSingleNodeByName(xmlDoc, referenceId);
 
             // ルートを検索（XML宣言 + ルートノード）
             if (targetNode == null)
@@ -187,6 +189,56 @@ namespace Touryo.Infrastructure.Public.Xml
             }
 
             return targetNode;
+        }
+
+        /// <summary>GetXmlNodeByName（名前が一致する最初の要素を、XPath で探す）</summary>
+        /// <param name="xmlDoc">XmlDocument</param>
+        /// <param name="nodeName">要素の名前</param>
+        /// <returns>見つかった要素（無ければ null）</returns>
+        /// <remarks>
+        /// XPath の「//＜nodeName＞」で探す（ルート要素を含む。文書の順で最初のもの）。#776 で GetXmlNodeById の 1 段目を分けた。
+        /// - **ノード名として妥当でない値（XPath の式の文字を含むなど）は、XPath に使わず、null を返す**（XPath インジェクションを防ぐ）
+        /// - **名前空間は見ない**（XmlNamespaceManager を渡さない）。接頭辞の無い名前は、名前空間に属さない要素にだけ当たる。
+        ///   接頭辞の付いた名前（`saml:Assertion` など）は、接頭辞を解決できず XPathException になる。名前空間の要素は GetAttributeByXPath などで探す
+        /// - ID 属性で探すなら GetXmlElementById を使う
+        /// </remarks>
+        public static XmlNode GetXmlNodeByName(XmlDocument xmlDoc, string nodeName)
+        {
+            if (xmlDoc == null) throw new ArgumentNullException(nameof(xmlDoc));
+            return XmlLib.SelectSingleNodeByName(xmlDoc, nodeName);
+        }
+
+        /// <summary>GetXmlElementById（ID 属性が一致する要素を、文書の中でただ 1 つのときだけ返す）</summary>
+        /// <param name="xmlDoc">XmlDocument</param>
+        /// <param name="id">ID 属性の値（「#」は含まない）</param>
+        /// <returns>一致する要素（0 個か 2 個以上なら null）</returns>
+        /// <remarks>
+        /// **ルート以下の入れ子も含めて、ID 属性で探す**（#776）。属性の見方は GetElementsById と同じ
+        /// （ローカル名が "id" の属性。大文字・小文字を問わない。Id / ID / id / wsu:Id など）。
+        /// **一致する要素がただ 1 つのときだけ返す。** 2 個以上なら、どれを指すか決まらないので null（署名の参照などで、別の要素を掴まないため）。
+        /// 何個あるかを知りたいときは GetElementsById を使う。id が空なら null。
+        /// </remarks>
+        public static XmlElement GetXmlElementById(XmlDocument xmlDoc, string id)
+        {
+            if (xmlDoc == null) throw new ArgumentNullException(nameof(xmlDoc));
+            if (string.IsNullOrEmpty(id)) return null;
+
+            XmlElement[] found = XmlLib.GetElementsById(xmlDoc, id);
+            return (found.Length == 1) ? found[0] : null;
+        }
+
+        /// <summary>名前が一致する最初の要素を、XPath で探す（引数の検査をしない。GetXmlNodeById の振る舞いを変えないため）</summary>
+        /// <param name="xmlDoc">XmlDocument</param>
+        /// <param name="nodeName">要素の名前</param>
+        /// <returns>見つかった要素（無ければ null）</returns>
+        private static XmlNode SelectSingleNodeByName(XmlDocument xmlDoc, string nodeName)
+        {
+            // **素の値を XPath に連結しない。**
+            //   名前は外部入力のことがあり（SAML の応答の ID 等を GetXmlNodeById に渡す場合）、
+            //   そのまま "//" に足すと式として解釈される（XPath インジェクション）か、
+            //   不正な式で例外になる。ノード名として妥当なときだけ XPath に使う。
+            if (!XmlLib.IsSafeNodeName(nodeName)) return null;
+            return xmlDoc.SelectSingleNode("//" + nodeName);
         }
 
         /// <summary>IsSafeNodeName（XPath に素で連結してよい、ノード名として妥当なトークンか）</summary>
