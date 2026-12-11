@@ -199,8 +199,8 @@ cd root\programs\CS\Samples4SpRp\E2E
 
 | 対象 | フロー | 起動のしかた |
 |---|---|---|
-| `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `device` | `device` |
-| `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `pkce` | `pkce --no-browser` |
+| `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `device` | `device`（正常で refresh_token が返れば、client_id だけで更新・取り消しできることも見る。#768。スタブの登録には返らないので、Keycloak で確かめる） |
+| `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `pkce` | `pkce --no-browser`（正常で refresh_token が返れば、client_id だけで更新・取り消しできることも見る。#768。スタブの登録には返らないので、Keycloak で確かめる） |
 | `DAG_Login_CLI (net10.0)` | `device` | `login --yes` |
 | `LIR_Login_CLI (net10.0)` | `pkce` | `login --no-browser` |
 | `SpRp_CLI2 (net10.0)`（#762） | `device`・`pkce` | `device`・`pkce --no-browser`（`-Idp KCK` でも回る。PAR はライブラリの既定のまま。pkce の正常で refresh_token が返れば、更新まで通ることも見る） |
@@ -664,6 +664,7 @@ dotnet .\SpRp_CLI\bin\Debug\net10.0\SpRp_CLI.dll pkce   # net10.0
 | `device` | **ポーリングの間隔は IdP の指示に従う**（`interval`、`slow_down` で 5 秒延ばす。§3.5）。`expires_in` を過ぎたらやめる。id_token が来れば、署名・`iss`・`aud`・`exp` を見る（nonce は無い） |
 | 共通 | **UserInfo のエラー（`insufficient_scope` など）を失敗にする**（エラーも JSON で返るので、表示するだけでは成功と区別できない） |
 | `pkce` | `state`、応答の `iss`（在れば。RFC 9207）、**id_token の署名・`iss`・`aud`・`exp`・`at_hash`・`c_hash`・`nonce`** |
+| `device`・`pkce` | **refresh_token が返れば、client_id だけで更新し**（`UpdateAccessTokenByRefreshTokenAsync` の `authMethod` を受ける版に、空の秘密と `client_secret_post`。RFC 6749 §2.3.1・§6）、更新の id_token（在れば）と新しい access_token の UserInfo の `sub` を見る。**続けて、その refresh_token を取り消し**（`RevokeTokenAsync`。`revocation_endpoint` を広告していれば。RFC 7009 §2.1・§5）、**取り消したもので更新できないこと**を見る（§2.1）（#768。`PublicClientTokens`） |
 | `cc`・`jwtbearer` | トークン応答の `error` を失敗にする。`access_token` が在るか（**トークンそのものは表示しない**） |
 | `ropc` | 同上。**id_token の署名・`iss`・`aud`・`exp`・`at_hash`**、**UserInfo の `sub` が id_token と同じか**（OpenID Connect Core 1.0 §5.3.2）。**refresh_token が返れば、更新し（`UpdateAccessTokenByRefreshTokenAsync`。client_secret の Basic）、新しい access_token で UserInfo を呼ぶ**（#752。MPAS は ROPC に refresh_token を出さないので、Keycloak で確かめた） |
 

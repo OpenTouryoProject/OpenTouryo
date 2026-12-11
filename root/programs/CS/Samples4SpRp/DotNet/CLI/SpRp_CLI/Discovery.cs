@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/04  玄人 幸道         新規作成（#649）
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+//*  2026/12/11  玄人 幸道         revocation_endpoint を引くようにした（#768。公開クライアントの取り消し）
 //**********************************************************************************
 
 using System;
@@ -58,6 +59,9 @@ namespace SpRp_CLI
         /// <summary>device_authorization_endpoint（RFC 8628 §4。無ければ null）</summary>
         public Uri DeviceAuthorizationEndpoint { get; private set; }
 
+        /// <summary>revocation_endpoint（RFC 8414 §2・RFC 7009。無ければ null）</summary>
+        public Uri RevocationEndpoint { get; private set; }
+
         /// <summary>Discovery を読む</summary>
         /// <param name="discoveryUri">Discovery の URL</param>
         /// <param name="expectedIssuer">期待する issuer</param>
@@ -89,6 +93,7 @@ namespace SpRp_CLI
                 TokenEndpoint = Discovery.ToUri(doc, "token_endpoint"),
                 UserInfoEndpoint = Discovery.ToUri(doc, "userinfo_endpoint"),
                 DeviceAuthorizationEndpoint = Discovery.ToUri(doc, "device_authorization_endpoint"),
+                RevocationEndpoint = Discovery.ToUri(doc, "revocation_endpoint"),
             };
         }
 

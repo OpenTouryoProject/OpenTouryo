@@ -123,6 +123,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **client_secret が空で、方式が client_secret_basic・client_secret_post なら、秘密を持たない公開クライアントとして、
         /// 認証を付けず、本文に client_id だけを載せる**（RFC 6749 §2.3.1・§3.2.1・§6。認可コードの引き換えの PKCE の版と同じ扱い。#758・#768）。
         /// 2026/12/11 までは、空の Basic のヘッダ（client_secret_basic）か、空の client_secret=（client_secret_post）を送っていた。
+        /// **client_id も空なら、送らずに ArgumentNullException にする**（RFC 6749 §3.2.1 : 公開クライアントは client_id で名乗る。以前と同じ）。
         /// </remarks>
         public static Task<string> UpdateAccessTokenByRefreshTokenAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string client_assertion, string refreshToken,
@@ -175,6 +176,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// **client_secret が空なら、秘密を持たない公開クライアントとして、本文に client_id だけを載せる**
         /// （RFC 7009 §2.1・§5、RFC 6749 §2.3.1。#768）。2026/12/11 までは、空の Basic のヘッダか、空の client_secret= を送っていた。
+        /// **client_id も空なら、送らずに ArgumentNullException にする**（RFC 7009 §5 : 公開クライアントは client_id で名乗る。以前は送っていた）。
         /// </remarks>
         public static Task<string> RevokeTokenAsync(
             Uri revokeTokenEndpointUri, string client_id, string client_secret, string token, string token_type_hint,
@@ -273,6 +275,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **client_secret が空で、方式が client_secret_basic・client_secret_post なら、秘密を持たない公開クライアントとして、
         /// 認証を付けず、本文に client_id だけを載せる**（RFC 7009 §2.1・§5、RFC 6749 §2.3.1。#768）。
         /// 2026/12/11 までは、空の Basic のヘッダか、空の client_secret= を送っていた。
+        /// **client_id も空なら、送らずに ArgumentNullException にする**（RFC 7009 §5 : 公開クライアントは client_id で名乗る。以前と同じ）。
         /// </remarks>
         public static Task<string> RevokeTokenAsync(
             Uri revokeTokenEndpointUri, string client_id, string client_secret, string client_assertion,

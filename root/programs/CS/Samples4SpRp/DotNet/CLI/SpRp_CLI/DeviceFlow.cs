@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/04  玄人 幸道         新規作成（#649）
+//*  2026/12/11  玄人 幸道         refresh_token が返れば、client_id だけで更新し、UserInfo を呼び、取り消すようにした（#768）
 //**********************************************************************************
 
 using System;
@@ -139,6 +140,7 @@ namespace SpRp_CLI
 
             // ---------------------------------------------------------------- 3. id_token の検証（来たときだけ）
             //   **Device AuthZ には nonce が無い**（認可要求をブラウザから出さないため）。署名・iss・aud・exp を見る。
+            string sub = null;
             if (!string.IsNullOrEmpty(id_token))
             {
                 JObject claims = await IdTokenVerifier.VerifyAsync(
@@ -150,10 +152,17 @@ namespace SpRp_CLI
                 }
 
                 Console.WriteLine("OK   id_token を検証しました（sub : " + (string)claims["sub"] + "）。");
+                sub = (string)claims[OAuth2AndOIDCConst.sub];
             }
 
             // ---------------------------------------------------------------- 4. UserInfo
-            return await UserInfo.ShowAsync(discovery, access_token);
+            if (!await UserInfo.ShowAsync(discovery, access_token))
+            {
+                return false;
+            }
+
+            // ---------------------------------------------------------------- 5. refresh_token の更新・取り消し（返っていれば。#768）
+            return await PublicClientTokens.RefreshAndRevokeAsync(discovery, client_id, token, sub);
         }
 
         /// <summary>エラーの応答を、表示用の文字列にする</summary>
