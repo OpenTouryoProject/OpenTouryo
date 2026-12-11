@@ -99,6 +99,8 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// **署名を付ける先は、ID 属性が referenceId に一致する、文書の中でただ 1 つの要素**（入れ子でもよい。#769。XmlLib.GetXmlElementById。#776）。
         /// 一致する要素が 0 個か 2 個以上なら、**署名を作らずに CryptographicException** を投げる（Verify も、ID の一致する要素がただ 1 つであることを求める）。
         /// 以前も、署名の参照（#referenceId）を .NET の SignedXml が解決できずに、ほぼ同じ場合に CryptographicException になっていた。
+        /// **署名を付ける先がただ 1 つに決まっても、.NET の SignedXml は、接頭辞の無い Id・id・ID の属性でしか参照を解決しない。**
+        /// wsu:Id など接頭辞の付いた ID 属性（や iD のような綴り）だけを持つ要素には、署名を作れない（CryptographicException）。
         /// **2026/12/11（#776）より前は**、.NET が解決できて、ID 属性の数え方（ローカル名が id。大文字・小文字を問わない）では 2 個以上になる文書
         /// （`ID="x"` と `wsu:Id="x"` が並ぶなど）で、従来の探し方（XmlLib.GetXmlNodeById：referenceId と同じ名前の要素か、ルート要素の id）に任せており、
         /// NullReferenceException になるか、.NET が署名の参照で指した要素とは別の要素（referenceId と同じ名前の要素）に署名を付けていた。

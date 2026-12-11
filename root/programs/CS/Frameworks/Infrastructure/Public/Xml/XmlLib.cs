@@ -217,6 +217,7 @@ namespace Touryo.Infrastructure.Public.Xml
         /// （ローカル名が "id" の属性。大文字・小文字を問わない。Id / ID / id / wsu:Id など）。
         /// **一致する要素がただ 1 つのときだけ返す。** 2 個以上なら、どれを指すか決まらないので null（署名の参照などで、別の要素を掴まないため）。
         /// 何個あるかを知りたいときは GetElementsById を使う。id が空なら null。
+        /// （署名の参照を .NET の SignedXml が解決するのは、接頭辞の無い Id・id・ID の属性だけ。このメソッドで見つかっても、署名できるとは限らない）
         /// </remarks>
         public static XmlElement GetXmlElementById(XmlDocument xmlDoc, string id)
         {

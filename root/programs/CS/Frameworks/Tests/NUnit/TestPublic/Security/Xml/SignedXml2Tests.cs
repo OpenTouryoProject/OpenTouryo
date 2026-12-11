@@ -34,6 +34,7 @@
 //*  2026/12/11  玄人 幸道         Verify が DTD を処理せず、DTD を含む・読めない XML で false を返すようになったので、XXE・XML 爆弾の期待値を替え、
 //*                                DTD を付けた正しい署名・整形式でない XML・署名の要素の中身を壊した XML のテストを足した（#770）
 //*  2026/12/11  玄人 幸道         Create が署名を付ける先をただ 1 つに決められないとき（ID と wsu:Id が同じ値・ID が無い）、署名を作らないテストを足した（#776）
+//*  2026/12/11  玄人 幸道         wsu:Id だけを持つ要素には署名できない（CryptographicException）ことを確かめ、誤っていたコメントを直した（#776）
 //**********************************************************************************
 
 using System;
@@ -142,6 +143,7 @@ namespace TestPublic.Security.Xml
         /// .NET の SignedXml が参照（#x）を解決できても、ID 属性の数え方（ローカル名が id。接頭辞の付いた wsu:Id も）で 2 つあれば、署名を作らない（#776）。
         /// 以前は従来の探し方（XmlLib.GetXmlNodeById：名前で探す）に任せて、NullReferenceException になっていた。
         /// ID の一致する要素が無いときも、署名を作らない。
+        /// wsu:Id だけを持つ要素は、ただ 1 つでも、.NET の SignedXml が参照を解決できずに CryptographicException になる。
         /// </summary>
         [Test]
         [Basis("設計：SignedXml2.Create の remarks（署名を付ける先がただ 1 つに決まらなければ、CryptographicException。#776）")]
@@ -161,10 +163,15 @@ namespace TestPublic.Security.Xml
                 Assert.That(() => sx.Create(xml, "none"),
                     Throws.InstanceOf<CryptographicException>().With.Message.Contains("Found: 0"), "ID の一致する要素が無い");
 
-                // 接頭辞の付いた ID 属性（wsu:Id）でも、ただ 1 つなら、そこに署名を付ける
+                // 署名を付ける先がただ 1 つに決まれば、そこに署名を付ける（ほかの要素の wsu:Id は、別の値なら数えない）
                 XmlDocument signed = sx.Create("<R xmlns:wsu='urn:wsu'><A ID='a'><V>1</V></A><B wsu:Id='b'><V>2</V></B></R>", "a");
                 Assert.That(signed.DocumentElement["A"]["Signature", "http://www.w3.org/2000/09/xmldsig#"], Is.Not.Null);
                 Assert.That(sx.Verify(signed.OuterXml, "a"), Is.True);
+
+                // **接頭辞の付いた ID 属性（wsu:Id）だけを持つ要素には、ただ 1 つでも署名できない。**
+                //   署名を付ける先は決まるが、.NET の SignedXml が参照（#b）を、接頭辞の無い Id・id・ID の属性でしか解決できない
+                Assert.That(() => sx.Create("<R xmlns:wsu='urn:wsu'><A ID='a'><V>1</V></A><B wsu:Id='b'><V>2</V></B></R>", "b"),
+                    Throws.InstanceOf<CryptographicException>(), "wsu:Id だけを持つ要素");
             }
         }
 
