@@ -59,6 +59,8 @@
 //*  2026/08/14  玄人 幸道         ConnectionGroupNameが現在は効果を持たない旨をremarksに明記（#546）
 //*  2026/10/03  玄人 幸道         Cookie名の接頭辞のキー（FxCookieNamePrefix）を追加（#594）
 //*  2026/12/12  玄人 幸道         CONNGROUPNAMEのremarksに、HttpClientのプールの経緯を追記（#783）
+//*  2026/12/12  玄人 幸道         CONNGROUPNAMEのremarksに、net48で接続がハンドラ毎に分かれる
+//*                                仕組みと、#790で確かめたことを追記
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Framework.Util
@@ -574,10 +576,18 @@ namespace Touryo.Infrastructure.Framework.Util
         ///
         /// ＜目的は別の形で満たされている＞
         ///   HttpClient では、接続プールの単位が HttpClientHandler そのものである。
+        ///   net48（AspNetWebAPI は net48 だけ）でも同じで、HttpClientHandler（WebRequestHandler）が
+        ///   インスタンスごとに一意の接続グループの名前を HttpWebRequest に付けるので、
+        ///   ServicePoint の接続プールはハンドラごとに仕切られる。また、NTLM などの接続に付く
+        ///   認証が済んだ接続は、HttpWebRequest が一意の接続グループに入れ、要求の後に閉じる
+        ///   （UnsafeAuthenticatedConnectionSharing は既定の false）。
         ///   CallController は**サービス名ごとにハンドラと HttpClient をプール**しており
         ///   （_handlerCD / _httpClientCD。インスタンスの中で。HttpClient は #783 まで
         ///   プールしていなかった。サーバで使うときは CallController の remarks）、
-        ///   資格情報もサービス名ごとの Prop で決まるため、接続が混ざることはない。
+        ///   資格情報（定義ファイルの Prop か、インスタンスの NetworkCredentialToWAS）は
+        ///   ハンドラごとに決まるため、接続が混ざることはない。
+        ///   （#790 で、同じ宛先に、別のインスタンス・別のサービス・別の資格情報・別の
+        ///   クライアント証明書で続けて呼び、認証の違う要求が同じ接続に乗らないことを確かめた）
         ///
         ///   このため、定数は互換のために残すが、値を書いても読まれない。
         ///   定義例（root/files/resource/Test/nw）からは外してある。

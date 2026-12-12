@@ -83,6 +83,8 @@
 //*                                プールする」は、HttpClientを辞書に入れる行が無く、#783
 //*                                まで実現していなかった（ハンドラだけをプールしていた）。
 //*                                サーバで使うときの注意をremarksに追記（#783）。
+//*  2026/12/12  玄人 幸道         サーバで使うときのremarksの、接続の再利用の誤りを直した
+//*                                （#790）。net48でも接続はハンドラ毎に分かれる。
 //**********************************************************************************
 
 using System;
@@ -148,10 +150,11 @@ namespace Touryo.Infrastructure.Framework.Transmission
     ///     CookieContainer を持つ。共有すると、利用者の間でコンテキストと Cookie が混ざる
     ///   要求ごとに作るので、プール（_handlerCD / _httpClientCD）が効くのは、**1 つの要求の中で**
     ///   同じサービスを繰り返し呼ぶときだけで、要求をまたいでは効かない。
-    ///   要求をまたいだ接続の再利用は、net48 では HttpWebRequest の ServicePoint
-    ///   （宛先ごと、プロセス全体。ServicePointManager）が受け持つ。AspNetWebAPI の
-    ///   ハンドラ（WebRequestHandler）は HttpWebRequest で送るので、ハンドラを要求ごとに作っても、
-    ///   接続は使い回される。
+    ///   **接続も、要求をまたいでは使い回されない。** net48 の HttpClientHandler（WebRequestHandler）は、
+    ///   インスタンスごとに一意の接続グループの名前を HttpWebRequest に付けるので、ServicePoint の
+    ///   接続プールはハンドラごとに分かれる（#790 で確かめた）。要求ごとに作ると、要求ごとに
+    ///   新しい接続になる。使わなくなった接続は、ServicePoint のアイドルの時間
+    ///   （ServicePointManager.MaxServicePointIdleTime。既定 100 秒）で閉じられる。
     /// </remarks>
     public class CallController
     {

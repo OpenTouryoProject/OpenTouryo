@@ -96,8 +96,13 @@ CallController.Invoke(serviceName, parameterValue)
   - **サーバでは、要求ごと（利用者ごと）に `CallController` を作る。** インスタンスはスレッド間で共有できず、
     利用者の情報（`Context`。呼び出しの後に書き換わる）と `CookieContainer` を持つので、共有すると利用者の間で混ざる。
     そのため、プールが効くのは 1 つの要求の中で同じサービスを繰り返し呼ぶときだけである。
-    要求をまたいだ接続の再利用は、net48 では `HttpWebRequest` の `ServicePoint`（宛先ごと、プロセス全体）が受け持つ
+    **接続も、要求をまたいでは使い回されない**（要求ごとに新しい接続になり、ServicePoint のアイドルの時間（既定 100 秒）で閉じられる）
     （2021-05-21 の #399 は、サーバでのポートの枯渇を避けるために HttpClient のプールを求めたが、辞書に入れる行が無く、#783 まで実現していなかった）
+  - **net48 でも、接続はハンドラごとに分かれる。** net48 の `HttpClientHandler`（`WebRequestHandler`）は、インスタンスごとに一意の接続グループの名前
+    （private の `_connectionGroupName`）を `HttpWebRequest` に付けるので、`ServicePoint`（宛先ごと、プロセス全体）の接続プールがハンドラごとに仕切られる。
+    また、NTLM などの接続に付く認証が済んだ接続は、`HttpWebRequest` が一意の接続グループに入れ、要求の後に閉じる（`UnsafeAuthenticatedConnectionSharing` は既定の false）。
+    #790 で、同じ宛先に、別のインスタンス・別のサービス・別の資格情報（Basic・擬似の NTLM）・別のクライアント証明書で続けて呼び、
+    認証の違う要求が同じ接続に乗らないことを確かめた（リポジトリの外の使い捨てのコンソールで。テストには残していない）
 - `props`（定義ファイルのプロパティ）から、タイムアウト・プロキシ（`ProxyUrl` / `NetworkCredentialToProxy`）・Cookie などを反映する
 - 接続オプションが要求に反映されることは、`Tests/Else/TestTransmission` が自前のオリジンとプロキシを立てて確かめる（#546。[`15_SMOKETEST.md`](../../../../15_SMOKETEST.md) 3 節）
 
