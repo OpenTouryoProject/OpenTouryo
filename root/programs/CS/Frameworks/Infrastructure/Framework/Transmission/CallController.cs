@@ -79,6 +79,10 @@
 //*                                プールするようにした（#783）。クライアント証明書は
 //*                                ハンドラを作る時に1度だけ足し（呼ぶ度に溜まっていた）、
 //*                                User-Agentは要求毎のヘッダに、Timeoutは作る時に設定する。
+//*  2026/12/12  玄人 幸道         2021/05/21の「HTTPClientは都度生成せずserviceName毎に
+//*                                プールする」は、HttpClientを辞書に入れる行が無く、#783
+//*                                まで実現していなかった（ハンドラだけをプールしていた）。
+//*                                サーバで使うときの注意をremarksに追記（#783）。
 //**********************************************************************************
 
 using System;
@@ -135,6 +139,19 @@ namespace Touryo.Infrastructure.Framework.Transmission
     ///     （資格情報・プロキシ・圧縮・クライアント証明書・タイムアウト）と、このインスタンスの
     ///     ProxyUrl・CookieContainer を読んで作る。**その後に ProxyUrl・CookieContainer を変えても、
     ///     そのサービスには使われない。** 変えるなら、新しい CallController を作る
+    ///
+    /// ＜サーバ（ASP.NET など）で使うとき＞
+    ///   **要求ごと（利用者ごと）に CallController を作れば、サーバでも使える。**
+    ///   **1 つのインスタンスを、複数の要求・利用者で共有しない。**
+    ///   ・スレッド間で共有できない（上のとおり）
+    ///   ・インスタンスは、利用者の情報（Context。呼び出しの後に、サーバから返った値で書き換わる）と
+    ///     CookieContainer を持つ。共有すると、利用者の間でコンテキストと Cookie が混ざる
+    ///   要求ごとに作るので、プール（_handlerCD / _httpClientCD）が効くのは、**1 つの要求の中で**
+    ///   同じサービスを繰り返し呼ぶときだけで、要求をまたいでは効かない。
+    ///   要求をまたいだ接続の再利用は、net48 では HttpWebRequest の ServicePoint
+    ///   （宛先ごと、プロセス全体。ServicePointManager）が受け持つ。AspNetWebAPI の
+    ///   ハンドラ（WebRequestHandler）は HttpWebRequest で送るので、ハンドラを要求ごとに作っても、
+    ///   接続は使い回される。
     /// </remarks>
     public class CallController
     {

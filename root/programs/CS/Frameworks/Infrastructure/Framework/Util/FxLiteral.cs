@@ -576,7 +576,7 @@ namespace Touryo.Infrastructure.Framework.Util
         ///   HttpClient では、接続プールの単位が HttpClientHandler そのものである。
         ///   CallController は**サービス名ごとにハンドラと HttpClient をプール**しており
         ///   （_handlerCD / _httpClientCD。インスタンスの中で。HttpClient は #783 まで
-        ///   プールしていなかったが、接続プールの単位のハンドラはプールしていた）、
+        ///   プールしていなかった。サーバで使うときは CallController の remarks）、
         ///   資格情報もサービス名ごとの Prop で決まるため、接続が混ざることはない。
         ///
         ///   このため、定数は互換のために残すが、値を書いても読まれない。

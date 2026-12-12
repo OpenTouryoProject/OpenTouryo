@@ -93,6 +93,11 @@ CallController.Invoke(serviceName, parameterValue)
   - **ハンドラは、そのサービスを初めて呼ぶときに作る。** その後に `ProxyUrl`・`CookieContainer` を変えても、そのサービスには使われない。
     変えるなら新しい `CallController` を作る（`CallController` の remarks）。同梱のサンプルは、呼ぶたびに作っているので、プールは効かない
   - 同じ `CallController` で 2 回呼んだときのプールと要求は、`TestTransmission` の「使い回し」のケースが確かめる（#783）
+  - **サーバでは、要求ごと（利用者ごと）に `CallController` を作る。** インスタンスはスレッド間で共有できず、
+    利用者の情報（`Context`。呼び出しの後に書き換わる）と `CookieContainer` を持つので、共有すると利用者の間で混ざる。
+    そのため、プールが効くのは 1 つの要求の中で同じサービスを繰り返し呼ぶときだけである。
+    要求をまたいだ接続の再利用は、net48 では `HttpWebRequest` の `ServicePoint`（宛先ごと、プロセス全体）が受け持つ
+    （2021-05-21 の #399 は、サーバでのポートの枯渇を避けるために HttpClient のプールを求めたが、辞書に入れる行が無く、#783 まで実現していなかった）
 - `props`（定義ファイルのプロパティ）から、タイムアウト・プロキシ（`ProxyUrl` / `NetworkCredentialToProxy`）・Cookie などを反映する
 - 接続オプションが要求に反映されることは、`Tests/Else/TestTransmission` が自前のオリジンとプロキシを立てて確かめる（#546。[`15_SMOKETEST.md`](../../../../15_SMOKETEST.md) 3 節）
 
