@@ -33,6 +33,7 @@
 //*  2026/12/01  玄人 幸道         SubjectConfirmationData の NotBefore だけが読めない場合のテストを足した（#733）
 //*  2026/12/01  玄人 幸道         ASCII 以外の文字を含む NameID の POST・Redirect の応答を通すこと、
 //*                                正しくない UTF-8 の応答・要求を読めないものとすることのテストを足した（#736）
+//*  2026/12/12  玄人 幸道         CreatePostRequest2（鍵を受けない版）のテストを足した（#785）
 //**********************************************************************************
 
 using System;
@@ -722,6 +723,54 @@ namespace TestFramework.Authentication
                 XmlDocument posted = new XmlDocument();
                 posted.LoadXml(decoded);
                 Assert.That(posted.DocumentElement.GetAttribute(SAML2Const.AttrDestination), Is.EqualTo(sso));
+            }
+            finally
+            {
+                Touryo.Infrastructure.Public.Util.GetConfigParameter.InitConfiguration(
+                    new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                        .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string>()).Build());
+            }
+        }
+
+        /// <summary>
+        /// CreatePostRequest2（鍵を受けない版。relayState を受けない。#785）も、設定の鍵で署名し、要求の Destination に送り先を入れる。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Bindings 3.5.5.2（HTTP-POST。署名した要求の Destination には、送り先の URL を入れなければならない）")]
+        [Basis("設計：SAML2Client.CreatePostRequest2（鍵を受けない版）の remarks（CmnClientParams の鍵を使う。destination の null・空は ArgumentNullException。#785）")]
+        public void ConfigOverloads_CreatePostRequest2()
+        {
+            const string sso = "https://idp.example.com/sso";
+            System.Collections.Generic.Dictionary<string, string> values = new System.Collections.Generic.Dictionary<string, string>
+            {
+                { "appSettings:SpRp_RsaPfxFilePath", TestCertificates.RsaPfx },
+                { "appSettings:SpRp_RsaPfxPassword", TestCertificates.Password }
+            };
+
+            try
+            {
+                Touryo.Infrastructure.Public.Util.GetConfigParameter.InitConfiguration(
+                    new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(values).Build());
+
+                string id;
+                RSA pub = TestCertificates.RsaPublicKey();
+
+                string encoded = SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, out id);
+                string decoded = SAML2Bindings.DecodePost(encoded);
+                Assert.That(SAML2Bindings.VerifyPost(decoded, id, pub), Is.True);
+                XmlDocument posted = new XmlDocument();
+                posted.LoadXml(decoded);
+                Assert.That(posted.DocumentElement.GetAttribute(SAML2Const.AttrDestination), Is.EqualTo(sso));
+
+                // 送り先の null・空は ArgumentNullException（鍵を受ける版と同じ）
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, null, out id)).ParamName, Is.EqualTo("destination"));
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, "", out id)).ParamName, Is.EqualTo("destination"));
             }
             finally
             {

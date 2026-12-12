@@ -255,7 +255,7 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
 | 置き場 | IdP 側の処理 | 対になる SP・RP 側の処理 | 呼び出し側に残す決め |
 |---|---|---|---|
 | `SAML2Client.VerifyRequest` | 要求の検証（Issuer から鍵を選ぶ版と、鍵を固定で渡す版） | `SAML2Client.VerifyResponse` | 鍵をどこから引くか。**鍵が無い SP をどう扱うか**（部品は通さない）。ACS URL の登録値との照合 |
-| `SAML2Client.CreateRedirectResponse` / `CreatePostResponse` | 応答の作成・署名（成功のときだけ Assertion。属性も足せる） | `SAML2Client.CreateRedirectRequest` / `CreatePostRequest` | 返す先（事前登録の ACS URL）・NameID（PPID など）・出す属性・Binding・鍵 |
+| `SAML2Client.CreateRedirectResponse` / `CreatePostResponse` | 応答の作成・署名（成功のときだけ Assertion。属性も足せる） | `SAML2Client.CreateRedirectRequest` / `CreatePostRequest2` | 返す先（事前登録の ACS URL）・NameID（PPID など）・出す属性・Binding・鍵 |
 | `SAML2Bindings.AppendSigningCertificates` | メタデータに署名用の証明書を書き足す（鍵の入れ替え中に新旧を並べる） | `SAML2Metadata.GetSigningKeys`（複数を読む） | どの証明書を並べるか |
 | `ResponseObject.Create` | JARM の ResponseObject を作る | `ResponseObject.Verify` | 鍵（alg・kid）・有効期限 |
 | `OAuth2AndOIDCSpec.VerifyPkce` | PKCE の検証 | `OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod` | `plain` を受けるか |
@@ -495,7 +495,7 @@ DCR の口の認可、クライアント登録の持ち方。
 
 ### 8.3 SAML2
 
-`SAML2Client`（`CreateRedirectRequest` / `CreatePostRequest` / `VerifyResponse`）、`SAML2Bindings` `SAML2Const` `SAML2Enum` `SAML2Params`。
+`SAML2Client`（`CreateRedirectRequest` / `CreatePostRequest2` / `VerifyResponse`）、`SAML2Bindings` `SAML2Const` `SAML2Enum` `SAML2Params`。
 XML 署名は `Public.Security` の `SignedXml2`（正規化は Exclusive C14N。#763）。
 
 - **IdP 側の要求の検証（`VerifyByXPath` の Request）は、`NameIDPolicy` を任意とする**（無いか 1 つ。SAML 2.0 Core 3.4.1。#763）。
@@ -507,7 +507,7 @@ XML 署名は `Public.Security` の `SignedXml2`（正規化は Exclusive C14N�
 
 | ファイル | 区分 |
 |---|---|
-| `SAML2Client.cs` | 要求の作成（SP → IdP。`CreateRedirectRequest` / `CreatePostRequest`） |
+| `SAML2Client.cs` | 要求の作成（SP → IdP。`CreateRedirectRequest` / `CreatePostRequest2`。`CreatePostRequest` は Obsolete。#785） |
 | `SAML2Client.VerifyResponse.cs` | 応答の検証（bool を返す従来の版）。**`[Obsolete]`（警告）**：Issuer・Audience・Recipient・InResponseTo を照合しないため、照合する `VerifyResponseWithReason` を使う。振る舞いは変えていない |
 | `SAML2Client.VerifyResponseWithReason.cs` | 応答の検証（理由を返す版。#634。結果は `SAML2VerifyResult`） |
 | `SAML2Client.VerifyRequest.cs` | 要求の検証（**IdP 側**。SP → IdP。#634） |
@@ -535,13 +535,20 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 | 何の鍵 | 既定（引数の少ない版が読む設定） | 相手ごとに替えるなら |
 |---|---|---|
 | `VerifyResponse` の検証用証明書 | `CmnClientParams.RsaCerFilePath`（配備に 1 本） | `cerFilePath` を受けるオーバーロード（#600）。**null・空は受けない** |
-| 要求（`AuthnRequest`）の署名鍵 | `CmnClientParams.RsaPfxFilePath`（配備に 1 本） | `CreateRedirectRequest` は `digitalSign`、`CreatePostRequest` は `rsa` を受けるオーバーロード（#606）。**null は受けない** |
+| 要求（`AuthnRequest`）の署名鍵 | `CmnClientParams.RsaPfxFilePath`（配備に 1 本） | `CreateRedirectRequest` は `digitalSign`、`CreatePostRequest`・`CreatePostRequest2` は `rsa` を受けるオーバーロード（#606・#785）。**null は受けない** |
 
 - **設定を読むのは、鍵を受けない版（引数の少ない版）だけである。** そこで設定から鍵を作り、鍵を受ける版へ渡す
 - **鍵を受ける版は、null・空を `ArgumentNullException` にする。** 設定へは倒さない。
   `SAML2Bindings.EncodeAndSign*` は `null` なら**署名しない**ので、素通しにすると**黙って無署名の要求を出す**ことになるため。
   （#600 / #606 の時点では「null・空なら設定の鍵」だった。リリース前に、オーバーロードの形へ揃えた）
 - #606 の引数は `out id` の手前に置く
+- **HTTP-POST の要求は `CreatePostRequest2` で作る**（#785）。`CreatePostRequest`（4 つ）は `relayState` を受けるが使わないので、
+  **4 つとも `[Obsolete]`（警告）にし、4.0 で消す**（振る舞いは変えていない。Destination を受ける 2 つは `CreatePostRequest2` に渡すだけ）。
+  HTTP-POST Binding では、RelayState は SAMLRequest とは別のフォームの hidden の項目で送る（SAML 2.0 Bindings 3.5.4）ので、
+  戻り値は SAMLRequest の値だけで、RelayState は呼び出し側がフォームに入れる。RelayState は XML 署名で守られないので、
+  80 バイト以下にし、改ざんされていないことをチェックサムや推測できない値などで確かめる（3.5.3）。
+  対になる `CreatePostResponse` も `relayState` を受けない。Redirect（`CreateRedirectRequest`）は、RelayState をクエリ文字列に入れて署名する（3.4.4.1）。
+  **同じ名前にしなかったのは**、`relayState` を外すと、公開済みの `CreatePostRequest(…, iss, acs, relayState, out id)` と引数の型の並びが同じになり、宣言できないため
 - 省略可能な引数ではなくオーバーロードにしたのは、既存の版のシグネチャを変えると、
   **ビルド済みの呼び出し元が `MissingMethodException` で落ちる**ため
 - Redirect の `SigAlg` は、`EncodeAndSignRedirect` に渡した `DigitalSign` のアルゴリズムで書く
@@ -554,7 +561,7 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 
 | 何を | 従来の版 | 足した版 |
 |---|---|---|
-| 要求（`AuthnRequest`）の `Destination` | **入れない**（`CreateRedirectRequest` / `CreatePostRequest` の 4 つ。**`[Obsolete]`（警告）**） | `destination`（送り先。IdP の SSO の口）を受ける版。**null・空は `ArgumentNullException`**（要求は必ず署名するので。SAML Bindings 3.4.5.2・3.5.5.2：署名した要求には `Destination` が要る）。`SAML2Bindings.CreateRequest` にも受ける版 |
+| 要求（`AuthnRequest`）の `Destination` | **入れない**（`CreateRedirectRequest` / `CreatePostRequest` の 4 つ。**`[Obsolete]`（警告）**） | `destination`（送り先。IdP の SSO の口）を受ける版（POST は、#785 で `CreatePostRequest2` に替えた）。**null・空は `ArgumentNullException`**（要求は必ず署名するので。SAML Bindings 3.4.5.2・3.5.5.2：署名した要求には `Destination` が要る）。`SAML2Bindings.CreateRequest` にも受ける版 |
 | SP：応答の `Audience` の照合 | **ACS URL と照合する**（最初の `Audience`） | `expectedSpEntityId` を受ける `VerifyResponseWithReason`（10 引数。`sigAlgs` も省略できない。従来の版の呼び出しと区別するため）。**Audience を entityID と完全一致で比べる**（SAML Profiles 4.1.4.2）。null・空なら従来の照合。設定を読む版は `SpRp_Saml2SpEntityId` |
 | IdP：応答の `Audience` | **ACS URL を入れる** | `audience`（SP の entityID）を受ける `CreateRedirectResponse` / `CreatePostResponse`（鍵を受ける版）と `SAML2Bindings.CreateAssertion`。**値は要素の値として入れる**（特殊な文字もエスケープされる） |
 

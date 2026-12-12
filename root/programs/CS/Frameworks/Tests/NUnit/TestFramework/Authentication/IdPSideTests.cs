@@ -35,6 +35,7 @@
 //*  2026/11/20  玄人 幸道         応答・アサーションに入れる値の特殊な文字のエスケープ、inResponseTo が空のときの省略のテストを追加（#700）
 //*  2026/12/09  玄人 幸道         NameIDPolicy の無い要求も通るテストを足した（SAML 2.0 Core 3.4.1。#763）
 //*  2026/12/11  玄人 幸道         DTD を含む要求（XML 爆弾を含む）を、例外にせず false とするテストを足した（#770）
+//*  2026/12/12  玄人 幸道         relayState を受けない CreatePostRequest2 のテストを足した（#785）
 //**********************************************************************************
 
 using System;
@@ -368,6 +369,80 @@ namespace TestFramework.Authentication
                 Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest(
                     SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Persistent,
                     SpEntityId, Acs, Sso, "relay01", (RSA)null, out id)).ParamName, Is.EqualTo("rsa"));
+            }
+        }
+
+        /// <summary>
+        /// CreatePostRequest2（relayState を受けない。#785）は、Destination に送り先を入れ、
+        /// IdP 側の VerifyRequest で通る要求を作る。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Bindings 3.5.5.2（HTTP-POST。署名した要求の Destination には、送り先の URL を入れなければならない）")]
+        [Basis("設計：SAML2Client.CreatePostRequest2 の remarks（relayState を受けない。RelayState は呼び出し側がフォームに入れる。#785）")]
+        public void CreatePostRequest2_DestinationAndVerify()
+        {
+            using (RSA sp = RSA.Create(2048))
+            {
+                string id, iss, reqId;
+                XmlDocument doc;
+
+                string post = SAML2Client.CreatePostRequest2(SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Persistent,
+                    SpEntityId, Acs, Sso, sp, out id);
+
+                XmlDocument posted = new XmlDocument();
+                posted.LoadXml(SAML2Bindings.DecodePost(post));
+                Assert.That(posted.DocumentElement.GetAttribute(SAML2Const.AttrDestination), Is.EqualTo(Sso));
+                Assert.That(posted.DocumentElement.GetAttribute("ID"), Is.EqualTo(id));
+                Assert.That(SAML2Client.VerifyRequest(null, post, new RSA[] { sp }, out iss, out reqId, out doc), Is.True);
+                Assert.That(iss, Is.EqualTo(SpEntityId));
+                Assert.That(reqId, Is.EqualTo(id));
+            }
+        }
+
+        /// <summary>
+        /// relayState を受ける CreatePostRequest（Obsolete）は、CreatePostRequest2 に渡すだけで、
+        /// relayState を要求に入れない（#785 の前から。振る舞いは変えていない）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Client.CreatePostRequest（Destination を入れる版）の remarks（relayState は使わない。#785）")]
+        public void CreatePostRequest_RelayStateIsNotUsed()
+        {
+            using (RSA sp = RSA.Create(2048))
+            {
+                string id, iss, reqId;
+                XmlDocument doc;
+                const string relay = "relay-785-marker";
+
+                string post = SAML2Client.CreatePostRequest(SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Persistent,
+                    SpEntityId, Acs, Sso, relay, sp, out id);
+
+                string decoded = SAML2Bindings.DecodePost(post);
+                Assert.That(decoded, Does.Not.Contain(relay), "relayState は要求に入らない");
+                XmlDocument posted = new XmlDocument();
+                posted.LoadXml(decoded);
+                Assert.That(posted.DocumentElement.GetAttribute(SAML2Const.AttrDestination), Is.EqualTo(Sso));
+                Assert.That(SAML2Client.VerifyRequest(null, post, new RSA[] { sp }, out iss, out reqId, out doc), Is.True);
+                Assert.That(reqId, Is.EqualTo(id));
+            }
+        }
+
+        /// <summary>CreatePostRequest2 は、送り先・鍵の null・空を ArgumentNullException にする（黙って Destination の無い要求・無署名の要求を出さない）。</summary>
+        [Test]
+        [Basis("設計：SAML2Client.CreatePostRequest2 の remarks（要求は必ず署名するので、destination の null・空と rsa の null は ArgumentNullException）")]
+        public void CreatePostRequest2_ArgumentNull()
+        {
+            using (RSA sp = RSA.Create(2048))
+            {
+                string id;
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Persistent,
+                    SpEntityId, Acs, null, sp, out id)).ParamName, Is.EqualTo("destination"));
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Persistent,
+                    SpEntityId, Acs, "", sp, out id)).ParamName, Is.EqualTo("destination"));
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Persistent,
+                    SpEntityId, Acs, Sso, null, out id)).ParamName, Is.EqualTo("rsa"));
             }
         }
 
