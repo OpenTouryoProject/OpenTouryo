@@ -48,6 +48,8 @@
 //*  2026/11/19  玄人 幸道         Create に、署名の alg（RS* / PS*）を選べるオーバーロードを追加（FAPI の登録は PS256・ES256 に限る。#709）
 //*  2026/11/20  玄人 幸道         Verify・VerifyCiba：nbf の時計のずれを許容し（CmnJwtToken.ClockSkewSeconds。既定 10 秒）、未来の iat を断る（#689）
 //*  2026/12/07  玄人 幸道         Verify（RSAParameters の新旧。JWK を受ける版も通る）：RSA の鍵が 2048 ビットより短ければ false（RFC 7518 3.3。#754）
+//*  2026/12/12  玄人 幸道         Verify・VerifyCiba に、期待する client_id を受ける版を追加（Verify はペイロードの client_id、VerifyCiba は iss と照合する。
+//*                                RFC 9101 6.3・CIBA Core 7.1.1）。今の版の remarks に、照合は呼び出し側で行うことを書いた（#780）
 //**********************************************************************************
 
 using System;
@@ -497,6 +499,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - **aud の値は照合しない**（期待する値を受けない版のため）。**照合するなら aud を受ける版を使う**（#653 ph2）
         /// 欠けている・読めない・期限の過ぎたものは false（例外にしない）。iss は、署名が正しければ読めた値を返す。
         /// **RSA の鍵が 2048 ビットより短ければ false**（署名を見る前に断る。RFC 7518 3.3。#754）。JWK を受ける版も、ここを通る。
+        /// **認可要求のパラメタの client_id との照合（RFC 9101 6.3 : MUST）はしない**（client_id は在ることだけを見る）。
+        /// 呼び出し側（認可サーバ）が照合するか、clientId を受ける版を使う（#780）。
+        /// clientId を受ける版は検証鍵（JWS）を受けるので、RSAParameters なら new JWS_RS256_Param(rsaPublicKey) を渡す
+        /// （その版は鍵の長さを見ないので、JwsFactory.HasAcceptableKeyLength で確かめてから渡す。#754）。
         /// </remarks>
         [Obsolete("This overload does not verify the aud claim, please use the overload that takes the expected aud instead.")]
         public static bool Verify(string ro, out string iss, RSAParameters rsaPublicKey)
@@ -508,7 +514,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return false;
             }
 
-            return RequestObject.VerifyCore(ro, null, out iss, new JWS_RS256_Param(rsaPublicKey));
+            return RequestObject.VerifyCore(ro, null, null, out iss, new JWS_RS256_Param(rsaPublicKey));
         }
 
         /// <summary>Verify（期待する aud と照合する）</summary>
@@ -537,6 +543,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **正規化はしない**（末尾のスラッシュの有無も別物）ので、メタデータの issuer の文字列をそのまま渡す。
         /// RFC 9101 4 は、aud を認可サーバの issuer（RFC 8414）にすると書く。何を期待するかは呼び出し側が決める。
         /// **RSA の鍵が 2048 ビットより短ければ false**（署名を見る前に断る。RFC 7518 3.3。#754）。JWK を受ける版も、ここを通る。
+        /// **認可要求のパラメタの client_id との照合（RFC 9101 6.3 : MUST）はしない**（client_id は在ることだけを見る）。
+        /// 呼び出し側（認可サーバ）が照合するか、clientId を受ける版を使う（#780）。
+        /// clientId を受ける版は検証鍵（JWS）を受けるので、RSAParameters なら new JWS_RS256_Param(rsaPublicKey) を渡す
+        /// （その版は鍵の長さを見ないので、JwsFactory.HasAcceptableKeyLength で確かめてから渡す。#754）。
         /// </remarks>
         /// <exception cref="ArgumentNullException">aud が null か空</exception>
         public static bool Verify(string ro, string aud, out string iss, RSAParameters rsaPublicKey)
@@ -553,7 +563,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return false;
             }
 
-            return RequestObject.VerifyCore(ro, aud, out iss, new JWS_RS256_Param(rsaPublicKey));
+            return RequestObject.VerifyCore(ro, aud, null, out iss, new JWS_RS256_Param(rsaPublicKey));
         }
 
         /// <summary>Verify（期待する aud と照合する。署名の alg は、渡した検証鍵で選ぶ）</summary>
@@ -568,6 +578,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// RSAParameters の版と同じ確認をする。違いは、**署名の alg を呼び出し側が選べる**ことだけである（#664）。
         /// FAPI 1.0 Advanced 8.6 は、PS256 か ES256 を使うとする（RS256 は使わないほうがよい）。
+        /// 認可要求の client_id との照合（RFC 9101 6.3）はしない。照合するなら clientId を受ける版を使う（#780）。
         /// - **ヘッダの alg が、渡した鍵の alg と違えば false**（大文字・小文字を区別する。RFC 8725 3.1）
         /// - **受ける alg は、呼び出し側が決める**（クライアントの登録など）。ヘッダの alg を読んで鍵を作ると、照合の意味が無くなる
         /// - 渡せる鍵の型は制限しない
@@ -586,16 +597,56 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentNullException(nameof(jws));
             }
 
-            return RequestObject.VerifyCore(ro, aud, out iss, jws);
+            return RequestObject.VerifyCore(ro, aud, null, out iss, jws);
+        }
+
+        /// <summary>Verify（期待する aud・client_id と照合する。署名の alg は、渡した検証鍵で選ぶ）</summary>
+        /// <param name="ro">string</param>
+        /// <param name="aud">期待する aud（認可サーバの issuer。RFC 9101 4）</param>
+        /// <param name="clientId">期待する client_id（認可要求のパラメタの client_id。RFC 9101 6.3）</param>
+        /// <param name="iss">string</param>
+        /// <param name="jws">
+        /// 署名の検証に使う、クライアントの鍵（JWS_PS256_Param など）。
+        /// JWK からなら JwsFactory.CreateFromJwk(alg, jwk) で作る
+        /// </param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// 自由に利用できる。jws を受ける版と同じ確認に加えて、
+        /// **ペイロードの client_id が、clientId と同じ**（大文字・小文字を区別する完全一致）ことを確かめる（#780）。
+        /// RFC 9101 6.3 は、認可要求のパラメタの client_id と、Request Object の client_id が同じでなければならない（MUST）とし、
+        /// 認可サーバがそれを確かめるとする。clientId には、認可要求のパラメタの client_id を渡す。
+        /// **iss は照合しない**（RFC 9101 4 で iss は SHOULD。OpenID Connect Core 1.0 6.1 は、RP 以外が署名したなら
+        /// iss が client_id と違ってよいとする）。読めた値を iss で返すので、照合するなら呼び出し側で行う。
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">aud・clientId が null か空、jws が null</exception>
+        public static bool Verify(string ro, string aud, string clientId, out string iss, JWS jws)
+        {
+            if (string.IsNullOrEmpty(aud))
+            {
+                throw new ArgumentNullException(nameof(aud));
+            }
+
+            if (string.IsNullOrEmpty(clientId))
+            {
+                throw new ArgumentNullException(nameof(clientId));
+            }
+
+            if (jws == null)
+            {
+                throw new ArgumentNullException(nameof(jws));
+            }
+
+            return RequestObject.VerifyCore(ro, aud, clientId, out iss, jws);
         }
 
         /// <summary>Verify の本体</summary>
         /// <param name="ro">string</param>
         /// <param name="expectedAud">期待する aud。null なら照合しない</param>
+        /// <param name="expectedClientId">期待する client_id。null なら照合しない（#780）</param>
         /// <param name="iss">string</param>
         /// <param name="jws">検証鍵（ヘッダの alg と、この鍵の alg が一致すること。#664）</param>
         /// <returns>検証結果</returns>
-        private static bool VerifyCore(string ro, string expectedAud, out string iss, JWS jws)
+        private static bool VerifyCore(string ro, string expectedAud, string expectedClientId, out string iss, JWS jws)
         {
             iss = "";
 
@@ -622,6 +673,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 RequestObject.ReadString(jobj, OAuth2AndOIDCConst.scope) == null)
             {
                 // 必須項目の不足
+                return false;
+            }
+
+            // 認可要求の client_id と同じか（RFC 9101 6.3。期待する値を受けた版だけ。#780）
+            if (expectedClientId != null &&
+                !string.Equals(RequestObject.ReadString(jobj, OAuth2AndOIDCConst.client_id), expectedClientId, StringComparison.Ordinal))
+            {
                 return false;
             }
 
@@ -769,11 +827,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///   どの方式で登録されたクライアントかは、この関数には分からない）
         /// - **aud の値は照合しない**（期待する値を受けない版のため）。**照合するなら aud を受ける版を使う**（#653 ph2）
         /// 欠けている・読めない・期限の過ぎたものは false（例外にしない）。iss は、署名が正しければ読めた値を返す。
+        /// **iss が、認証したクライアントの client_id かは照合しない**（CIBA Core 7.1.1 : MUST。iss は在ることだけを見る）。
+        /// 呼び出し側（OP）が照合するか、clientId を受ける版を使う（#780）。
+        /// clientId を受ける版は検証鍵（JWS）を受けるので、ECParameters なら new JWS_ES256_Param(ecPublicKey, false) を渡す。
         /// </remarks>
         [Obsolete("This overload does not verify the aud claim, please use the overload that takes the expected aud instead.")]
         public static bool VerifyCiba(string ro, out string iss, ECParameters ecPublicKey)
         {
-            return RequestObject.VerifyCibaCore(ro, null, out iss, new JWS_ES256_Param(ecPublicKey, false));
+            return RequestObject.VerifyCibaCore(ro, null, null, out iss, new JWS_ES256_Param(ecPublicKey, false));
         }
 
         /// <summary>VerifyCiba（期待する aud と照合する）</summary>
@@ -801,6 +862,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 比較は大文字・小文字を区別する完全一致（RFC 7519 4.1.3 : StringOrURI の比較）。
         /// **正規化はしない**（末尾のスラッシュの有無も別物）ので、メタデータの issuer の文字列をそのまま渡す。
         /// CIBA Core 7.1.1 は、aud に OP の Issuer Identifier を入れるとする。
+        /// **iss が、認証したクライアントの client_id かは照合しない**（CIBA Core 7.1.1 : MUST。iss は在ることだけを見る）。
+        /// 呼び出し側（OP）が照合するか、clientId を受ける版を使う（#780）。
+        /// clientId を受ける版は検証鍵（JWS）を受けるので、ECParameters なら new JWS_ES256_Param(ecPublicKey, false) を渡す。
         /// </remarks>
         /// <exception cref="ArgumentNullException">aud が null か空</exception>
         public static bool VerifyCiba(string ro, string aud, out string iss, ECParameters ecPublicKey)
@@ -810,7 +874,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentNullException(nameof(aud));
             }
 
-            return RequestObject.VerifyCibaCore(ro, aud, out iss, new JWS_ES256_Param(ecPublicKey, false));
+            return RequestObject.VerifyCibaCore(ro, aud, null, out iss, new JWS_ES256_Param(ecPublicKey, false));
         }
 
         /// <summary>VerifyCiba（期待する aud と照合する。署名の alg は、渡した検証鍵で選ぶ）</summary>
@@ -824,6 +888,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>検証結果</returns>
         /// <remarks>
         /// ECParameters の版と同じ確認をする。違いは、**署名の alg を呼び出し側が選べる**ことだけである（#664）。
+        /// iss が、認証したクライアントの client_id かは照合しない（CIBA Core 7.1.1）。照合するなら clientId を受ける版を使う（#780）。
         /// FAPI CIBA 7.6 は、FAPI 1.0 Advanced 8.6 に従うとする（PS256 か ES256。RS256 は使わないほうがよい）。
         /// - **ヘッダの alg が、渡した鍵の alg と違えば false**（大文字・小文字を区別する。RFC 8725 3.1）
         /// - **受ける alg は、呼び出し側が決める**（クライアントの登録など）。ヘッダの alg を読んで鍵を作ると、照合の意味が無くなる
@@ -843,16 +908,54 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentNullException(nameof(jws));
             }
 
-            return RequestObject.VerifyCibaCore(ro, aud, out iss, jws);
+            return RequestObject.VerifyCibaCore(ro, aud, null, out iss, jws);
+        }
+
+        /// <summary>VerifyCiba（期待する aud・client_id と照合する。署名の alg は、渡した検証鍵で選ぶ）</summary>
+        /// <param name="ro">string</param>
+        /// <param name="aud">期待する aud（OP の Issuer Identifier。CIBA Core 7.1.1）</param>
+        /// <param name="clientId">期待する client_id（Backchannel Authentication Endpoint で認証したクライアントの client_id。CIBA Core 7.1・7.2）</param>
+        /// <param name="iss">string</param>
+        /// <param name="jws">
+        /// 署名の検証に使う、クライアントの鍵（JWS_PS256_Param・JWS_ES256_Param など）。
+        /// JWK からなら JwsFactory.CreateFromJwk(alg, jwk) で作る
+        /// </param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// 自由に利用できる。jws を受ける版と同じ確認に加えて、
+        /// **iss が、clientId と同じ**（大文字・小文字を区別する完全一致）ことを確かめる（#780）。
+        /// CIBA Core 7.1.1 は、署名した認証要求の iss を、クライアントの client_id でなければならない（MUST）とする。
+        /// ペイロードに client_id のクレームは無い（CIBA Core 7.1.1 のクレームの一覧に無い）ので、iss で照合する。
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">aud・clientId が null か空、jws が null</exception>
+        public static bool VerifyCiba(string ro, string aud, string clientId, out string iss, JWS jws)
+        {
+            if (string.IsNullOrEmpty(aud))
+            {
+                throw new ArgumentNullException(nameof(aud));
+            }
+
+            if (string.IsNullOrEmpty(clientId))
+            {
+                throw new ArgumentNullException(nameof(clientId));
+            }
+
+            if (jws == null)
+            {
+                throw new ArgumentNullException(nameof(jws));
+            }
+
+            return RequestObject.VerifyCibaCore(ro, aud, clientId, out iss, jws);
         }
 
         /// <summary>VerifyCiba の本体</summary>
         /// <param name="ro">string</param>
         /// <param name="expectedAud">期待する aud。null なら照合しない</param>
+        /// <param name="expectedIss">期待する iss（クライアントの client_id）。null なら照合しない（#780）</param>
         /// <param name="iss">string</param>
         /// <param name="jws">検証鍵（ヘッダの alg と、この鍵の alg が一致すること。#664）</param>
         /// <returns>検証結果</returns>
-        private static bool VerifyCibaCore(string ro, string expectedAud, out string iss, JWS jws)
+        private static bool VerifyCibaCore(string ro, string expectedAud, string expectedIss, out string iss, JWS jws)
         {
             iss = "";
 
@@ -878,6 +981,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 RequestObject.ReadString(jobj, OAuth2AndOIDCConst.scope) == null)
             {
                 // 必須項目の不足
+                return false;
+            }
+
+            // iss が、認証したクライアントの client_id か（CIBA Core 7.1.1。期待する値を受けた版だけ。#780）
+            if (expectedIss != null && !string.Equals(iss, expectedIss, StringComparison.Ordinal))
+            {
                 return false;
             }
 
