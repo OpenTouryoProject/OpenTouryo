@@ -278,6 +278,13 @@ NG : 0 件
 突き合わせないと、効いたかどうかを判定できない。** このため、値を返すだけの
 オリジンではなく、**受け取ったヘッダを記録するオリジン**を用意している。
 
+#### 異常な応答（#791）
+
+オリジンに、決めた応答（401・500・本文が HTML や空・キーの無い JSON・Base64 でない値など）を返させ、
+**`CallController` が `FrameworkException`**（2xx 以外は `TransmissionHttpStatusError`、
+本文が期待する形でなければ `TransmissionResponseFormatError`）**になること**と、
+**メッセージに本文が入らないこと**を見る（#791 の前は `NullReferenceException` などになっていた）。
+
 #### 外部環境が要らない
 
 オリジンもプロキシも `TcpListener` で立て、**1 プロセスに閉じている**。

@@ -85,6 +85,9 @@
 //*                                サーバで使うときの注意をremarksに追記（#783）。
 //*  2026/12/12  玄人 幸道         サーバで使うときのremarksの、接続の再利用の誤りを直した
 //*                                （#790）。net48でも接続はハンドラ毎に分かれる。
+//*  2026/12/12  玄人 幸道         ASP.NET WebAPIの応答が2xx以外なら状態コードの分かる、本文が
+//*                                期待する形でなければ形が不正というFrameworkExceptionにした
+//*                                （#791）。NullReferenceException等になっていた。
 //**********************************************************************************
 
 using System;
@@ -633,6 +636,16 @@ namespace Touryo.Infrastructure.Framework.Transmission
         /// <param name="parameterValueObject">byte[]</param>
         /// <param name="returnValueObject">byte[]</param>
         /// <returns>エラー情報のバイト配列</returns>
+        /// <remarks>
+        /// 呼び出し先（ServiceInterface の FxController）は、業務の例外でも 200 を返し、
+        /// 例外は本文の Return（WSErrorInfo）で返す。そのため、次は呼び出し先の外の失敗
+        /// （認証の 401、IIS・プロキシのエラー ページ、URL の誤り、ログイン画面への遷移など）である。
+        /// ・2xx 以外 … 状態コードの分かる FrameworkException（TRANSMISSION_HTTP_STATUS_ERROR）
+        /// ・2xx でも、本文が JSON でない・Return・ContextObject・ReturnValueObject が無い・Base64 でない
+        ///   … 応答の形が不正という FrameworkException（TRANSMISSION_RESPONSE_FORMAT_ERROR）
+        /// どちらも、本文はメッセージに入れない（エラー ページにはサーバの内部の情報が入ることがあり、
+        /// 例外のメッセージはログに出るため）。#791 の前は、NullReferenceException などになっていた。
+        /// </remarks>
         private byte[] ASPNETWebAPI(
             string serviceName, string url, int timeout, Dictionary<string, string> props,
             byte[] contextObject, byte[] parameterValueObject, out byte[] returnValueObject)
@@ -849,12 +862,71 @@ namespace Touryo.Infrastructure.Framework.Transmission
 
             // 同期呼び出しで実行
             httpResponseMessage = client.SendAsync(httpRequestMessage).Result;
-            string result = httpResponseMessage.Content.ReadAsStringAsync().Result;
-            JObject jObject = (JObject)JsonConvert.DeserializeObject(result);
 
-            byte[] ret = CustomEncode.FromBase64String((string)jObject["Return"]);
-            contextObject = CustomEncode.FromBase64String((string)jObject["ContextObject"]);
-            returnValueObject = CustomEncode.FromBase64String((string)jObject["ReturnValueObject"]);
+            #region 応答の状態コード（#791）
+
+            if (!httpResponseMessage.IsSuccessStatusCode)
+            {
+                // 本文は読まない（メッセージにも入れない）。接続を返すため、応答は破棄する。
+                string status = ((int)httpResponseMessage.StatusCode).ToString()
+                    + (string.IsNullOrEmpty(httpResponseMessage.ReasonPhrase) ? "" : " " + httpResponseMessage.ReasonPhrase);
+                httpResponseMessage.Dispose();
+
+                throw new FrameworkException(
+                    FrameworkExceptionMessage.TRANSMISSION_HTTP_STATUS_ERROR[0],
+                    String.Format(FrameworkExceptionMessage.TRANSMISSION_HTTP_STATUS_ERROR[1],
+                        serviceName, status, url));
+            }
+
+            #endregion
+
+            string result = httpResponseMessage.Content.ReadAsStringAsync().Result;
+
+            #region 応答の本文（#791）
+
+            // 期待する形：{"Return":Base64,"ContextObject":Base64,"ReturnValueObject":Base64}
+            // 形が違えば、NullReferenceException などではなく、形が不正という例外にする。
+            byte[] ret = null;
+            byte[] ctx = null;
+            returnValueObject = null;
+
+            try
+            {
+                JObject jObject = JsonConvert.DeserializeObject(result) as JObject;
+
+                string retB64 = (jObject == null) ? null : jObject.Value<string>("Return");
+                string ctxB64 = (jObject == null) ? null : jObject.Value<string>("ContextObject");
+                string rvB64 = (jObject == null) ? null : jObject.Value<string>("ReturnValueObject");
+
+                if (retB64 != null && ctxB64 != null && rvB64 != null)
+                {
+                    ret = CustomEncode.FromBase64String(retB64);
+                    ctx = CustomEncode.FromBase64String(ctxB64);
+                    returnValueObject = CustomEncode.FromBase64String(rvB64);
+                }
+            }
+            catch (JsonException)
+            {
+                // JSON でない（下で例外にする）
+            }
+            catch (InvalidCastException)
+            {
+                // 値が文字列でない（下で例外にする）
+            }
+            catch (FormatException)
+            {
+                // Base64 でない（下で例外にする）
+            }
+
+            if (ret == null || ctx == null || returnValueObject == null)
+            {
+                throw new FrameworkException(
+                    FrameworkExceptionMessage.TRANSMISSION_RESPONSE_FORMAT_ERROR[0],
+                    String.Format(FrameworkExceptionMessage.TRANSMISSION_RESPONSE_FORMAT_ERROR[1],
+                        serviceName, url));
+            }
+
+            #endregion
 
             return ret;
         }

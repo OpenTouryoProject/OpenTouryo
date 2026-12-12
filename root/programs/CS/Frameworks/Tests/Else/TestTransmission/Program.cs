@@ -28,6 +28,8 @@
 //*                                ASP.NET WebAPIで、WCFを一度も通っていなかった。
 //*  2026/12/12  玄人 幸道         同じCallControllerで同じサービスを2回呼ぶケースを
 //*                                追加（#783）。HttpClientのプールと証明書の積み増し。
+//*  2026/12/12  玄人 幸道         2xx以外の応答と、期待する形でない本文の応答で、
+//*                                FrameworkExceptionになるケースを追加（#791）。
 //**********************************************************************************
 
 using System;
@@ -48,6 +50,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using Touryo.Infrastructure.Framework.Common;
+using Touryo.Infrastructure.Framework.Exceptions;
 using Touryo.Infrastructure.Framework.Transmission;
 using Touryo.Infrastructure.Public.IO;
 using Touryo.Infrastructure.Public.Str;
@@ -243,6 +246,9 @@ namespace TestTransmission
         /// <summary>プロキシが認証を要求するか</summary>
         private static bool RequireProxyAuth = false;
 
+        /// <summary>オリジンが、要求によらず返す応答（null なら通常の応答。#791）</summary>
+        private static string ForcedResponse = null;
+
         /// <summary>NG の件数</summary>
         private static int NG = 0;
 
@@ -300,6 +306,20 @@ namespace TestTransmission
                 Program.CaseReuse("使い回し（UserAgent）", "testUA", false, false, "OpenTouryoTestAgent/1.0", null);
                 Program.CaseReuse("使い回し（クライアント証明書）", "testCert", false, false, null, Program.ClientCertSubject);
                 Program.CaseReuse("使い回し（全オプション）", "testAll", true, true, "OpenTouryoTestAgent/1.0", null);
+
+                // 2xx 以外の応答・期待する形でない本文の応答（#791）
+                //          表題                         応答                                                    期待するメッセージ ID          メッセージに含む
+                Program.CaseError("応答 401（本文なし）", Program.Response("401 Unauthorized", ""), "TransmissionHttpStatusError", "401");
+                Program.CaseError("応答 500（HTML）", Program.Response("500 Internal Server Error", "<html>stack-trace-detail</html>"), "TransmissionHttpStatusError", "500");
+                Program.CaseError("応答 200（HTML）", Program.Response("200 OK", "<html>login</html>"), "TransmissionResponseFormatError", "testPlain");
+                Program.CaseError("応答 200（空）", Program.Response("200 OK", ""), "TransmissionResponseFormatError", "testPlain");
+                Program.CaseError("応答 200（キーが無い JSON）", Program.Response("200 OK", "{}"), "TransmissionResponseFormatError", "testPlain");
+                Program.CaseError("応答 200（Base64 でない値）",
+                    Program.Response("200 OK", "{\"Return\":\"*\",\"ContextObject\":\"*\",\"ReturnValueObject\":\"*\"}"),
+                    "TransmissionResponseFormatError", "testPlain");
+                Program.CaseError("応答 200（値が文字列でない）",
+                    Program.Response("200 OK", "{\"Return\":{},\"ContextObject\":[],\"ReturnValueObject\":null}"),
+                    "TransmissionResponseFormatError", "testPlain");
 
                 // WCF TCP/IP（#561）
                 Program.CaseWcfTcp("WCF TCP/IP", "testWcfTcp");
@@ -533,6 +553,78 @@ namespace TestTransmission
             }
         }
 
+        /// <summary>オリジンが返す応答を、決めた状態と本文で作る（#791）</summary>
+        /// <param name="status">状態行の「コード 理由句」</param>
+        /// <param name="body">本文</param>
+        /// <returns>HTTP の応答</returns>
+        private static string Response(string status, string body)
+        {
+            return "HTTP/1.1 " + status + "\r\n"
+                + "Content-Type: text/html; charset=utf-8\r\n"
+                + "Content-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\n"
+                + "Connection: close\r\n\r\n"
+                + body;
+        }
+
+        /// <summary>異常な応答で、FrameworkException になることを確かめる（#791）</summary>
+        /// <param name="title">表題</param>
+        /// <param name="response">オリジンが返す応答</param>
+        /// <param name="expectMessageID">期待するメッセージ ID</param>
+        /// <param name="expectInMessage">メッセージに含むことを期待する文字列</param>
+        /// <remarks>
+        /// ＜何を見るか＞
+        ///   #791 の前は、HTTP の状態コードを見ずに本文を JSON として読んだので、
+        ///   401（本文が空）は NullReferenceException、HTML は JSON の読み取りの例外など、
+        ///   何が起きたか分からない例外になっていた。
+        ///   2xx 以外は状態コードの分かる FrameworkException、2xx でも本文が期待する形
+        ///   （JSON の Return・ContextObject・ReturnValueObject が Base64）でなければ、
+        ///   応答の形が不正という FrameworkException になることを見る。
+        ///
+        /// ＜本文をメッセージに入れないこと＞
+        ///   エラー ページには、サーバの内部の情報が入ることがある。例外のメッセージは
+        ///   ログに出るので、本文（ここでは "stack-trace-detail"）が入っていないことも見る。
+        /// </remarks>
+        private static void CaseError(string title, string response, string expectMessageID, string expectInMessage)
+        {
+            Program.RequireAuth = false;
+            Program.RequireProxyAuth = false;
+
+            Console.WriteLine();
+            Console.WriteLine("=== {0}（testPlain）===", title);
+
+            Program.ForcedResponse = response;
+
+            try
+            {
+                TestParam param = new TestParam();
+                param.Text = "こんにちは";
+
+                CallController cc = new CallController(new TestContext());
+                cc.Invoke("testPlain", param);
+
+                Console.WriteLine("  [NG] 例外にならなかった");
+                Program.NG++;
+            }
+            catch (FrameworkException fxEx)
+            {
+                Console.WriteLine("  メッセージ : {0}", fxEx.Message);
+                Program.Check("メッセージ ID", expectMessageID, fxEx.messageID);
+                Program.Check("メッセージに " + expectInMessage, true, fxEx.Message.IndexOf(expectInMessage, StringComparison.Ordinal) >= 0);
+                Program.Check("メッセージに本文が無い", false, fxEx.Message.IndexOf("stack-trace-detail", StringComparison.Ordinal) >= 0);
+            }
+            catch (Exception ex)
+            {
+                Exception e = ex;
+                while (e.InnerException != null) { e = e.InnerException; }
+                Console.WriteLine("  [NG] FrameworkException でない例外 : {0} : {1}", e.GetType().Name, e.Message);
+                Program.NG++;
+            }
+            finally
+            {
+                Program.ForcedResponse = null;
+            }
+        }
+
         /// <summary>CallController のプール（private の辞書）から、サービス名の値を取る</summary>
         /// <param name="cc">CallController</param>
         /// <param name="fieldName">フィールド名（_handlerCD / _httpClientCD）</param>
@@ -754,6 +846,14 @@ namespace TestTransmission
                 Program.OriginRec.Count++;
                 Program.OriginRec.RequestLine = requestLine;
                 foreach (KeyValuePair<string, string> h in headers) { Program.OriginRec.Headers[h.Key] = h.Value; }
+            }
+
+            // 決めた応答を返す（#791。2xx 以外・期待する形でない本文）
+            string forced = Program.ForcedResponse;
+            if (forced != null)
+            {
+                Program.Write(ns, forced);
+                return;
             }
 
             // 認証が要る場合、最初の要求には 401 を返して Basic を要求する。

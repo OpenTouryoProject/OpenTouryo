@@ -653,5 +653,23 @@ namespace Touryo.Infrastructure.Framework.Resources {
                 return ResourceManager.GetString("TRANSACTION_CONTROL_XML_FORMAT_ERROR_tp", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Calling the service ({0}) returned an HTTP status code that is not successful ({1}). URL: {2} に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        internal static string TRANSMISSION_HTTP_STATUS_ERROR {
+            get {
+                return ResourceManager.GetString("TRANSMISSION_HTTP_STATUS_ERROR", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Calling the service ({0}) returned a response body that is not in the expected form (JSON with Return, ContextObject and ReturnValueObject). URL: {1} に類似しているローカライズされた文字列を検索します。
+        /// </summary>
+        internal static string TRANSMISSION_RESPONSE_FORMAT_ERROR {
+            get {
+                return ResourceManager.GetString("TRANSMISSION_RESPONSE_FORMAT_ERROR", resourceCulture);
+            }
+        }
     }
 }

@@ -104,6 +104,10 @@ CallController.Invoke(serviceName, parameterValue)
     #790 で、同じ宛先に、別のインスタンス・別のサービス・別の資格情報（Basic・擬似の NTLM）・別のクライアント証明書で続けて呼び、
     認証の違う要求が同じ接続に乗らないことを確かめた（リポジトリの外の使い捨てのコンソールで。テストには残していない）
 - `props`（定義ファイルのプロパティ）から、タイムアウト・プロキシ（`ProxyUrl` / `NetworkCredentialToProxy`）・Cookie などを反映する
+- **応答の扱い**（#791）：呼び出し先の `FxController` は、業務の例外でも 200 を返し、例外を本文の `Return`（`WSErrorInfo`）で返す。
+  そのため、2xx 以外は呼び出し先の外の失敗（認証の 401、IIS・プロキシのエラー ページなど）で、状態コードの分かる `FrameworkException`（`TransmissionHttpStatusError`）にする。
+  2xx でも本文が期待する形（JSON の `Return`・`ContextObject`・`ReturnValueObject` が Base64）でなければ、`FrameworkException`（`TransmissionResponseFormatError`）にする。
+  どちらも本文はメッセージに入れない（エラー ページにサーバの内部の情報が入ることがあり、メッセージはログに出る）。#791 の前は `NullReferenceException` などになっていた
 - 接続オプションが要求に反映されることは、`Tests/Else/TestTransmission` が自前のオリジンとプロキシを立てて確かめる（#546。[`15_SMOKETEST.md`](../../../../15_SMOKETEST.md) 3 節）
 
 ### 3.4 `~Async`

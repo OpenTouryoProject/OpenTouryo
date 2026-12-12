@@ -318,4 +318,10 @@
   <data name="TRANSACTION_CONTROL_XML_FORMAT_ERROR_tp" xml:space="preserve">
     <value>There is no id attribute value ({0}) corresponding to a FxLiteral.XML_TX_TAG_TRANSACTION_PATTERN tag.</value>
   </data>
+  <data name="TRANSMISSION_HTTP_STATUS_ERROR" xml:space="preserve">
+    <value>Calling the service ({0}) returned an HTTP status code that is not successful ({1}). URL: {2}</value>
+  </data>
+  <data name="TRANSMISSION_RESPONSE_FORMAT_ERROR" xml:space="preserve">
+    <value>Calling the service ({0}) returned a response body that is not in the expected form (JSON with Return, ContextObject and ReturnValueObject). URL: {1}</value>
+  </data>
 </root>
