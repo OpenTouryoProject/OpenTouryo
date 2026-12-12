@@ -26,6 +26,8 @@
 //*  2026/08/14  玄人 幸道         新規作成（#546）
 //*  2026/08/17  玄人 幸道         WCF TCP/IPのケースを追加（#561）。全ケースが
 //*                                ASP.NET WebAPIで、WCFを一度も通っていなかった。
+//*  2026/12/12  玄人 幸道         同じCallControllerで同じサービスを2回呼ぶケースを
+//*                                追加（#783）。HttpClientのプールと証明書の積み増し。
 //**********************************************************************************
 
 using System;
@@ -293,6 +295,12 @@ namespace TestTransmission
                 Program.Case("クライアント証明書", "testCert", false, false, null, false, null, false, null,
                     Program.ClientCertSubject);
 
+                // 同じ CallController で、同じサービスを 2 回呼ぶ（#783）
+                //          表題                              サービス名       認証   Px認証 UserAgent                  クライアント証明書
+                Program.CaseReuse("使い回し（UserAgent）", "testUA", false, false, "OpenTouryoTestAgent/1.0", null);
+                Program.CaseReuse("使い回し（クライアント証明書）", "testCert", false, false, null, Program.ClientCertSubject);
+                Program.CaseReuse("使い回し（全オプション）", "testAll", true, true, "OpenTouryoTestAgent/1.0", null);
+
                 // WCF TCP/IP（#561）
                 Program.CaseWcfTcp("WCF TCP/IP", "testWcfTcp");
             }
@@ -417,6 +425,152 @@ namespace TestTransmission
             }
 
             #endregion
+        }
+
+        /// <summary>同じ CallController で、同じサービスを 2 回呼んで判定する（#783）</summary>
+        /// <param name="title">表題</param>
+        /// <param name="serviceName">サービス名（TMProtocolDefinition.xml の Transmission）</param>
+        /// <param name="requireAuth">オリジンが認証を要求するか</param>
+        /// <param name="requireProxyAuth">プロキシが認証を要求するか</param>
+        /// <param name="expectUserAgent">期待する User-Agent（不要なら null）</param>
+        /// <param name="expectClientCert">期待するクライアント証明書のサブジェクト（不要なら null）</param>
+        /// <remarks>
+        /// ＜何を見るか＞
+        ///   CallController は、サービス名ごとにハンドラと HttpClient をプールする（FxLiteral の
+        ///   TRANSMISSION_HTTP_PROP_CONNECTION_GROUP_NAME の remarks）。#783 の前は、
+        ///   ・HttpClient を辞書に入れておらず、呼ぶたびに作っていた
+        ///   ・クライアント証明書を、呼ぶたびに同じハンドラへ足していた（要求のたびに、溜まった一覧ごと渡る）
+        ///   2 回目の呼び出しでも、1 回目と同じ要求になることと、プールの中身を見る。
+        ///
+        /// ＜プールしたときに壊れやすいところ＞
+        ///   ・HttpClient のプロパティ（Timeout）は、最初の要求の後に変えると InvalidOperationException になる
+        ///   ・DefaultRequestHeaders に User-Agent を足すと、呼ぶたびに値が溜まる
+        ///   どちらも 2 回目で現れるので、1 回呼ぶだけの Case では見えない。
+        ///
+        /// ＜private のフィールドを読む理由＞
+        ///   証明書の積み増しは、TLS の握手では 1 枚しか渡らないので、サーバの側からは見えない。
+        ///   HttpClient を作り直していることも、要求からは見えない。
+        /// </remarks>
+        private static void CaseReuse(
+            string title, string serviceName, bool requireAuth, bool requireProxyAuth,
+            string expectUserAgent, string expectClientCert)
+        {
+            Program.RequireAuth = requireAuth;
+            Program.RequireProxyAuth = requireProxyAuth;
+
+            Console.WriteLine();
+            Console.WriteLine("=== {0}（{1}）===", title, serviceName);
+
+            CallController cc = new CallController(new TestContext());
+            object firstClient = null;
+
+            for (int i = 1; i <= 2; i++)
+            {
+                lock (Program.OriginRec) { Program.OriginRec.Clear(); }
+                lock (Program.ProxyRec) { Program.ProxyRec.Clear(); }
+
+                #region 呼び出し
+
+                string returned = null;
+
+                try
+                {
+                    TestParam param = new TestParam();
+                    param.Text = "こんにちは";
+
+                    TestReturn ret = (TestReturn)cc.Invoke(serviceName, param);
+                    returned = (ret == null) ? null : ret.Text;
+                }
+                catch (Exception ex)
+                {
+                    Exception e = ex;
+                    while (e.InnerException != null) { e = e.InnerException; }
+                    Console.WriteLine("  [NG] {0} 回目 例外 : {1} : {2}", i, e.GetType().Name, e.Message);
+                    Program.NG++;
+                    return;
+                }
+
+                #endregion
+
+                #region 判定（要求）
+
+                Program.Check(i + " 回目 戻り値", "サーバからの戻り値", returned);
+
+                lock (Program.OriginRec)
+                {
+                    if (expectUserAgent != null)
+                    {
+                        // 値が溜まると「A A」のように 1 行に並ぶ
+                        Program.Check(i + " 回目 User-Agent", expectUserAgent, Program.OriginRec.Header("User-Agent"));
+                    }
+
+                    if (expectClientCert != null)
+                    {
+                        Program.Check(i + " 回目 クライアント証明書", expectClientCert, Program.OriginRec.ClientCertSubject);
+                    }
+                }
+
+                #endregion
+
+                #region 判定（プール）
+
+                object client = Program.PooledValue(cc, "_httpClientCD", serviceName);
+                if (i == 1)
+                {
+                    Program.Check("HttpClient をプール", true, client != null);
+                    firstClient = client;
+                }
+                else
+                {
+                    Program.Check("同じ HttpClient", true, client != null && object.ReferenceEquals(firstClient, client));
+                }
+
+                Program.Check(i + " 回目 ハンドラの証明書の数",
+                    (expectClientCert != null) ? 1 : 0,
+                    Program.ClientCertCount(Program.PooledValue(cc, "_handlerCD", serviceName)));
+
+                #endregion
+            }
+        }
+
+        /// <summary>CallController のプール（private の辞書）から、サービス名の値を取る</summary>
+        /// <param name="cc">CallController</param>
+        /// <param name="fieldName">フィールド名（_handlerCD / _httpClientCD）</param>
+        /// <param name="serviceName">サービス名</param>
+        /// <returns>値（無ければ null）</returns>
+        private static object PooledValue(CallController cc, string fieldName, string serviceName)
+        {
+            System.Reflection.FieldInfo fi = typeof(CallController).GetField(
+                fieldName, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+            System.Collections.IDictionary dic = (fi == null) ? null : fi.GetValue(cc) as System.Collections.IDictionary;
+
+            return (dic != null && dic.Contains(serviceName)) ? dic[serviceName] : null;
+        }
+
+        /// <summary>ハンドラが持つクライアント証明書の数</summary>
+        /// <param name="handler">ハンドラ（無ければ null）</param>
+        /// <returns>数（ハンドラが無ければ -1）</returns>
+        /// <remarks>
+        /// **実体の型で宣言されたプロパティを読む。**
+        ///   net48 の WebRequestHandler は ClientCertificates を宣言し直している（new）。
+        ///   HttpClientHandler に変換して読むと、使われない別の一覧（空）を見てしまう。
+        /// </remarks>
+        private static int ClientCertCount(object handler)
+        {
+            for (Type t = (handler == null) ? null : handler.GetType(); t != null; t = t.BaseType)
+            {
+                System.Reflection.PropertyInfo pi = t.GetProperty("ClientCertificates",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.DeclaredOnly);
+
+                if (pi != null)
+                {
+                    return ((System.Collections.ICollection)pi.GetValue(handler, null)).Count;
+                }
+            }
+
+            return -1;
         }
 
         /// <summary>WCF TCP/IP の 1 ケースを実行して判定する（#561）</summary>

@@ -84,8 +84,15 @@ CallController.Invoke(serviceName, parameterValue)
 
 ### 3.3 HTTP の接続（`AspNetWebAPI`）
 
-- `HttpClient` / `HttpClientHandler` は**内部で都度作らず、`serviceName` ごとに持ち回る**。
+- `HttpClient` / `HttpClientHandler` は**内部で都度作らず、`serviceName` ごとに持ち回る**（インスタンスの中で）。
   そのため **1 つの `CallController` を複数のスレッドから同時に使えない**
+  - **#783 の前は、HttpClient を辞書に入れておらず、呼ぶたびに作っていた。** また、クライアント証明書を呼ぶたびに同じハンドラへ足しており、
+    net48 の `WebRequestHandler` は要求のたびに溜まった一覧ごと渡していた。今は、証明書はハンドラを作るときに、
+    タイムアウトは HttpClient を作るときに 1 度だけ設定し（HttpClient のプロパティは最初の要求の後に変えられない）、
+    User-Agent は要求ごとのヘッダに付ける（`DefaultRequestHeaders` に足すと、プールした HttpClient に値が溜まる）
+  - **ハンドラは、そのサービスを初めて呼ぶときに作る。** その後に `ProxyUrl`・`CookieContainer` を変えても、そのサービスには使われない。
+    変えるなら新しい `CallController` を作る（`CallController` の remarks）。同梱のサンプルは、呼ぶたびに作っているので、プールは効かない
+  - 同じ `CallController` で 2 回呼んだときのプールと要求は、`TestTransmission` の「使い回し」のケースが確かめる（#783）
 - `props`（定義ファイルのプロパティ）から、タイムアウト・プロキシ（`ProxyUrl` / `NetworkCredentialToProxy`）・Cookie などを反映する
 - 接続オプションが要求に反映されることは、`Tests/Else/TestTransmission` が自前のオリジンとプロキシを立てて確かめる（#546。[`15_SMOKETEST.md`](../../../../15_SMOKETEST.md) 3 節）
 

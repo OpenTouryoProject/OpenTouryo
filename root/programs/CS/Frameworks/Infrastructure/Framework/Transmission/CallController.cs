@@ -75,6 +75,10 @@
 //*  2026/08/17  玄人 幸道         WCF_TCPIPの呼び出しを戻した（#561）。#546で実装を
 //*                                メソッドに切り出した際、呼び出しが欠落していた。
 //*  2026/10/22  玄人 幸道         Content-Typeの直書きをPubLiteral.HTTP_CONTENT_TYPE_JSONに寄せた
+//*  2026/12/12  玄人 幸道         ASP.NET WebAPIのHttpClientを、remarksのとおりserviceName毎に
+//*                                プールするようにした（#783）。クライアント証明書は
+//*                                ハンドラを作る時に1度だけ足し（呼ぶ度に溜まっていた）、
+//*                                User-Agentは要求毎のヘッダに、Timeoutは作る時に設定する。
 //**********************************************************************************
 
 using System;
@@ -119,7 +123,19 @@ namespace Touryo.Infrastructure.Framework.Transmission
 {
 
     /// <summary>クライアント ライブラリ</summary>
-    /// <remarks>自由に利用できる。</remarks>
+    /// <remarks>
+    /// 自由に利用できる。
+    ///
+    /// ＜ASP.NET WebAPI（AspNetWebAPI）の HttpClient のプール＞（#783）
+    ///   ハンドラと HttpClient は、**インスタンスの中で** serviceName ごとに 1 つ作って使い回す
+    ///   （_handlerCD / _httpClientCD）。プールが効くのは、同じインスタンスで同じサービスを
+    ///   繰り返し呼ぶときだけである。呼ぶたびに new CallController するなら、毎回作られる。
+    ///   ・1 つのインスタンスを、複数のスレッドから同時に使えない（辞書は同期していない）
+    ///   ・ハンドラと HttpClient は、そのサービスを**初めて呼ぶときに**、定義ファイルのプロパティ
+    ///     （資格情報・プロキシ・圧縮・クライアント証明書・タイムアウト）と、このインスタンスの
+    ///     ProxyUrl・CookieContainer を読んで作る。**その後に ProxyUrl・CookieContainer を変えても、
+    ///     そのサービスには使われない。** 変えるなら、新しい CallController を作る
+    /// </remarks>
     public class CallController
     {
         #region グローバル変数
@@ -700,6 +716,18 @@ namespace Touryo.Infrastructure.Framework.Transmission
 
                 #endregion
 
+                #region クライアント証明書 CERTIFICATE
+
+                // ハンドラを作るときに 1 度だけ足す（#783）。
+                // 呼ぶたびに足すと、同じ証明書が溜まり、要求のたびに一覧ごと渡る。
+                X509Certificate2 x509 = this.CreateX509Certificate(props);
+                if (x509 != null)
+                {
+                    handler.ClientCertificates.Add(x509);
+                }
+
+                #endregion
+
                 this._handlerCD[serviceName] = handler;
             }
             else
@@ -722,6 +750,20 @@ namespace Touryo.Infrastructure.Framework.Transmission
                 // HttpClientFactoryはdisposeHandlerをfalseにして、
                 // handlerをプールするらしいが、handler構築するには、
                 // HttpClientBuilderなどを使う必要があるとか。
+
+                #region タイムアウト
+
+                // HttpClient のプロパティは、最初の要求の後に変えると
+                // InvalidOperationException になるので、作るときに 1 度だけ設定する（#783）。
+                // timeout は定義ファイルの serviceName ごとの値で、呼ぶたびに変わらない。
+                if (0 <= timeout)
+                {
+                    client.Timeout = TimeSpan.FromSeconds(timeout);
+                }
+
+                #endregion
+
+                this._httpClientCD[serviceName] = client;
             }
             else
             {
@@ -745,24 +787,9 @@ namespace Touryo.Infrastructure.Framework.Transmission
                     Encoding.UTF8, PubLiteral.HTTP_CONTENT_TYPE_JSON),
             };
 
-            #region タイムアウト
-            if (0 <= timeout)
-            {
-                client.Timeout = TimeSpan.FromSeconds(timeout);
-            }
-            #endregion
+            #region エージェント ヘッダ、接続グループ.etc
 
-            #region クライアント証明書、エージェント ヘッダ、接続グループ.etc
-
-            #region クライアント証明書 CERTIFICATE
-
-            X509Certificate2 x509 = this.CreateX509Certificate(props);
-            if (x509 != null)
-            {
-                handler.ClientCertificates.Add(x509);
-            }
-
-            #endregion
+            // タイムアウトとクライアント証明書は、HttpClient・ハンドラを作るときに設定した（#783）
 
             #region ユーザ エージェント ヘッダ値
 
@@ -780,7 +807,9 @@ namespace Touryo.Infrastructure.Framework.Transmission
                 else
                 {
                     // XML定義：あり
-                    client.DefaultRequestHeaders.Add(
+                    // HttpClient をプールするので、DefaultRequestHeaders ではなく
+                    // 要求ごとのヘッダに付ける（足すと呼ぶたびに値が溜まる。#783）。
+                    httpRequestMessage.Headers.Add(
                         "User-Agent",
                         props[FxLiteral.TRANSMISSION_HTTP_PROP_USER_AGENT]);
                 }

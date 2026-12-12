@@ -58,6 +58,7 @@
 //*  2017/08/28  西野 大介         非同期メソッドのリテラルを追加した。
 //*  2026/08/14  玄人 幸道         ConnectionGroupNameが現在は効果を持たない旨をremarksに明記（#546）
 //*  2026/10/03  玄人 幸道         Cookie名の接頭辞のキー（FxCookieNamePrefix）を追加（#594）
+//*  2026/12/12  玄人 幸道         CONNGROUPNAMEのremarksに、HttpClientのプールの経緯を追記（#783）
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Framework.Util
@@ -574,8 +575,9 @@ namespace Touryo.Infrastructure.Framework.Util
         /// ＜目的は別の形で満たされている＞
         ///   HttpClient では、接続プールの単位が HttpClientHandler そのものである。
         ///   CallController は**サービス名ごとにハンドラと HttpClient をプール**しており
-        ///   （_handlerCD / _httpClientCD）、資格情報もサービス名ごとの Prop で決まるため、
-        ///   接続が混ざることはない。
+        ///   （_handlerCD / _httpClientCD。インスタンスの中で。HttpClient は #783 まで
+        ///   プールしていなかったが、接続プールの単位のハンドラはプールしていた）、
+        ///   資格情報もサービス名ごとの Prop で決まるため、接続が混ざることはない。
         ///
         ///   このため、定数は互換のために残すが、値を書いても読まれない。
         ///   定義例（root/files/resource/Test/nw）からは外してある。
