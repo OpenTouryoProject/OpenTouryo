@@ -37,6 +37,8 @@
 //*  2026/08/14  玄人 幸道         DataSetとの相互変換を追加（#544）。
 //*  2026/08/14  玄人 幸道         DataRowStateをDTRowStateに改名（#544）。
 //*  2026/08/18  玄人 幸道         変更前の値（Original）の保持に対応（#567）
+//*  2026/12/13  玄人 幸道         Add：表名の重複を、表を足す前に確かめるようにした（例外の後に表が残り、表の数と表名の対応がずれていた）。
+//*                                JsonRow.ocels の remarks を、変更してから削除した行にも入ることに直した（#788）
 //**********************************************************************************
 
 using System;
@@ -69,21 +71,24 @@ namespace Touryo.Infrastructure.Public.Dto
 
         /// <summary>表の追加</summary>
         /// <param name="dtTbl">表</param>
+        /// <remarks>
+        /// 表名が重複していたら、**表を足さずに**例外（Exception）を投げる。
+        /// 2026/12/13 まで、表を足してから重複を確かめたので、例外の後も表が残り、表の数と表名の対応がずれていた（#788）。
+        /// </remarks>
         public void Add(DTTable dtTbl)
         {
-            // 表の追加
-            this._tbls.Add(dtTbl);
-
-            // 表名 ⇒ 表インデックスのマップ
+            // 表名の重複を、足す前に確かめる（#788）
             if (this._tblsNameIndexMap.ContainsKey(dtTbl.TableName))
             {
                 // 表名が重複している。
                 throw new Exception("Table name overlaps. ");
             }
-            else
-            {
-                this._tblsNameIndexMap.Add(dtTbl.TableName, this._tbls.Count - 1);
-            }
+
+            // 表の追加
+            this._tbls.Add(dtTbl);
+
+            // 表名 ⇒ 表インデックスのマップ
+            this._tblsNameIndexMap.Add(dtTbl.TableName, this._tbls.Count - 1);
         }
 
         #endregion
@@ -460,8 +465,9 @@ namespace Touryo.Infrastructure.Public.Dto
 
             /// <summary>変更前のセル（列と同じ順序）</summary>
             /// <remarks>
-            /// **KeepOriginal が真で、かつ Modified の行にだけ入る。**（#567）
-            /// それ以外は null なので、転送量は増えない。
+            /// **変更前の値を持つ行（DTRow.HasOriginal）にだけ入る。**（#567）
+            /// KeepOriginal が真で編集した Modified の行と、変更してから削除した Deleted の行（#760）である。
+            /// それ以外（Unchanged・Added、変更せずに削除した行）は null なので、転送量は増えない。
             /// </remarks>
             public List<string> ocels { get; set; }
 

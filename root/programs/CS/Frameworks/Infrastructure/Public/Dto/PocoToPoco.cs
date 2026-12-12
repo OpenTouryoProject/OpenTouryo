@@ -36,6 +36,7 @@
 //*  2026/10/18  玄人 幸道         同名で型の違う項目を、DataToPoco と同じく変換して移送するようにした（#619）
 //*  2026/10/18  玄人 幸道         移送先が構造体のとき、値が入らないのを修正（#620）
 //*  2026/10/18  玄人 幸道         移送元が null なら ArgumentNullException にした（#621）
+//*  2026/12/13  玄人 幸道         private の TryConvert を ConvertForDestination に改名した（変換できない値は false ではなく例外。振る舞いは変えていない。#788）
 //**********************************************************************************
 
 using System;
@@ -153,7 +154,7 @@ namespace Touryo.Infrastructure.Public.Dto
                     if (srcName == src_ai.AccessorName && src_ai.GetDelegate != null)
                     {
                         object dstValue = null;
-                        if (PocoToPoco.TryConvert(src_ai.GetDelegate(src), dst_ai, out dstValue))
+                        if (PocoToPoco.ConvertForDestination(src_ai.GetDelegate(src), dst_ai, out dstValue))
                         {
                             dst_ai.SetDelegate(boxedDst, dstValue);
                         }
@@ -171,12 +172,16 @@ namespace Touryo.Infrastructure.Public.Dto
         /// <param name="dstValue">移送先に設定する値</param>
         /// <returns>設定するなら true。設定しない（既定値のまま）なら false</returns>
         /// <remarks>
+        /// **変換できない値は、false ではなく例外**（Convert.ChangeType の InvalidCastException・FormatException・OverflowException）。
+        /// false は「null を、Nullable でない値型に入れない」ときだけ。DataToPoco と同じく、誤りに気付けるよう例外のままにしている。
+        /// 名前が TryConvert で、false を返すと読めたので、改名した（振る舞いは変えていない。#788）。
+        ///
         /// 2026/10/18 まで変換をせず、同名で型が違うと（int → long でも）InvalidCastException になっていた。
         /// DataToPoco は Convert.ChangeType で変換するので、それに合わせる。
         /// ただし、キャストで済む組み合わせ（派生型 → 基底型・インタフェイス、T → Nullable(T)、
         /// 整数 ⇔ 列挙型）は、以前と同じくそのまま設定する（変換すると、かえって通らなくなる）。
         /// </remarks>
-        private static bool TryConvert(object srcValue, AccessorInfo dst_ai, out object dstValue)
+        private static bool ConvertForDestination(object srcValue, AccessorInfo dst_ai, out object dstValue)
         {
             dstValue = srcValue;
 

@@ -28,6 +28,7 @@
 //*  2026/11/20  玄人 幸道         ph3 の口（AuthZRequest・DPoP・ExtensionGrants）を Cases に追加（#719）
 //*  2026/11/20  玄人 幸道         DPoP の nonce の送り直し・Device AuthZ の scope が null のテストを追加（#719 のレビュー）
 //*  2026/12/02  玄人 幸道         続きを実行しない同期コンテキストの上で同期で待っても、各口が終わることのテストを追加（#727）
+//*  2026/12/13  玄人 幸道         アサーションを受ける GetAccessTokenByCodeAsync の、authMethod を受けない版を Cases に足し、CIBA の request_uri の版を外した（#788）
 //**********************************************************************************
 
 using System;
@@ -113,7 +114,11 @@ namespace TestFramework.Authentication
             yield return Case("GetAccessTokenByCodeAsync(PKCE)", c => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
                 Endpoint, "cid", "sec", "https://rp/cb", "code", "verifier", Post, c));
             yield return Case("GetAccessTokenByCodeAsync(assertion)", c => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                Endpoint, "https://rp/cb", "code", "assertion", c));
+#pragma warning disable CS0618 // authMethod を受ける古い版（Obsolete。#788）
+            yield return Case("GetAccessTokenByCodeAsync(assertion, authMethod)", c => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
                 Endpoint, "https://rp/cb", "code", "assertion", PrivateKeyJwt, c));
+#pragma warning restore CS0618
             yield return Case("GetAccessTokenByCodeWithPkceAsync", c => OAuth2AndOIDCClient.GetAccessTokenByCodeWithPkceAsync(
                 Endpoint, "https://rp/cb", "code", "verifier", "assertion", c));
             yield return Case("GetAccessTokenByCodeAsync(any method)", c => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
@@ -165,8 +170,6 @@ namespace TestFramework.Authentication
                 Endpoint, "cid", "scope", c));
             yield return Case("GetAccessTokenByDeviceAuthZAsync", c => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
                 Endpoint, "cid", "device_code", c));
-            yield return Case("CibaAuthZRequestAsync(request_uri)", c => OAuth2AndOIDCClient.CibaAuthZRequestAsync(
-                Endpoint, "https://rp.example.com/request.jwt", c));
             yield return Case("CibaAuthZRequestAsync(secret)", c => OAuth2AndOIDCClient.CibaAuthZRequestAsync(
                 Endpoint, "jwt", "cid", "sec", Basic, c));
             yield return Case("CibaAuthZRequestAsync(any method)", c => OAuth2AndOIDCClient.CibaAuthZRequestAsync(

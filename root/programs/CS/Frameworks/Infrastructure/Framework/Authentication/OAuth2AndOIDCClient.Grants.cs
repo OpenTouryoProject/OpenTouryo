@@ -34,6 +34,8 @@
 //*  2026/12/08  玄人 幸道         PKCE の版（code_verifier を受ける GetAccessTokenByCodeAsync）が、client_secret を渡されても送らなかったのを直した。
 //*                                秘密が在れば SetClientAuthentication で認証を付ける（client_secret_basic・client_secret_post。#758）
 //*  2026/12/12  玄人 幸道         認可コード（client_id・client_secret を受ける版）・Client Credentials・ROPC で、client_id が空なら送らずに ArgumentNullException にした（#784）
+//*  2026/12/13  玄人 幸道         アサーションを受ける GetAccessTokenByCodeAsync（2 つ）が authMethod を受けるが private_key_jwt しか使えないので、
+//*                                authMethod を受けない版（2 つ）を足し、古い版を Obsolete（警告）にした（#788）
 //**********************************************************************************
 
 using System;
@@ -150,18 +152,65 @@ namespace Touryo.Infrastructure.Framework.Authentication
         }
 
         /// <summary>
-        /// FAPI1 : code, assertionからAccess Tokenを取得する。
+        /// FAPI1 : code, assertion（private_key_jwt）からAccess Tokenを取得する。
+        /// </summary>
+        /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
+        /// <param name="redirect_uri">redirect_uri</param>
+        /// <param name="code">code</param>
+        /// <param name="assertion">assertion（private_key_jwt のクライアント認証のアサーション）</param>
+        /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// 自由に利用できる（#788）。クライアント認証は private_key_jwt（RFC 7523 §2.2）。
+        /// アサーションは、RFC 7523 §2.2 のclient_assertion_type ＋ client_assertionと、
+        /// 従来のassertionの両方で送る。どちらを読む認可サーバにも繋がる。client_id は送らない。
+        ///
+        /// ほかの方式（client_secret_jwt・tls_client_auth など）や、従来の assertion を送らない形は、
+        /// client_assertion を受ける版（クライアント認証の方式を問わない版。#676）を使う。
+        /// PKCE を併用するなら GetAccessTokenByCodeWithPkceAsync を使う。
+        /// </remarks>
+        public static Task<string> GetAccessTokenByCodeAsync(
+            Uri tokenEndpointUri, string redirect_uri, string code, string assertion)
+        {
+            return OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                tokenEndpointUri, redirect_uri, code, assertion, (HttpClient)null);
+        }
+
+        /// <summary>
+        /// FAPI1 : code, assertion（private_key_jwt）からAccess Tokenを取得する。（使う HttpClient を指定する版）
+        /// </summary>
+        /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
+        /// <param name="redirect_uri">redirect_uri</param>
+        /// <param name="code">code</param>
+        /// <param name="assertion">assertion（private_key_jwt のクライアント認証のアサーション）</param>
+        /// <param name="httpClient">HttpClient（この呼び出しで送るもの。null なら HttpClient プロパティの共有のもの）</param>
+        /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// 自由に利用できる（#788）。動作は、HttpClient を受けない同じ引数の版と同じ。
+        /// **型の無い null を渡すと、client_id などを受ける 5 つの文字列の版と曖昧になる**ので、(HttpClient)null と書く。
+        /// </remarks>
+        public static async Task<string> GetAccessTokenByCodeAsync(
+            Uri tokenEndpointUri, string redirect_uri, string code, string assertion, HttpClient httpClient)
+        {
+            return await OAuth2AndOIDCClient.GetAccessTokenByCodeCoreAsync(
+                tokenEndpointUri, null, null, redirect_uri, code, null, assertion,
+                OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, httpClient).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// FAPI1 : code, assertionからAccess Tokenを取得する（authMethod を受ける古い版）。
         /// </summary>
         /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
         /// <param name="redirect_uri">redirect_uri</param>
         /// <param name="code">code</param>
         /// <param name="assertion">assertion</param>
-        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
+        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods（**private_key_jwt だけ。ほかは ArgumentException**）</param>
         /// <returns>結果のJSON文字列</returns>
         /// <remarks>
-        /// アサーションは、RFC 7523 §2.2 のclient_assertion_type ＋ client_assertionと、
-        /// 従来のassertionの両方で送る。どちらを読む認可サーバにも繋がる。
+        /// **authMethod を受けるが、使えるのは private_key_jwt だけ**なので、authMethod を受けない版を足し、この版は Obsolete にした
+        /// （4.0 で消す。#788）。private_key_jwt なら、authMethod を受けない版を呼ぶ（送る本文は同じ）。
+        /// ほかの方式は、送らずに ArgumentException（今までと同じ）。ほかの方式で送るなら、client_assertion を受ける版（#676）を使う。
         /// </remarks>
+        [Obsolete("Only private_key_jwt can be used with this overload, please use the overload that does not receive the authMethod instead.")]
         public static Task<string> GetAccessTokenByCodeAsync(
             Uri tokenEndpointUri, string redirect_uri, string code, string assertion,
             OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.private_key_jwt)
@@ -171,20 +220,32 @@ namespace Touryo.Infrastructure.Framework.Authentication
         }
 
         /// <summary>
-        /// FAPI1 : code, assertionからAccess Tokenを取得する。（使う HttpClient を指定する版。#719）
+        /// FAPI1 : code, assertionからAccess Tokenを取得する。（authMethod を受ける古い版。使う HttpClient を指定する版。#719）
         /// </summary>
         /// <param name="tokenEndpointUri">TokenエンドポイントのUri</param>
         /// <param name="redirect_uri">redirect_uri</param>
         /// <param name="code">code</param>
         /// <param name="assertion">assertion</param>
-        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
+        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods（**private_key_jwt だけ。ほかは ArgumentException**）</param>
         /// <param name="httpClient">HttpClient（この呼び出しで送るもの。null なら HttpClient プロパティの共有のもの）</param>
         /// <returns>結果のJSON文字列</returns>
-        /// <remarks>自由に利用できる。動作は、HttpClient を受けない同じ引数の版と同じ。</remarks>
+        /// <remarks>
+        /// 動作は、HttpClient を受けない同じ引数の版と同じ。Obsolete（4.0 で消す。#788）。
+        /// authMethod を受けない版（tokenEndpointUri, redirect_uri, code, assertion, httpClient）を使う。
+        /// </remarks>
+        [Obsolete("Only private_key_jwt can be used with this overload, please use the overload that does not receive the authMethod instead.")]
         public static async Task<string> GetAccessTokenByCodeAsync(
             Uri tokenEndpointUri, string redirect_uri, string code, string assertion,
             OAuth2AndOIDCEnum.AuthMethods authMethod, HttpClient httpClient)
         {
+            if (authMethod == OAuth2AndOIDCEnum.AuthMethods.private_key_jwt)
+            {
+                // 新しい版に寄せる（#788）
+                return await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                    tokenEndpointUri, redirect_uri, code, assertion, httpClient).ConfigureAwait(false);
+            }
+
+            // ほかの方式は、今までどおり本体で断る（ArgumentException。送らない）
             return await OAuth2AndOIDCClient.GetAccessTokenByCodeCoreAsync(
                 tokenEndpointUri, null, null, redirect_uri, code, null, assertion, authMethod, httpClient).ConfigureAwait(false);
         }

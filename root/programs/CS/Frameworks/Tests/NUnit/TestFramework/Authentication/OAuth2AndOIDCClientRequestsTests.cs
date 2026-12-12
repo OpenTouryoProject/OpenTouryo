@@ -33,6 +33,8 @@
 //*                                client_secret_basic・公開クライアント・tls_client_auth のテストを追加した（#758）
 //*  2026/12/11  玄人 幸道         秘密を持たない公開クライアントの更新・取り消し（client_id だけを送る）のテストを追加した（#768）
 //*  2026/12/12  玄人 幸道         SetClientAuthentication を通らない版とデバイス フローが、client_id が空なら送らずに ArgumentNullException にすることのテストを追加した（#784）
+//*  2026/12/13  玄人 幸道         CIBA の request_uri の版を消したので、CibaAuthZRequest_RequestUri を消した。
+//*                                アサーションを受ける GetAccessTokenByCodeAsync の、authMethod を受ける古い版（Obsolete）が、受けない版と同じ本文を送ることのテストを足した（#788）
 //**********************************************************************************
 
 using System;
@@ -293,6 +295,26 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
+        /// 認可コード（private_key_jwt）：authMethod を受ける古い版（Obsolete）に private_key_jwt を渡すと、
+        /// authMethod を受けない版と同じ本文を送る（#788）。
+        /// </summary>
+        [Test]
+        [Basis("#788")]
+        public void Code_PrivateKeyJwt_ObsoleteOverloadSendsSameBody()
+        {
+            Dictionary<string, string> expected = Form(Send(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                TokenEndpoint, RedirectUri, "code01", "assertion01").Result).Item2);
+
+#pragma warning disable CS0618
+            Tuple<HttpRequestMessage, string> r = Send(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                TokenEndpoint, RedirectUri, "code01", "assertion01", OAuth2AndOIDCEnum.AuthMethods.private_key_jwt).Result);
+#pragma warning restore CS0618
+
+            Assert.That(r.Item1.Headers.Authorization, Is.Null);
+            Assert.That(Form(r.Item2), Is.EqualTo(expected));
+        }
+
+        /// <summary>
         /// 認可コード（private_key_jwt ＋ PKCE）：アサーションの版と同じ本文に、code_verifier を足して送る（#670）。
         /// </summary>
         [Test]
@@ -396,10 +418,12 @@ namespace TestFramework.Authentication
                         TokenEndpoint, "client01", "secret01", RedirectUri, "code01", "verifier01", jwt).Wait());
                 }
 
-                // assertion で private_key_jwt 以外
+                // assertion で private_key_jwt 以外（authMethod を受ける古い版。Obsolete。#788）
+#pragma warning disable CS0618
                 AssertArgumentException(() => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
                     TokenEndpoint, RedirectUri, "code01", "assertion01",
                     OAuth2AndOIDCEnum.AuthMethods.client_secret_basic).Wait());
+#pragma warning restore CS0618
 
                 Assert.That(http.Requests, Is.Empty, "送らない");
             }
@@ -818,17 +842,6 @@ namespace TestFramework.Authentication
                 new Uri("https://as.example.com/device"), "client01", scope).Result);
 
             Assert.That(Form(r.Item2), Is.EqualTo(new Dictionary<string, string> { { OAuth2AndOIDCConst.client_id, "client01" } }));
-        }
-
-        /// <summary>CIBA の認可要求（request_uri を送る版）：request_uri を本文に載せる。</summary>
-        [Test]
-        [Observation("CIBA Core 1.0 に request_uri は無い。OAuth2AndOIDCClient.CibaAuthZRequestAsync(cibaAuthZUri, requestObjectUri) の remarks のとおり独自の形（今の振る舞いを写した）")]
-        public void CibaAuthZRequest_RequestUri()
-        {
-            Uri ciba = new Uri("https://as.example.com/bc-authorize");
-
-            Tuple<HttpRequestMessage, string> r = Send(() => OAuth2AndOIDCClient.CibaAuthZRequestAsync(ciba, "urn:req01").Result);
-            Assert.That(Form(r.Item2)[OAuth2AndOIDCConst.request_uri], Is.EqualTo("urn:req01"));
         }
 
         /// <summary>

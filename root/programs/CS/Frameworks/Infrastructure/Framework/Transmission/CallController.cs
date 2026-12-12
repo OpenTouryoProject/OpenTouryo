@@ -88,6 +88,7 @@
 //*  2026/12/12  玄人 幸道         ASP.NET WebAPIの応答が2xx以外なら状態コードの分かる、本文が
 //*                                期待する形でなければ形が不正というFrameworkExceptionにした
 //*                                （#791）。NullReferenceException等になっていた。
+//*  2026/12/13  玄人 幸道         CreateX509Certificate の summary（CreateCredentials の写し）を直した（#788）
 //**********************************************************************************
 
 using System;
@@ -1096,9 +1097,9 @@ namespace Touryo.Infrastructure.Framework.Transmission
             return nwcWAS;
         }
 
-        /// <summary>CreateCredentials</summary>
+        /// <summary>CreateX509Certificate（クライアント証明書を作る）</summary>
         /// <param name="props">Dictionary(string, string)</param>
-        /// <returns>X509Certificate</returns>
+        /// <returns>X509Certificate2</returns>
         private X509Certificate2 CreateX509Certificate(Dictionary<string, string> props)
         {
             X509Certificate2 x509 = null;

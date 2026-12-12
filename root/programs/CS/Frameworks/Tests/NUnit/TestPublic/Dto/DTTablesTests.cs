@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/15  玄人 幸道         新規作成（#610）
 //*  2026/12/08  玄人 幸道         変更してから削除した行の変更前の値のテストを追加（#760）
+//*  2026/12/13  玄人 幸道         表名が重複したとき、表を足さず、表の数と表名の対応がずれないことのテストを足した（#788）
 //**********************************************************************************
 
 using System;
@@ -342,6 +343,26 @@ namespace TestPublic.Dto
             Assert.That(dtts.Count, Is.EqualTo(2));
             Assert.That(dtts["T2"].TableName, Is.EqualTo("T2"));
             Assert.That(dtts[0].TableName, Is.EqualTo("T1"));
+        }
+
+        /// <summary>
+        /// 表名が重複していたら、表を足さずに例外。例外の後も、表の数と表名の対応がずれない（#788）。
+        /// 2026/12/13 まで、表を足してから重複を確かめたので、例外の後に表が残っていた。
+        /// </summary>
+        [Test]
+        [Basis("#788")]
+        public void Tables_DuplicateName_NotAdded()
+        {
+            DTTables dtts = new DTTables();
+            dtts.Add(new DTTable("T1"));
+
+            Assert.Catch<Exception>(() => dtts.Add(new DTTable("T1")));
+            Assert.That(dtts.Count, Is.EqualTo(1), "重複した表は足さない");
+
+            dtts.Add(new DTTable("T2"));
+            Assert.That(dtts.Count, Is.EqualTo(2));
+            Assert.That(dtts["T2"].TableName, Is.EqualTo("T2"), "表名で引く表と添字がずれない");
+            Assert.That(dtts[1].TableName, Is.EqualTo("T2"));
         }
 
         #endregion
