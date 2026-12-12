@@ -30,6 +30,8 @@
 //*  2026/11/14  玄人 幸道         CreateAssertion に、Audience（SP の entityID）を指定する版を追加（受けない版は従来どおり recipient。#693）
 //*  2026/11/20  玄人 幸道         CreateResponse・CreateAssertion の値を、文字列の置換ではなく DOM の API で入れるようにした（特殊な文字のエスケープ。inResponseTo が空なら属性ごと省く。#700）
 //*  2026/12/12  玄人 幸道         CreateMetadata の値（entityID・証明書・SSO の口の URL）も、DOM の API で入れるようにした（#787）
+//*  2026/12/13  玄人 幸道         CreateMetadata が、根の EntityDescriptor に cacheDuration（既定 PT1H）を入れるようにし、cacheDuration を受ける版を足した
+//*                                （SAML Metadata 2.0 2.3.2。#793）
 //**********************************************************************************
 
 using System;
@@ -291,6 +293,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
         }
 
+        /// <summary>メタデータの cacheDuration の既定（1 時間。#793）</summary>
+        /// <remarks>SAML2Metadata.CacheLifetime（SP の側のキャッシュ）の既定と同じ長さ。**既定値どうしが同じだけで、連動はしない**（CacheLifetime を変えても、この値は変わらない）。</remarks>
+        public static readonly TimeSpan DefaultMetadataCacheDuration = TimeSpan.FromHours(1);
+
         /// <summary>CreateMetadata</summary>
         /// <param name="entityID">string</param>
         /// <param name="pemString">string</param>
@@ -302,6 +308,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// entityID・pemString・SSO の口の URL は、文字列の置換ではなく、読み込んだ後に DOM の API で入れる（#787）。
         /// **特殊な文字（&amp;・&lt;・引用符）を含む値も、構造を変えず、エスケープされて入る。**
         /// #787 の前は文字列の置換で入れたので、クエリ文字列の &amp; を含む URL で XmlException になった。
+        ///
+        /// **根の EntityDescriptor に cacheDuration="PT1H"（DefaultMetadataCacheDuration）を入れる**
+        /// （SAML Metadata 2.0 2.3.2：根の要素は validUntil か cacheDuration を持たなければならない）。
+        /// 2026/12/13 までは、どちらも入れていなかった（#793）。長さを変えるなら、cacheDuration を受ける版を使う。
         /// </remarks>
         public static XmlDocument CreateMetadata(
             string entityID, string pemString,
@@ -309,6 +319,40 @@ namespace Touryo.Infrastructure.Framework.Authentication
             string saml2RequestEndpoint_Redirect,
             string saml2RequestEndpoint_Post)
         {
+            return SAML2Bindings.CreateMetadata(entityID, pemString, nameIDFormats,
+                saml2RequestEndpoint_Redirect, saml2RequestEndpoint_Post, SAML2Bindings.DefaultMetadataCacheDuration);
+        }
+
+        /// <summary>CreateMetadata（cacheDuration を受ける版）</summary>
+        /// <param name="entityID">string</param>
+        /// <param name="pemString">string</param>
+        /// <param name="nameIDFormats">SAML2Enum.NameIDFormat[]</param>
+        /// <param name="saml2RequestEndpoint_Redirect">string</param>
+        /// <param name="saml2RequestEndpoint_Post">string</param>
+        /// <param name="cacheDuration">
+        /// TimeSpan（読んだ側がメタデータを保持してよい期間。根の EntityDescriptor の cacheDuration（xs:duration）になる。
+        /// **0 以下は ArgumentOutOfRangeException**）
+        /// </param>
+        /// <returns>SAMLMetadata</returns>
+        /// <remarks>
+        /// 自由に利用できる（#793）。cacheDuration のほかは、受けない版と同じ。
+        ///
+        /// - SAML Metadata 2.0 2.3.2：根の要素は validUntil か cacheDuration を持たなければならない。こちらは cacheDuration を入れる
+        /// - **鍵の入れ替え（AppendSigningCertificates）の間は、短くするとよい**。読む側が長く保持するほど、新しい鍵を読むのが遅れる
+        /// - Open棟梁 の SP の側（SAML2Metadata）は、cacheDuration を読まず、SAML2Metadata.CacheLifetime（既定 1 時間）で保持する
+        /// </remarks>
+        public static XmlDocument CreateMetadata(
+            string entityID, string pemString,
+            SAML2Enum.NameIDFormat[] nameIDFormats,
+            string saml2RequestEndpoint_Redirect,
+            string saml2RequestEndpoint_Post,
+            TimeSpan cacheDuration)
+        {
+            if (cacheDuration <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(cacheDuration), cacheDuration, PublicExceptionMessage.ARGUMENT_INCORRECT);
+            }
+
             string xmlString = SAML2Const.MetadataTemplate;
 
             #region enum 2 string
@@ -344,6 +388,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             // - 呼び出し側の値（DOM の API。#787）
             SAML2Bindings.SetAttributeValue(xmlDoc.DocumentElement, SAML2Const.AttrEntityID, entityID, false);
+            // 根の要素の cacheDuration（Metadata 2.3.2。xs:duration の形。1 時間なら PT1H。#793）
+            SAML2Bindings.SetAttributeValue(xmlDoc.DocumentElement, SAML2Const.AttrCacheDuration, XmlConvert.ToString(cacheDuration), false);
             xmlDoc.GetElementsByTagName("X509Certificate", SAML2Const.UrnDSig)[0].InnerText = pemString ?? "";
             XmlNodeList ssoNodes = xmlDoc.GetElementsByTagName("SingleSignOnService", SAML2Const.UrnMetadata);
             // テンプレートの順：Redirect、POST

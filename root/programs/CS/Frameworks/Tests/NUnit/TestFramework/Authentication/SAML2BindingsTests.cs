@@ -33,6 +33,7 @@
 //*  2026/11/05  玄人 幸道         Redirect：空の RelayState を、仕様どおりの照合（Basis）と互換の許容（Observation）に分け、壊れた % の名前のテストを足した（#649 のレビュー）
 //*  2026/12/01  玄人 幸道         ASCII 以外の文字を含む XML の Redirect・POST の往復と、正しくない UTF-8・対になっていないサロゲートのテストを足した（#736）
 //*  2026/12/12  玄人 幸道         CreateRequest の issuer・CreateMetadata の値が、XML の特殊な文字を含んでも、そのままの値で入ることのテストを足した（#787）
+//*  2026/12/13  玄人 幸道         メタデータの根の要素に cacheDuration（既定 PT1H・渡した期間）が入ること、0 以下を断ることのテストを足した（#793）
 //**********************************************************************************
 
 using System;
@@ -566,6 +567,53 @@ namespace TestFramework.Authentication
             Assert.That(xml, Does.Contain("https://idp.example.com/post"));
             Assert.That(xml, Does.Contain("MIIBpem"));
             Assert.That(xml, Does.Contain(SAML2Enum.EnumToString(SAML2Enum.NameIDFormat.EmailAddress)));
+        }
+
+        /// <summary>
+        /// メタデータの根の EntityDescriptor に、cacheDuration が入る。既定は PT1H（1 時間）で、
+        /// cacheDuration を受ける版は渡した期間（xs:duration）を入れる（#793）。SP の側（SAML2Metadata.Parse）は、そのまま読める。
+        /// 2026/12/13 までは、validUntil も cacheDuration も無かった。
+        /// </summary>
+        [Test]
+        [Basis("SAML Metadata 2.0 2.3.2（根の EntityDescriptor は、validUntil か cacheDuration を持たなければならない）")]
+        [Basis("#793")]
+        public void CreateMetadata_CacheDuration()
+        {
+            SAML2Enum.NameIDFormat[] formats = new[] { SAML2Enum.NameIDFormat.Unspecified };
+
+            XmlDocument md = SAML2Bindings.CreateMetadata("https://idp.example.com/", "MIIBpem", formats,
+                "https://idp.example.com/redirect", "https://idp.example.com/post");
+            Assert.That(md.DocumentElement.LocalName, Is.EqualTo("EntityDescriptor"));
+            Assert.That(md.DocumentElement.GetAttribute(SAML2Const.AttrCacheDuration), Is.EqualTo("PT1H"));
+            Assert.That(SAML2Bindings.DefaultMetadataCacheDuration, Is.EqualTo(TimeSpan.FromHours(1)));
+
+            XmlDocument md10 = SAML2Bindings.CreateMetadata("https://idp.example.com/", "MIIBpem", formats,
+                "https://idp.example.com/redirect", "https://idp.example.com/post", TimeSpan.FromMinutes(10));
+            Assert.That(md10.DocumentElement.GetAttribute(SAML2Const.AttrCacheDuration), Is.EqualTo("PT10M"));
+            Assert.That(XmlConvert.ToTimeSpan(md10.DocumentElement.GetAttribute(SAML2Const.AttrCacheDuration)),
+                Is.EqualTo(TimeSpan.FromMinutes(10)), "xs:duration として読み戻せる");
+
+            XmlDocument md36 = SAML2Bindings.CreateMetadata("https://idp.example.com/", "MIIBpem", formats,
+                "https://idp.example.com/redirect", "https://idp.example.com/post", TimeSpan.FromHours(36));
+            Assert.That(md36.DocumentElement.GetAttribute(SAML2Const.AttrCacheDuration), Is.EqualTo("P1DT12H"), "日をまたぐ長さ");
+            Assert.That(XmlConvert.ToTimeSpan(md36.DocumentElement.GetAttribute(SAML2Const.AttrCacheDuration)),
+                Is.EqualTo(TimeSpan.FromHours(36)));
+
+            SAML2Metadata parsed = SAML2Metadata.Parse(md10.OuterXml);
+            Assert.That(parsed, Is.Not.Null, "SP の側は、cacheDuration の在るメタデータを読める");
+            Assert.That(parsed.EntityId, Is.EqualTo("https://idp.example.com/"));
+        }
+
+        /// <summary>cacheDuration を受ける版：0 以下は ArgumentOutOfRangeException（#793）。</summary>
+        [TestCase(0)]
+        [TestCase(-60)]
+        [Basis("設計：SAML2Bindings.CreateMetadata（cacheDuration を受ける版）の <param name=\"cacheDuration\">（0 以下は ArgumentOutOfRangeException）")]
+        public void CreateMetadata_CacheDuration_NotPositive(int seconds)
+        {
+            ArgumentOutOfRangeException ex = Assert.Throws<ArgumentOutOfRangeException>(() => SAML2Bindings.CreateMetadata(
+                "https://idp.example.com/", "MIIBpem", new[] { SAML2Enum.NameIDFormat.Unspecified },
+                "https://idp.example.com/redirect", "https://idp.example.com/post", TimeSpan.FromSeconds(seconds)));
+            Assert.That(ex.ParamName, Is.EqualTo("cacheDuration"));
         }
 
         /// <summary>

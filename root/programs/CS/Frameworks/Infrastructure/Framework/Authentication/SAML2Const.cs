@@ -42,6 +42,7 @@
 //*  2026/11/14  玄人 幸道         AudienceRestriction の XPath、要素名 Audience、属性名 Destination を追加（#693）
 //*  2026/11/20  玄人 幸道         要素名 Issuer・NameID・SubjectConfirmationData を追加（応答の値を DOM の API で入れるため。#700）
 //*  2026/12/01  玄人 幸道         属性名 NotBefore を追加（#733）
+//*  2026/12/13  玄人 幸道         属性名 cacheDuration を追加（#793）
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -350,6 +351,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>属性名：entityID（EntityDescriptor）</summary>
         public const string AttrEntityID = "entityID";
+
+        /// <summary>属性名：cacheDuration（EntityDescriptor。根の要素には、これか validUntil が要る。Metadata 2.3.2。#793）</summary>
+        public const string AttrCacheDuration = "cacheDuration";
 
         /// <summary>属性名：use（KeyDescriptor）</summary>
         public const string AttrUse = "use";
