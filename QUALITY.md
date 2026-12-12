@@ -120,6 +120,8 @@
 - [ ] SAML2：**Assertion だけを署名した応答（Response を署名しない。SAML 2.0 Profiles 4.1.4.5 が求める形）を受けるか**。
       受けるなら、**照合に使う値（`Issuer`・`InResponseTo` など）を、署名していない Response の側から採っていないか**。
       Response に署名が在るのに検証に失敗したとき、Assertion の署名に逃げていないか（#769）
+- [ ] SAML2：**署名したメッセージ（応答・要求）の `Destination` を、受けた場所の URL と照合しているか。無い `Destination` を通していないか**（SAML Bindings 3.5.5.2・3.4.5.2）。
+      `Recipient`・`Audience` を照合していても、`Destination` は別の項目である（#792。汎用認証サイトの E2E で見つかった）
 - [ ] SAML2：**外から受けた XML（応答・要求・メタデータ）を、DTD を処理せずに読んでいるか**（`XmlLib.LoadXmlWithoutDtd`、`DtdProcessing.Prohibit`）。
       `XmlDocument.LoadXml` は DTD を処理し、署名を確かめる前に、実体を .NET の上限まで展開する（XML 爆弾。CWE-776）。
       **検証の部品（`SignedXml2.Verify` など）が、読めない XML で例外を投げていないか**（#770）

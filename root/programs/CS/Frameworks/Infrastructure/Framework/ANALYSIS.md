@@ -291,7 +291,7 @@ DCR の口の認可、クライアント登録の持ち方。
 |---|---|
 | `SpRp_Issuer` / `SpRp_*Uri` / `SpRp_*CerFilePath` / `SpRp_JwkSetUri` | **相手（OP / IdP）の値**（Issuer・エンドポイント・検証用の公開鍵・JWK Set の URL） |
 | `SpRp_DiscoveryUri` / `SpRp_Saml2MetadataUri` / `SpRp_Saml2EntityId` | **相手（OP / IdP）の値**（Discovery・SAML2 メタデータの所在、期待する entityID）。#634 で追加 |
-| `SpRp_Saml2AcsUri` | **自分の ACS の URL**（SAML2 の Recipient に照合する。`SpRp_Saml2SpEntityId` が空なら Audience にも照合する（従来）。空なら照合しない）。#634 で追加 |
+| `SpRp_Saml2AcsUri` | **自分の ACS の URL**（SAML2 の Recipient と、署名した応答の Destination（#792）に照合する。`SpRp_Saml2SpEntityId` が空なら Audience にも照合する（従来）。空なら照合しない）。#634 で追加 |
 | `SpRp_Saml2SpEntityId` | **自分（SP）の entityID**（SAML2 の Audience に照合する。SAML Profiles 4.1.4.2。**空なら、従来どおり Audience を `SpRp_Saml2AcsUri` と照合する**）。要求の Issuer と同じ値にする。#693 で追加 |
 | `SpRp_*PfxFilePath` / `SpRp_*PfxPassword` | **クライアント自身の鍵**（要求の署名・JWE の復号） |
 | `JwkSetFilePath` | **認可サーバ自身の JWK Set**（`CmnJwtToken.Verify` の分岐にも使われる） |
@@ -592,6 +592,20 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 - 値が在るのに読めなければ断る（読めない方を無視して、もう片方で通さない。`NotOnOrAfter` と同じ）。無ければ、開始の制限は無い
 - bearer の `SubjectConfirmationData` は `NotBefore` を持ってはならない（SAML Profiles 4.1.4.2）が、在れば使う
 - **`NotYetValid` を足したので、`Reasons` を `switch` で文言に写している利用側は、追随が要る**（汎用認証サイトの `CmnSaml2Response` は、`default` の「署名が不正」の文言になる）
+
+**SP 側は、署名した応答の `Destination` を、受けた場所（`expectedAcsUrl`）と照合する**（#792。SAML Bindings 3.5.5.2・3.4.5.2）。
+
+| 応答 | `Destination` | 落ちたときの理由 |
+|---|---|---|
+| POST で Response を署名（Response だけ・両方） | **照合する。無い・空も断る**（署名したメッセージは `Destination` を含めなければならない） | `DestinationMismatch` |
+| Redirect（クエリ文字列の全体を署名） | 同上 | `DestinationMismatch` |
+| POST で Assertion だけを署名（#769） | **照合しない**（署名の外にあり、替えも消しもできる。宛先の取り違えは、署名した Assertion の `Recipient` の照合が断る） | — |
+
+- **`expectedAcsUrl` が空なら照合しない**（ほかの項目と同じ。結果の `DestinationMatched` は `null`）。設定を読む版は `SpRp_Saml2AcsUri`
+- **2026/12/13 までは `Destination` を読まず、別の SP の ACS URL にして署名し直した応答も通していた。** `Recipient`・`Audience` は署名した Assertion の中に在って照合していたので、ほかの SP あての応答をそのまま流用することはできなかった
+- **IdP の側の部品（`CreateResponse`）は、必ず `Destination` に ACS URL を入れる。** `Destination` を入れない IdP の、Response を署名した応答は断るようになった（施主の判断。仕様の MUST に合わせた）
+- **`DestinationMismatch` を足したので、`Reasons` を `switch` で文言に写している利用側は、追随が要る**（`NotYetValid` と同じ）
+- **`[Obsolete]` の `VerifyResponse`（bool）は照合しない**（Issuer・Audience なども照合しない版なので、振る舞いを変えていない）
 
 **`VerifyRedirect` は 2 つ在る**（#604）。
 

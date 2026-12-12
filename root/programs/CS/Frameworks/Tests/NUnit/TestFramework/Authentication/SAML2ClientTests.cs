@@ -34,6 +34,7 @@
 //*  2026/12/01  玄人 幸道         ASCII 以外の文字を含む NameID の POST・Redirect の応答を通すこと、
 //*                                正しくない UTF-8 の応答・要求を読めないものとすることのテストを足した（#736）
 //*  2026/12/12  玄人 幸道         CreatePostRequest2（鍵を受けない版）のテストを足した（#785）
+//*  2026/12/13  玄人 幸道         Redirect の応答の Destination の照合のテストを足した（#792）
 //**********************************************************************************
 
 using System;
@@ -582,6 +583,39 @@ namespace TestFramework.Authentication
             Assert.That(r.AudienceMatched, Is.True);
             Assert.That(r.RecipientMatched, Is.False);
             Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.RecipientMismatch));
+        }
+
+        /// <summary>
+        /// Redirect の応答（クエリ文字列の全体を署名する）も、Destination を ACS URL と照合する。
+        /// 別の SP の ACS URL・無い Destination は DestinationMismatch、自分の ACS URL なら通る（#792）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Bindings 3.4.5.2（署名したメッセージの Destination は、受けた側が受けた場所と一致することを確かめる）")]
+        [Basis("#792")]
+        public void Redirect_Destination()
+        {
+            DigitalSignParam ds = new DigitalSignParam(
+                TestCertificates.RsaPrivateKey().ExportParameters(true), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+            Func<Action<XmlDocument>, SAML2VerifyResult> verify = edit =>
+            {
+                XmlDocument res = SAML2BindingsTests.CreateResponse(SAML2Enum.StatusCode.Success, true);
+                if (edit != null) edit(res);
+                string query = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, res.OuterXml, "", ds);
+                return SAML2Client.VerifyResponseWithReason(query, null, new RSA[] { TestCertificates.RsaPublicKey() },
+                    SAML2BindingsTests.Issuer, SAML2BindingsTests.Recipient, "", null, null);
+            };
+
+            SAML2VerifyResult ok = verify(null);
+            Assert.That(ok.IsValid, Is.True, ok.ReasonDescription);
+            Assert.That(ok.DestinationMatched, Is.True);
+
+            SAML2VerifyResult other = verify(res => res.DocumentElement.SetAttribute(SAML2Const.AttrDestination, "https://other-sp.example.com/acs"));
+            Assert.That(other.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.DestinationMismatch), other.ReasonDescription);
+            Assert.That(other.DestinationMatched, Is.False);
+
+            SAML2VerifyResult absent = verify(res => res.DocumentElement.RemoveAttribute(SAML2Const.AttrDestination));
+            Assert.That(absent.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.DestinationMismatch), absent.ReasonDescription);
         }
 
         /// <summary>Redirect で SigAlg が無ければ NoSigAlg（署名を検証できない）。</summary>

@@ -28,6 +28,7 @@
 //*  2026/11/14  玄人 幸道         AudienceMatched・AudienceMismatch の説明を、SP の entityID との照合（#693）に合わせた
 //*  2026/12/01  玄人 幸道         NotBefore の理由（NotYetValid）と値（NotBefore）を足した（#733）
 //*  2026/12/12  玄人 幸道         Valid・ErrorStatus・SignatureVerified の XML ドキュメントを振る舞いに合わせた（#787）
+//*  2026/12/13  玄人 幸道         Destination の照合の理由（DestinationMismatch）と、結果（DestinationMatched・Destination）を足した（#792）
 //**********************************************************************************
 
 using System;
@@ -104,7 +105,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             /// NotBefore が読めない、または、まだ来ていない（時計のずれの許容幅を超えて未来。SAML Core 2.5.1.2。#733）。
             /// ReasonDescription で書き分ける。**末尾に足した**（既存の値の数値を変えないため）
             /// </summary>
-            NotYetValid
+            NotYetValid,
+
+            /// <summary>
+            /// 署名した応答（Response を署名した POST の応答・Redirect の応答）の Destination が、自分の ACS URL と違う、または無い
+            /// （SAML Bindings 3.5.5.2・3.4.5.2。#792）。**末尾に足した**（既存の値の数値を変えないため）
+            /// </summary>
+            DestinationMismatch
         }
 
         #region 判定
@@ -142,6 +149,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>Recipient が自分の ACS URL と一致したか（期待値が無ければ null）</summary>
         public bool? RecipientMatched { get; internal set; }
+
+        /// <summary>
+        /// Destination が自分の ACS URL と一致したか（#792。SAML Bindings 3.5.5.2・3.4.5.2）。
+        /// **期待値（ACS URL）が無いか、Assertion だけを署名した応答（Destination が署名の外にある）なら null（照合していない）**
+        /// </summary>
+        public bool? DestinationMatched { get; internal set; }
 
         /// <summary>InResponseTo が送った AuthnRequest の ID と一致したか（期待値が無ければ null。Web SSO Profile 4.1.4.3）</summary>
         public bool? InResponseToMatched { get; internal set; }
@@ -186,6 +199,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>Recipient（SubjectConfirmationData）</summary>
         public string Recipient { get; internal set; }
 
+        /// <summary>
+        /// Destination（Response の属性。無ければ空。#792）。
+        /// **Assertion だけを署名した応答では、署名されていない値**（参考。照合には使っていない）
+        /// </summary>
+        public string Destination { get; internal set; }
+
         /// <summary>NotOnOrAfter（SubjectConfirmationData と Conditions の早い方。UTC）</summary>
         public DateTime? NotOnOrAfter { get; internal set; }
 
@@ -221,6 +240,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             this.Audience = "";
             this.InResponseTo = "";
             this.Recipient = "";
+            this.Destination = "";
             this.Attributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
     }

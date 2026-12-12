@@ -31,6 +31,8 @@
 //*  2026/12/10  玄人 幸道         Extensions を StatusResponseType の並び（Signature の後）に置き、差し込む Assertion の Audience・有効期限を変えて、
 //*                                通ったときに署名した側の値を返すかを見るようにした（#753 のレビュー）
 //*  2026/12/11  玄人 幸道         Response の Issuer を省いた応答（任意。SAML 2.0 Core 3.2.2・Profiles 4.1.4.2）を通すテストを足した（#777）
+//*  2026/12/13  玄人 幸道         Destination の照合（Response を署名した応答で別の SP の ACS URL・無い・空を断る、一致すれば通る、
+//*                                Assertion だけを署名した応答では照合しない）のテストを足した（#792）
 //**********************************************************************************
 
 using System;
@@ -776,6 +778,110 @@ namespace TestFramework.Authentication
             XmlNode assertionIssuer = doc.SelectSingleNode(SAML2Const.XPathIssuerInAssertion, Ns(doc));
             assertionIssuer.ParentNode.RemoveChild(assertionIssuer);
             Assert.That(SAML2Bindings.VerifyByXPath(doc, SAML2Enum.SamlSchema.Response, Ns(doc)), Is.False, "Assertion の Issuer が無い");
+        }
+
+        #endregion
+
+        #region Destination（受けた場所との照合。#792）
+
+        /// <summary>自分の ACS URL を期待値にして、理由つきの版で検証する</summary>
+        private static SAML2VerifyResult VerifyWithAcsUrl(XmlDocument doc)
+        {
+            return SAML2Client.VerifyResponseWithReason(null, Encode(doc), new RSA[] { TestCertificates.RsaPublicKey() },
+                SAML2BindingsTests.Issuer, SAML2BindingsTests.Recipient, "", null, null);
+        }
+
+        /// <summary>
+        /// Response を署名した応答の Destination を、別の SP の ACS URL にして IdP の鍵で署名し直すと、
+        /// DestinationMismatch で断る（Recipient・Audience は自分のまま）。2026/12/13 までは Valid で通していた（#792）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Bindings 3.5.5.2（署名したメッセージの Destination は、受けた側が受けた場所と一致することを確かめる）")]
+        [Basis("#792")]
+        public void Destination_OtherSp_ResponseSigned_Rejected()
+        {
+            foreach (SignMode mode in new SignMode[] { SignMode.Response, SignMode.Both })
+            {
+                XmlDocument doc = SignedResponse(mode, SAML2Enum.StatusCode.Success,
+                    res => res.DocumentElement.SetAttribute(SAML2Const.AttrDestination, "https://other-sp.example.com/acs"));
+
+                SAML2VerifyResult r = VerifyWithAcsUrl(doc);
+                Assert.That(r.IsValid, Is.False, mode.ToString());
+                Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.DestinationMismatch), mode + " : " + r.ReasonDescription);
+                Assert.That(r.DestinationMatched, Is.False, mode.ToString());
+                Assert.That(r.Destination, Is.EqualTo("https://other-sp.example.com/acs"), mode.ToString());
+                Assert.That(r.RecipientMatched, Is.True, "Recipient は自分のまま（" + mode + "）");
+            }
+        }
+
+        /// <summary>
+        /// Response を署名した応答に Destination が無い・空なら、DestinationMismatch で断る（#792。施主の判断）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Bindings 3.5.5.2（署名したメッセージは、Destination を含めなければならない）")]
+        [Basis("#792")]
+        public void Destination_AbsentOrEmpty_ResponseSigned_Rejected()
+        {
+            foreach (Action<XmlDocument> edit in new Action<XmlDocument>[]
+            {
+                res => res.DocumentElement.RemoveAttribute(SAML2Const.AttrDestination),
+                res => res.DocumentElement.SetAttribute(SAML2Const.AttrDestination, "")
+            })
+            {
+                foreach (SignMode mode in new SignMode[] { SignMode.Response, SignMode.Both })
+                {
+                    SAML2VerifyResult r = VerifyWithAcsUrl(SignedResponse(mode, SAML2Enum.StatusCode.Success, edit));
+                    Assert.That(r.IsValid, Is.False, mode.ToString());
+                    Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.DestinationMismatch), mode + " : " + r.ReasonDescription);
+                    Assert.That(r.ReasonDescription, Does.Contain("no Destination"), mode.ToString());
+                    Assert.That(r.DestinationMatched, Is.False, mode.ToString());
+                }
+            }
+        }
+
+        /// <summary>
+        /// Destination が自分の ACS URL なら通り、DestinationMatched が true になる（#792）。
+        /// ACS URL を渡さなければ照合しない（DestinationMatched は null。ほかの項目と同じ）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Bindings 3.5.5.2（Destination は受けた場所と一致する）")]
+        [Basis("設計：SAML2Client.VerifyResponseWithReason の <param name=\"expectedAcsUrl\">（空なら照合しない）")]
+        public void Destination_Matches_Accepted()
+        {
+            foreach (SignMode mode in new SignMode[] { SignMode.Response, SignMode.Both })
+            {
+                SAML2VerifyResult r = VerifyWithAcsUrl(SignedResponse(mode));
+                Assert.That(r.IsValid, Is.True, mode + " : " + r.ReasonDescription);
+                Assert.That(r.DestinationMatched, Is.True, mode.ToString());
+                Assert.That(r.Destination, Is.EqualTo(SAML2BindingsTests.Recipient), mode.ToString());
+            }
+
+            SAML2VerifyResult noAcs = SAML2Client.VerifyResponseWithReason(null, Encode(SignedResponse(SignMode.Response)),
+                new RSA[] { TestCertificates.RsaPublicKey() }, SAML2BindingsTests.Issuer, "", "", null, null);
+            Assert.That(noAcs.IsValid, Is.True, noAcs.ReasonDescription);
+            Assert.That(noAcs.DestinationMatched, Is.Null, "ACS URL を渡さなければ照合しない");
+        }
+
+        /// <summary>
+        /// Assertion だけを署名した応答では、Destination（署名の外）を照合しない。替えても・消しても通り、
+        /// DestinationMatched は null（#792。施主の判断）。宛先の取り違えは、署名した Assertion の Recipient の照合が断る。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Bindings 3.5.5.2（Destination の照合は、メッセージが署名されているとき。Assertion だけを署名した Response は署名されていない）")]
+        [Basis("#792")]
+        public void Destination_AssertionOnlySigned_NotMatched()
+        {
+            foreach (Action<XmlDocument> edit in new Action<XmlDocument>[]
+            {
+                res => res.DocumentElement.SetAttribute(SAML2Const.AttrDestination, "https://other-sp.example.com/acs"),
+                res => res.DocumentElement.RemoveAttribute(SAML2Const.AttrDestination)
+            })
+            {
+                SAML2VerifyResult r = VerifyWithAcsUrl(SignedResponse(SignMode.Assertion, SAML2Enum.StatusCode.Success, edit));
+                Assert.That(r.IsValid, Is.True, r.ReasonDescription);
+                Assert.That(r.DestinationMatched, Is.Null);
+                Assert.That(r.RecipientMatched, Is.True);
+            }
         }
 
         #endregion
