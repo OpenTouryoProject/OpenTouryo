@@ -50,6 +50,7 @@
 //*  2026/12/07  玄人 幸道         Verify（RSAParameters の新旧。JWK を受ける版も通る）：RSA の鍵が 2048 ビットより短ければ false（RFC 7518 3.3。#754）
 //*  2026/12/12  玄人 幸道         Verify・VerifyCiba に、期待する client_id を受ける版を追加（Verify はペイロードの client_id、VerifyCiba は iss と照合する。
 //*                                RFC 9101 6.3・CIBA Core 7.1.1）。今の版の remarks に、照合は呼び出し側で行うことを書いた（#780）
+//*  2026/12/13  玄人 幸道         jti を、綴りの違う CreateJitClaim ではなく CreateJtiClaim で作るようにした（#786）
 //**********************************************************************************
 
 using System;
@@ -761,7 +762,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.exp, exp);
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.iat, CmnJwtToken.CreateIatClaim());
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.nbf, nbf);
-            requestObjectClaimSet.Add(OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJitClaim());
+            requestObjectClaimSet.Add(OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJtiClaim());
             
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.scope, scopes);
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.client_notification_token, client_notification_token);

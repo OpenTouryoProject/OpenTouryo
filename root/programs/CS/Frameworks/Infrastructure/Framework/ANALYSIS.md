@@ -363,8 +363,12 @@ DCR の口の認可、クライアント登録の持ち方。
 型: `CmnJwtToken` `AccessToken` `IdToken` `JwtAssertion` `RequestObject` `ResponseObject` `ClaimsInRO`。
 
 - `CmnJwtToken.Verify` の検証鍵は、`OAuth2AndOIDCParams.JwkSetFilePath` の有無（＝自分が認可サーバか）で選ぶ
+- **`CmnJwtToken.Verify` が確かめるのは署名（JWE なら復号も）だけで、`exp`・`iss`・`aud` などのクレームは見ない**（#786）。
+  クレームまで確かめるなら、`IdToken`・`AccessToken`・`ResponseObject` の `Verify` を使う
 - **認可サーバ兼クライアントで相手（OP）の `id_token` を検証するなら、
-  `IdToken.Verify` の `jws` / `iss` / `aud` を受けるオーバーロードを使う**（#601）。`ResponseObject.Verify` にも同じ形の版がある
+  `IdToken.Verify` の `jws` / `iss` / `aud` を受けるオーバーロードを使う**（#601）。`ResponseObject.Verify`・`AccessToken.Verify` にも同じ形の版がある。
+  **この版で見ないのは `iss`・`aud` の設定だけで、`jws` が null なら、鍵は設定から選ぶ**（#786）。
+  `aud` は文字列か文字列の配列だけを受け、それ以外（オブジェクト・数値）は例外にせず `false`（RFC 7519 4.1.3。#786）
 - 設定で判定する既存の版（`IdToken` / `ResponseObject`）も、**`JwkSetFilePath` の有無によらず `aud` を確認する**
   （`OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs` のいずれかを含むこと。#603）。
   **認可サーバ兼クライアントの自己テストでは、テスト用クライアントの `client_id` を `OAuth2AndOidcClientIDs` に並べる。**
