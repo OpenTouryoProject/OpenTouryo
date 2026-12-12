@@ -27,6 +27,7 @@
 //*  2026/10/22  玄人 幸道         Expired に「NotOnOrAfter が読めない」を含めた
 //*  2026/11/14  玄人 幸道         AudienceMatched・AudienceMismatch の説明を、SP の entityID との照合（#693）に合わせた
 //*  2026/12/01  玄人 幸道         NotBefore の理由（NotYetValid）と値（NotBefore）を足した（#733）
+//*  2026/12/12  玄人 幸道         Valid・ErrorStatus・SignatureVerified の XML ドキュメントを振る舞いに合わせた（#787）
 //**********************************************************************************
 
 using System;
@@ -49,7 +50,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>判定の理由</summary>
         public enum Reasons : int
         {
-            /// <summary>すべて照合できた</summary>
+            /// <summary>
+            /// すべて照合できた。**期待値を渡さなかった（null・空の）項目は照合していない**
+            /// （Audience・Recipient・InResponseTo・RelayState。その *Matched は null。#787）
+            /// </summary>
             Valid,
 
             /// <summary>SAMLResponse が無い</summary>
@@ -64,7 +68,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
             /// <summary>応答を読めなかった（XML でない・展開できない）</summary>
             Unreadable,
 
-            /// <summary>エラー応答である（StatusCode が Success でない）</summary>
+            /// <summary>
+            /// エラー応答である（StatusCode が Success でない）。
+            /// **署名を確かめられなかった応答でも、StatusCode を読めて Success でなければ、この理由になる**
+            /// （SignatureInvalid より先に判定する）。署名を確かめられたかは SignatureVerified では分からない
+            /// （エラー応答では常に false）ので、VerifiedKeyIndex（確かめられなければ -1）で見る（#787）
+            /// </summary>
             ErrorStatus,
 
             /// <summary>署名または XML（スキーマ）の検証で落ちた</summary>
@@ -113,7 +122,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         #region 確かめた項目ごとの結果
 
-        /// <summary>署名と XML（スキーマ）と値の整合（食い違い・期限）を確かめられたか</summary>
+        /// <summary>
+        /// 署名と XML（スキーマ）と値の整合（食い違い・期限）を確かめられたか。
+        /// **エラー応答（ErrorStatus）では、署名が通っても false**（値の整合まで確かめないため。#787）
+        /// </summary>
         public bool SignatureVerified { get; internal set; }
 
         /// <summary>何本目の鍵で署名を確かめたか（0 起点。確かめられなければ -1）</summary>

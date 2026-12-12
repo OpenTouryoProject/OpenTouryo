@@ -26,6 +26,8 @@
 //*  2026/10/15  玄人 幸道         新規作成（#610）
 //*  2026/12/11  玄人 幸道         LoadXmlWithoutDtd（DTD を処理せずに読む）のテストを足した（#770）
 //*  2026/12/11  玄人 幸道         GetXmlElementById・GetXmlNodeByName のテストを足し、GetXmlNodeById に根拠を付けた（#776）
+//*  2026/12/12  玄人 幸道         ValidateByEmbeddedXsd が、ルートの要素がスキーマに無い XML を通さず、
+//*                                ルートより下の xs:any（lax）の要素は今までどおり通すことのテストを足した（#787）
 //**********************************************************************************
 
 using System;
@@ -265,6 +267,39 @@ namespace TestPublic.Xml
 
             Assert.That(XmlLib.ValidateByEmbeddedXsd(valid, PublicAssembly, EmbeddedXsd, BookstoreNs), Is.True);
             Assert.That(XmlLib.ValidateByEmbeddedXsd(invalid, PublicAssembly, EmbeddedXsd, BookstoreNs), Is.False);
+        }
+
+        /// <summary>
+        /// ルートの要素がスキーマに無い（別の名前空間・名前空間が無い・名前が違う）XML は、検証されていないので false（#787）。
+        /// #787 の前は、.NET が「スキーマの情報が無い」を警告にとどめるので、何も検証せずに true を返していた。
+        /// </summary>
+        [TestCase("<bookstore xmlns=\"urn:other\"><anything /></bookstore>")]
+        [TestCase("<bookstore><anything /></bookstore>")]
+        [TestCase("<other xmlns=\"urn:bookstore-schema\"><anything /></other>")]
+        [Basis("#787")]
+        public void ValidateByEmbeddedXsd_RootNotInSchema(string xml)
+        {
+            Assert.That(XmlLib.ValidateByEmbeddedXsd(xml, PublicAssembly, EmbeddedXsd, BookstoreNs), Is.False);
+        }
+
+        /// <summary>
+        /// ルートより下の、スキーマが xs:any（processContents="lax"）で許した別の名前空間の要素は、今までどおり通る（#787）。
+        /// 判定はルートの要素だけを見る（警告をすべて失敗にはしない）。XSD はテストの側に埋め込んだもの（LaxTestXsd.xsd）。
+        /// </summary>
+        [Test]
+        [Basis("#787")]
+        public void ValidateByEmbeddedXsd_LaxChildPasses()
+        {
+            const string assembly = "TestPublic";
+            const string xsd = "TestPublic.Xml.LaxTestXsd.xsd";
+            const string ns = "urn:lax-test-schema";
+
+            Assert.That(XmlLib.ValidateByEmbeddedXsd(
+                "<root xmlns=\"" + ns + "\"><price>1.0</price><x:any xmlns:x=\"urn:x\" /></root>", assembly, xsd, ns), Is.True, "lax の子");
+            Assert.That(XmlLib.ValidateByEmbeddedXsd(
+                "<root xmlns=\"" + ns + "\"><price>1.0</price></root>", assembly, xsd, ns), Is.True, "子が無い");
+            Assert.That(XmlLib.ValidateByEmbeddedXsd(
+                "<root xmlns=\"urn:x\"><price>1.0</price></root>", assembly, xsd, ns), Is.False, "ルートが別の名前空間");
         }
 
         #endregion

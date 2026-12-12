@@ -29,6 +29,7 @@
 //*  2026/10/22  玄人 幸道         AppendSigningCertificates に、証明書を設定（CmnServerParams.PreviousSigningCerFilePaths）から読む版を追加
 //*  2026/11/14  玄人 幸道         CreateAssertion に、Audience（SP の entityID）を指定する版を追加（受けない版は従来どおり recipient。#693）
 //*  2026/11/20  玄人 幸道         CreateResponse・CreateAssertion の値を、文字列の置換ではなく DOM の API で入れるようにした（特殊な文字のエスケープ。inResponseTo が空なら属性ごと省く。#700）
+//*  2026/12/12  玄人 幸道         CreateMetadata の値（entityID・証明書・SSO の口の URL）も、DOM の API で入れるようにした（#787）
 //**********************************************************************************
 
 using System;
@@ -297,6 +298,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="saml2RequestEndpoint_Redirect">string</param>
         /// <param name="saml2RequestEndpoint_Post">string</param>
         /// <returns>SAMLMetadata</returns>
+        /// <remarks>
+        /// entityID・pemString・SSO の口の URL は、文字列の置換ではなく、読み込んだ後に DOM の API で入れる（#787）。
+        /// **特殊な文字（&amp;・&lt;・引用符）を含む値も、構造を変えず、エスケープされて入る。**
+        /// #787 の前は文字列の置換で入れたので、クエリ文字列の &amp; を含む URL で XmlException になった。
+        /// </remarks>
         public static XmlDocument CreateMetadata(
             string entityID, string pemString,
             SAML2Enum.NameIDFormat[] nameIDFormats,
@@ -321,17 +327,28 @@ namespace Touryo.Infrastructure.Framework.Authentication
             xmlString = xmlString.Replace("{SingleSignOnServicePost}", SAML2Const.UrnBindingsPost);
 
             // 可変値
-            xmlString = xmlString.Replace("{EntityID}", entityID);
             xmlString = xmlString.Replace("{WantAuthnRequestsSigned}", "true");
-            xmlString = xmlString.Replace("{X509CertificatePemString}", pemString);
             //xmlString = xmlString.Replace("{UrnNameIDFormat}", urnNameIDFormatString);
-            xmlString = xmlString.Replace("{SingleSignOnServiceRedirectLocation}", saml2RequestEndpoint_Redirect);
-            xmlString = xmlString.Replace("{SingleSignOnServicePostLocation}", saml2RequestEndpoint_Post);
+
+            // 呼び出し側の値（entityID・証明書・SSO の口の URL）は、文字列の置換では入れない（#787）。
+            // 読み込んだ後に DOM の API で入れる（特殊な文字もエスケープされる）。
+            xmlString = xmlString.Replace("{EntityID}", "");
+            xmlString = xmlString.Replace("{X509CertificatePemString}", "");
+            xmlString = xmlString.Replace("{SingleSignOnServiceRedirectLocation}", "");
+            xmlString = xmlString.Replace("{SingleSignOnServicePostLocation}", "");
 
             // XmlDocument化
             XmlDocument xmlDoc = new XmlDocument();
             xmlDoc.PreserveWhitespace = false;
             xmlDoc.LoadXml(xmlString);
+
+            // - 呼び出し側の値（DOM の API。#787）
+            SAML2Bindings.SetAttributeValue(xmlDoc.DocumentElement, SAML2Const.AttrEntityID, entityID, false);
+            xmlDoc.GetElementsByTagName("X509Certificate", SAML2Const.UrnDSig)[0].InnerText = pemString ?? "";
+            XmlNodeList ssoNodes = xmlDoc.GetElementsByTagName("SingleSignOnService", SAML2Const.UrnMetadata);
+            // テンプレートの順：Redirect、POST
+            SAML2Bindings.SetAttributeValue(ssoNodes[0], SAML2Const.AttrLocation, saml2RequestEndpoint_Redirect, false);
+            SAML2Bindings.SetAttributeValue(ssoNodes[1], SAML2Const.AttrLocation, saml2RequestEndpoint_Post, false);
 
             #endregion
 

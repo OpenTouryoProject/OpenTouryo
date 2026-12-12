@@ -32,6 +32,7 @@
 //*  2026/11/05  玄人 幸道         Redirect：署名の検証と SAML の取り出しが同じ値を読むこと、SAMLRequest の側、空の RelayState のテストを足した（#649 のレビュー）
 //*  2026/11/05  玄人 幸道         Redirect：空の RelayState を、仕様どおりの照合（Basis）と互換の許容（Observation）に分け、壊れた % の名前のテストを足した（#649 のレビュー）
 //*  2026/12/01  玄人 幸道         ASCII 以外の文字を含む XML の Redirect・POST の往復と、正しくない UTF-8・対になっていないサロゲートのテストを足した（#736）
+//*  2026/12/12  玄人 幸道         CreateRequest の issuer・CreateMetadata の値が、XML の特殊な文字を含んでも、そのままの値で入ることのテストを足した（#787）
 //**********************************************************************************
 
 using System;
@@ -565,6 +566,77 @@ namespace TestFramework.Authentication
             Assert.That(xml, Does.Contain("https://idp.example.com/post"));
             Assert.That(xml, Does.Contain("MIIBpem"));
             Assert.That(xml, Does.Contain(SAML2Enum.EnumToString(SAML2Enum.NameIDFormat.EmailAddress)));
+        }
+
+        /// <summary>
+        /// 要求（AuthnRequest）の Issuer は、XML の特殊な文字（&amp; &lt; &quot;）を含んでも、そのままの値で入る（#787）。
+        /// #787 の前は文字列の置換で入れたので、&amp; で XML が壊れ（例外）、要素を閉じる文字列なら別の要素を差し込めた。
+        /// </summary>
+        [TestCase("https://sp.example.com/?a=1&b=<x>\"")]
+        [TestCase("x</saml:Issuer><saml:Injected/><saml:Issuer>y")]
+        [TestCase("")]
+        [Basis("#787")]
+        public void CreateRequest_IssuerIsEscaped(string issuer)
+        {
+            string id;
+            XmlDocument req = SAML2Bindings.CreateRequest(issuer,
+                SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified, Recipient, "https://idp.example.com/sso", out id);
+            XmlNamespaceManager ns = SAML2Bindings.CreateNamespaceManager(req);
+
+            Assert.That(SAML2Bindings.GetIssuerInRequest(req, ns), Is.EqualTo(issuer));
+            Assert.That(req.GetElementsByTagName("Injected", SAML2Const.UrnAssertion).Count, Is.EqualTo(0), "要素を差し込めない");
+            Assert.That(req.DocumentElement.ChildNodes.Count, Is.EqualTo(2), "Issuer と NameIDPolicy だけ");
+            Assert.That(SAML2Bindings.VerifyByXPath(req, SAML2Enum.SamlSchema.Request, ns), Is.True);
+        }
+
+        /// <summary>
+        /// メタデータの entityID・SSO の口の URL・証明書は、XML の特殊な文字を含んでも、そのままの値で入る（#787）。
+        /// #787 の前は文字列の置換で入れたので、クエリ文字列の &amp; を含む URL で例外になった。
+        /// </summary>
+        [Test]
+        [Basis("#787")]
+        public void CreateMetadata_ValuesAreEscaped()
+        {
+            const string entityId = "https://idp.example.com/?tenant=a&x=\"<y>\"";
+            const string redirect = "https://idp.example.com/sso?binding=redirect&tenant=a";
+            const string post = "https://idp.example.com/sso?binding=post&tenant=a";
+            const string pem = "MIIB<&>";
+
+            XmlDocument md = SAML2Bindings.CreateMetadata(entityId, pem,
+                new[] { SAML2Enum.NameIDFormat.Unspecified }, redirect, post);
+
+            Assert.That(md.DocumentElement.GetAttribute(SAML2Const.AttrEntityID), Is.EqualTo(entityId));
+            Assert.That(md.GetElementsByTagName("X509Certificate", SAML2Const.UrnDSig)[0].InnerText, Is.EqualTo(pem));
+
+            XmlNodeList sso = md.GetElementsByTagName("SingleSignOnService", SAML2Const.UrnMetadata);
+            Assert.That(sso.Count, Is.EqualTo(2));
+            Assert.That(((XmlElement)sso[0]).GetAttribute(SAML2Const.AttrBinding), Is.EqualTo(SAML2Const.UrnBindingsRedirect));
+            Assert.That(((XmlElement)sso[0]).GetAttribute(SAML2Const.AttrLocation), Is.EqualTo(redirect));
+            Assert.That(((XmlElement)sso[1]).GetAttribute(SAML2Const.AttrBinding), Is.EqualTo(SAML2Const.UrnBindingsPost));
+            Assert.That(((XmlElement)sso[1]).GetAttribute(SAML2Const.AttrLocation), Is.EqualTo(post));
+        }
+
+        /// <summary>
+        /// null の値は、#787 の前（文字列の置換で null を空に置き換えた）と同じく、空として入る（#787）。
+        /// </summary>
+        [Test]
+        [Basis("#787")]
+        public void CreateRequestAndMetadata_NullIsEmpty()
+        {
+            string id;
+            XmlDocument req = SAML2Bindings.CreateRequest(null,
+                SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified, Recipient, out id);
+            Assert.That(SAML2Bindings.GetIssuerInRequest(req, SAML2Bindings.CreateNamespaceManager(req)), Is.Empty);
+
+            XmlDocument md = SAML2Bindings.CreateMetadata(null, null,
+                new[] { SAML2Enum.NameIDFormat.Unspecified }, null, null);
+            Assert.That(md.DocumentElement.HasAttribute(SAML2Const.AttrEntityID), Is.True);
+            Assert.That(md.DocumentElement.GetAttribute(SAML2Const.AttrEntityID), Is.Empty);
+            Assert.That(md.GetElementsByTagName("X509Certificate", SAML2Const.UrnDSig)[0].InnerText, Is.Empty);
+            foreach (XmlElement sso in md.GetElementsByTagName("SingleSignOnService", SAML2Const.UrnMetadata))
+            {
+                Assert.That(sso.GetAttribute(SAML2Const.AttrLocation), Is.Empty);
+            }
         }
 
         /// <summary>Redirect の SigAlg を読む（URL デコード済み）</summary>

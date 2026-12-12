@@ -28,6 +28,7 @@
 //*  2026/11/14  玄人 幸道         CreateRequest に、Destination（送り先）を入れる版を追加。AudienceRestriction ごとの Audience を読む
 //*                                GetAudiencesInAssertion を追加（#693）
 //*  2026/12/01  玄人 幸道         Conditions と SubjectConfirmationData の NotBefore を読む GetConditionsNotBeforeInAssertion・GetSubjectConfirmationDataNotBeforeInAssertion を追加（#733）
+//*  2026/12/12  玄人 幸道         CreateRequest の issuer を、文字列の置換ではなく DOM の API で入れるようにした（特殊な文字のエスケープ。#787）
 //**********************************************************************************
 
 using System;
@@ -72,6 +73,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **署名した要求には、Destination に送り先の URL を入れなければならない**
         /// （SAML Bindings 3.4.5.2（HTTP-Redirect）・3.5.5.2（HTTP-POST）。#693）。
         /// 値は、XML を組み立てた後に属性として入れる（文字列の置換ではないので、特殊な文字もエスケープされる）。
+        ///
+        /// **issuer も、XML を組み立てた後に要素の値として入れる**（#787）。特殊な文字（&lt;・&amp;・引用符）を含む値も、構造を変えず、
+        /// エスケープされて入る。#787 の前は文字列の置換で入れたので、&amp; で XML が壊れ（XmlException）、要素を閉じる文字列なら
+        /// 別の要素を差し込めた（値は SP 自身の entityID で、外からは入らない）。
         /// </remarks>
         public static XmlDocument CreateRequest(string issuer,
             SAML2Enum.ProtocolBinding protocolBinding,
@@ -95,7 +100,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
             // 可変値
             // - 共通
             xmlString = xmlString.Replace("{ID}", id);
-            xmlString = xmlString.Replace("{Issuer}", issuer);
+            // issuer は、文字列の置換では入れない（#787）。読み込んだ後に DOM の API で入れる。
+            xmlString = xmlString.Replace("{Issuer}", "");
             xmlString = xmlString.Replace("{IssueInstant}", FormatConverter.ToW3cTimestamp(DateTime.UtcNow));
 
             // - ...
@@ -105,6 +111,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
             XmlDocument xmlDoc = new XmlDocument();
             xmlDoc.PreserveWhitespace = false;
             xmlDoc.LoadXml(xmlString);
+
+            // - 呼び出し側の値（DOM の API。特殊な文字もエスケープされる。#787）
+            SAML2Bindings.SetElementText(xmlDoc, SAML2Const.ElementIssuer, issuer);
             #endregion
 
             #region Append

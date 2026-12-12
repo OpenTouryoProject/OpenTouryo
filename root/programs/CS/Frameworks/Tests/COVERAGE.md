@@ -38,7 +38,7 @@ cd root\programs
   対象モジュールの一覧は `2_RunAllTests.ps1` の TestFramework の定義（`CoverageModules`）が持つ。
   **`CmnJwtToken` は、`jws`・`jwe` を渡さずに設定の鍵を使う経路のうち、JWE の復号（`CmnClientParams.RsaPfxFilePath`）・`kid` から JWK Set を引く検証（`OAuth2AndOIDCParams.JwkSetFilePath`・`JwkSetStore`）・ES256 の証明書（`EcdsaCerFilePath`）を通していない**ので、その分だけ低く出る（RS256 の証明書（`RsaCerFilePath`）の経路は通している）。
   partial に分けたクラス（`SAML2Bindings`・`SAML2Client`・`OAuth2AndOIDCClient`）は、ファイルごとの行で出す（#634）。
-  **`SAML2Bindings.cs` の XSD による検証（`VerifyByXsd`）は未実装の雛形**（`XXXX.xsd`）で、通していない
+  `SAML2Bindings.cs` の書きかけの XSD による検証（`VerifyByXsd`。通していなかった）は、#787 で消した（それより前に測った値は、その行を含む）
 - **行**：通った行 / 全体の行。行は (ファイル, 行番号) で重複を除いて数える
 - **分岐（下限）**：分岐のある行ごとに、**最も多くの分岐を通した計測**の数を採る。
   どの分岐を通ったかまではカバレッジのファイルに無いため、計測をまたいだ和集合は取れない。

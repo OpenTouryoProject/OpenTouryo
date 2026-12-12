@@ -33,6 +33,7 @@
 //*  2026/12/01  玄人 幸道         Redirect・POST の XML を、us_ascii ではなく UTF-8 で符号化・復号するようにした。
 //*                                正しくない UTF-8 は例外（読めない応答・要求）にする（#736）
 //*  2026/12/11  玄人 幸道         VerifyPost：DTD を含む・読めない XML で false を返す（SignedXml2.Verify が例外を投げなくなった。#770）
+//*  2026/12/12  玄人 幸道         EncodeAndSignPost・VerifyPost の XML ドキュメントを振る舞いに合わせた（rsa が null なら署名しない。#787）
 //**********************************************************************************
 
 using System;
@@ -526,12 +527,15 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         #region HTTP-POST（符号化・署名 / 復号・検証）
 
-        /// <summary>EncodeAndSignPost</summary>
-        /// <param name="saml">string</param>
-        /// <param name="referenceId">string</param>
-        /// <param name="rsa">RSA</param>
-        /// <returns>RedirectPost用SAML文字列</returns>
+        /// <summary>EncodeAndSignPost（HTTP-POST Binding の値を作る。rsa を渡せば XML 署名する）</summary>
+        /// <param name="saml">string（XML）</param>
+        /// <param name="referenceId">string（署名の参照先の ID）</param>
+        /// <param name="rsa">RSA（署名に使う秘密鍵。**null（既定値）なら署名しない**）</param>
+        /// <returns>HTTP-POST Binding のフォームの値（SAMLRequest・SAMLResponse）。XML を UTF-8 にして Base64 にしたもの</returns>
         /// <remarks>
+        /// **rsa が null（既定値）なら、署名せずに符号化だけする**（名前は「署名する」だが、黙って署名しない。#787）。
+        /// 署名した要求・応答を作るなら、必ず rsa を渡す。SAML2Client の要求・応答を作る版は、鍵の null を ArgumentNullException にしている。
+        ///
         /// **XML は UTF-8 で符号化する（署名した後）。正しくない文字（対になっていないサロゲート）は EncoderFallbackException**（#736）。
         /// 2026/12/01 まで us_ascii で、ASCII 以外の文字は署名の後に "?" に潰れ、受け側の署名の検証で落ちていた。
         /// </remarks>
@@ -569,7 +573,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             return SAML2Bindings.BytesToXml(tempByte);
         }
 
-        /// <summary>DecodePost</summary>
+        /// <summary>VerifyPost（HTTP-POST Binding の XML 署名を確かめる）</summary>
         /// <param name="saml">デコードされたsaml</param>
         /// <param name="referenceId">string</param>
         /// <param name="rsa">RSA</param>

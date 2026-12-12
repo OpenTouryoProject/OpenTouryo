@@ -528,7 +528,10 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 
 - XML の名前（XPath・要素名・属性名・接頭辞）と ID の接頭辞（`s2`）は `SAML2Const` に寄せてある。
   **テンプレートの置換キー（`{ID}` など）は、`SAML2Const` のテンプレートと対の局所的な名前なので、直書きのまま**にしている
-- **`VerifyByXsd`（private）は中身の無い雛形**（XSD のファイル名と名前空間が `XXXX`）。呼ばれていないが、そのまま残している
+- **呼び出し側の値（issuer・entityID・URL・証明書など）は、テンプレートの置換では入れない。** 空にして読み込んだ後に DOM の API で入れる
+  （特殊な文字もエスケープされる）。応答（`CreateResponse`・`CreateAssertion`）は #700、要求（`CreateRequest`）とメタデータ（`CreateMetadata`）は #787 で揃えた。
+  置換で入れるのは、`SAML2Const` の定数・列挙の値・生成した ID と日時だけ
+- **XSD による検証は無い。** 構造は `VerifyByXPath` で確かめる。書きかけの `VerifyByXsd`（private。引数が逆で、呼ばれていない）は #787 で消した
 - **`CreateMetadata` は `WantAuthnRequestsSigned` を `true` で固定している**（引数で選べない）。
   SP と IdP の双方が使う処理を移行するときに、合わせて扱う
 
