@@ -437,10 +437,16 @@ function Stop-DeployWeb
     #   次の起動は 0x800700b7 で失敗するが、**ポートには繋がる**ため
     #   起動待ちを通過し、**前回の web フォルダが配られ続ける。**
     #   配置は成功するので異常が出ず、判定だけが 0 件になる。
+    # **消すのは、配信用のポート（/port:51084）で起動した iisexpress だけ。**（#778）
+    #   名前だけで消すと、同じ機械でほかのリポジトリが動かしている IIS Express
+    #   （MultiPurposeAuthSite の E2E の net48 版のサイトなど）も止めてしまう。
+    #   起動の引数は Win32_Process の CommandLine で見る（Get-Process では、5.1 で取れない）。
+    $portPattern = "/port:{0}(\s|`"|$)" -f $deployWebPort
     try
     {
-        Get-Process -Name "iisexpress" -EA SilentlyContinue |
-            Stop-Process -Force -EA SilentlyContinue
+        Get-CimInstance Win32_Process -Filter "Name = 'iisexpress.exe'" -EA SilentlyContinue |
+            Where-Object { $_.CommandLine -match $portPattern } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -EA SilentlyContinue }
     }
     catch { }
 }

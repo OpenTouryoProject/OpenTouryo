@@ -62,6 +62,9 @@
     <PackageReference Include="Microsoft.AspNetCore.Http" Version="2.3.14" />
     <PackageReference Include="Microsoft.AspNetCore.Http.Extensions" Version="2.3.14" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc" Version="2.3.14" />
+    <!--Mvc 2.3.14 が引く Mvc.Core 2.3.12・Mvc.Formatters.Json 2.3.13 に既知の脆弱性（CVE-2026-133298・CVE-2026-133292）があるため、修正版へ引き上げる。-->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Core" Version="2.3.15" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Formatters.Json" Version="2.3.15" />
     <!--Http 2.3.14 が引く WebUtilities 2.3.13 に既知の脆弱性（CVE-2026-118750）があるため、修正版へ引き上げる。-->
     <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.14" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.5" />

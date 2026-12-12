@@ -429,6 +429,14 @@ DCR の口の認可、クライアント登録の持ち方。
   `client_id` を入れない要求オブジェクトは断られる。`Create` は入れる）。**時計のずれは許さない**（`exp`・`nbf` の許容幅は 0。
   `IdToken` などと同じ）ので、CIBA ではクライアントの時計が進んでいると `nbf` で断られる。
   **日付の形の文字列のクレーム**（`"2026-11-05T00:00:00Z"` など）は、日付に変えずに文字列として読む（`DateParseHandling.None`）
+- **クライアントの照合は、`clientId` を受ける版で行う**（#780）。`Verify(ro, aud, clientId, out iss, jws)` は**ペイロードの `client_id`**、
+  `VerifyCiba(ro, aud, clientId, out iss, jws)` は **`iss`** を、`clientId` と完全一致（大文字・小文字を区別）で照合する。
+  `Verify` に渡すのは**認可要求のパラメタの `client_id`**（RFC 9101 6.3 : 同じでなければならない）、
+  `VerifyCiba` に渡すのは**認証したクライアントの `client_id`**（CIBA Core 7.1.1 : `iss` は `client_id`。ペイロードに `client_id` のクレームは無い）。
+  **`Verify` は `iss` を照合しない**（RFC 9101 4 で `iss` は SHOULD。OpenID Connect Core 1.0 6.1 は、RP 以外が署名したなら違ってよいとする）。
+  **`clientId` を受けない版は、照合しない**（`client_id`・`iss` は在ることだけを見る。呼び出し側が照合する）。振る舞いは変えていない。
+  `RSAParameters`・`ECParameters` の鍵なら、`new JWS_RS256_Param(rsaPublicKey)`・`new JWS_ES256_Param(ecPublicKey, false)` で検証鍵を作って渡す
+  （`JWS` を受ける版は RSA の鍵の長さを見ないので、`JwsFactory.HasAcceptableKeyLength` で確かめてから渡す。#754）。
 - **`RequestObject.Create` で `exp`・`nbf` を入れるなら、有効期間（`TimeSpan`）を受ける版を使う**（#660）。
   `nbf`・`iat` に今の時刻（UTC）、`exp` に `nbf` + 有効期間を、**JSON の数値**で入れる（RFC 7519 2。`CreateCiba` は文字列）。
   FAPI（1.0 Advanced 5.2.3-11・14）はクライアントに `exp`・`nbf` を求めるので、**受けない版で作った要求オブジェクトは、

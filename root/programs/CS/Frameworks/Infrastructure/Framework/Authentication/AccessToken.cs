@@ -39,6 +39,7 @@
 //*  2026/11/05  玄人 幸道         設定を読む Verify で、設定の client_id（ClientID / ClientIDs）が在れば aud を確かめるようにした（#655）。
 //*                                設定が無ければ従来どおり確かめない（4.0 で断る予定）
 //*  2026/11/05  玄人 幸道         設定を 1 回だけ読み、空白だけの値は無いもの、壊れた JSON は断るとした（#655 のレビュー）
+//*  2026/12/12  玄人 幸道         設定を読む Verify で、期待する iss（SpRp_Issuer）が空なら false にした（iss の無いトークンを通していた。#779）
 //**********************************************************************************
 
 using System;
@@ -83,6 +84,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>検証結果</returns>
         /// <remarks>
         /// 検証鍵・iss は、設定（CmnClientParams / OAuth2AndOIDCParams）から判定する。
+        ///
+        /// **期待する iss（CmnClientParams.Isser。設定 SpRp_Issuer、空なら改名前の SpRp_Isser）が空なら false**
+        /// （照合できないため。iss の照合は RFC 9068 4 で MUST）。aud と違い、設定が無いときに確かめない扱いにはしない。
+        /// 2026/12/12 まで、設定が無いと、iss の無いアクセス トークンを通していた（#779。iss の在るトークンは、以前から false）。
         ///
         /// **aud は、設定の client_id（OAuth2AndOIDCParams.ClientID / ClientIDs）が在れば、そのいずれかを含むことを確かめる**（#655）。
         /// IdToken の設定を読む版（#603）と同じ判定（CmnJwtToken.VerifyAudByClientIDs）で、aud に client_id が入る形式
@@ -237,7 +242,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 long unixTimeSeconds = DateTimeOffset.Now.ToUnixTimeSeconds();
 
                 // exp は小数の NumericDate も読む。無い・読めない値は、例外にせず検証の失敗にする（RFC 7519 2。#647）
-                if (iss == expectedIss &&
+                // 期待する iss が空なら、照合できないので断る（設定を読む版で、SpRp_Issuer が無いとき。#779）。
+                //   2026/12/12 まで、null どうしが一致し、iss の無いアクセス トークンを通していた
+                if (!string.IsNullOrEmpty(expectedIss) && iss == expectedIss &&
                     CmnJwtToken.VerifyExpClaim(jobj[OAuth2AndOIDCConst.exp], unixTimeSeconds))
                 {
                     if (verifyAud(aud))

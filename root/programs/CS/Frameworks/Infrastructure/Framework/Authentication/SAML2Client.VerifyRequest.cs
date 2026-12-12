@@ -24,12 +24,15 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634）
+//*  2026/12/11  玄人 幸道         要求の XML を、DTD を処理せずに読むようにした（DTD を含む要求は false。#770）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Xml;
 using System.Security.Cryptography;
+
+using Touryo.Infrastructure.Public.Xml;
 
 namespace Touryo.Infrastructure.Framework.Authentication
 {
@@ -65,6 +68,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// （要求に書かれた ACS URL をそのまま使うと、任意の URL へアサーションを飛ばせてしまう）。
         ///
         /// 外から来た値なので、読めなくても例外にせず false を返す。
+        /// **DTD（&lt;!DOCTYPE ...&gt;）を含む要求も、読めないものとして false**（DTD を処理しない。2026/12/11 までは処理していた。#770）。
         /// false のときの iss / id は、検証されていない値である（表示・ログの切り分けにだけ使う）。
         /// </remarks>
         public static bool VerifyRequest(
@@ -99,10 +103,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     return false;
                 }
 
-                samlRequest2 = new XmlDocument();
-                samlRequest2.PreserveWhitespace = false;
-                samlRequest2.XmlResolver = null;
-                samlRequest2.LoadXml(decodeSaml);
+                // **DTD を処理しない**（実体の展開・外部の資源の解決をしない。DTD を含む要求は読めないものとして false。#770）
+                samlRequest2 = XmlLib.LoadXmlWithoutDtd(decodeSaml, false);
 
                 samlNsMgr = SAML2Bindings.CreateNamespaceManager(samlRequest2);
 

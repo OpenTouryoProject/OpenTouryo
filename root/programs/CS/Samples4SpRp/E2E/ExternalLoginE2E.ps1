@@ -59,10 +59,17 @@
       IdP が返す自動送信のフォームを ACS へ POST する手前で、SAMLResponse を書き換える（スタブ・Keycloak は変えない）。
         1. 書き換えない応答でサインインし（基準）、画面の「You has signed-in as "…"」から利用者の名前を控える
         2. 型ごとに、書き換えた応答でサインインを試す（型は $tamperTypes。部品の単体テスト SAML2AttackTests・SAML2XmlParsingTests と同じ型）
-           - 署名が合わなくなる型（Assertion の差し込み・署名を外す・XML 爆弾・XXE）は、サインインしない
-           - 署名が通る型（署名の ds:Object への差し込み・コメントの挿入・DTD の追加）は、基準と同じ利用者でサインインする
+           - 署名が合わなくなる型（Assertion の差し込み・署名を外す・XML 爆弾・XXE）と、DTD を足す型（署名は合うが、部品が DTD を含む応答を読まない。#770）は、サインインしない
+           - 署名が通る型（署名の ds:Object への差し込み・コメントの挿入）は、基準と同じ利用者でサインインする
            - どの型も、ACS と戻った先が 500 番台でない。XXE は、スクリプトの中で待ち受け、接続が来ない（外へ取りに行かない）
       詳しくは ..\README.md の 4.8 節。
+
+    ＜Assertion だけを署名した応答（-AssertionSigned。#769）＞
+      **Response を署名せず、Assertion だけを署名した応答**（SAML 2.0 Profiles 4.1.4.5 が求める形）で、サインインできるかを確かめる（SAML2 だけ。-Idp KCK だけ）。
+      realm の「Assertion だけを署名する」SAML のクライアント（http://SpRp_Saml2_AssertionSigned_MVC・…_WebForms）に、
+      サンプルの OAuth2AndOidcClientID と SpRp_Saml2SpEntityId を差し替える（サンプルは、要求の Issuer に http:// ＋ OAuth2AndOidcClientID を入れる）。
+      **IdP が返した応答が、本当に Assertion だけを署名した形か**（Response の直下に署名が無く、Assertion の直下に在る）も確かめる。そうでなければ NG
+      （設定が効かずに Response を署名していたら、この E2E は何も確かめていない）。
 
     ＜ブラウザの代わり＞
       HttpClient（リダイレクトは自分で辿る。Cookie の入れ物は 1 つ）。
@@ -94,6 +101,10 @@
 .PARAMETER Tamper
     書き換えた SAML の応答を ACS へ届ける（#753）。SAML2 だけを、対象ごとに基準 1 件 ＋ 書き換えの型 7 件で回す（説明の「書き換えた SAML の応答」）。-KeyRotation とは一緒に使えない
 
+.PARAMETER AssertionSigned
+    Assertion だけを署名した応答でサインインする（#769）。-Idp KCK だけ。SAML2 だけを、対象ごとに 1 件で回す（説明の「Assertion だけを署名した応答」）。
+    -Tamper・-KeyRotation とは一緒に使えない
+
 .PARAMETER KeyRotation
     鍵の入れ替え（#752）。MVC_Sample（net10.0）の OIDC を、スタブを新しい署名の鍵で起こし直す前と後で回す（説明の「鍵の入れ替え」）。-Idp Stub だけ
 
@@ -111,6 +122,9 @@
 
 .EXAMPLE
     .\ExternalLoginE2E.ps1 -Tamper -Idp KCK
+
+.EXAMPLE
+    .\ExternalLoginE2E.ps1 -AssertionSigned -Idp KCK
 
 .NOTES
     終了コード : 0 = すべて OK、1 = NG あり、2 = 前提が足りない
@@ -134,6 +148,8 @@
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
      2026/12/10  玄人 幸道         鍵の入れ替え（-KeyRotation。MVC_Sample net10.0 の OIDC）を足した（#752）
      2026/12/10  玄人 幸道         書き換えた SAML の応答を ACS へ届ける -Tamper を足した（署名の付け替え・コメントの挿入・DTD・XML 爆弾・XXE。#753）
+     2026/12/10  玄人 幸道         Assertion だけを署名した応答でサインインする -AssertionSigned を足した（Keycloak の別のクライアント。#769）
+     2026/12/11  玄人 幸道         -Tamper の DTD の追加を、サインインしない型にした（部品が DTD を含む応答を読まなくなった。#770）
 #>
 [CmdletBinding()]
 param(
@@ -157,7 +173,9 @@ param(
 
     [switch] $KeyRotation,
 
-    [switch] $Tamper
+    [switch] $Tamper,
+
+    [switch] $AssertionSigned
 )
 
 $ErrorActionPreference = 'Stop'
@@ -199,6 +217,9 @@ $wfVb    = Join-Path $progRoot 'VB\Samples\WebApp_sample\WebForms_Sample\WebForm
 $spMvc = 'http://f53469c17c5a432f86ce563b7805ab89'
 $spWf  = 'http://b6b393fe861b430eb4ee061006826b03'
 
+# **-AssertionSigned で差し替える client_id**（realm の「Assertion だけを署名する」SAML のクライアント。entityID は http:// ＋ これ。#769）
+$assertionSignedClient = @{ MVC = 'SpRp_Saml2_AssertionSigned_MVC'; WebForms = 'SpRp_Saml2_AssertionSigned_WebForms' }
+
 $targets = @(
     @{ Name = 'MVC_Sample (net48)';          Lang = 'CS'; Kind = 'MVC';      Host = 'IISExpress'; Path = $mvcCs;   Port = 44334; SpEntityId = $spMvc }
     @{ Name = 'MVC_Sample (net10.0)';        Lang = 'CS'; Kind = 'MVC';      Host = 'Kestrel';    Path = $mvcCore; Port = 44334; SpEntityId = $spMvc }
@@ -227,12 +248,23 @@ if ($KeyRotation)
 # **-Tamper は、SAML2 だけ**（#753。クラスの説明の「書き換えた SAML の応答」）
 if ($Tamper) { $flows = @('SAML2') }
 
+# **-AssertionSigned も、SAML2 だけ**（#769。クラスの説明の「Assertion だけを署名した応答」）
+if ($AssertionSigned) { $flows = @('SAML2') }
+
 # アプリの設定の差し替え（IdP がスタブなら空）。**SP の entityID は対象ごと**なので、ここで足す（#693）
 function Get-AppConfig($t)
 {
     $config = @{}
     foreach ($k in $idpInfo.WebConfig.Keys) { $config[$k] = $idpInfo.WebConfig[$k] }
     if ($config.Count -gt 0) { $config['SpRp_Saml2SpEntityId'] = $t.SpEntityId }
+
+    # **-AssertionSigned：Assertion だけを署名する SAML のクライアントに替える**（要求の Issuer・Audience の照合の entityID。#769）
+    if ($AssertionSigned)
+    {
+        $cid = $assertionSignedClient[$t.Kind]
+        $config['OAuth2AndOidcClientID'] = $cid
+        $config['SpRp_Saml2SpEntityId'] = "http://$cid"
+    }
     return $config
 }
 
@@ -369,6 +401,8 @@ function Invoke-IdpScreens($client, $res, [string]$password)
         {
             # **IdP の画面ではなく、応答を ACS へ送るフォーム**（ブラウザなら onload で送られる）
             $script:SamlPosted = $true
+            # **どの要素を署名した応答か**を控える（書き換える前。-AssertionSigned が確かめる。#769）
+            $script:SamlSignedShape = Get-SamlSignedShape $samlPost.Form['SAMLResponse']
 
             # **-Tamper：ACS へ送る前に、SAMLResponse を書き換える**（#753。攻撃する側が、IdP が署名した応答を持っている形）
             if ($script:TamperSaml)
@@ -490,6 +524,7 @@ function Invoke-Case($t, [string]$flow, [string]$password)
 
         # 2. スタブの画面を通し、アプリへ戻る
         $script:SamlPosted = $false
+        $script:SamlSignedShape = ''
         $script:AcsStatus = 0
         $r = Invoke-IdpScreens $client $r $password
         if ($r.Url.StartsWith($stubBase))
@@ -503,6 +538,12 @@ function Invoke-Case($t, [string]$flow, [string]$password)
         if ($flow -eq 'SAML2' -and -not $script:SamlPosted)
         {
             return "SAML2 の応答が HTTP-POST Binding で返らない（戻った先 $($r.Status) $(($r.Url -split '\?')[0])）"
+        }
+
+        # **-AssertionSigned：IdP の応答が、本当に Assertion だけを署名した形か**（でなければ、この E2E は何も確かめていない。#769）
+        if ($AssertionSigned -and $script:SamlSignedShape -ne 'Assertion')
+        {
+            return "IdP の応答が、Assertion だけを署名した形ではない（署名した要素 : $($script:SamlSignedShape)。realm のクライアントの saml.server.signature・saml.assertion.signature を確かめる）"
         }
 
         # 3. 認証が要る画面に届くか（未認証ならログイン画面へ 302 される）
@@ -742,6 +783,22 @@ function Read-SamlResponse([string]$b64)
     return @{ Doc = $doc; Ns = $ns }
 }
 
+# **応答のどの要素に署名が在るか**（Response・Assertion の直下の ds:Signature。'Response'・'Assertion'・'Both'・'None'。#769）
+function Get-SamlSignedShape([string]$b64)
+{
+    try
+    {
+        $s = Read-SamlResponse $b64
+        $onResponse = $null -ne $s.Doc.SelectSingleNode('/samlp:Response/ds:Signature', $s.Ns)
+        $onAssertion = $null -ne $s.Doc.SelectSingleNode('/samlp:Response/saml:Assertion/ds:Signature', $s.Ns)
+        if ($onResponse -and $onAssertion) { return 'Both' }
+        if ($onResponse) { return 'Response' }
+        if ($onAssertion) { return 'Assertion' }
+        return 'None'
+    }
+    catch { return "読めない（$($_.Exception.Message)）" }
+}
+
 function Write-SamlResponse([string]$xml)
 {
     return [Convert]::ToBase64String((New-Object Text.UTF8Encoding $false).GetBytes($xml))
@@ -817,7 +874,7 @@ $tamperTypes = @(
             }
         }
         Write-SamlResponse $s.Doc.OuterXml } }
-    @{ Name = 'DTD の追加：使わない内部の実体（#770）'; Expect = 'SameUser'; Fn = {
+    @{ Name = 'DTD の追加：使わない内部の実体（#770）'; Expect = 'Reject'; Fn = {
         param($b64)
         $xml = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))
         Write-SamlResponse (Add-SamlDoctype $xml '<!ENTITY unused "x">') } }
@@ -948,6 +1005,8 @@ if (-not $password) { $lack += "テスト利用者のパスワードを読めま
 if ($targets.Count -eq 0) { $lack += '対象がありません（-Lang / -Only を確かめる）' }
 
 if ($KeyRotation -and $Tamper) { $lack += '-KeyRotation と -Tamper は、一緒には使えない' }
+if ($AssertionSigned -and ($Tamper -or $KeyRotation)) { $lack += '-AssertionSigned は、-Tamper・-KeyRotation とは一緒には使えない' }
+if ($AssertionSigned -and $Idp -ne 'KCK') { $lack += '-AssertionSigned は、-Idp KCK だけ（Assertion だけを署名するクライアントは realm に在る）' }
 
 if ($KeyRotation)
 {
@@ -1015,7 +1074,7 @@ foreach ($t in $targets)
         {
             $ng = Invoke-Case $t $f $password
             $ok = [string]::IsNullOrEmpty($ng)
-            $detail = if ($ok) { 'ログイン後、認証が要る画面 = 200' } else { $ng }
+            $detail = if ($ok) { 'ログイン後、認証が要る画面 = 200' + $(if ($AssertionSigned) { '（応答は Assertion だけを署名）' } else { '' }) } else { $ng }
             $results += [pscustomobject]@{ 対象 = $t.Name; フロー = $f; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }
             Write-Output ("  {0,-4}{1,-6}{2}" -f $(if ($ok) { 'OK' } else { 'NG' }), $f, $detail)
         }

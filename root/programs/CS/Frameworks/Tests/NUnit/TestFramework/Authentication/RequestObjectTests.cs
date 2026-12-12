@@ -38,6 +38,7 @@
 //*  2026/11/19  玄人 幸道         署名の alg（RS* / PS*）を選べる Create のテストを追加（#709）
 //*  2026/11/20  玄人 幸道         nbf・iat の時計のずれ（ClockSkew）のテストを追加（#689）
 //*  2026/12/07  玄人 幸道         2048 ビットより短い RSA の鍵を断ることのテストを足した（#754）
+//*  2026/12/12  玄人 幸道         期待する client_id を受ける Verify・VerifyCiba のテストを追加（#780）
 //**********************************************************************************
 
 using System;
@@ -1017,6 +1018,121 @@ namespace TestFramework.Authentication
             Assert.Throws<ArgumentNullException>(() => RequestObject.VerifyCiba(es384, op, out iss, (JWS)null), "jws が null");
             Assert.Throws<ArgumentNullException>(() => RequestObject.VerifyCiba(es384, null, out iss,
                 JwsFactory.CreateFromEcParameters(JwtConst.ES384, pub384)), "期待する aud が null");
+        }
+
+        #endregion
+
+        #region 期待する client_id を受ける版（#780）
+
+        /// <summary>
+        /// OIDC：clientId を受ける版は、ペイロードの client_id が clientId と同じ（大文字・小文字を区別する）ときだけ通る。
+        /// iss は照合しない（iss が client_id と違っても、client_id が一致すれば通る）。clientId を受けない版は、今までどおり照合しない。
+        /// </summary>
+        [Test]
+        [Basis("RFC 9101 6.3（認可要求の client_id と Request Object の client_id は同じでなければならない）")]
+        [Basis("設計：RequestObject.Verify（clientId を受ける版）の remarks（iss は照合しない。RFC 9101 4・OpenID Connect Core 1.0 6.1）")]
+        [Basis("#780")]
+        public void Oidc_ClientId()
+        {
+            const string op = "https://op.example.com/";
+            string iss;
+
+            RSAParameters priv, pub;
+            using (RSA rsa = RSA.Create(2048))
+            {
+                priv = rsa.ExportParameters(true);
+                pub = rsa.ExportParameters(false);
+            }
+
+            Func<JObject, string> sign = p => new JWS_PS256_Param(priv).Create(p.ToString(Formatting.None));
+            string ro = sign(RequestObjectTests.OidcPayload());
+
+            Assert.That(RequestObject.Verify(ro, op, "client01", out iss, new JWS_PS256_Param(pub)), Is.True, "client_id が一致");
+            Assert.That(iss, Is.EqualTo("client01"));
+            Assert.That(RequestObject.Verify(ro, op, "client02", out iss, new JWS_PS256_Param(pub)), Is.False, "client_id が違う");
+            Assert.That(RequestObject.Verify(ro, op, "CLIENT01", out iss, new JWS_PS256_Param(pub)), Is.False, "大文字・小文字が違う");
+            Assert.That(RequestObject.Verify(ro, op, "client0", out iss, new JWS_PS256_Param(pub)), Is.False, "前方だけ一致");
+
+            // 署名したクライアント（iss）が、ペイロードの client_id に別のクライアントを書いた（#780 の再現）
+            JObject other = RequestObjectTests.OidcPayload();
+            other[OAuth2AndOIDCConst.client_id] = "client02";
+            string otherRo = sign(other);
+            Assert.That(RequestObject.Verify(otherRo, op, "client01", out iss, new JWS_PS256_Param(pub)), Is.False,
+                "ペイロードの client_id が、認可要求の client_id と違う");
+            Assert.That(RequestObject.Verify(otherRo, op, out iss, new JWS_PS256_Param(pub)), Is.True,
+                "clientId を受けない版は、client_id を照合しない（remarks のとおり）");
+
+            // iss は照合しない（RP 以外が署名したなら、iss は client_id と違ってよい。OpenID Connect Core 1.0 6.1）
+            JObject thirdParty = RequestObjectTests.OidcPayload();
+            thirdParty[OAuth2AndOIDCConst.iss] = "https://signer.example.com/";
+            Assert.That(RequestObject.Verify(sign(thirdParty), op, "client01", out iss, new JWS_PS256_Param(pub)), Is.True,
+                "iss が client_id と違っても、client_id が一致すれば通る");
+            Assert.That(iss, Is.EqualTo("https://signer.example.com/"), "iss は読めた値を返す");
+
+            // ほかの確認は、clientId を受けない版と同じ
+            Assert.That(RequestObject.Verify(ro, "https://other.example.com/", "client01", out iss, new JWS_PS256_Param(pub)), Is.False, "aud が違う");
+            JObject noClientId = RequestObjectTests.OidcPayload();
+            noClientId.Remove(OAuth2AndOIDCConst.client_id);
+            Assert.That(RequestObject.Verify(sign(noClientId), op, "client01", out iss, new JWS_PS256_Param(pub)), Is.False, "client_id が無い");
+            using (RSA other2 = RSA.Create(2048))
+            {
+                Assert.That(RequestObject.Verify(ro, op, "client01", out iss, new JWS_PS256_Param(other2.ExportParameters(false))), Is.False, "別の鍵");
+            }
+
+            Assert.That(Assert.Throws<ArgumentNullException>(() => RequestObject.Verify(ro, op, null, out iss, new JWS_PS256_Param(pub))).ParamName,
+                Is.EqualTo("clientId"), "clientId が null");
+            Assert.That(Assert.Throws<ArgumentNullException>(() => RequestObject.Verify(ro, op, "", out iss, new JWS_PS256_Param(pub))).ParamName,
+                Is.EqualTo("clientId"), "clientId が空");
+            Assert.That(Assert.Throws<ArgumentNullException>(() => RequestObject.Verify(ro, null, "client01", out iss, new JWS_PS256_Param(pub))).ParamName,
+                Is.EqualTo("aud"), "aud が null");
+            Assert.That(Assert.Throws<ArgumentNullException>(() => RequestObject.Verify(ro, op, "client01", out iss, (JWS)null)).ParamName,
+                Is.EqualTo("jws"), "jws が null");
+        }
+
+        /// <summary>
+        /// CIBA：clientId を受ける版は、iss が clientId と同じ（大文字・小文字を区別する）ときだけ通る。
+        /// clientId を受けない版は、今までどおり照合しない。
+        /// </summary>
+        [Test]
+        [Basis("CIBA Core 7.1.1（署名した認証要求の iss は、クライアントの client_id でなければならない）")]
+        [Basis("#780")]
+        public void Ciba_ClientId()
+        {
+            const string op = "https://op.example.com/";
+            string iss;
+
+            RSAParameters priv, pub;
+            using (RSA rsa = RSA.Create(2048))
+            {
+                priv = rsa.ExportParameters(true);
+                pub = rsa.ExportParameters(false);
+            }
+
+            string ro = new JWS_PS256_Param(priv).Create(RequestObjectTests.CibaPayload().ToString(Formatting.None));
+
+            Assert.That(RequestObject.VerifyCiba(ro, op, "client01", out iss, new JWS_PS256_Param(pub)), Is.True, "iss が一致");
+            Assert.That(iss, Is.EqualTo("client01"));
+            Assert.That(RequestObject.VerifyCiba(ro, op, "client02", out iss, new JWS_PS256_Param(pub)), Is.False, "iss が違う");
+            Assert.That(RequestObject.VerifyCiba(ro, op, "CLIENT01", out iss, new JWS_PS256_Param(pub)), Is.False, "大文字・小文字が違う");
+            Assert.That(iss, Is.EqualTo("client01"), "照合に失敗しても、署名が正しければ iss は読めた値を返す");
+            Assert.That(RequestObject.VerifyCiba(ro, op, out iss, new JWS_PS256_Param(pub)), Is.True,
+                "clientId を受けない版は、iss を照合しない（remarks のとおり）");
+
+            // ほかの確認は、clientId を受けない版と同じ
+            Assert.That(RequestObject.VerifyCiba(ro, "https://other.example.com/", "client01", out iss, new JWS_PS256_Param(pub)), Is.False, "aud が違う");
+            JObject noJti = RequestObjectTests.CibaPayload();
+            noJti.Remove(OAuth2AndOIDCConst.jti);
+            Assert.That(RequestObject.VerifyCiba(new JWS_PS256_Param(priv).Create(noJti.ToString(Formatting.None)), op, "client01", out iss,
+                new JWS_PS256_Param(pub)), Is.False, "jti が無い");
+
+            Assert.That(Assert.Throws<ArgumentNullException>(() => RequestObject.VerifyCiba(ro, op, null, out iss, new JWS_PS256_Param(pub))).ParamName,
+                Is.EqualTo("clientId"), "clientId が null");
+            Assert.That(Assert.Throws<ArgumentNullException>(() => RequestObject.VerifyCiba(ro, op, "", out iss, new JWS_PS256_Param(pub))).ParamName,
+                Is.EqualTo("clientId"), "clientId が空");
+            Assert.That(Assert.Throws<ArgumentNullException>(() => RequestObject.VerifyCiba(ro, "", "client01", out iss, new JWS_PS256_Param(pub))).ParamName,
+                Is.EqualTo("aud"), "aud が空");
+            Assert.That(Assert.Throws<ArgumentNullException>(() => RequestObject.VerifyCiba(ro, op, "client01", out iss, (JWS)null)).ParamName,
+                Is.EqualTo("jws"), "jws が null");
         }
 
         #endregion

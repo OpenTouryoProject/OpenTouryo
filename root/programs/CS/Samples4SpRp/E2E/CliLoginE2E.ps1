@@ -12,6 +12,7 @@
       | pkce   | 表示された認可要求の URL を開き、ログイン・同意する。戻り（http://localhost:12345/?code=…）を CLI の待ち受けへ届ける |
 
       **成功の判定**：終了コード 0、id_token を検証した旨の行、UserInfo を得た旨の行（SpRp_CLI : 「OK   UserInfo」、旧 : 「NORMAL_END」）。
+      SpRp_CLI・SpRp_CLI2 は、refresh_token が返れば、更新した旨の行も（SpRp_CLI は、さらに取り消した旨の行も。#768）。
 
       **ブラウザを使わないグラント**（SpRp_CLI の cc・jwtbearer・ropc。#668）は、CLI を起動して終わるのを待つだけである。
       **成功の判定**：終了コード 0、access_token を得た旨の行（ropc は、さらに id_token を検証し UserInfo を得た旨の行と、refresh_token が返れば、更新して新しい access_token で UserInfo を得た旨の行。#752）。
@@ -110,6 +111,7 @@
      2026/12/09  玄人 幸道         SpRp_CLI2 を、Keycloak（-Idp KCK）でも回すようにした（PAR の既知の不適合はスタブだけ。#762）
      2026/12/10  玄人 幸道         SpRp_CLI2 の PAR の既知の不適合のケースを外し、スタブでも refresh_token の更新まで通ることを見るようにした（MultiPurposeAuthSite#506・#507 が直った。#762）
      2026/12/10  玄人 幸道         ropc の正常で、refresh_token が返れば、更新して UserInfo を呼べることまで見るようにした（#752）
+     2026/12/11  玄人 幸道         SpRp_CLI の device・pkce の正常で、refresh_token が返れば、client_id だけで更新・取り消しできることまで見るようにした（#768）
 #>
 [CmdletBinding()]
 param(
@@ -679,10 +681,13 @@ function Test-CliResult($cli, [string]$case, [string]$controlWord, [int]$seconds
         if ($code -ne 0) { return "終了コード $code（$(Get-Tail $cli)）" }
         if ($out -notmatch 'id_token (を検証しました|is verified)') { return "id_token を検証した旨の行が無い（$(Get-Tail $cli)）" }
         if ($out -notmatch 'OK   UserInfo|NORMAL_END') { return "UserInfo を得た旨の行が無い（$(Get-Tail $cli)）" }
-        # **SpRp_CLI2 の pkce は、refresh_token が返れば、続けて更新する**（秘密を持たないクライアント。RFC 6749 6 は認証を求めない）。
-        #   refresh_token を返したなら、更新まで通ることを確かめる（SpRp_CLI2 だけが「refresh_token あり」を出す）。
+        # **SpRp_CLI2 の pkce と、SpRp_CLI の device・pkce は、refresh_token が返れば、続けて更新する**（秘密を持たないクライアント。RFC 6749 6 は認証を求めない）。
+        #   refresh_token を返したなら、更新まで通ることを確かめる（SpRp_CLI2・SpRp_CLI だけが「refresh_token あり」を出す）。
+        #   SpRp_CLI は、部品（OAuth2AndOIDCClient）の公開クライアントの扱い（client_id だけを送る。#768）で更新し、UserInfo を呼ぶ。
         #   MPAS は MultiPurposeAuthSite#506 で受けるようになった（いまのスタブの登録（client_mode device）には refresh_token が返らないので、更新まで進まない）
-        if ($out -match 'refresh_token あり' -and $out -notmatch 'OK   refresh_token で更新しました') { return "$($idpInfo.Name) で refresh_token の更新ができない（$(Get-Tail $cli)）" }
+        if ($out -match 'refresh_token あり' -and $out -notmatch 'OK   refresh_token で更新(しました|し、新しい access_token で UserInfo を得ました)') { return "$($idpInfo.Name) で refresh_token の更新ができない（$(Get-Tail $cli)）" }
+        # **SpRp_CLI は、更新の後に refresh_token を取り消し、取り消したもので更新できないことまで見る**（RFC 7009 2.1・5。#768）
+        if ($out -match 'OK   refresh_token で更新し、新しい access_token で UserInfo を得ました' -and $out -notmatch 'OK   refresh_token を取り消し') { return "$($idpInfo.Name) で refresh_token の取り消しができない（$(Get-Tail $cli)）" }
         return ''
     }
 

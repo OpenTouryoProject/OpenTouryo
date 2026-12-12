@@ -15,6 +15,8 @@
   <ItemGroup>
     <PackageReference Include="Duende.IdentityModel.OidcClient" Version="7.1.1" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+    <!--Microsoft.IdentityModel.Tokens が引く Microsoft.Bcl.Cryptography 10.0.2 に既知の脆弱性（CVE-2026-128145）があるため、修正版へ引き上げる。-->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup>
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />

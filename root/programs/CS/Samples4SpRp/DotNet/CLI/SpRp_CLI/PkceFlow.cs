@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/04  玄人 幸道         新規作成（#649）
 //*  2026/11/05  玄人 幸道         ブラウザを開かない指定（--no-browser）を足した（#649。E2E で使う）
+//*  2026/12/11  玄人 幸道         refresh_token が返れば、client_id だけで更新し、UserInfo を呼び、取り消すようにした（#768）
 //**********************************************************************************
 
 using System;
@@ -133,6 +134,7 @@ namespace SpRp_CLI
             string id_token = (string)token[OAuth2AndOIDCConst.IDToken];
 
             // ---------------------------------------------------------------- 3. id_token の検証
+            string sub = null;
             if (!string.IsNullOrEmpty(id_token))
             {
                 JObject claims = await IdTokenVerifier.VerifyAsync(
@@ -144,6 +146,7 @@ namespace SpRp_CLI
                 }
 
                 Console.WriteLine("OK   id_token を検証しました（sub : " + (string)claims["sub"] + "）。");
+                sub = (string)claims[OAuth2AndOIDCConst.sub];
             }
             else if (scope.Split(' ').Contains("openid"))
             {
@@ -153,7 +156,13 @@ namespace SpRp_CLI
             }
 
             // ---------------------------------------------------------------- 4. UserInfo
-            return await UserInfo.ShowAsync(discovery, access_token);
+            if (!await UserInfo.ShowAsync(discovery, access_token))
+            {
+                return false;
+            }
+
+            // ---------------------------------------------------------------- 5. refresh_token の更新・取り消し（返っていれば。#768）
+            return await PublicClientTokens.RefreshAndRevokeAsync(discovery, client_id, token, sub);
         }
 
         /// <summary>ブラウザで認可要求を出し、ループバックで応答を受ける</summary>

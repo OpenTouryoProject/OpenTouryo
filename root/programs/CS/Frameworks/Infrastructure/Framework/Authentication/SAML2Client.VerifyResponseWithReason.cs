@@ -34,6 +34,10 @@
 //*  2026/11/14  玄人 幸道         entityID との照合を、Audience の 1 つとの比較にした（構造の確かめが Audience を 1 つに限るので、
 //*                                すべての AudienceRestriction を見る照合は届かなかった。#693 のレビュー）
 //*  2026/12/01  玄人 幸道         NotBefore（Conditions と SubjectConfirmationData の遅い方）を、時計のずれの許容幅（CmnJwtToken.ClockSkewSeconds）を見て確かめるようにした（理由は NotYetValid。#733）
+//*  2026/12/10  玄人 幸道         Response に署名が無ければ、Response の直下の Assertion の署名を確かめるようにした（SAML 2.0 Profiles 4.1.4.3・4.1.4.5）。
+//*                                そのときは、Issuer・InResponseTo を署名した Assertion から採る（#769）
+//*  2026/12/11  玄人 幸道         応答の XML を、DTD を処理せずに読むようにした（DTD を含む応答は Unreadable。#770）
+//*  2026/12/11  玄人 幸道         Response の Issuer が無い応答を、Assertion の Issuer で照合して通すことを remarks に書いた（#777）
 //**********************************************************************************
 
 using System;
@@ -44,6 +48,7 @@ using System.Security.Cryptography.X509Certificates;
 
 using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Security;
+using Touryo.Infrastructure.Public.Xml;
 
 namespace Touryo.Infrastructure.Framework.Authentication
 {
@@ -114,8 +119,15 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// それに Issuer / Audience / Recipient / InResponseTo / RelayState の照合を足している。
         ///
         /// - 鍵が複数なら、署名が通るまで順に試す（SAML2 の署名には kid に当たるものが無い）
+        /// - **POST の応答は、Response の署名を確かめる。Response に署名が無ければ、Response の直下の Assertion の署名を確かめる**
+        ///   （SAML 2.0 Profiles 4.1.4.3・4.1.4.5。2026/12/10 までは、Assertion だけを署名した応答を SignatureInvalid で断っていた。#769）。
+        ///   Assertion だけを署名した応答では、Issuer・InResponseTo を Assertion から採る（Response の値は署名されていない）
+        /// - **Response の Issuer は任意**（SAML 2.0 Core 3.2.2・Profiles 4.1.4.2）。無ければ Assertion の Issuer で照合する。
+        ///   両方に在って食い違えば Conflicted（2026/12/11 までは、Response の Issuer が無い応答を SignatureInvalid で断っていた。#777）
         /// - Redirect の SigAlg は sigAlgs から選ぶ（SAML2Bindings.VerifyRedirect の RSA の版）
         /// - 外から来た値なので、読めなくても例外にせず、結果を返す
+        /// - **DTD（&lt;!DOCTYPE ...&gt;）を含む応答は、読めないもの（Unreadable）として断る**（DTD を処理しない。
+        ///   2026/12/11 までは処理し、実体を .NET の上限まで展開していた。#770）
         /// - **認証の判断には IsValid だけを使うこと**
         ///
         /// **Audience を ACS URL と照合する**（従来の照合。仕様は SP の entityID。SAML Profiles 4.1.4.2）。
@@ -220,10 +232,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     decodeSaml = SAML2Bindings.DecodePost(samlResponse);
                 }
 
-                samlResponse2 = new XmlDocument();
-                samlResponse2.PreserveWhitespace = false;
-                samlResponse2.XmlResolver = null;
-                samlResponse2.LoadXml(decodeSaml);
+                // **DTD を処理しない**（実体の展開・外部の資源の解決をしない。DTD を含む応答は Unreadable。#770）。
+                //   署名を確かめる前に読むので、誰でも ACS に送れる
+                samlResponse2 = XmlLib.LoadXmlWithoutDtd(decodeSaml, false);
 
                 samlNsMgr = SAML2Bindings.CreateNamespaceManager(samlResponse2);
 
@@ -245,14 +256,17 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             bool verified = false;
 
+            // **Response に署名が無ければ、Assertion の署名を確かめる**（SAML 2.0 Profiles 4.1.4.3・4.1.4.5。#769）。
+            //   そのときは、Response の側の値（Issuer・InResponseTo）が署名されていないので、照合に使わない（下の「値」）
+            bool assertionOnly = false;
+
             for (int i = 0; i < keys.Count && !verified; i++)
             {
                 try
                 {
                     bool signed = ret.IsRedirect
                         ? SAML2Bindings.VerifyRedirect(queryString, keys[i], sigAlgs)
-                        : SAML2Bindings.VerifyPost(decodeSaml,
-                            SAML2Bindings.GetIdInResponse(samlResponse2, samlNsMgr), keys[i]);
+                        : SAML2Client.VerifyPostSignature(decodeSaml, samlResponse2, samlNsMgr, keys[i], out assertionOnly);
 
                     if (signed)
                     {
@@ -291,9 +305,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             bool conflicted = false;
 
+            // Issuer・InResponseTo は、Response と Assertion の 2 か所に在りうる。食い違えば断る（Conflicted）。
+            // **Assertion だけを署名した応答では、署名した Assertion の値を採る**（Response の値は署名されていない。#769）
+            string issuerInAssertion = SAML2Bindings.GetIssuerInAssertion(samlResponse2, samlNsMgr);
             ret.Issuer = SAML2Client.Pick(
-                SAML2Bindings.GetIssuerInResponse(samlResponse2, samlNsMgr),
-                SAML2Bindings.GetIssuerInAssertion(samlResponse2, samlNsMgr), ref conflicted) ?? "";
+                SAML2Bindings.GetIssuerInResponse(samlResponse2, samlNsMgr), issuerInAssertion, ref conflicted) ?? "";
+            if (assertionOnly) ret.Issuer = issuerInAssertion ?? "";
 
             string format = "";
             string nameId = "";
@@ -312,6 +329,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             ret.InResponseTo = SAML2Client.Pick(inResponseTo1,
                 SAML2Bindings.GetInResponseToInResponse(samlResponse2, samlNsMgr), ref conflicted) ?? "";
+            if (assertionOnly) ret.InResponseTo = inResponseTo1 ?? "";
 
             ret.Audience = SAML2Bindings.GetAudienceInAssertion(samlResponse2, samlNsMgr) ?? "";
 
@@ -443,6 +461,47 @@ namespace Touryo.Infrastructure.Framework.Authentication
         #endregion
 
         #region private
+
+        /// <summary>HTTP-POST Binding の応答の署名を確かめる（Response か、Response の直下の Assertion。#769）</summary>
+        /// <param name="decodeSaml">string（復号した応答の XML）</param>
+        /// <param name="samlResponse2">XmlDocument（decodeSaml を読んだもの）</param>
+        /// <param name="samlNsMgr">XmlNamespaceManager</param>
+        /// <param name="rsa">RSA（IdP の鍵）</param>
+        /// <param name="assertionOnly">out bool（Response に署名が無く、Assertion の署名を確かめたら true）</param>
+        /// <returns>署名が正しければ true</returns>
+        /// <remarks>
+        /// - **Response の直下に署名が在れば、Response の署名を確かめる**（従来）。失敗したら false で、Assertion の署名には逃げない
+        /// - **Response に署名が無ければ、Response の直下の Assertion（ちょうど 1 つ）の署名を確かめる**。
+        ///   SAML 2.0 Profiles 4.1.4.5 は、HTTP POST で届く応答の Assertion の署名を求め、Response の署名は求めない。
+        ///   4.1.4.3 も、SP は Assertion か Response に在る署名を確かめる、としている
+        /// - 署名した要素と値を読む要素は、同じ「Response の直下の Assertion」である（値は SAML2Const.XPathAssertionInResponse の下から読む）。
+        ///   SignedXml2.Verify が、署名の対象の ID が文書の中で 1 つであること・署名が対象の直下に在ることを確かめるので、
+        ///   別の場所に署名した Assertion を残して、直下を差し替えることはできない（XML 署名の付け替え。#753）
+        /// - Response の側の値（Issuer・InResponseTo・StatusCode・Destination）は署名されていない。照合には Assertion の値を使うこと
+        /// </remarks>
+        private static bool VerifyPostSignature(string decodeSaml,
+            XmlDocument samlResponse2, XmlNamespaceManager samlNsMgr, RSA rsa, out bool assertionOnly)
+        {
+            assertionOnly = false;
+
+            XmlElement response = samlResponse2.SelectSingleNode(SAML2Const.XPathResponse, samlNsMgr) as XmlElement;
+            if (response == null) return false;
+
+            // Response の直下の署名（名前空間と局所名で探す。SignedXml2.Verify と同じ。#739）
+            if (response["Signature", SAML2Const.UrnDSig] != null)
+            {
+                return SAML2Bindings.VerifyPost(decodeSaml, response.GetAttribute(SAML2Const.AttrID), rsa);
+            }
+
+            XmlNodeList assertions = samlResponse2.SelectNodes(SAML2Const.XPathAssertionInResponse, samlNsMgr);
+            if (assertions == null || assertions.Count != 1) return false;
+
+            string assertionId = ((XmlElement)assertions[0]).GetAttribute(SAML2Const.AttrID);
+            if (string.IsNullOrEmpty(assertionId)) return false;
+
+            assertionOnly = true;
+            return SAML2Bindings.VerifyPost(decodeSaml, assertionId, rsa);
+        }
 
         /// <summary>理由を設定する</summary>
         /// <param name="ret">SAML2VerifyResult</param>

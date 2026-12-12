@@ -38,6 +38,7 @@
 //*                                無ければ false にした。HashClaimType に [Flags] を付けた（#734）
 //*  2026/12/01  玄人 幸道         Verifyで、at_hash・c_hash・s_hash を ID トークンの alg のハッシュで照合するようにした。
 //*                                alg を受ける CreateHash・VerifyHash を追加した（既存の版は SHA-256 のまま）（#730）
+//*  2026/12/12  玄人 幸道         設定を読む Verify で、期待する iss（SpRp_Issuer）が空なら false にした（iss の無いトークンを通していた。#779）
 //**********************************************************************************
 
 using System;
@@ -117,6 +118,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// aud は、OAuth2AndOIDCParams.ClientID / ClientIDs のいずれかを含むことを確認する。
         /// 2026/10/12 まで、OAuth2AndOIDCParams.JwkSetFilePath が在る配備（認可サーバ兼クライアント）では
         /// aud を確認していなかった（#603）。
+        /// **期待する iss（CmnClientParams.Isser。設定 SpRp_Issuer、空なら改名前の SpRp_Isser）が空なら false**
+        /// （照合できないため。iss の照合は OpenID Connect Core 1.0 3.1.3.7 の 2. で MUST）。
+        /// 2026/12/12 まで、設定が無いと、iss の無い ID トークンを通していた（#779。iss の在るトークンは、以前から false）。
         /// 相手（OP）の id_token を検証する場合は、jws / iss / aud を受けるオーバーロードを使う（#601）。
         /// </remarks>
         public static bool Verify(string id_token,
@@ -142,7 +146,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="jobj">out JObject</param>
         /// <returns>検証結果</returns>
         /// <remarks>
-        /// 自由に利用できる。検証鍵・iss・aud は、設定から判定する（既存の版と同じ）。
+        /// 自由に利用できる。検証鍵・iss・aud は、設定から判定する（既存の版と同じ。期待する iss が空なら false。#779）。
         /// **必須にしたハッシュ・クレームが ID トークンに無ければ false**（#734）。在れば、既存の版と同じく照合する。
         /// 既存の版は、在るときだけ照合し、無ければ照合せずに通す（部品は応答の形を知らないため）。
         /// 応答の形と必須のハッシュは IdToken.VerifyCore の remarks を参照。
@@ -343,7 +347,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 long unixTimeSeconds = DateTimeOffset.Now.ToUnixTimeSeconds();
 
                 // exp は小数の NumericDate も読む。無い・読めない値は、例外にせず検証の失敗にする（RFC 7519 2。#647）
-                if (iss == expectedIss &&
+                // 期待する iss が空なら、照合できないので断る（設定を読む版で、SpRp_Issuer が無いとき。#779）。
+                //   2026/12/12 まで、null どうしが一致し、iss の無い ID トークンを通していた
+                if (!string.IsNullOrEmpty(expectedIss) && iss == expectedIss &&
                     CmnJwtToken.VerifyExpClaim(jobj[OAuth2AndOIDCConst.exp], unixTimeSeconds))
                 {
                     if (verifyAud(aud))

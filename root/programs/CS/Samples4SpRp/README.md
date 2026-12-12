@@ -151,6 +151,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 .\ExternalLoginE2E.ps1 -Lang CS -Flow OIDC          # 絞る（-Only "net10.0" のように対象名の部分一致でも）
 .\ExternalLoginE2E.ps1 -KeyRotation                 # 鍵の入れ替え（MVC_Sample net10.0 の OIDC。スタブを起こし直す。4.7 節）
 .\ExternalLoginE2E.ps1 -Tamper                      # 書き換えた SAML の応答を ACS へ届ける（5 対象 × 8 件。SAML2 だけ。4.8 節）
+.\ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned    # Assertion だけを署名した応答でサインインする（5 対象 × 1 件。SAML2 だけ。Keycloak だけ。4.8 節）
 ```
 
 | 対象 | 待ち受け | ホスト |
@@ -198,8 +199,8 @@ cd root\programs\CS\Samples4SpRp\E2E
 
 | 対象 | フロー | 起動のしかた |
 |---|---|---|
-| `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `device` | `device` |
-| `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `pkce` | `pkce --no-browser` |
+| `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `device` | `device`（正常で refresh_token が返れば、client_id だけで更新・取り消しできることも見る。#768。スタブの登録には返らないので、Keycloak で確かめる） |
+| `SpRp_CLI (net48)`・`SpRp_CLI (net10.0)` | `pkce` | `pkce --no-browser`（正常で refresh_token が返れば、client_id だけで更新・取り消しできることも見る。#768。スタブの登録には返らないので、Keycloak で確かめる） |
 | `DAG_Login_CLI (net10.0)` | `device` | `login --yes` |
 | `LIR_Login_CLI (net10.0)` | `pkce` | `login --no-browser` |
 | `SpRp_CLI2 (net10.0)`（#762） | `device`・`pkce` | `device`・`pkce --no-browser`（`-Idp KCK` でも回る。PAR はライブラリの既定のまま。pkce の正常で refresh_token が返れば、更新まで通ることも見る） |
@@ -663,6 +664,7 @@ dotnet .\SpRp_CLI\bin\Debug\net10.0\SpRp_CLI.dll pkce   # net10.0
 | `device` | **ポーリングの間隔は IdP の指示に従う**（`interval`、`slow_down` で 5 秒延ばす。§3.5）。`expires_in` を過ぎたらやめる。id_token が来れば、署名・`iss`・`aud`・`exp` を見る（nonce は無い） |
 | 共通 | **UserInfo のエラー（`insufficient_scope` など）を失敗にする**（エラーも JSON で返るので、表示するだけでは成功と区別できない） |
 | `pkce` | `state`、応答の `iss`（在れば。RFC 9207）、**id_token の署名・`iss`・`aud`・`exp`・`at_hash`・`c_hash`・`nonce`** |
+| `device`・`pkce` | **refresh_token が返れば、client_id だけで更新し**（`UpdateAccessTokenByRefreshTokenAsync` の `authMethod` を受ける版に、空の秘密と `client_secret_post`。RFC 6749 §2.3.1・§6）、更新の id_token（在れば）と新しい access_token の UserInfo の `sub` を見る。**続けて、その refresh_token を取り消し**（`RevokeTokenAsync`。`revocation_endpoint` を広告していれば。RFC 7009 §2.1・§5）、**取り消したもので更新できないこと**を見る（§2.1）（#768。`PublicClientTokens`） |
 | `cc`・`jwtbearer` | トークン応答の `error` を失敗にする。`access_token` が在るか（**トークンそのものは表示しない**） |
 | `ropc` | 同上。**id_token の署名・`iss`・`aud`・`exp`・`at_hash`**、**UserInfo の `sub` が id_token と同じか**（OpenID Connect Core 1.0 §5.3.2）。**refresh_token が返れば、更新し（`UpdateAccessTokenByRefreshTokenAsync`。client_secret の Basic）、新しい access_token で UserInfo を呼ぶ**（#752。MPAS は ROPC に refresh_token を出さないので、Keycloak で確かめた） |
 
@@ -1068,17 +1070,21 @@ cd root\programs\CS\Samples4SpRp\E2E
 | 署名の付け替え：Response の署名を外し、Assertion を差し替える | サインインしない | `SAML2AttackTests.ResponseSigned_StripSignature_Rejected` |
 | 署名の付け替え：Response の署名の `ds:Object` に、別の Assertion | **署名は通る**（署名の要素は署名の対象から外れる）。基準と同じ利用者でサインインする | `SAML2AttackTests.Wrapping_EvilAssertionInSignatureObject_SignedValues` |
 | コメントの挿入：NameID・属性の値の途中（CERT/CC VU#475445） | **署名は通る**。基準と同じ利用者（値の全体）でサインインする | `SAML2XmlParsingTests.CommentInjection_ReadsWholeValue` |
-| DTD の追加：使わない内部の実体 | **署名は通る**。基準と同じ利用者でサインインする（DTD を断らないのは #770） | `SAML2XmlParsingTests.Doctype_SignedResponse_Accepted` |
+| DTD の追加：使わない内部の実体 | サインインしない（署名は合うが、部品が DTD を含む応答を読まない。2026/12/11 までは、基準と同じ利用者でサインインした。#770） | `SAML2XmlParsingTests.Doctype_SignedResponse_Rejected` |
 | XML 爆弾：Billion Laughs | サインインしない | `SAML2XmlParsingTests.Bomb_WithReason_Unreadable` |
 | XXE：外部の一般実体（URL） | サインインしない。**外へ取りに行かない**（スクリプトの中で待ち受け、接続が来ないこと） | `SAML2XmlParsingTests.Xxe_Url_NotFetched` |
 
 **どの型も、ACS と戻った先が 500 番台でないこと**を見る。**部品の単体テストの判定と、サンプルの画面での結果が一致する**（サンプルが部品の外で値を読み直していない）。
 **一致を見るのは結果（サインインしたか・誰で）までで、断った理由は見ていない**（サンプルの画面には出ない）。理由は部品の単体テストで見る（署名の検証 `SAML2Bindings.VerifyPost` で断ることも確かめている）。
 
-**結果**（2026/12/10。PowerShell 7。スタブは 5.1 でも）：スタブ・Keycloak とも、5 対象（C#・VB の MVC・WebForms の net48、MVC の net10.0）× 8 件がすべて OK。
+**結果**（2026/12/11。PowerShell 7。スタブは C# の 3 対象を 5.1 でも）：スタブ・Keycloak とも、5 対象（C#・VB の MVC・WebForms の net48、MVC の net10.0）× 8 件がすべて OK。
+DTD の追加は、どの対象もサインインしない（部品が DTD を含む応答を読まなくなった。#770。2026/12/10 の結果では、基準と同じ利用者でサインインした）。
 
 - **起動済みの MPAS（net48・net10.0）を IdP にはしていない**（#752 と同じく、スタブ（MPAS の net10.0 版）と Keycloak）
-- **Assertion だけを署名した応答**（SAML 2.0 Profiles 4.1.4.5 が求める形）は、部品が断る（#769）。スタブも Keycloak も Response を署名するので、E2E には出ない
+- **Assertion だけを署名した応答**（Response を署名しない。SAML 2.0 Profiles 4.1.4.5 が求める形）は、部品が受ける（#769。2026/12/10 までは断っていた）。
+  スタブと Keycloak の既定のクライアントは Response を署名するので、**Keycloak に「Assertion だけを署名する」SAML のクライアント**（`http://SpRp_Saml2_AssertionSigned_MVC`・`…_WebForms`）を置き、
+  `ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned` が、サンプルの `OAuth2AndOidcClientID`・`SpRp_Saml2SpEntityId` をそれに差し替えてサインインする
+  （**IdP の応答が本当に Assertion だけを署名した形かも確かめる**。CI の `linux-kck` でも回る）。付け替えの型は、部品の単体テスト（`SAML2AttackTests`）が Assertion だけを署名した応答にも当てる
 - MVC2（ITfoxtec。Open棟梁 の部品を使わない SP）には当てていない
 
 ## 4.9 Open棟梁 の部品を使う版と、使わない版（2 版）の比較（CLI・MVC）
@@ -1164,6 +1170,7 @@ cd root\programs\CS\Samples4SpRp\E2E
   SPA（React・Blazor）の更新は `Spa2E2E.ps1` なので、CI では回らない（#764）。
   **鍵の入れ替え（`-KeyRotation`。`Spa2E2E.ps1`・`ExternalLoginE2E.ps1`・`Mvc2E2E.ps1`）は手元だけ**（スタブを止めて起こし直す。4.7 節。**施主に確かめてから回す**）
   **書き換えた SAML の応答（`ExternalLoginE2E.ps1 -Tamper`。#753）も、いまは手元だけ**（4.8 節。CI には載せていない）
+  **Assertion だけを署名した応答（`ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned`。#769）は、CI の `linux-kck` が net10.0 で回す**（結果は IdP の比較に入れない）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
   CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）

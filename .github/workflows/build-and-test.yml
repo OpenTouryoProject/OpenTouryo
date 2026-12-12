@@ -650,6 +650,14 @@ jobs:
         working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./ExternalLoginE2E.ps1 -Idp KCK -Lang CS -OutputDir "${{ runner.temp }}/E2E/external"
 
+      # Assertion だけを署名した応答（Response を署名しない。SAML 2.0 Profiles 4.1.4.5）でサインインする（#769。realm の別のクライアント）。
+      # 結果は E2E の下に置かない（linux-idp-compare は E2E の下の e2e_*.json を比べるので、ExternalLoginE2E の結果が 2 つになる。結果はジョブのログで見る）
+      - name: E2E external login (MVC_Sample. Assertion signed only)
+        if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned -Lang CS -OutputDir "${{ runner.temp }}/E2E-assertion-signed"
+
       # 絞らない（linux-stub と揃える。CompareIdpE2E.ps1 は、絞り方の違う結果を比べない）。-Idp KCK では、SAML2 のケースを回さない（Mvc2E2E.ps1）
       - name: E2E MVC2 (SpRp_MVC2. Without the OpenTouryo parts)
         if: ${{ !cancelled() && steps.kck.outcome == 'success' }}

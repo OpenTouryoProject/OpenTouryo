@@ -44,6 +44,7 @@
 //*  2026/11/09  玄人 幸道         SetClientAuthentication の remarks の根拠に、RFC 6749 §2.3.1 を足した（#678 の追補。#680 のレビューの指摘）
 //*  2026/11/20  玄人 幸道         GetStringAsync（internal）に、使う HttpClient を指定できる版を追加（RemoteJwkSetStore.HttpClient のため。#707）
 //*  2026/11/20  玄人 幸道         SendAsync に使う HttpClient を指定できる版を追加。送信を SendCoreAsync に寄せた（#719）
+//*  2026/12/12  玄人 幸道         client_id が空なら送る前に ArgumentNullException にする RequireClientId（private）を追加（#784）
 //**********************************************************************************
 
 using System;
@@ -305,6 +306,20 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentException(
                     PublicExceptionMessage.ARGUMENT_INCORRECT, nameof(authMethod));
             }
+        }
+
+        /// <summary>client_id が空（null も）なら、ArgumentNullException にする（送る前に呼ぶ。#784）</summary>
+        /// <param name="client_id">client_id</param>
+        /// <remarks>
+        /// SetClientAuthentication を通らない版（クライアント認証を自分で組み立てる版）と、デバイス フローが呼ぶ。
+        /// 2026/12/12 まで、これらは client_id が空でも要求を送っていた。Basic の版は Authorization ヘッダを付けず
+        /// （AuthenticationHeader.CreateBasicAuthenticationHeaderValue が null を返すため）、本文で送る版は空の client_id を送っていた。
+        /// 認可サーバに断られ（invalid_client など）、設定の誤りが呼び出し側の例外にならなかった。
+        /// client_secret は検査しない（SetClientAuthentication と同じ）。
+        /// </remarks>
+        private static void RequireClientId(string client_id)
+        {
+            if (string.IsNullOrEmpty(client_id)) throw new ArgumentNullException(nameof(client_id));
         }
 
         #endregion

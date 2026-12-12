@@ -43,6 +43,8 @@
 //*  2026/10/28  玄人 幸道         SQL Server の文字列リテラルを N'～' にする（SQLSanitizer 側。#636）
 //*  2026/10/28  玄人 幸道         ConvertParameterToSQL：数値・日時をカルチャに依らず文字列化する、
 //*                                bool を DBMS ごとの値にする（#637）
+//*  2026/12/11  玄人 幸道         GetUpdateSQLParts：DataTable に無い主キーの列名を黙って捨てていた（WHERE が緩む）のを、
+//*                                空の配列を返すようにし、主キーの列名を大文字・小文字を区別せずに照合するようにした
 //**********************************************************************************
 
 using System;
@@ -343,10 +345,36 @@ namespace Touryo.Infrastructure.Public.Db
 
         /// <summary>Update系SQLのパーツを生成</summary>
         /// <param name="dt">入力DataTable</param>
-        /// <param name="primaryKeys">主キー情報</param>
-        /// <returns>Update系SQLのパーツ文字列配列</returns>
+        /// <param name="primaryKeys">主キー情報（DataTable の列名。大文字・小文字は区別しない）</param>
+        /// <returns>Update系SQLのパーツ文字列配列（生成できなければ空の配列）</returns>
+        /// <remarks>
+        /// **生成できないときは、空の配列を返す**（例外にしない）。
+        /// - 主キーが無い（primaryKeys が null か空）、または更新対象列（主キー以外の列）が無い
+        /// - **primaryKeys に、DataTable に無い列名がある**（綴りの誤りなど）
+        ///
+        /// 主キーの列名は、DataTable の列名と同じく、大文字・小文字を区別せずに照合する。
+        /// **2026/12/11 より前**は、大文字・小文字を区別して照合し、DataTable に無い列名を黙って捨てていた。
+        /// 複合主キーの一部を誤って渡すと、WHERE が残りの主キーだけになり、意図しない行まで更新する SQL を返していた。
+        /// </remarks>
         public string[] GetUpdateSQLParts(DataTable dt, string[] primaryKeys)
         {
+            // 主キーの列名が、すべて DataTable に在ること（無い列名を黙って捨てると、WHERE が緩む）
+            //   DataColumnCollection.Contains は、列名の大文字・小文字を区別しない（DataTable の列名の扱いと同じ）
+            if (primaryKeys != null)
+            {
+                foreach (string pkColName in primaryKeys)
+                {
+                    if (string.IsNullOrEmpty(pkColName) || !dt.Columns.Contains(pkColName))
+                    {
+                        return new string[0];
+                    }
+                }
+            }
+            else
+            {
+                primaryKeys = new string[0];
+            }
+
             // ワーク
             List<string> colSet = new List<string>();
             string tempSet = "";
@@ -364,15 +392,19 @@ namespace Touryo.Infrastructure.Public.Db
             {
                 bool isPK = false;
 
-                // 主キー？
+                // 主キー？（大文字・小文字を区別しない。同じ列を 2 度並べても、WHERE には 1 度だけ）
                 foreach (string pkColName in primaryKeys)
                 {
                     // 主キー列
-                    if (pkColName == dc.ColumnName)
+                    if (string.Equals(pkColName, dc.ColumnName, StringComparison.OrdinalIgnoreCase))
                     {
                         isPK = true;
-                        colWhere.Add(dc.ColumnName);
                     }
+                }
+
+                if (isPK)
+                {
+                    colWhere.Add(dc.ColumnName);
                 }
 
                 // 更新対象列

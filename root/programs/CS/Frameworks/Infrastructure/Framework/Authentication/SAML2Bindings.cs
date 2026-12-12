@@ -45,6 +45,7 @@
 //*  2026/10/22  玄人 幸道         属性名・XPath・要素名・ID の接頭辞の直書きを SAML2Const に寄せた
 //*  2026/10/30  玄人 幸道         VerifyByXPath の remarks の節番号を直した（4.1.4.2 は Core ではなく Profiles。#640）
 //*  2026/12/09  玄人 幸道         VerifyByXPath（Request）が NameIDPolicy を必須にしていたのを、任意にした（SAML 2.0 Core 3.4.1。#763）
+//*  2026/12/11  玄人 幸道         VerifyByXPath（Response）が Response の Issuer を必須にしていたのを、任意にした（SAML 2.0 Core 3.2.2・Profiles 4.1.4.2。#777）
 //**********************************************************************************
 
 using System;
@@ -138,6 +139,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// Assertion を読む前に、StatusCode が Success であることを確かめること。
         ///
         /// Request の NameIDPolicy は任意（無いか 1 つ。SAML 2.0 Core 3.4.1。#763）。
+        ///
+        /// **Response の Issuer は任意（無いか 1 つ）。**（SAML 2.0 Core 3.2.2 の StatusResponseType は [Optional]、
+        /// Profiles 4.1.4.2 は「MAY be omitted」。2026/12/11 までは、ちょうど 1 つを求めていた。#777）
+        /// Assertion の Issuer は、今までどおり必須（ちょうど 1 つ。Core 2.3.3）。
         /// </remarks>
         public static bool VerifyByXPath(
             XmlDocument saml, SAML2Enum.SamlSchema schema, XmlNamespaceManager samlNsMgr)
@@ -186,9 +191,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     if (xmlNodeList != null && xmlNodeList.Count == 1)
                     {
                         // Issuer
+                        //   **任意（無いか 1 つ）。**（SAML 2.0 Core 3.2.2・Profiles 4.1.4.2。#777）
+                        //   以前は「ちょうど 1 つ」を求めており、Response の Issuer を省く IdP の応答は、署名が正しくても検証に失敗していた。
+                        //   無ければ、Issuer は Assertion の Issuer で照合する（SAML2Client）
                         xmlNodeList = saml.SelectNodes(
                             SAML2Const.XPathIssuerInResponse, samlNsMgr);
-                        if (xmlNodeList != null && xmlNodeList.Count == 1)
+                        if (xmlNodeList != null && xmlNodeList.Count <= 1)
                         {
                             // Status
                             xmlNodeList = saml.SelectNodes(

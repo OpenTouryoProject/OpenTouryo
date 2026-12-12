@@ -27,6 +27,8 @@
 //*  2026/11/08  玄人 幸道         Refresh・Revoke・Introspect に、クライアント認証の方式を問わない版を追加（private_key_jwt・tls_client_auth。#676）
 //*  2026/11/08  玄人 幸道         空の値の検査を SetClientAuthentication に移した（#678）
 //*  2026/11/20  玄人 幸道         Refresh・Revoke・Introspect の各形に、使う HttpClient を指定できる版を追加した（#719）
+//*  2026/12/11  玄人 幸道         Refresh（authMethod を受ける版）・Revoke で、client_secret が空なら、公開クライアントとして client_id だけを送るようにした（#768）
+//*  2026/12/12  玄人 幸道         Basic だけの更新、authMethod を受ける古い Revoke・Introspect で、client_id が空なら送らずに ArgumentNullException にした（#784）
 //**********************************************************************************
 
 using System;
@@ -50,6 +52,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="client_secret">client_secret</param>
         /// <param name="refreshToken">refreshToken</param>
         /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// 秘密を持つクライアント（Basic）の版。client_secret が空でも、Basic のヘッダを付ける（変えていない）。
+        /// **秘密を持たない公開クライアントは、authMethod を受ける版を、client_secret を空にして使う**（client_id だけを送る。#768）。
+        ///
+        /// client_id が空（null も）なら、送らずに ArgumentNullException（#784）。2026/12/12 まで、Authorization ヘッダを付けずに送っていた。
+        /// </remarks>
         public static Task<string> UpdateAccessTokenByRefreshTokenAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string refreshToken)
         {
@@ -64,7 +72,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="refreshToken">refreshToken</param>
         /// <param name="httpClient">HttpClient（この呼び出しで送るもの。null なら HttpClient プロパティの共有のもの）</param>
         /// <returns>結果のJSON文字列</returns>
-        /// <remarks>自由に利用できる。動作は UpdateAccessTokenByRefreshTokenAsync(tokenEndpointUri, client_id, client_secret, refreshToken) と同じ。</remarks>
+        /// <remarks>
+        /// 自由に利用できる。動作は UpdateAccessTokenByRefreshTokenAsync(tokenEndpointUri, client_id, client_secret, refreshToken) と同じ
+        /// （公開クライアントは、authMethod を受ける版を使う。#768）。
+        /// </remarks>
         public static async Task<string> UpdateAccessTokenByRefreshTokenAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string refreshToken, HttpClient httpClient)
         {
@@ -83,6 +94,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             };
 
             // HttpRequestMessage (Headers & Content)
+            OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
             httpRequestMessage.Headers.Authorization = 
                 AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
 
@@ -111,6 +123,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 認証の付け方は SetClientAuthentication（GetAccessTokenByCodeAsync のクライアント認証の方式を問わない版と同じ）。
         /// client_id は、認証方式が要求するときだけ本文に載せる（client_secret_post / tls_client_auth）。
         /// 既存の版の振る舞いは変えていない。
+        ///
+        /// **client_secret が空で、方式が client_secret_basic・client_secret_post なら、秘密を持たない公開クライアントとして、
+        /// 認証を付けず、本文に client_id だけを載せる**（RFC 6749 §2.3.1・§3.2.1・§6。認可コードの引き換えの PKCE の版と同じ扱い。#758・#768）。
+        /// 2026/12/11 までは、空の Basic のヘッダ（client_secret_basic）か、空の client_secret=（client_secret_post）を送っていた。
+        /// **client_id も空なら、送らずに ArgumentNullException にする**（RFC 6749 §3.2.1 : 公開クライアントは client_id で名乗る。以前と同じ）。
         /// </remarks>
         public static Task<string> UpdateAccessTokenByRefreshTokenAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string client_assertion, string refreshToken,
@@ -145,7 +162,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             };
 
             return await OAuth2AndOIDCClient.PostWithClientAuthenticationAsync(
-                tokenEndpointUri, body, client_id, client_secret, client_assertion, authMethod, httpClient).ConfigureAwait(false);
+                tokenEndpointUri, body, client_id, client_secret, client_assertion, authMethod, httpClient, true).ConfigureAwait(false);
         }
 
         #endregion
@@ -160,6 +177,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="token_type_hint">token_type_hint</param>
         /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
         /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// **client_secret が空なら、秘密を持たない公開クライアントとして、本文に client_id だけを載せる**
+        /// （RFC 7009 §2.1・§5、RFC 6749 §2.3.1。#768）。2026/12/11 までは、空の Basic のヘッダか、空の client_secret= を送っていた。
+        /// **client_id も空なら、送らずに ArgumentNullException にする**（RFC 7009 §5 : 公開クライアントは client_id で名乗る。以前は送っていた）。
+        ///
+        /// client_secret_basic・client_secret_post で client_id が空（null も）なら、送らずに ArgumentNullException（#784）。2026/12/12 まで、Basic は Authorization ヘッダを付けずに、post は空の client_id で送っていた。
+        /// </remarks>
         public static Task<string> RevokeTokenAsync(
             Uri revokeTokenEndpointUri, string client_id, string client_secret, string token, string token_type_hint,
             OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
@@ -193,9 +217,20 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 RequestUri = revokeTokenEndpointUri,
             };
 
-            if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
+            if (OAuth2AndOIDCClient.IsPublicClient(client_secret, authMethod))
+            {
+                // 秘密を持たない公開クライアント：client_id だけを本文で送る（RFC 7009 §2.1・§5、RFC 6749 §2.3.1。#768）。
+                // 以前は、空の Basic のヘッダ（client_secret_basic）か、空の client_secret=（client_secret_post）を送っていた。
+                Dictionary<string, string> body = new Dictionary<string, string>();
+                OAuth2AndOIDCClient.SetPublicClientId(body, client_id);
+                body.Add(OAuth2AndOIDCConst.token, token);
+                body.Add(OAuth2AndOIDCConst.token_type_hint, token_type_hint);
+                httpRequestMessage.Content = new FormUrlEncodedContent(body);
+            }
+            else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
             {
                 // HttpRequestMessage (Headers & Content)
+                OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                 httpRequestMessage.Headers.Authorization =
                     AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
 
@@ -209,6 +244,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
             {
                 // HttpRequestMessage (Content)
+                OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                 httpRequestMessage.Content = new FormUrlEncodedContent(
                     new Dictionary<string, string>
                     {
@@ -243,6 +279,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **private_key_jwt と tls_client_auth でも取り消せる**（#676。既存の版は Basic・Post だけ）。
         /// 認証の付け方は SetClientAuthentication。token_type_hint は任意（RFC 7009 §2.1）なので、空なら送らない。
         /// 既存の版の振る舞いは変えていない。
+        ///
+        /// **client_secret が空で、方式が client_secret_basic・client_secret_post なら、秘密を持たない公開クライアントとして、
+        /// 認証を付けず、本文に client_id だけを載せる**（RFC 7009 §2.1・§5、RFC 6749 §2.3.1。#768）。
+        /// 2026/12/11 までは、空の Basic のヘッダか、空の client_secret= を送っていた。
+        /// **client_id も空なら、送らずに ArgumentNullException にする**（RFC 7009 §5 : 公開クライアントは client_id で名乗る。以前と同じ）。
         /// </remarks>
         public static Task<string> RevokeTokenAsync(
             Uri revokeTokenEndpointUri, string client_id, string client_secret, string client_assertion,
@@ -269,7 +310,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         {
             return await OAuth2AndOIDCClient.PostWithClientAuthenticationAsync(
                 revokeTokenEndpointUri, OAuth2AndOIDCClient.CreateTokenBody(token, token_type_hint),
-                client_id, client_secret, client_assertion, authMethod, httpClient).ConfigureAwait(false);
+                client_id, client_secret, client_assertion, authMethod, httpClient, true).ConfigureAwait(false);
         }
 
         #endregion
@@ -284,6 +325,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="token_type_hint">token_type_hint</param>
         /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
         /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// client_secret_basic・client_secret_post で client_id が空（null も）なら、送らずに ArgumentNullException（#784）。2026/12/12 まで、Basic は Authorization ヘッダを付けずに、post は空の client_id で送っていた。
+        /// </remarks>
         public static Task<string> IntrospectTokenAsync(
             Uri introspectTokenEndpointUri, string client_id, string client_secret, string token, string token_type_hint,
             OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
@@ -320,6 +364,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
             {
                 // HttpRequestMessage (Headers & Content)
+                OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                 httpRequestMessage.Headers.Authorization =
                     AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
 
@@ -333,6 +378,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
             {
                 // HttpRequestMessage (Content)
+                OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                 httpRequestMessage.Content = new FormUrlEncodedContent(
                     new Dictionary<string, string>
                     {
@@ -390,9 +436,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
             Uri introspectTokenEndpointUri, string client_id, string client_secret, string client_assertion,
             string token, string token_type_hint, OAuth2AndOIDCEnum.AuthMethods authMethod, HttpClient httpClient)
         {
+            // 公開クライアントの扱い（#768）は入れない：Introspect を呼ぶのは保護されたリソースで、
+            // エンドポイントは認可を求める（RFC 7662 §2.1。トークンの走査を防ぐ）
             return await OAuth2AndOIDCClient.PostWithClientAuthenticationAsync(
                 introspectTokenEndpointUri, OAuth2AndOIDCClient.CreateTokenBody(token, token_type_hint),
-                client_id, client_secret, client_assertion, authMethod, httpClient).ConfigureAwait(false);
+                client_id, client_secret, client_assertion, authMethod, httpClient, false).ConfigureAwait(false);
         }
 
         #endregion
@@ -415,16 +463,35 @@ namespace Touryo.Infrastructure.Framework.Authentication
             return body;
         }
 
+        /// <summary>
+        /// 秘密を持たない公開クライアントとして送るか
+        /// （client_secret が空で、方式が client_secret_basic・client_secret_post。#768）
+        /// </summary>
+        private static bool IsPublicClient(string client_secret, OAuth2AndOIDCEnum.AuthMethods authMethod)
+        {
+            return string.IsNullOrEmpty(client_secret)
+                && (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic
+                    || authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post);
+        }
+
+        /// <summary>公開クライアント：本文に client_id だけを載せる（空なら ArgumentNullException。送らない。#768）</summary>
+        private static void SetPublicClientId(Dictionary<string, string> body, string client_id)
+        {
+            if (string.IsNullOrEmpty(client_id)) throw new ArgumentNullException(nameof(client_id));
+            body.Add(OAuth2AndOIDCConst.client_id, client_id);
+        }
+
         /// <summary>本文にクライアント認証を付けて POST する（SetClientAuthentication。client_id は方式が要求するときだけ）</summary>
         /// <remarks>
         /// 空では認証として成り立たない値は、SetClientAuthentication が送る前に ArgumentNullException にする
         /// （jwt 系は client_assertion、client_secret_* と tls_client_auth は client_id。client_secret は検査しない）。
         /// 検査は #676 でここに入れ、#678 で SetClientAuthentication に移した（PAR・CIBA・DPoP と同じ検査になる）。
+        /// allowPublicClient が true（更新・取り消し）で、IsPublicClient なら、認証を付けず client_id だけを本文に載せる（#768）。
         /// </remarks>
         private static async Task<string> PostWithClientAuthenticationAsync(
             Uri endpointUri, Dictionary<string, string> body,
             string client_id, string client_secret, string client_assertion,
-            OAuth2AndOIDCEnum.AuthMethods authMethod, HttpClient httpClient)
+            OAuth2AndOIDCEnum.AuthMethods authMethod, HttpClient httpClient, bool allowPublicClient)
         {
             HttpRequestMessage httpRequestMessage = new HttpRequestMessage
             {
@@ -432,9 +499,19 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 RequestUri = endpointUri,
             };
 
-            // 認証情報の付加（送る前に方式と値を確かめる。未知の方式は ArgumentException、空の値は ArgumentNullException で、送らない）
-            OAuth2AndOIDCClient.SetClientAuthentication(
-                httpRequestMessage, body, client_id, client_secret, client_assertion, authMethod, false);
+            if (allowPublicClient && OAuth2AndOIDCClient.IsPublicClient(client_secret, authMethod))
+            {
+                // 秘密を持たない公開クライアント：client_id だけを本文で送る
+                // （RFC 6749 §2.3.1：秘密が空なら client_secret を省いてよい、§3.2.1：client_id で自身を示してよい。#768）。
+                // 以前は、空の Basic のヘッダ（client_secret_basic）か、空の client_secret=（client_secret_post）を送っていた。
+                OAuth2AndOIDCClient.SetPublicClientId(body, client_id);
+            }
+            else
+            {
+                // 認証情報の付加（送る前に方式と値を確かめる。未知の方式は ArgumentException、空の値は ArgumentNullException で、送らない）
+                OAuth2AndOIDCClient.SetClientAuthentication(
+                    httpRequestMessage, body, client_id, client_secret, client_assertion, authMethod, false);
+            }
 
             httpRequestMessage.Content = new FormUrlEncodedContent(body);
 

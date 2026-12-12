@@ -29,6 +29,7 @@
 //*  2026/11/04  玄人 幸道         Device AuthZの認可リクエストに、scopeを受ける版を追加（#650）
 //*  2026/11/09  玄人 幸道         CIBA の remarks に、空の値で ArgumentNullException になることを書いた（#678 の追補。#680 のレビューの指摘）
 //*  2026/11/20  玄人 幸道         JWT Bearer・Device AuthZ・CIBA の各形に、使う HttpClient を指定できる版を追加した（#719）
+//*  2026/12/12  玄人 幸道         デバイス フローの 2 つと、authMethod を受ける古い CIBA のトークン要求で、client_id が空なら送らずに ArgumentNullException にした（#784）
 //**********************************************************************************
 
 using System;
@@ -105,6 +106,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>結果のJSON文字列</returns>
         /// <remarks>
         /// scope を送らない（client_id だけ）。scope を送るなら、scope を受ける版を使う（#650）。
+        ///
+        /// clientId が空（null も）なら、送らずに ArgumentNullException（RFC 8628 3.1。#784）。2026/12/12 まで、空の client_id を送っていた。
         /// </remarks>
         public static Task<string> DeviceAuthZRequestAsync(Uri deviceAuthZUri, string clientId)
         {
@@ -125,6 +128,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **認証（id_token・UserInfo）に使うなら、scope に openid を含める。**
         /// 含めないと、得たアクセス トークンで UserInfo を呼べない（insufficient_scope。#650）。
         /// 認可要求をブラウザから出さないので、nonce は無い。id_token は署名・iss・aud・exp で確かめる。
+        ///
+        /// clientId が空（null も）なら、送らずに ArgumentNullException（RFC 8628 3.1。#784）。2026/12/12 まで、空の client_id を送っていた。
         /// </remarks>
         public static Task<string> DeviceAuthZRequestAsync(Uri deviceAuthZUri, string clientId, string scope)
         {
@@ -156,6 +161,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 RequestUri = deviceAuthZUri,
             };
 
+            if (string.IsNullOrEmpty(clientId)) throw new ArgumentNullException(nameof(clientId)); // 空なら送らない（RFC 8628 3.1。#784）
             Dictionary<string, string> body = new Dictionary<string, string>
             {
                 { OAuth2AndOIDCConst.client_id, clientId }
@@ -179,6 +185,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="client_id">client_id</param>
         /// <param name="device_code">string</param>    
         /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// client_id が空（null も）なら、送らずに ArgumentNullException（RFC 8628 3.4。#784）。2026/12/12 まで、空の client_id を送っていた。
+        /// </remarks>
         public static Task<string> GetAccessTokenByDeviceAuthZAsync(
             Uri tokenEndpointUri, string client_id, string device_code)
         {
@@ -207,6 +216,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             };
 
             // body
+            OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（RFC 8628 3.4。#784）
             Dictionary<string, string> body = new Dictionary<string, string>
             {
                 { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.DeviceAuthZGrantType },
@@ -387,6 +397,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="auth_req_id">string</param>
         /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>     
         /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// client_secret_basic・client_secret_post で client_id が空（null も）なら、送らずに ArgumentNullException（#784）。2026/12/12 まで、Basic は Authorization ヘッダを付けずに、post は空の client_id で送っていた。
+        /// </remarks>
         public static Task<string> GetAccessTokenByCibaAsync(
             Uri tokenEndpointUri, string client_id, string client_secret, string auth_req_id,
             OAuth2AndOIDCEnum.AuthMethods authMethod = OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
@@ -429,11 +442,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             // 認証情報の付加
             if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_basic)
             {
+                OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                 httpRequestMessage.Headers.Authorization
                     = AuthenticationHeader.CreateBasicAuthenticationHeaderValue(client_id, client_secret);
             }
             else if (authMethod == OAuth2AndOIDCEnum.AuthMethods.client_secret_post)
             {
+                OAuth2AndOIDCClient.RequireClientId(client_id); // 空なら送らない（#784）
                 body.Add(OAuth2AndOIDCConst.client_id, client_id);
                 body.Add(OAuth2AndOIDCConst.client_secret, client_secret);
             }

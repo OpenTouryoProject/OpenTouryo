@@ -25,6 +25,8 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/10  玄人 幸道         新規作成（#753）
 //*  2026/12/10  玄人 幸道         リスナが接続を数えることの対照を足した。外部の DTD・パラメタ実体で false になる理由を書いた（#753 のレビュー）
+//*  2026/12/11  玄人 幸道         SP の部品が DTD を処理しなくなったので、XXE・XML 爆弾・DTD を付けた応答の期待値を替え、根拠を付けた（#770）
+//*  2026/12/11  玄人 幸道         SignatureValue を Base64 でない値にした応答を、どの版も例外を投げずに断るテストを足した（#770 のレビュー）
 //**********************************************************************************
 
 using System;
@@ -210,18 +212,17 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
-        /// XXE を入れた応答で、bool 版の VerifyResponse と SAML2Bindings.VerifyPost が、false を返すか XmlException を投げるか。
-        /// **取りに行かない外部の実体を本文で参照すると、SignedXml2.Verify の中で XmlException になる**（宣言されていない実体への参照）。
-        /// 外部の DTD・パラメタ実体は、本文で参照しないので false を返す。
-        /// **この false は、DTD の扱いによるものではない**：Placeholder（NameID の値）を消すので、署名の対象が変わり、署名が合わない
-        /// （DTD を足しただけで署名が合う応答は通る。Doctype_SignedResponse_Accepted）。外へ取りに行かないことは、Xxe_Url_NotFetched の Hits で見る。
+        /// XXE を入れた応答で、bool 版の VerifyResponse は XmlException を投げ（DTD を含む応答は読めない応答。従来どおり例外）、
+        /// SAML2Bindings.VerifyPost は false を返す（SignedXml2.Verify が、DTD を含む XML で false を返す）。
+        /// 2026/12/11 までは DTD を処理しており、外部の一般実体だけが XmlException、外部の DTD・パラメタ実体は（署名が合わないので）false だった（#770）。
         /// </summary>
         [Test]
-        [TestCase("外部の一般実体（URL）", "XmlException")]
-        [TestCase("外部の DTD（URL）", "false")]
-        [TestCase("外部のパラメタ実体（URL）", "false")]
-        [Observation("bool 版と VerifyPost が、読めない XML で XmlException を投げるのは今の振る舞い（約束は書かれていない）")]
-        public void Xxe_BoolAndVerifyPost_Outcome(string name, string expected)
+        [TestCase("外部の一般実体（URL）", "XmlException", "false")]
+        [TestCase("外部の DTD（URL）", "XmlException", "false")]
+        [TestCase("外部のパラメタ実体（URL）", "XmlException", "false")]
+        [Basis("設計：SAML2Client.VerifyResponse（bool 版）の remarks（DTD を含む応答も、読めない応答として XmlException。#770）")]
+        [Basis("設計：SAML2Bindings.VerifyPost の remarks（DTD を含む XML・読めない XML は false。#770）")]
+        public void Xxe_BoolAndVerifyPost_Outcome(string name, string expectedBool, string expectedVerifyPost)
         {
             Func<string, string, string> payload = null;
             foreach (TestCaseData c in XxeCases())
@@ -233,9 +234,9 @@ namespace TestFramework.Authentication
             {
                 string xml = payload(ResponseWithPlaceholder(), listener.Url + "xxe");
                 string nameId;
-                Assert.That(FalseOrXmlException(() => VerifyBool(xml, out nameId)), Is.EqualTo(expected), name + "：bool 版");
+                Assert.That(FalseOrXmlException(() => VerifyBool(xml, out nameId)), Is.EqualTo(expectedBool), name + "：bool 版");
                 Assert.That(FalseOrXmlException(() => SAML2Bindings.VerifyPost(xml, ResponseId(xml), TestCertificates.RsaPublicKey())),
-                    Is.EqualTo(expected), name + "：VerifyPost");
+                    Is.EqualTo(expectedVerifyPost), name + "：VerifyPost");
             }
         }
 
@@ -315,13 +316,13 @@ namespace TestFramework.Authentication
 
         /// <summary>
         /// 理由つきの版は、実体を展開しすぎる応答を、読めないもの（Unreadable）として断る。
-        /// .NET の XmlDocument が、実体から作る文字数の上限（MaxCharactersFromEntities。既定 1,000 万文字）で XmlException にする。
-        /// **上限に届くまでは展開する**（手元で約 0.5〜1 秒の CPU。#753 で、公開の Issue で扱うと決めた）。所要の時間を出力に残す。
+        /// **DTD を処理しないので、展開を始める前に断る**（#770）。
+        /// 2026/12/11 までは、.NET の上限（MaxCharactersFromEntities。既定 1,000 万文字）に届くまで展開していた（手元で約 0.5〜1 秒の CPU）。所要の時間を出力に残す。
         /// </summary>
         [Test]
         [TestCaseSource(nameof(BombCases))]
         [Basis("CWE-776（DTD の再帰的な実体参照の不適切な制限）")]
-        [Basis("設計：SAML2Client.VerifyResponseWithReason の remarks（外から来た値なので、読めなくても例外にせず、結果を返す）")]
+        [Basis("設計：SAML2Client.VerifyResponseWithReason の remarks（外から来た値なので、読めなくても例外にせず、結果を返す。DTD を含む応答は Unreadable。#770）")]
         public void Bomb_WithReason_Unreadable(string name, Func<string, string> payload)
         {
             string xml = payload(ResponseWithPlaceholder());
@@ -336,20 +337,26 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
-        /// bool 版の VerifyResponse と SAML2Bindings.VerifyPost は、実体を展開しすぎる応答で XmlException を投げる
-        /// （DTD を処理し、上限で止まる。読めない応答で例外を投げるのは、bool 版の従来の振る舞い）。
+        /// 実体を展開しすぎる応答で、bool 版の VerifyResponse は XmlException を投げ（読めない応答。従来どおり例外）、
+        /// SAML2Bindings.VerifyPost は false を返す。どちらも DTD を処理しないので、展開を始める前に断る。
+        /// 2026/12/11 までは、どちらも .NET の上限に届くまで展開してから XmlException を投げていた（#770）。
         /// </summary>
         [Test]
         [TestCaseSource(nameof(BombCases))]
-        [Observation("bool 版と VerifyPost が、読めない XML で XmlException を投げるのは今の振る舞い（約束は書かれていない）")]
-        public void Bomb_BoolAndVerifyPost_Throws(string name, Func<string, string> payload)
+        [Basis("設計：SAML2Client.VerifyResponse（bool 版）の remarks（DTD を含む応答も、読めない応答として XmlException。#770）")]
+        [Basis("設計：SAML2Bindings.VerifyPost の remarks（DTD を含む XML・読めない XML は false。#770）")]
+        public void Bomb_BoolThrows_VerifyPostFalse(string name, Func<string, string> payload)
         {
-            string xml = payload(ResponseWithPlaceholder());
+            string original = ResponseWithPlaceholder();
+            string xml = payload(original);
             string nameId;
 
+            // Response の ID は、爆弾を入れる前の XML から採る（ResponseId は LoadXml で読むので、爆弾を展開して例外になる）
+            string responseId = ResponseId(original);
+
             Assert.That(() => VerifyBool(xml, out nameId), Throws.InstanceOf<XmlException>(), name + "：bool 版");
-            Assert.That(() => SAML2Bindings.VerifyPost(xml, ResponseId(xml), TestCertificates.RsaPublicKey()),
-                Throws.InstanceOf<XmlException>(), name + "：VerifyPost");
+            Assert.That(FalseOrXmlException(() => SAML2Bindings.VerifyPost(xml, responseId, TestCertificates.RsaPublicKey())),
+                Is.EqualTo("false"), name + "：VerifyPost");
         }
 
         /// <summary>SAML2Metadata.Parse は DTD を処理しないので、XML 爆弾も読まない（null）。</summary>
@@ -365,25 +372,68 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
-        /// 正しく署名した応答の前に、DTD（使わない内部の実体）を足すと、署名はそのまま通り、応答も通る
-        /// （正規化は DTD を含めない。SP の部品は DTD を断らない）。
+        /// 正しく署名した応答の前に、DTD（使わない内部の実体）を足すと、署名は合っていても断る（DTD を含む応答は読まない）。
+        /// 理由つきの版は Unreadable、bool 版は XmlException、VerifyPost は false。対照として、DTD を足す前は通る。
+        /// 2026/12/11 までは、正規化が DTD を含めないので、署名がそのまま通り、応答も通っていた（#770）。
         /// </summary>
         [Test]
-        [Observation("DTD を含む応答を断らないのは今の振る舞い（SAML 2.0 の Core・Bindings・Profiles に DTD の定めは無い）")]
-        public void Doctype_SignedResponse_Accepted()
+        [Basis("設計：SAML2Client.VerifyResponseWithReason の remarks（DTD を含む応答は Unreadable。#770）")]
+        [Basis("設計：SAML2Client.VerifyResponse（bool 版）の remarks（DTD を含む応答も、読めない応答として XmlException。#770）")]
+        [Basis("設計：SAML2Bindings.VerifyPost の remarks（DTD を含む XML・読めない XML は false。#770）")]
+        public void Doctype_SignedResponse_Rejected()
         {
             string xml = SignedResponseXml(SAML2BindingsTests.NameID, null);
+            string nameId;
+
+            SAML2VerifyResult ok = VerifyWithReason(xml);
+            Assert.That(ok.IsValid, Is.True, "前提：DTD が無ければ通る（" + ok.ReasonDescription + "）");
+            Assert.That(VerifyBool(xml, out nameId), Is.True, "前提：bool 版");
+            Assert.That(SAML2Bindings.VerifyPost(xml, ResponseId(xml), TestCertificates.RsaPublicKey()), Is.True, "前提：VerifyPost");
+
             string withDtd = "<!DOCTYPE samlp:Response [<!ENTITY unused \"x\">]>" + xml;
 
             SAML2VerifyResult r = VerifyWithReason(withDtd);
-            Assert.That(r.IsValid, Is.True, r.ReasonDescription);
-            Assert.That(r.NameId, Is.EqualTo(SAML2BindingsTests.NameID));
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.Unreadable), r.ReasonDescription);
+            Assert.That(r.NameId, Is.Null.Or.Empty, "読めなかったので値を返さない");
 
-            string nameId;
-            Assert.That(VerifyBool(withDtd, out nameId), Is.True, "bool 版");
+            Assert.That(() => VerifyBool(withDtd, out nameId), Throws.InstanceOf<XmlException>(), "bool 版");
+            Assert.That(FalseOrXmlException(() => SAML2Bindings.VerifyPost(withDtd, ResponseId(xml), TestCertificates.RsaPublicKey())),
+                Is.EqualTo("false"), "VerifyPost");
         }
 
         #endregion
+
+        /// <summary>
+        /// 正しく署名した応答の SignatureValue を Base64 でない値にすると、どの版も例外を投げずに断る
+        /// （理由つきの版は SignatureInvalid、bool 版と VerifyPost は false）。
+        /// 2026/12/11 までは、SignedXml2.Verify が FormatException を投げ、bool 版と VerifyPost からそのまま出ていた（#770 のレビュー）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify の remarks（署名の要素の中身が壊れている・解釈できないときも false）")]
+        [Basis("設計：SAML2Client.VerifyResponseWithReason の remarks（外から来た値なので、読めなくても例外にせず、結果を返す）")]
+        public void BrokenSignatureValue_Rejected()
+        {
+            string xml = SignedResponseXml(SAML2BindingsTests.NameID, null);
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(xml);
+            XmlNamespaceManager ns = new XmlNamespaceManager(doc.NameTable);
+            ns.AddNamespace("ds", "http://www.w3.org/2000/09/xmldsig#");
+            doc.SelectSingleNode("//ds:SignatureValue", ns).InnerText = "!!!not-base64!!!";
+            string broken = doc.OuterXml;
+
+            SAML2VerifyResult r = null;
+            Assert.That(() => r = VerifyWithReason(broken), Throws.Nothing, "理由つきの版");
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.SignatureInvalid), r.ReasonDescription);
+
+            string nameId;
+            bool boolResult = true;
+            Assert.That(() => boolResult = VerifyBool(broken, out nameId), Throws.Nothing, "bool 版");
+            Assert.That(boolResult, Is.False, "bool 版");
+            Assert.That(FalseOrXmlException(() => SAML2Bindings.VerifyPost(broken, ResponseId(xml), TestCertificates.RsaPublicKey())),
+                Is.EqualTo("false"), "VerifyPost");
+        }
 
         #region コメントの挿入
 

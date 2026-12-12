@@ -35,6 +35,7 @@
 //*                                RemoteJwkSetStore_ReadsConfig は、JWK Set の URL を SpRp_JwkSetUri で渡すようにした（改名前の名前を読まなくしたため。#666）
 //*  2026/11/14  玄人 幸道         SpRp_Saml2SpEntityId の読み方（在れば Audience に照合する）のテストと、キーの対応を足した（#693）
 //*  2026/12/07  玄人 幸道         JWK Set から kid で引いた 2048 ビットより短い RSA の鍵を、CmnJwtToken.Verify が使わないことのテストを足した（#754）
+//*  2026/12/12  玄人 幸道         設定を読む Verify（IdToken・ResponseObject・AccessToken）が、期待する iss が空なら断ることのテストを足した（#779）
 //**********************************************************************************
 
 using System;
@@ -499,15 +500,19 @@ namespace TestFramework.Authentication
             }
         }
 
-        /// <summary>設定を読む版のテスト用：iss・sub・aud・exp を持つ JWT を、テストの証明書の秘密鍵で作る（kid は付けない）</summary>
+        /// <summary>設定を読む版のテスト用：iss・sub・aud・exp を持つ JWT を、テストの証明書の秘密鍵で作る（kid は付けない。iss・aud が null なら入れない）</summary>
         private static string CreateSettingsJwt(string iss, JToken aud)
         {
             JObject p = new JObject
             {
-                [OAuth2AndOIDCConst.iss] = iss,
                 [OAuth2AndOIDCConst.sub] = "user01",
                 [OAuth2AndOIDCConst.exp] = DateTimeOffset.Now.ToUnixTimeSeconds() + 300,
             };
+            if (iss != null)
+            {
+                // null なら iss を入れない（#779）
+                p[OAuth2AndOIDCConst.iss] = iss;
+            }
             if (aud != null)
             {
                 p[OAuth2AndOIDCConst.aud] = aud;
@@ -793,6 +798,86 @@ namespace TestFramework.Authentication
                     bool actual = true;
                     Assert.DoesNotThrow(() => actual = v.Value(new JObject { ["x"] = "client01" }), v.Key + "：オブジェクトの aud で例外にしない");
                     Assert.That(actual, Is.False, v.Key + "：オブジェクトの aud");
+                }
+            });
+        }
+
+        /// <summary>
+        /// IdToken.Verify・ResponseObject.Verify・AccessToken.Verify（設定を読む版）：期待する iss（SpRp_Issuer、改名前は SpRp_Isser）が
+        /// 空なら、iss の無い（空の）トークンも false（#779）。2026/12/12 まで、null どうし・空文字どうしが一致して通っていた。
+        /// </summary>
+        [Test]
+        [Basis("OpenID Connect Core 1.0 3.1.3.7 の 2.（ID トークンの iss は、OP の Issuer と完全に一致しなければならない）")]
+        [Basis("JARM 2.4（応答の iss を確かめる）")]
+        [Basis("RFC 9068 4（アクセス トークンの iss は、認可サーバの Issuer と完全に一致しなければならない）")]
+        [Basis("設計：IdToken.Verify・ResponseObject.Verify・AccessToken.Verify（設定を読む版）の remarks（期待する iss が空なら false）")]
+        [Basis("#779")]
+        public void SettingsVerify_EmptyIssuer_Rejects()
+        {
+            const string iss = "https://as.example.com";
+
+            Dictionary<string, Func<string, bool>> verifiers = new Dictionary<string, Func<string, bool>>
+            {
+                { "IdToken", jwt => { string sub, nonce; JObject jobj; return IdToken.Verify(jwt, "", "", "", out sub, out nonce, out jobj); } },
+                { "ResponseObject", jwt => { JObject jobj; return ResponseObject.Verify(jwt, out jobj); } },
+                { "AccessToken", jwt => { string sub; List<string> roles; List<string> scopes; JObject jobj; return AccessToken.Verify(jwt, out sub, out roles, out scopes, out jobj); } },
+            };
+
+            // 対照：設定に Issuer が在れば、一致するトークンを通し、iss の無いトークンは断る（鍵・aud・exp は合っている）
+            WithConfig(new Dictionary<string, string>
+            {
+                { "SpRp_Issuer", iss },
+                { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                { "OAuth2AndOidcClientID", "client01" },
+            }, () =>
+            {
+                foreach (KeyValuePair<string, Func<string, bool>> v in verifiers)
+                {
+                    Assert.That(v.Value(CmnClientParamsTests.CreateSettingsJwt(iss, "client01")), Is.True, v.Key + "：iss が設定と一致");
+                    Assert.That(v.Value(CmnClientParamsTests.CreateSettingsJwt(null, "client01")), Is.False, v.Key + "：iss が無い");
+                }
+            });
+
+            // 改名前の SpRp_Isser だけでも、期待する iss として読む（#666）
+            WithConfig(new Dictionary<string, string>
+            {
+                { "SpRp_Isser", iss },
+                { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                { "OAuth2AndOidcClientID", "client01" },
+            }, () =>
+            {
+                foreach (KeyValuePair<string, Func<string, bool>> v in verifiers)
+                {
+                    Assert.That(v.Value(CmnClientParamsTests.CreateSettingsJwt(iss, "client01")), Is.True, v.Key + "：iss が SpRp_Isser と一致");
+                    Assert.That(v.Value(CmnClientParamsTests.CreateSettingsJwt(null, "client01")), Is.False, v.Key + "：SpRp_Isser が在り、iss が無い");
+                }
+            });
+
+            // 設定に SpRp_Issuer・SpRp_Isser が無い：iss の無いトークンも、iss の在るトークンも断る
+            WithConfig(new Dictionary<string, string>
+            {
+                { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                { "OAuth2AndOidcClientID", "client01" },
+            }, () =>
+            {
+                foreach (KeyValuePair<string, Func<string, bool>> v in verifiers)
+                {
+                    Assert.That(v.Value(CmnClientParamsTests.CreateSettingsJwt(null, "client01")), Is.False, v.Key + "：設定が無く、iss も無い（#779）");
+                    Assert.That(v.Value(CmnClientParamsTests.CreateSettingsJwt(iss, "client01")), Is.False, v.Key + "：設定が無く、iss は在る");
+                }
+            });
+
+            // 設定の SpRp_Issuer が空文字：iss が空文字のトークンも断る
+            WithConfig(new Dictionary<string, string>
+            {
+                { "SpRp_Issuer", "" },
+                { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                { "OAuth2AndOidcClientID", "client01" },
+            }, () =>
+            {
+                foreach (KeyValuePair<string, Func<string, bool>> v in verifiers)
+                {
+                    Assert.That(v.Value(CmnClientParamsTests.CreateSettingsJwt("", "client01")), Is.False, v.Key + "：設定も iss も空文字（#779）");
                 }
             });
         }

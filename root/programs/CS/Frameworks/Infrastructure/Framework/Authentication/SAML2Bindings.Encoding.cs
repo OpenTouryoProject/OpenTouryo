@@ -32,6 +32,7 @@
 //*                                空の RelayState= は、含めない版（仕様どおり）と含める版（互換）の両方で照合する
 //*  2026/12/01  玄人 幸道         Redirect・POST の XML を、us_ascii ではなく UTF-8 で符号化・復号するようにした。
 //*                                正しくない UTF-8 は例外（読めない応答・要求）にする（#736）
+//*  2026/12/11  玄人 幸道         VerifyPost：DTD を含む・読めない XML で false を返す（SignedXml2.Verify が例外を投げなくなった。#770）
 //**********************************************************************************
 
 using System;
@@ -573,6 +574,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="referenceId">string</param>
         /// <param name="rsa">RSA</param>
         /// <returns>bool</returns>
+        /// <remarks>
+        /// SignedXml2.Verify で確かめる。**DTD（&lt;!DOCTYPE ...&gt;）を含む XML・読めない XML は false**
+        /// （DTD を処理しない。2026/12/11 までは、DTD を処理し、読めない XML で XmlException を投げていた。#770）。
+        /// </remarks>
         public static bool VerifyPost(string saml, string referenceId, RSA rsa)
         {
             SignedXml2 signedXml2 = new SignedXml2(rsa);

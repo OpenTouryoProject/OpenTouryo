@@ -33,8 +33,16 @@
 //*  2026/12/02  玄人 幸道         Verifyが署名の要素を名前（Signature）だけで探しており、接頭辞の付いた
 //*                                署名（<dsig:Signature> など）を見つけられなかったのを修正（#739）。
 //*  2026/12/09  玄人 幸道         Createの署名のSignedInfoの正規化を、Exclusive C14Nにした（SAML 2.0 Core 5.4.3。#763）。
+//*  2026/12/10  玄人 幸道         署名の対象を、ID 属性が一致する文書の中でただ 1 つの要素で探すようにした。以前は XmlLib.GetXmlNodeById
+//*                                （入れ子の要素は ID と同じ名前の要素を探す）で探しており、ID と名前が違う入れ子の要素
+//*                                （SAML の Response の中の Assertion など）は、署名も検証もできなかった（#769）。
+//*  2026/12/11  玄人 幸道         Verifyが DTD を処理せず（XML 爆弾を展開しない）、DTD を含む・読めない XML で false を返すようにした（#770）。
+//*  2026/12/11  玄人 幸道         Verifyが、署名の値が Base64 でない XML で FormatException を投げていたのを、false にした（#770 のレビュー）。
+//*  2026/12/11  玄人 幸道         Createが、署名を付ける先がただ 1 つに決まらないとき、従来の探し方（XmlLib.GetXmlNodeById：名前で探す）に
+//*                                任せていたのを、署名を作らずに CryptographicException にした（XmlLib.GetXmlElementById。#776）。
 //**********************************************************************************
 
+using System;
 using System.Xml;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Xml;
@@ -87,9 +95,31 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// SAML 2.0 Core 5.4.3 のとおり（#763）。**2026/12/09 より前は、SignedInfo だけが Inclusive C14N だった**
         /// （SAML2 の応答・POST の要求の署名も同じ）。Exclusive C14N を受けない検証の側は、まず無いが、そうであれば署名を検証できなくなる。
         /// **検証（Verify）は署名に書かれた方式で正規化するので、以前に作った署名も検証できる。**
+        ///
+        /// **署名を付ける先は、ID 属性が referenceId に一致する、文書の中でただ 1 つの要素**（入れ子でもよい。#769。XmlLib.GetXmlElementById。#776）。
+        /// 一致する要素が 0 個か 2 個以上なら、**署名を作らずに CryptographicException** を投げる（Verify も、ID の一致する要素がただ 1 つであることを求める）。
+        /// 以前も、署名の参照（#referenceId）を .NET の SignedXml が解決できずに、ほぼ同じ場合に CryptographicException になっていた。
+        /// **署名を付ける先がただ 1 つに決まっても、.NET の SignedXml は、接頭辞の無い Id・id・ID の属性でしか参照を解決しない。**
+        /// wsu:Id など接頭辞の付いた ID 属性（や iD のような綴り）だけを持つ要素には、署名を作れない（CryptographicException）。
+        /// **2026/12/11（#776）より前は**、.NET が解決できて、ID 属性の数え方（ローカル名が id。大文字・小文字を問わない）では 2 個以上になる文書
+        /// （`ID="x"` と `wsu:Id="x"` が並ぶなど）で、従来の探し方（XmlLib.GetXmlNodeById：referenceId と同じ名前の要素か、ルート要素の id）に任せており、
+        /// NullReferenceException になるか、.NET が署名の参照で指した要素とは別の要素（referenceId と同じ名前の要素）に署名を付けていた。
+        /// DTD で ID 型を宣言した属性（id という名前でないもの）も、ID 属性に数えない（以前も、署名を付ける先が見つからずに NullReferenceException だった）。
         /// </remarks>
         public XmlDocument Create(XmlDocument xmlDoc, string referenceId, bool preserveWhitespace = false)
         {
+            // 署名を付ける先（署名の計算より前に決める）
+            //   **署名の対象は、ID 属性が一致する、文書の中でただ 1 つの要素**（入れ子でも、ID と名前が違っても見つかる。#769）。
+            //   ただ 1 つに決まらなければ、署名を作らない（#776）。以前は従来の探し方（XmlLib.GetXmlNodeById：名前で探す）に任せており、
+            //   .NET が署名の参照で指した要素とは別の要素に署名を付けるか、NullReferenceException になりえた
+            XmlElement targetNode = XmlLib.GetXmlElementById(xmlDoc, referenceId);
+            if (targetNode == null)
+            {
+                throw new CryptographicException(
+                    "The element to sign must be the only element whose ID attribute is '" + referenceId + "'. Found: "
+                    + XmlLib.GetElementsById(xmlDoc, referenceId).Length);
+            }
+
             // - SignedXml
             SignedXml signedXml = new SignedXml(xmlDoc);
             signedXml.SigningKey = this._rsa;
@@ -115,8 +145,8 @@ namespace Touryo.Infrastructure.Public.Security.Xml
             signedXml.ComputeSignature();
             // - 署名対象ノードのXML署名を
             XmlNode signatureNode = xmlDoc.ImportNode(signedXml.GetXml(), true);
-            // - 署名対象ノード直下に追加
-            XmlLib.GetXmlNodeById(xmlDoc, referenceId).AppendChild(signatureNode); 
+            // - 署名対象ノード直下に追加（署名を付ける先は、冒頭で決めた）
+            targetNode.AppendChild(signatureNode);
 
             // Signed XmlDocumentを返す。
             return xmlDoc;
@@ -128,22 +158,25 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// <param name="preserveWhitespace">SignedXmlの空白・改行を保持する()・しない(false)</param>
         /// <returns>署名の検証結果</returns>
         /// <remarks>
+        /// **署名の対象は、ID 属性（Id・ID・id）が referenceId の、文書の中でただ 1 つの要素**（入れ子でもよい。2 つ以上なら false。
+        /// 2026/12/10 まで、入れ子の要素は ID と同じ名前の要素を探しており、SAML の Response の中の Assertion などは検証できなかった。#769）。
         /// **署名は、対象ノードの直下の、XML 署名の名前空間（http://www.w3.org/2000/09/xmldsig#）の Signature 要素**。
         /// 接頭辞は問わない（&lt;Signature xmlns="..."&gt; も &lt;dsig:Signature&gt; も読む。2026/12/02 まで、接頭辞の付いた署名は false だった。#739）。
+        ///
+        /// **DTD（&lt;!DOCTYPE ...&gt;）を含む XML・読めない XML は false**（例外を投げない。XmlLib.LoadXmlWithoutDtd で読む）。
+        /// 2026/12/11 まで、DTD を処理して実体を .NET の上限まで展開し（XML 爆弾）、読めない XML では XmlException を投げていた。
+        /// DTD を含む XML は、署名が正しくても false になる（#770）。
+        /// 署名の要素（Signature）の中身が壊れている・解釈できないときも false（CryptographicException・XmlException・FormatException を受け止める。
+        /// 2026/12/11 までは、署名の値が Base64 でないと FormatException を投げていた）。
         /// </remarks>
         public bool Verify(string signedXmlString, string referenceId, bool preserveWhitespace = false)
         {
-            // 初期処理
-            // - XmlDocument
-            XmlDocument xmlDoc = new XmlDocument();
-            xmlDoc.PreserveWhitespace = preserveWhitespace;
-            xmlDoc.LoadXml(signedXmlString);
-
             try
             {
-                // 子ノード のXML検証
-                XmlNode targetNode = XmlLib.GetXmlNodeById(xmlDoc, referenceId);
-                if (targetNode == null) return false;
+                // 初期処理
+                // - XmlDocument
+                //   **DTD を処理しない**（実体の展開・外部の資源の解決をしない。#770）。署名を確かめる前に読むので、誰の入力でも届く
+                XmlDocument xmlDoc = XmlLib.LoadXmlWithoutDtd(signedXmlString, preserveWhitespace);
 
                 // 署名の付け替え（XML Signature Wrapping）対策。
                 // ＜なぜ要るか＞
@@ -152,11 +185,13 @@ namespace Touryo.Infrastructure.Public.Security.Xml
                 //   ここで突き合わせないと保証されない。一致を見ないと、別途正当に署名された要素を
                 //   残したまま消費側を差し替えても、検証が通ってしまう。
                 //
-                // referenceId の id を持つ要素が、文書内でちょうど 1 つで、それが targetNode 自身であること。
+                // referenceId の id を持つ要素が、文書内でちょうど 1 つであること。それを署名の対象（targetNode）にする。
                 //   同じ id が複数あると、CheckSignature は targetNode とは別の要素を検証しうる。
+                //   **以前は XmlLib.GetXmlNodeById で探しており、入れ子の要素は「ID と同じ名前の要素」を探していた**ので、
+                //   ID と名前が違う入れ子の要素（SAML の Response の中の Assertion など）は、正しく署名されていても false だった（#769）
                 XmlElement[] byId = XmlLib.GetElementsById(xmlDoc, referenceId);
                 if (byId.Length != 1) return false;
-                if (!object.ReferenceEquals(byId[0], targetNode)) return false;
+                XmlElement targetNode = byId[0];
 
                 // 署名ノードの直下のSignatureを取り出して、signedXml.LoadXmlする。
                 // **名前空間（xmldsig）と局所名で探す**（接頭辞は書き手が決める別名。Keycloak は <dsig:Signature> と書く。#739）。
@@ -175,9 +210,20 @@ namespace Touryo.Infrastructure.Public.Security.Xml
                 // XML検証
                 return signedXml.CheckSignature(this._rsa);
             }
+            catch (XmlException)
+            {
+                // DTD を含む・整形式でない XML は、検証失敗として扱う（例外を投げない。#770）。
+                return false;
+            }
             catch (CryptographicException)
             {
                 // 署名が壊れている・解釈できない場合は、検証失敗として扱う（例外を投げない）。
+                return false;
+            }
+            catch (FormatException)
+            {
+                // 署名の値（SignatureValue・DigestValue）が Base64 でない場合も、検証失敗として扱う（例外を投げない）。
+                //   2026/12/11 までは、SignedXml.LoadXml の FormatException がそのまま出ていた（#770 のレビューで見つけた）
                 return false;
             }
         }

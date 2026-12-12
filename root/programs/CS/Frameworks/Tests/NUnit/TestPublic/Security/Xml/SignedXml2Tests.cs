@@ -30,6 +30,11 @@
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
 //*  2026/12/09  玄人 幸道         署名の SignedInfo の正規化が Exclusive C14N になること、以前の Inclusive C14N の署名も検証できることのテストを足した（#763）
 //*  2026/12/10  玄人 幸道         XXE（外へ取りに行かない）・XML 爆弾（上限で XmlException）のテストを足した（#753）
+//*  2026/12/10  玄人 幸道         署名の対象を ID 属性で探すようになったので、ID と名前が違う入れ子の要素を署名・検証できるテストを足した（#769）
+//*  2026/12/11  玄人 幸道         Verify が DTD を処理せず、DTD を含む・読めない XML で false を返すようになったので、XXE・XML 爆弾の期待値を替え、
+//*                                DTD を付けた正しい署名・整形式でない XML・署名の要素の中身を壊した XML のテストを足した（#770）
+//*  2026/12/11  玄人 幸道         Create が署名を付ける先をただ 1 つに決められないとき（ID と wsu:Id が同じ値・ID が無い）、署名を作らないテストを足した（#776）
+//*  2026/12/11  玄人 幸道         wsu:Id だけを持つ要素には署名できない（CryptographicException）ことを確かめ、誤っていたコメントを直した（#776）
 //**********************************************************************************
 
 using System;
@@ -48,7 +53,7 @@ namespace TestPublic.Security.Xml
 {
     /// <summary>SignedXml2（XML 署名）の単体テスト</summary>
     /// <remarks>
-    /// 対象の要素は XmlLib.GetXmlNodeById で探す（ルートは ID 属性、ルート以下は要素名）。
+    /// 対象の要素は、ID 属性が一致する、文書の中でただ 1 つの要素（入れ子でもよい。#769。以前は XmlLib.GetXmlNodeById で、ルート以下は要素名で探していた）。
     /// 入れ子の署名の後退テストは Golden の EncAndDecUtilCUI にもある。
     /// </remarks>
     [TestFixture]
@@ -88,6 +93,85 @@ namespace TestPublic.Security.Xml
 
                 Assert.That(sx.Verify(signed, "b"), Is.True);
                 Assert.That(sx.Verify(signed, "a"), Is.True);
+            }
+        }
+
+        /// <summary>
+        /// ID と名前が違う入れ子の要素（SAML の Response の中の Assertion の形）を、署名・検証できる。
+        /// 署名した要素を書き換えると失敗し、同じ ID の要素が 2 つあれば失敗する（#769）。
+        /// 2026/12/10 までは、入れ子の要素を「ID と同じ名前の要素」で探しており、Create は例外、Verify は false だった。
+        /// </summary>
+        [Test]
+        [Basis("W3C XML Signature 1.1 4.4.3.3（同じ文書の URI「#xxx」は、ID が xxx の要素を指す）")]
+        public void NestedElement_IdDiffersFromName()
+        {
+            const string xml = "<Response ID='r1'><Issuer>idp</Issuer><Assertion ID='a1'><NameID>user01</NameID></Assertion></Response>";
+
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+
+                string signed = sx.Create(xml, "a1").OuterXml;
+                Assert.That(signed, Does.Contain("</NameID><Signature"), "署名は Assertion の直下に付く");
+                Assert.That(sx.Verify(signed, "a1"), Is.True, "入れ子の Assertion の署名を検証できる");
+
+                Assert.That(sx.Verify(signed.Replace(">user01<", ">admin<"), "a1"), Is.False, "署名した要素の書き換え");
+                Assert.That(sx.Verify(signed.Replace("<Issuer>idp</Issuer>", "<Issuer>idp</Issuer><X ID='a1' />"), "a1"), Is.False,
+                    "同じ ID の要素が 2 つ");
+            }
+        }
+
+        /// <summary>
+        /// ID の一致する要素が 2 つある文書には、署名を作れない（#769。quality-reviewer の指摘。SignedXml2.Create の remarks）。
+        /// #776 からは、Create が署名を付ける先を決められずに、署名を計算する前に CryptographicException を投げる
+        /// （以前は .NET の SignedXml が参照（#x）を解決できずに、同じ型の例外を投げていた）。
+        /// </summary>
+        [Test]
+        [Observation("例外の型（CryptographicException）は .NET の SignedXml の振る舞いを写した。SignedXml2 に約束は無い")]
+        public void DuplicateId_Create_Throws()
+        {
+            const string xml = "<R ID='r1'><x ID='x'><V>1</V></x><A ID='x'><V>2</V></A></R>";
+
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                Assert.That(() => sx.Create(xml, "x"), Throws.InstanceOf<CryptographicException>(), "ID の一致する要素が 2 つ");
+            }
+        }
+
+        /// <summary>
+        /// .NET の SignedXml が参照（#x）を解決できても、ID 属性の数え方（ローカル名が id。接頭辞の付いた wsu:Id も）で 2 つあれば、署名を作らない（#776）。
+        /// 以前は従来の探し方（XmlLib.GetXmlNodeById：名前で探す）に任せて、NullReferenceException になっていた。
+        /// ID の一致する要素が無いときも、署名を作らない。
+        /// wsu:Id だけを持つ要素は、ただ 1 つでも、.NET の SignedXml が参照を解決できずに CryptographicException になる。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Create の remarks（署名を付ける先がただ 1 つに決まらなければ、CryptographicException。#776）")]
+        public void TargetNotUnique_Create_Throws()
+        {
+            const string xml = "<R xmlns:wsu='urn:wsu'><A ID='x'><V>1</V></A><B wsu:Id='x'><V>2</V></B></R>";
+
+            using (RSA rsa = RSA.Create())
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                Assert.That(() => sx.Create(xml, "x"),
+                    Throws.InstanceOf<CryptographicException>().With.Message.Contains("Found: 2"), "ID（ID と wsu:Id）の一致する要素が 2 つ");
+                Assert.That(() => sx.Create("<R ID='x' xmlns:wsu='urn:wsu'><A wsu:Id='x' /></R>", "x"),
+                    Throws.InstanceOf<CryptographicException>().With.Message.Contains("Found: 2"), "ルート要素と入れ子の要素（quality-reviewer の指摘）");
+                Assert.That(() => sx.Create("<R xmlns:wsu='urn:wsu'><A ID='x' /><x wsu:Id='x' /></R>", "x"),
+                    Throws.InstanceOf<CryptographicException>().With.Message.Contains("Found: 2"), "ID と同じ名前の要素（以前は、そこに署名を付けていた）");
+                Assert.That(() => sx.Create(xml, "none"),
+                    Throws.InstanceOf<CryptographicException>().With.Message.Contains("Found: 0"), "ID の一致する要素が無い");
+
+                // 署名を付ける先がただ 1 つに決まれば、そこに署名を付ける（ほかの要素の wsu:Id は、別の値なら数えない）
+                XmlDocument signed = sx.Create("<R xmlns:wsu='urn:wsu'><A ID='a'><V>1</V></A><B wsu:Id='b'><V>2</V></B></R>", "a");
+                Assert.That(signed.DocumentElement["A"]["Signature", "http://www.w3.org/2000/09/xmldsig#"], Is.Not.Null);
+                Assert.That(sx.Verify(signed.OuterXml, "a"), Is.True);
+
+                // **接頭辞の付いた ID 属性（wsu:Id）だけを持つ要素には、ただ 1 つでも署名できない。**
+                //   署名を付ける先は決まるが、.NET の SignedXml が参照（#b）を、接頭辞の無い Id・id・ID の属性でしか解決できない
+                Assert.That(() => sx.Create("<R xmlns:wsu='urn:wsu'><A ID='a'><V>1</V></A><B wsu:Id='b'><V>2</V></B></R>", "b"),
+                    Throws.InstanceOf<CryptographicException>(), "wsu:Id だけを持つ要素");
             }
         }
 
@@ -407,16 +491,15 @@ namespace TestPublic.Security.Xml
         }
 
         /// <summary>
-        /// Verify に XXE を入れた XML を渡しても、外へ取りに行かない（net48・net10.0 とも、XmlDocument の既定で外部の資源を解決しない）。
-        /// **本文で参照した外部の実体は、宣言されていない実体への参照として XmlException になる**（例外を受け止めるのは CryptographicException だけ）。
-        /// 外部の DTD・パラメタ実体は、本文で参照しないので false を返す。
+        /// Verify に XXE を入れた XML を渡しても、外へ取りに行かず、false を返す（DTD を処理しない。例外を投げない）。
+        /// 2026/12/11 までは、本文で参照した外部の実体が、宣言されていない実体への参照として XmlException になっていた（#770）。
         /// </summary>
         [Test]
-        [TestCase("外部の一般実体（URL）", "XmlException")]
+        [TestCase("外部の一般実体（URL）", "false")]
         [TestCase("外部の DTD（URL）", "false")]
         [TestCase("外部のパラメタ実体（URL）", "false")]
         [Basis("CWE-611（XML 外部実体参照の不適切な制限）")]
-        [Observation("読めない XML で XmlException を投げるのは今の振る舞い（Verify の remarks は、壊れた署名を false とするだけで、読めない XML の約束は無い）")]
+        [Basis("設計：SignedXml2.Verify の remarks（DTD を含む XML・読めない XML は false。#770）")]
         public void Xxe_NotFetched(string name, string expected)
         {
             using (RSA rsa = RSA.Create())
@@ -435,14 +518,15 @@ namespace TestPublic.Security.Xml
         }
 
         /// <summary>
-        /// Verify に実体を展開しすぎる XML を渡すと、.NET の上限（MaxCharactersFromEntities）で XmlException になる（展開し続けない）。
+        /// Verify に実体を展開しすぎる XML（XML 爆弾）を渡すと、DTD を処理せずに false を返す（展開しない。例外を投げない）。
+        /// 2026/12/11 までは、.NET の上限（MaxCharactersFromEntities）に届くまで展開してから XmlException になっていた（#770）。所要の時間を出力に残す。
         /// </summary>
         [Test]
         [TestCase("Billion Laughs（10 倍を 9 段）")]
         [TestCase("Quadratic Blowup（50,000 文字 × 2,000 回）")]
         [Basis("CWE-776（DTD の再帰的な実体参照の不適切な制限）")]
-        [Observation("読めない XML で XmlException を投げるのは今の振る舞い（Verify の remarks は、壊れた署名を false とするだけで、読めない XML の約束は無い）")]
-        public void Bomb_Throws(string name)
+        [Basis("設計：SignedXml2.Verify の remarks（DTD を含む XML・読めない XML は false。#770）")]
+        public void Bomb_False(string name)
         {
             using (RSA rsa = RSA.Create())
             {
@@ -450,7 +534,87 @@ namespace TestPublic.Security.Xml
                 string attacked = name.StartsWith("Billion", StringComparison.Ordinal)
                     ? XmlAttackPayloads.BillionLaughs(xml) : XmlAttackPayloads.QuadraticBlowup(xml);
 
-                Assert.That(() => new SignedXml2(rsa).Verify(attacked, "b"), Throws.InstanceOf<XmlException>(), name);
+                bool result = true;
+                System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                Assert.That(() => result = new SignedXml2(rsa).Verify(attacked, "b"), Throws.Nothing, name);
+                sw.Stop();
+                TestContext.Out.WriteLine(name + "：" + sw.ElapsedMilliseconds + " ms");
+
+                Assert.That(result, Is.False, name);
+            }
+        }
+
+        /// <summary>
+        /// 正しく署名した XML の前に DTD（使わない内部の実体）を足すと、署名は合っていても false（DTD を含む XML は読まない）。
+        /// 対照として、DTD を足す前は true。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify の remarks（DTD を含む XML は、署名が正しくても false。#770）")]
+        public void Doctype_SignedXml_False()
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                string signed = new SignedXml2(rsa).Create(Xml, "b").OuterXml;
+                Assert.That(new SignedXml2(rsa).Verify(signed, "b"), Is.True, "前提：DTD が無ければ通る");
+
+                string withDtd = "<!DOCTYPE xml [<!ENTITY unused \"x\">]>" + signed;
+                bool result = true;
+                Assert.That(() => result = new SignedXml2(rsa).Verify(withDtd, "b"), Throws.Nothing);
+                Assert.That(result, Is.False);
+            }
+        }
+
+        /// <summary>
+        /// 署名の要素（Signature）の中身を壊すと、例外を投げずに false を返す。
+        /// SignedInfo を外す・SignatureValue を Base64 でない値にする・SignatureMethod の Algorithm を空にする。
+        /// </summary>
+        [Test]
+        [TestCase("SignedInfo を外す")]
+        [TestCase("SignatureValue を Base64 でない値にする")]
+        [TestCase("SignatureMethod の Algorithm を空にする")]
+        [Basis("設計：SignedXml2.Verify の remarks（署名の要素の中身が壊れている・解釈できないときも false）")]
+        public void BrokenSignatureElement_False(string name)
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                XmlDocument doc = new SignedXml2(rsa).Create(Xml, "b");
+                XmlNamespaceManager ns = new XmlNamespaceManager(doc.NameTable);
+                ns.AddNamespace("ds", System.Security.Cryptography.Xml.SignedXml.XmlDsigNamespaceUrl);
+                Assert.That(new SignedXml2(rsa).Verify(doc.OuterXml, "b"), Is.True, "前提：壊す前は通る");
+
+                if (name.StartsWith("SignedInfo", StringComparison.Ordinal))
+                {
+                    XmlNode si = doc.SelectSingleNode("//ds:SignedInfo", ns);
+                    si.ParentNode.RemoveChild(si);
+                }
+                else if (name.StartsWith("SignatureValue", StringComparison.Ordinal))
+                {
+                    doc.SelectSingleNode("//ds:SignatureValue", ns).InnerText = "!!!not-base64!!!";
+                }
+                else
+                {
+                    ((XmlElement)doc.SelectSingleNode("//ds:SignatureMethod", ns)).SetAttribute("Algorithm", "");
+                }
+
+                bool result = true;
+                Assert.That(() => result = new SignedXml2(rsa).Verify(doc.OuterXml, "b"), Throws.Nothing, name);
+                Assert.That(result, Is.False, name);
+            }
+        }
+
+        /// <summary>整形式でない XML を渡すと、例外を投げずに false を返す。</summary>
+        [Test]
+        [TestCase("<a><b ID=\"b\">")]
+        [TestCase("not xml")]
+        [TestCase("")]
+        [Basis("設計：SignedXml2.Verify の remarks（読めない XML は false。#770）")]
+        public void Malformed_False(string xml)
+        {
+            using (RSA rsa = RSA.Create())
+            {
+                bool result = true;
+                Assert.That(() => result = new SignedXml2(rsa).Verify(xml, "b"), Throws.Nothing);
+                Assert.That(result, Is.False);
             }
         }
 
