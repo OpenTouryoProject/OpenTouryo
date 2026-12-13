@@ -128,6 +128,8 @@
 - [ ] SAML2：**仕様で任意の要素を必須にしていないか**（AuthnRequest の `NameIDPolicy` など）、**作る署名の正規化が Exclusive C14N か**（SAML 2.0 Core 5.4.3）。
       **Open棟梁 の部品どうし（MPAS と Open棟梁 の SP）では気付けない。** 別の実装（`Samples4SpRp/DotNet/MVC2` の ITfoxtec）を相手に確かめる（#763）
 - [ ] SAML2：**作るメタデータの根の `EntityDescriptor` に、`validUntil` か `cacheDuration` があるか**（SAML Metadata 2.0 2.3.2 の MUST。読む側が寛容だと気付けない。#793）
+- [ ] SAML2：**応答の最上位の `StatusCode` に、`Success`・`Requester`・`Responder`・`VersionMismatch` 以外の値を書いていないか**（SAML Core 2.0 §3.2.2.2 の MUST）。
+      `AuthnFailed`・`NoPassive`・`UnknownPrincipal` などは 2 段目の値で、最上位の中に入れ子で書く（#794。汎用認証サイトの `IsPassive` の対応で見つかった）
 - [ ] OIDC / OAuth2：`state`・`nonce`、`redirect_uri` の完全一致、PKCE、トークンの紐付け（mTLS・DPoP）、`alg` の固定（`none` を受けない）
 - [ ] トークン要求などで、**受けた資格情報（`client_secret` など）を黙って捨てていないか**。秘密を持つクライアントは、PKCE を併用しても認証する（RFC 6749 3.2.1）。
       MPAS は PKCE だけの引き換えを許すことがあるので、MPAS 同士の E2E では気付けない。単体テストで本文・ヘッダを確かめる（#758）

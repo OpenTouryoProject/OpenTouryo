@@ -32,6 +32,7 @@
 //*  2026/12/12  玄人 幸道         CreateMetadata の値（entityID・証明書・SSO の口の URL）も、DOM の API で入れるようにした（#787）
 //*  2026/12/13  玄人 幸道         CreateMetadata が、根の EntityDescriptor に cacheDuration（既定 PT1H）を入れるようにし、cacheDuration を受ける版を足した
 //*                                （SAML Metadata 2.0 2.3.2。#793）
+//*  2026/12/13  玄人 幸道         CreateResponse に、2 段目の状態コード（NoPassive など）を受ける版を足した（SAML Core 2.0 §3.2.2.2。#794）
 //**********************************************************************************
 
 using System;
@@ -72,6 +73,45 @@ namespace Touryo.Infrastructure.Framework.Authentication
             string issuer, string destination, string inResponseTo,
             SAML2Enum.StatusCode statusCode, out string id)
         {
+            return SAML2Bindings.CreateResponse(issuer, destination, inResponseTo, statusCode, null, out id);
+        }
+
+        /// <summary>CreateResponse（2 段目の状態コードを受ける版）</summary>
+        /// <param name="issuer">string</param>
+        /// <param name="destination">string</param>
+        /// <param name="inResponseTo">string</param>
+        /// <param name="statusCode">SAML2Enum.StatusCode（最上位。Success・Requester・Responder・VersionMismatch）</param>
+        /// <param name="secondLevelStatusCode">SAML2Enum.SecondLevelStatusCode?（2 段目。null なら書かない）</param>
+        /// <param name="id">string</param>
+        /// <returns>SAMLResponse</returns>
+        /// <remarks>
+        /// 2 段目を渡されたときだけ、最上位の StatusCode の中に、入れ子の StatusCode を書く（SAML Core 2.0 §3.2.2.2。#794）。
+        /// 2 段目は、エラーの詳しい理由を示すもので、**statusCode が Success のときは渡せない**（ArgumentException）。
+        /// **2 段目を渡すときは、statusCode も最上位に置ける値（Requester・Responder・VersionMismatch）に限る**
+        /// （Obsolete の AuthnFailed・UnknownPrincipal は ArgumentException。2 段目を渡さなければ、今までどおり書く）。
+        /// 値の入れ方は、2 段目を受けない版と同じ。
+        /// </remarks>
+        public static XmlDocument CreateResponse(
+            string issuer, string destination, string inResponseTo,
+            SAML2Enum.StatusCode statusCode, SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode, out string id)
+        {
+            if (secondLevelStatusCode.HasValue)
+            {
+                if (statusCode == SAML2Enum.StatusCode.Success)
+                {
+                    // 2 段目は、エラーの詳しい理由である
+                    throw new ArgumentException(PublicExceptionMessage.ARGUMENT_INCORRECT, nameof(secondLevelStatusCode));
+                }
+
+                if (statusCode != SAML2Enum.StatusCode.Requester
+                    && statusCode != SAML2Enum.StatusCode.Responder
+                    && statusCode != SAML2Enum.StatusCode.VersionMismatch)
+                {
+                    // 最上位に置けない値（SAML Core 2.0 §3.2.2.2）を、新しい版では作らない
+                    throw new ArgumentException(PublicExceptionMessage.ARGUMENT_INCORRECT, nameof(statusCode));
+                }
+            }
+
             // idの先頭は[A-Za-z]のみで、s2とするのが慣例っぽい。
             id = SAML2Const.IdPrefix + Guid.NewGuid().ToString("N");
             string xmlString = SAML2Const.ResponseTemplate;
@@ -108,6 +148,15 @@ namespace Touryo.Infrastructure.Framework.Authentication
             SAML2Bindings.SetElementText(xmlDoc, SAML2Const.ElementIssuer, issuer);
             SAML2Bindings.SetAttributeValue(xmlDoc.DocumentElement, SAML2Const.AttrDestination, destination, false);
             SAML2Bindings.SetAttributeValue(xmlDoc.DocumentElement, SAML2Const.AttrInResponseTo, inResponseTo, true);
+
+            // - 2 段目の状態コード（渡されたときだけ。最上位の StatusCode の中に入れ子で書く。#794）
+            if (secondLevelStatusCode.HasValue)
+            {
+                XmlNode topLevel = xmlDoc.GetElementsByTagName(SAML2Const.ElementStatusCode, SAML2Const.UrnProtocol)[0];
+                XmlElement secondLevel = xmlDoc.CreateElement(topLevel.Prefix, SAML2Const.ElementStatusCode, SAML2Const.UrnProtocol);
+                secondLevel.SetAttribute(SAML2Const.AttrValue, SAML2Enum.EnumToString(secondLevelStatusCode.Value));
+                topLevel.AppendChild(secondLevel);
+            }
             #endregion
 
             return xmlDoc;

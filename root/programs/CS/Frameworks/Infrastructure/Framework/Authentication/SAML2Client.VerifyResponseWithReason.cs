@@ -40,6 +40,7 @@
 //*  2026/12/11  玄人 幸道         Response の Issuer が無い応答を、Assertion の Issuer で照合して通すことを remarks に書いた（#777）
 //*  2026/12/13  玄人 幸道         署名した応答（Response を署名した POST・Redirect）の Destination を、expectedAcsUrl と照合するようにした。
 //*                                無い・空も断る（DestinationMismatch。SAML Bindings 3.5.5.2・3.4.5.2）。Assertion だけを署名した応答では照合しない（#792）
+//*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を読み、結果に入れるようにした（判定は変えない。#794）
 //**********************************************************************************
 
 using System;
@@ -250,6 +251,18 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 SAML2Enum.StatusCode? statusCode = null;
                 SAML2Enum.StringToEnum(SAML2Bindings.GetStatusCodeInResponse(samlResponse2, samlNsMgr), out statusCode);
                 ret.StatusCode = statusCode;
+
+                // 2 段目の StatusCode（任意。SAML Core 2.0 §3.2.2.2）も読む。判定には使わない（#794）。
+                XmlNode secondLevel = samlResponse2.SelectSingleNode(
+                    SAML2Const.XPathSecondLevelStatusCodeInResponse, samlNsMgr);
+                if (secondLevel != null && secondLevel.Attributes[SAML2Const.AttrValue] != null)
+                {
+                    ret.SecondLevelStatusCodeValue = secondLevel.Attributes[SAML2Const.AttrValue].Value;
+                    SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode = null;
+                    SAML2Enum.StringToEnum(ret.SecondLevelStatusCodeValue, out secondLevelStatusCode);
+                    ret.SecondLevelStatusCode = secondLevelStatusCode;
+                }
+
                 ret.Response = samlResponse2;
             }
             catch (Exception ex)

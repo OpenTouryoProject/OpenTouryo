@@ -29,6 +29,7 @@
 //*  2026/12/01  玄人 幸道         NotBefore の理由（NotYetValid）と値（NotBefore）を足した（#733）
 //*  2026/12/12  玄人 幸道         Valid・ErrorStatus・SignatureVerified の XML ドキュメントを振る舞いに合わせた（#787）
 //*  2026/12/13  玄人 幸道         Destination の照合の理由（DestinationMismatch）と、結果（DestinationMatched・Destination）を足した（#792）
+//*  2026/12/13  玄人 幸道         2 段目の状態コード（SecondLevelStatusCode・SecondLevelStatusCodeValue）を足した（#794）
 //**********************************************************************************
 
 using System;
@@ -180,6 +181,17 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>StatusCode（読めなければ null）</summary>
         public SAML2Enum.StatusCode? StatusCode { get; internal set; }
+
+        /// <summary>2 段目の StatusCode（無い・SAML Core 2.0 §3.2.2.2 に無い URI なら null。#794）</summary>
+        /// <remarks>
+        /// 最上位の StatusCode の中の、入れ子の StatusCode。**判定（IsValid・Reason）には使わない。** 理由の詳しさ（NoPassive なら画面付きで送り直す、など）を決める材料である。
+        /// StatusCode と同じく Response の側の値で、**Assertion だけを署名した応答では、署名されていない。**
+        /// </remarks>
+        public SAML2Enum.SecondLevelStatusCode? SecondLevelStatusCode { get; internal set; }
+
+        /// <summary>2 段目の StatusCode の URI（無ければ null。仕様に無い独自の URI も、そのまま入る。#794）</summary>
+        /// <remarks>SecondLevelStatusCode と同じ値を、文字列で持つ。**相手が書いた値なので、ログに出すときは長さ・文字を確かめる。**</remarks>
+        public string SecondLevelStatusCodeValue { get; internal set; }
 
         /// <summary>Issuer</summary>
         public string Issuer { get; internal set; }

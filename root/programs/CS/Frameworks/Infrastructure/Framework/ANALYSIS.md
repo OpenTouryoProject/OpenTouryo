@@ -255,7 +255,7 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
 | 置き場 | IdP 側の処理 | 対になる SP・RP 側の処理 | 呼び出し側に残す決め |
 |---|---|---|---|
 | `SAML2Client.VerifyRequest` | 要求の検証（Issuer から鍵を選ぶ版と、鍵を固定で渡す版） | `SAML2Client.VerifyResponse` | 鍵をどこから引くか。**鍵が無い SP をどう扱うか**（部品は通さない）。ACS URL の登録値との照合 |
-| `SAML2Client.CreateRedirectResponse` / `CreatePostResponse` | 応答の作成・署名（成功のときだけ Assertion。属性も足せる） | `SAML2Client.CreateRedirectRequest` / `CreatePostRequest2` | 返す先（事前登録の ACS URL）・NameID（PPID など）・出す属性・Binding・鍵 |
+| `SAML2Client.CreateRedirectResponse` / `CreatePostResponse` | 応答の作成・署名（成功のときだけ Assertion。属性も足せる）。**エラーの応答には、2 段目の状態コード（`SAML2Enum.SecondLevelStatusCode`。`NoPassive` など）を入れ子で書ける**（SAML Core 2.0 §3.2.2.2。最上位は `Success`・`Requester`・`Responder`・`VersionMismatch` だけで、`SAML2Enum.StatusCode` の `AuthnFailed`・`UnknownPrincipal` は `[Obsolete]`。#794） | `SAML2Client.CreateRedirectRequest` / `CreatePostRequest2` | 返す先（事前登録の ACS URL）・NameID（PPID など）・出す属性・Binding・鍵 |
 | `SAML2Bindings.CreateMetadata` | メタデータを作る。**根の `EntityDescriptor` に `cacheDuration`（既定 `PT1H`）を入れる**（SAML Metadata 2.0 2.3.2：`validUntil` か `cacheDuration` が要る。2026/12/13 まではどちらも無かった。#793） | `SAML2Metadata.Parse`（`cacheDuration` は読まず、`SAML2Metadata.CacheLifetime`（既定 1 時間）で保持する） | `cacheDuration` の長さ（受ける版。鍵の入れ替えの間は短くするとよい） |
 | `SAML2Bindings.AppendSigningCertificates` | メタデータに署名用の証明書を書き足す（鍵の入れ替え中に新旧を並べる） | `SAML2Metadata.GetSigningKeys`（複数を読む） | どの証明書を並べるか |
 | `ResponseObject.Create` | JARM の ResponseObject を作る | `ResponseObject.Verify` | 鍵（alg・kid）・有効期限 |

@@ -36,6 +36,7 @@
 //*  2026/12/09  玄人 幸道         NameIDPolicy の無い要求も通るテストを足した（SAML 2.0 Core 3.4.1。#763）
 //*  2026/12/11  玄人 幸道         DTD を含む要求（XML 爆弾を含む）を、例外にせず false とするテストを足した（#770）
 //*  2026/12/12  玄人 幸道         relayState を受けない CreatePostRequest2 のテストを足した（#785）
+//*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を書く版と、SP の側で読む値のテストを足した（#794）
 //**********************************************************************************
 
 using System;
@@ -298,6 +299,180 @@ namespace TestFramework.Authentication
             Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostResponse(IdPEntityId, "", "req01",
                 SAML2Enum.StatusCode.Success, "u", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
                 3600, null, idp), "ACS URL が無い");
+        }
+
+        /// <summary>2 段目の状態コードの URI は、SAML Core 2.0 §3.2.2.2 の 19 個（並びも同じ）。知らない URI・空は null</summary>
+        [Test]
+        [Basis("SAML 2.0 Core 3.2.2.2（2 段目の状態コードの一覧。urn:oasis:names:tc:SAML:2.0:status: の後に名前）")]
+        public void SecondLevelStatusCode_Uris()
+        {
+            string[] expected = new string[]
+            {
+                "AuthnFailed", "InvalidAttrNameOrValue", "InvalidNameIDPolicy", "NoAuthnContext", "NoAvailableIDP",
+                "NoPassive", "NoSupportedIDP", "PartialLogout", "ProxyCountExceeded", "RequestDenied",
+                "RequestUnsupported", "RequestVersionDeprecated", "RequestVersionTooHigh", "RequestVersionTooLow",
+                "ResourceNotRecognized", "TooManyResponses", "UnknownAttrProfile", "UnknownPrincipal", "UnsupportedBinding"
+            };
+
+            Array values = Enum.GetValues(typeof(SAML2Enum.SecondLevelStatusCode));
+            Assert.That(values.Length, Is.EqualTo(expected.Length));
+
+            for (int i = 0; i < expected.Length; i++)
+            {
+                SAML2Enum.SecondLevelStatusCode value = (SAML2Enum.SecondLevelStatusCode)values.GetValue(i);
+                string uri = SAML2Enum.EnumToString(value);
+                Assert.That(uri, Is.EqualTo("urn:oasis:names:tc:SAML:2.0:status:" + expected[i]), value.ToString());
+
+                SAML2Enum.SecondLevelStatusCode? back;
+                SAML2Enum.StringToEnum(uri, out back);
+                Assert.That(back, Is.EqualTo(value), "文字列から戻す");
+            }
+
+            SAML2Enum.SecondLevelStatusCode? none;
+            SAML2Enum.StringToEnum("urn:example:status:Custom", out none);
+            Assert.That(none, Is.Null, "仕様に無い URI");
+            SAML2Enum.StringToEnum("urn:oasis:names:tc:SAML:2.0:status:Responder", out none);
+            Assert.That(none, Is.Null, "最上位の値は 2 段目ではない");
+            SAML2Enum.StringToEnum("", out none);
+            Assert.That(none, Is.Null);
+            SAML2Enum.StringToEnum(null, out none);
+            Assert.That(none, Is.Null);
+        }
+
+        /// <summary>
+        /// 2 段目を渡したときだけ、最上位の StatusCode の中に、入れ子の StatusCode を 1 つ書く。
+        /// 渡さなければ（受けない版・null）、今までどおり 1 段だけ。Success には渡せない（#794）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 3.2.2.2（最上位の StatusCode の Value は最上位の一覧から。2 段目は、その中の任意の StatusCode）")]
+        public void CreateResponse_SecondLevelStatusCode()
+        {
+            string id;
+            XmlDocument doc = SAML2Bindings.CreateResponse(IdPEntityId, Acs, "req01",
+                SAML2Enum.StatusCode.Responder, SAML2Enum.SecondLevelStatusCode.NoPassive, out id);
+
+            XmlNodeList codes = doc.GetElementsByTagName(SAML2Const.ElementStatusCode, SAML2Const.UrnProtocol);
+            Assert.That(codes.Count, Is.EqualTo(2));
+            XmlElement top = (XmlElement)codes[0];
+            XmlElement second = (XmlElement)codes[1];
+            Assert.That(top.ParentNode.LocalName, Is.EqualTo("Status"));
+            Assert.That(top.GetAttribute(SAML2Const.AttrValue), Is.EqualTo(SAML2Const.UrnStatusCodeResponder));
+            Assert.That(second.ParentNode, Is.SameAs(top), "入れ子");
+            Assert.That(second.GetAttribute(SAML2Const.AttrValue), Is.EqualTo("urn:oasis:names:tc:SAML:2.0:status:NoPassive"));
+            Assert.That(second.Prefix, Is.EqualTo(top.Prefix), "同じ接頭辞（samlp）");
+
+            foreach (SAML2Enum.StatusCode topValue in new SAML2Enum.StatusCode[] { SAML2Enum.StatusCode.Requester, SAML2Enum.StatusCode.VersionMismatch })
+            {
+                XmlDocument other = SAML2Bindings.CreateResponse(IdPEntityId, Acs, "req01",
+                    topValue, SAML2Enum.SecondLevelStatusCode.RequestDenied, out id);
+                XmlNodeList otherCodes = other.GetElementsByTagName(SAML2Const.ElementStatusCode, SAML2Const.UrnProtocol);
+                Assert.That(otherCodes.Count, Is.EqualTo(2), topValue.ToString());
+                Assert.That(((XmlElement)otherCodes[0]).GetAttribute(SAML2Const.AttrValue), Is.EqualTo(SAML2Enum.EnumToString(topValue)));
+                Assert.That(((XmlElement)otherCodes[1]).GetAttribute(SAML2Const.AttrValue), Is.EqualTo(SAML2Const.UrnStatusCodeRequestDenied));
+            }
+
+            foreach (XmlDocument single in new XmlDocument[]
+            {
+                SAML2Bindings.CreateResponse(IdPEntityId, Acs, "req01", SAML2Enum.StatusCode.Responder, out id),
+                SAML2Bindings.CreateResponse(IdPEntityId, Acs, "req01", SAML2Enum.StatusCode.Responder, null, out id)
+            })
+            {
+                Assert.That(single.GetElementsByTagName(SAML2Const.ElementStatusCode, SAML2Const.UrnProtocol).Count, Is.EqualTo(1),
+                    "2 段目を渡さなければ 1 段だけ");
+            }
+
+            Assert.Throws<ArgumentException>(() => SAML2Bindings.CreateResponse(IdPEntityId, Acs, "req01",
+                SAML2Enum.StatusCode.Success, SAML2Enum.SecondLevelStatusCode.NoPassive, out id), "Success には 2 段目を付けない");
+            Assert.Throws<ArgumentException>(() => SAML2Client.CreatePostResponse(IdPEntityId, Acs, null, "req01",
+                SAML2Enum.StatusCode.Success, SAML2Enum.SecondLevelStatusCode.AuthnFailed,
+                "u", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                3600, null, TestCertificates.RsaPrivateKey()));
+            Assert.Throws<ArgumentException>(() => SAML2Client.CreateRedirectResponse(IdPEntityId, Acs, null, "req01",
+                SAML2Enum.StatusCode.Success, SAML2Enum.SecondLevelStatusCode.AuthnFailed,
+                "u", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                3600, null, "", Signer(TestCertificates.RsaPrivateKey())));
+
+            // 最上位に置けない値（Obsolete。値 3・4）は、2 段目と一緒には渡せない（#794）
+            Assert.That(SAML2Enum.EnumToString((SAML2Enum.StatusCode)3), Is.EqualTo(SAML2Const.UrnStatusCodeAuthnFailed), "値 3 は AuthnFailed");
+            Assert.That(SAML2Enum.EnumToString((SAML2Enum.StatusCode)4), Is.EqualTo(SAML2Const.UrnStatusCodeUnknownPrincipal), "値 4 は UnknownPrincipal");
+            Assert.Throws<ArgumentException>(() => SAML2Bindings.CreateResponse(IdPEntityId, Acs, "req01",
+                (SAML2Enum.StatusCode)3, SAML2Enum.SecondLevelStatusCode.NoPassive, out id), "AuthnFailed");
+            Assert.Throws<ArgumentException>(() => SAML2Bindings.CreateResponse(IdPEntityId, Acs, "req01",
+                (SAML2Enum.StatusCode)4, SAML2Enum.SecondLevelStatusCode.NoPassive, out id), "UnknownPrincipal");
+        }
+
+        /// <summary>
+        /// 2 段目を書いた応答（POST・Redirect）を、SP の側は ErrorStatus とし、2 段目を SecondLevelStatusCode・SecondLevelStatusCodeValue で返す。
+        /// 2 段目が無ければ、どちらも null（#794）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 3.2.2.2（2 段目の状態コード）")]
+        [Basis("#794（SP の側は 2 段目を読むが、判定には使わない）")]
+        public void CreateResponse_SecondLevelStatusCode_ReadBySp()
+        {
+            RSA idp = TestCertificates.RsaPrivateKey();
+            RSA[] idpPublic = new RSA[] { TestCertificates.RsaPublicKey() };
+
+            string post = SAML2Client.CreatePostResponse(IdPEntityId, Acs, SpEntityId, "req01",
+                SAML2Enum.StatusCode.Responder, SAML2Enum.SecondLevelStatusCode.NoPassive,
+                "", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified, 3600, null, idp);
+            SAML2VerifyResult r = SAML2Client.VerifyResponseWithReason(null, post, idpPublic,
+                IdPEntityId, Acs, "req01", null, null);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.ErrorStatus), r.ReasonDescription);
+            Assert.That(r.StatusCode, Is.EqualTo(SAML2Enum.StatusCode.Responder));
+            Assert.That(r.SecondLevelStatusCode, Is.EqualTo(SAML2Enum.SecondLevelStatusCode.NoPassive));
+            Assert.That(r.SecondLevelStatusCodeValue, Is.EqualTo(SAML2Const.UrnStatusCodeNoPassive));
+
+            string query = SAML2Client.CreateRedirectResponse(IdPEntityId, Acs, SpEntityId, "req01",
+                SAML2Enum.StatusCode.Requester, SAML2Enum.SecondLevelStatusCode.UnknownPrincipal,
+                "", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified, 3600, null,
+                "relay01", Signer(idp));
+            SAML2VerifyResult r2 = SAML2Client.VerifyResponseWithReason(query, null, idpPublic,
+                IdPEntityId, Acs, "req01", "relay01", "relay01");
+            Assert.That(r2.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.ErrorStatus), r2.ReasonDescription);
+            Assert.That(r2.StatusCode, Is.EqualTo(SAML2Enum.StatusCode.Requester));
+            Assert.That(r2.SecondLevelStatusCode, Is.EqualTo(SAML2Enum.SecondLevelStatusCode.UnknownPrincipal));
+            Assert.That(r2.SecondLevelStatusCodeValue, Is.EqualTo(SAML2Const.UrnStatusCodeUnknownPrincipal));
+
+            string single = SAML2Client.CreatePostResponse(IdPEntityId, Acs, "req01", SAML2Enum.StatusCode.Responder,
+                "", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified, 3600, null, idp);
+            SAML2VerifyResult r3 = SAML2Client.VerifyResponseWithReason(null, single, idpPublic,
+                IdPEntityId, Acs, "req01", null, null);
+            Assert.That(r3.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.ErrorStatus));
+            Assert.That(r3.SecondLevelStatusCode, Is.Null, "2 段目が無い");
+            Assert.That(r3.SecondLevelStatusCodeValue, Is.Null);
+
+            // 成功の応答（Assertion あり）でも、2 段目は無い
+            string success = SAML2Client.CreatePostResponse(IdPEntityId, Acs, SpEntityId, "req01",
+                SAML2Enum.StatusCode.Success, null,
+                "user01", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport, 3600, null, idp);
+            SAML2VerifyResult r4 = SAML2Client.VerifyResponseWithReason(null, success, idpPublic,
+                IdPEntityId, SpEntityId, Acs, "req01", null, null, null);
+            Assert.That(r4.IsValid, Is.True, r4.ReasonDescription);
+            Assert.That(r4.SecondLevelStatusCode, Is.Null);
+            Assert.That(r4.SecondLevelStatusCodeValue, Is.Null);
+        }
+
+        /// <summary>
+        /// 仕様に無い独自の 2 段目の URI は、SecondLevelStatusCode が null、SecondLevelStatusCodeValue がその URI（#794）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 3.2.2.2（独自の、より詳しい状態コードを URI で定めてよい）")]
+        public void SecondLevelStatusCode_CustomUri_ReadBySp()
+        {
+            string id;
+            XmlDocument doc = SAML2Bindings.CreateResponse(IdPEntityId, Acs, "req01", SAML2Enum.StatusCode.Responder, out id);
+            XmlNode top = doc.GetElementsByTagName(SAML2Const.ElementStatusCode, SAML2Const.UrnProtocol)[0];
+            XmlElement custom = doc.CreateElement(top.Prefix, SAML2Const.ElementStatusCode, SAML2Const.UrnProtocol);
+            custom.SetAttribute(SAML2Const.AttrValue, "urn:example:status:Custom");
+            top.AppendChild(custom);
+
+            string post = SAML2Bindings.EncodeAndSignPost(doc.OuterXml, id, TestCertificates.RsaPrivateKey());
+            SAML2VerifyResult r = SAML2Client.VerifyResponseWithReason(null, post,
+                new RSA[] { TestCertificates.RsaPublicKey() }, IdPEntityId, Acs, "req01", null, null);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.ErrorStatus), r.ReasonDescription);
+            Assert.That(r.SecondLevelStatusCode, Is.Null);
+            Assert.That(r.SecondLevelStatusCodeValue, Is.EqualTo("urn:example:status:Custom"));
         }
 
         #endregion
@@ -1096,6 +1271,34 @@ namespace TestFramework.Authentication
                     new SAML2Enum.NameIDFormat[] { SAML2Enum.NameIDFormat.Unspecified },
                     "https://idp.example.com/sso", "https://idp.example.com/sso");
                 Assert.That(SAML2Bindings.AppendSigningCertificates(metadata), Is.EqualTo(1));
+            });
+        }
+
+        /// <summary>設定を読む版も、2 段目の状態コードを受ける（#794。net10.0 だけ。構成を差し替える）</summary>
+        [Test]
+        [Basis("SAML 2.0 Core 3.2.2.2（2 段目の状態コード）")]
+        [Basis("設計：SAML2Client.CreateRedirectResponse・CreatePostResponse（設定を読む版。2 段目の状態コードを受ける）の remarks")]
+        public void ConfigOverloads_SecondLevelStatusCode()
+        {
+            WithConfig(ServerConfig(), () =>
+            {
+                RSA[] idpPublic = new RSA[] { TestCertificates.RsaPublicKey() };
+
+                string post = SAML2Client.CreatePostResponse(Acs, "req01",
+                    SAML2Enum.StatusCode.Responder, SAML2Enum.SecondLevelStatusCode.NoPassive,
+                    "", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified, null);
+                SAML2VerifyResult r = SAML2Client.VerifyResponseWithReason(null, post, idpPublic,
+                    IdPEntityId, Acs, "req01", null, null);
+                Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.ErrorStatus), r.ReasonDescription);
+                Assert.That(r.SecondLevelStatusCode, Is.EqualTo(SAML2Enum.SecondLevelStatusCode.NoPassive));
+
+                string query = SAML2Client.CreateRedirectResponse(Acs, "req01",
+                    SAML2Enum.StatusCode.Requester, SAML2Enum.SecondLevelStatusCode.RequestDenied,
+                    "", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified, null, "relay01");
+                SAML2VerifyResult r2 = SAML2Client.VerifyResponseWithReason(query, null, idpPublic,
+                    IdPEntityId, Acs, "req01", "relay01", "relay01");
+                Assert.That(r2.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.ErrorStatus), r2.ReasonDescription);
+                Assert.That(r2.SecondLevelStatusCode, Is.EqualTo(SAML2Enum.SecondLevelStatusCode.RequestDenied));
             });
         }
 
