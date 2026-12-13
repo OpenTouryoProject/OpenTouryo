@@ -40,6 +40,7 @@
 //*                                早期 return で分岐を浅くした
 //*  2026/12/01  玄人 幸道         Basic の資格情報を、us_ascii ではなく UTF-8 で読むようにした。
 //*                                正しくない UTF-8 は、資格情報が無いものとして扱う（RFC 7617 2.1。#732）
+//*  2026/12/13  玄人 幸道         GetCredentials の XML ドキュメントに、取り出すだけで照合はしないこと（戻り値はスキーム）を書いた（#786）
 //**********************************************************************************
 
 using System;
@@ -59,12 +60,16 @@ namespace Touryo.Infrastructure.Framework.Authentication
         #region OAuth2.0
 
         /// <summary>
-        /// GetCredentials(AuthenticationScheme)
+        /// GetCredentials(AuthenticationScheme)：Authorization ヘッダから、スキームと資格情報を取り出す（照合はしない）
         /// </summary>
         /// <param name="authHeader">string</param>
-        /// <param name="credentials">string[]</param>
-        /// <returns>AuthenticationScheme</returns>
+        /// <param name="credentials">string[]（Basic なら [user-id, password]、Bearer なら [トークン]）</param>
+        /// <returns>
+        /// 取り出せたスキーム（OAuth2AndOIDCConst.Basic / .Bearer）。取り出せなければ ""。
+        /// **資格情報が在ったかを表すだけで、正しいか（照合の結果）ではない**
+        /// </returns>
         /// <remarks>
+        /// **取り出すだけで、照合はしない**（#786）。client_id・client_secret やトークンが正しいかは、呼び出し側が確かめる。
         /// 資格情報を取り出せない場合は、空の配列と "" を返す。
         /// Basic は、**最初の ":" で 2 つに分ける**（user-id は ":" を含まず、最初の ":" より後ろはすべて password。RFC 7617 2）。
         /// ":" が無ければ 1 つ。2026/10/30 まで、すべての ":" で分けていた（#643）。

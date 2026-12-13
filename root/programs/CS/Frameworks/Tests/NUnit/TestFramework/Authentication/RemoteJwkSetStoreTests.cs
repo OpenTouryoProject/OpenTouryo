@@ -31,6 +31,8 @@
 //*  2026/11/20  玄人 幸道         discovery のキャッシュを引くときの Issuer の照合のテストを追加（#715）
 //*  2026/11/20  玄人 幸道         呼び出しごとの HttpClient（引数）のテストを追加（#718）
 //*  2026/12/02  玄人 幸道         DiscoveryUrlOf が、パス・file・http / https 以外を空文字にすることのテストを追加（#728）
+//*  2026/12/13  玄人 幸道         ResolveJwksUriAsync が、期待する Issuer の空で取りに行かないことのテストを足した。
+//*                                WarmUpAsync が、取り直しに失敗したら、前の鍵が残っていても false を返すことにした（#786）
 //**********************************************************************************
 
 using System;
@@ -339,6 +341,28 @@ namespace TestFramework.Authentication
             Assert.That(RemoteJwkSetStore.ResolveJwksUriAsync("not a url", Issuer).Result, Is.Empty, "URL でない");
         }
 
+        /// <summary>
+        /// ResolveJwksUriAsync：期待する Issuer が null・空なら、取りに行かずに空文字（#786）。
+        /// 2026/12/13 まで、discovery にも issuer が無いと、空どうしが一致して jwks_uri を返していた。
+        /// </summary>
+        [Test]
+        [Basis("OIDC Discovery 4.3（issuer は、取得に使った Issuer と同じでなければならない）")]
+        [Basis("#786")]
+        public void ResolveJwksUriAsync_EmptyExpectedIssuer()
+        {
+            string noIssuer = new JObject(new JProperty("jwks_uri", JwksUri)).ToString();
+
+            foreach (string expected in new string[] { null, "" })
+            {
+                using (StubHttp http = new StubHttp((req, b) => StubHttp.Json(HttpStatusCode.OK, noIssuer)))
+                {
+                    Assert.That(RemoteJwkSetStore.ResolveJwksUriAsync(Discovery, expected).Result, Is.Empty, "期待する Issuer : " + (expected ?? "null"));
+                    Assert.That(RemoteJwkSetStore.ResolveJwksUriAsync(Discovery, expected, null).Result, Is.Empty, "HttpClient の版");
+                    Assert.That(http.Requests.Count, Is.EqualTo(0), "取りに行かない");
+                }
+            }
+        }
+
         /// <summary>URL が空なら、何もせずに「無い」を返す（取りに行かない）。</summary>
         [Test]
         [Basis("設計：RemoteJwkSetStore の remarks（引けなければ空を返し、例外にしない）")]
@@ -465,9 +489,13 @@ namespace TestFramework.Authentication
             }
         }
 
-        /// <summary>取り直しに失敗しても、前に取れた JWK Set を残す（相手の一時的な障害で、鍵を失わない）。</summary>
+        /// <summary>
+        /// 取り直しに失敗しても、前に取れた JWK Set を残す（相手の一時的な障害で、鍵を失わない）。
+        /// WarmUpAsync の戻り値は、今回の取得で読めたか（前の鍵が残っていても false。#786）。
+        /// </summary>
         [Test]
         [Basis("設計：RemoteJwkSetStore.Store の remarks（取れなかったときは、前に取れた JWK Set を残す）")]
+        [Basis("#786")]
         public void FailedRefetch_KeepsPreviousJwkSet()
         {
             string kid = (string)this._jwk["kid"];
@@ -479,8 +507,9 @@ namespace TestFramework.Authentication
 
             using (StubHttp http = new StubHttp((req, b) => { throw new HttpRequestException("down"); }))
             {
-                Assert.That(RemoteJwkSetStore.WarmUpAsync(JwksUri).Result, Is.True, "前の鍵が残る");
-                Assert.That(RemoteJwkSetStore.PickJwksFromCache(JwksUri, kid, 1).Count, Is.EqualTo(1));
+                // 戻り値は今回の取得で読めたか（#786）。読めなければ、前の鍵が残っていても false
+                Assert.That(RemoteJwkSetStore.WarmUpAsync(JwksUri).Result, Is.False, "今回は読めていない");
+                Assert.That(RemoteJwkSetStore.PickJwksFromCache(JwksUri, kid, 1).Count, Is.EqualTo(1), "前の鍵が残る");
             }
 
             Assert.That(RemoteJwkSetStore.MinRefetchInterval, Is.EqualTo(TimeSpan.FromMinutes(1)));

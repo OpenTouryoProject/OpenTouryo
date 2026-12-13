@@ -82,8 +82,8 @@ JWS_RS256_X509.Verify > True
 JWS_RS256_Param.Verify > True
 jWS_RS384_XML.Create > JWS Header: {"alg":"RS384","typ":"JWT"}
 jWS_RS384_XML.Create > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-jWS_RS384_XML.Create > JWS Signature: pHCrWTyL-IiJnBhMBeG2HDyAbn6Ehio-yt8eghxqPCoEiOHrJOje9EWZHLpk13KY6hdBTJYJgB2y412rA82v3ZV4C3oyycL9BwsAqi-Ua2WuA86S4V56tayc4DO1s19DxHI2P1GLtODEiuddTdV3C2imt6Ic0tPi2uZkYfnto-o
-RSA JWK > {"kty":"RSA","alg":"RS384","n":"vuoaHGjMCI0xl5rki1mnMNncleqS8-FHYx2MrQw5dJPUo3aED-1V1Jr7VFOCY0v3m0EpZNMszazsKenFbtMwlCnd4Ti8dbNBm0zvq7dZ6RoqcsZGhCNFAG3i6DCXlsJ_l5plwQizTkHqrcqNxNsoJ_1P5MFYfaDLe3Vz3RxQzQc","e":"AQAB","kid":"XacXYxQsCtvujmz-pwQ2ThmhhpbChzkvZ5ukp1TCu17CMRyHuFmO2kL3q4oBEgMB"}
+jWS_RS384_XML.Create > JWS Signature: Jg0FF14A8yOJMZH1eA8e1RJO50dHSG7d-T9MVkKtbrtiVADiMo5RzGXv7MAVFaeSpUAapM8njTVukHHnzBWr-1c5gF_T1k4mHDBUnea0vbaNlTKQsoLfHbLFVpOPs1kqEgyk-xkgmer1NZYUzXGZvMWaFYSqXkERmnO8d7TkuKE-v9zVX_zx11FiyNf-KkGo9uvZw6dI13GywICKhRnjuXB1vVUJrS6K-Kzzqex9qXqne55YA2ido_nDGcV99nrnWvTNyNG5-NdzRi4g6Ad2xBDTwo67rSWdbRoRVmng5aKXArFvnhvHcRLPemmdsOI5qnQHWslHTR77EpVXk-7gRQ
+RSA JWK > {"kty":"RSA","alg":"RS384","n":"yFz-X33V60XU-UY6U1XYXZ3TKIH5SHy1q17ldefAyNl-NobmiNgIdiaJPzB-Hiu5p5xz0sKBnlZUoGhgRkHWLgwmRTU0Noy0ygnbRpvl5BRZfLD3biowifOZJ2aFjePKFs5i-0MJla9IIVu9RYbhUzyDnrYANrjThPWxUxSBUh-qla6yg_p-HG8JzraOBRaSaFX8QHzUNCXAldEm3KRZichaARIg9IYPUeEHQPZxIsbwgJiR0zj-SK-q8FrZn24_VgzvsM2s-u5TkXg4hWmaZ6Dq53FOCoq30pRHqrfTENes6FOP94LRApdh-QO3P9v7qtRGrxasc7qfvCbkVsz7Aw","e":"AQAB","kid":"5hsVyLGchfo3gLaRqoXHJXFvpkwqrD5zFYmiP4niI1I8T7Rs9SPKwGKPFP2-VJlF"}
 JWS_RS384_XML.Verify > True
 JWS_RS384_Param.Verify > True
 JWS_RS512_X509.Create > JWS Header: {"alg":"RS512","typ":"JWT"}
@@ -94,83 +94,83 @@ JWS_RS512_X509.Verify > True
 JWS_RS512_Param.Verify > True
 JWS_PS256_X509.Create > JWS Header: {"alg":"PS256","typ":"JWT"}
 JWS_PS256_X509.Create > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JWS_PS256_X509.Create > JWS Signature: kLcIbP1ojjehpLLukMPo2BzXYyvJ0BR30KlTtxw4MoO5sCNPGTvFEl1wCtOxF7mJtcAP-TFNHdJESNNK6KP7By93drnz_O3sqyFXq_RwDlRsNT7Z_ymPcdRAVuXDDHdQV9NyXROgZAc4UvIaPORN9dq4YujTwgYfptwLEHGdYtq6tIK4tm0oI-KuyCLmhIZDEC4jA9ct7gPvaTJ9LBFlf01CMfPqNWVFFAkYkoukmdmrb7WaV9FaryEJq_YJVmHD-1QFhy9ilz3V1-4xnvhubCIuNTmg3BC7gs_C-F-geqWw5ybPrYwvAdN0C3QcoVpAg9pVM6f-BJoHx5RWZv6Ceg
+JWS_PS256_X509.Create > JWS Signature: KmF0RCP58yNFPhdHGzFLK2BIoqshXdbPyKAOEL5iJSda803LmeexiqneJ_juj3jZy4rMQUgRdMO0nrfDNmPh5r5eB0JY7VdMbQcBCt1mp2ZeQx6gMSpMYZlJ_E5Mb5bhzQPHd5rkmR21SK0s6pLOW52y2V4J0jsTvKkbHBh-uORROmn887Iyz26VxVn70WLQWnDld8uKhh5Hw90Q0QmOC208JKPuXdQ81PRi5gr6dzn0AzxN9YEyXfhP7jm3Nb6sV43NrXjXRa-2tfsBGh4w10xdzsZFuAYcWf9E3so-FcBzmfiEVZ81ynvpLal8ACWuf9LQRiv4_am788zt9gjnKg
 RSA JWK > {"kty":"RSA","alg":"PS256","n":"nOSgXEBwV-maKTcGlGAFL6KPyTQB7Z0G0Z4ewZi5rhFhEDsZRLV5p3_AqWQQlZFVrIJ_6wdrBY5sCAle6av654jqnI8AqxVV-OL-COmrhVMhrikRXxhxATAzo0Gf_hjW0yux8Ns2HT72PVscjBk9SKeedcorMjWWJPfr1zwsByLaSz8pQApBccRk_bUc-oBHRpDanPFz23v4ts3RXso05G8UZmcaqDqjMsVZfI3Cd3jqaWdb6NeeUw0DZDtMJObOJExJN43LO7rvtWmYXlEgLp-rCTI6CQ0Cmo4WuLU8Rv03fXQXGX0jDNeqfck8EEj7NwJWCvtf_AYaZ6hGcw2PMw","e":"AQAB","kid":"0YKHkdPGFmrVsYp3P52TO1FNiWcKMcgk8s1ddNFD8Ew"}
 JWS_PS256_X509.Verify > True
 JWS_PS256_Param.Verify > True
-JwsAlgorithm.xLibTest > Original:eyJhbGciOiJQUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.kLcIbP1ojjehpLLukMPo2BzXYyvJ0BR30KlTtxw4MoO5sCNPGTvFEl1wCtOxF7mJtcAP-TFNHdJESNNK6KP7By93drnz_O3sqyFXq_RwDlRsNT7Z_ymPcdRAVuXDDHdQV9NyXROgZAc4UvIaPORN9dq4YujTwgYfptwLEHGdYtq6tIK4tm0oI-KuyCLmhIZDEC4jA9ct7gPvaTJ9LBFlf01CMfPqNWVFFAkYkoukmdmrb7WaV9FaryEJq_YJVmHD-1QFhy9ilz3V1-4xnvhubCIuNTmg3BC7gs_C-F-geqWw5ybPrYwvAdN0C3QcoVpAg9pVM6f-BJoHx5RWZv6Ceg
+JwsAlgorithm.xLibTest > Original:eyJhbGciOiJQUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.KmF0RCP58yNFPhdHGzFLK2BIoqshXdbPyKAOEL5iJSda803LmeexiqneJ_juj3jZy4rMQUgRdMO0nrfDNmPh5r5eB0JY7VdMbQcBCt1mp2ZeQx6gMSpMYZlJ_E5Mb5bhzQPHd5rkmR21SK0s6pLOW52y2V4J0jsTvKkbHBh-uORROmn887Iyz26VxVn70WLQWnDld8uKhh5Hw90Q0QmOC208JKPuXdQ81PRi5gr6dzn0AzxN9YEyXfhP7jm3Nb6sV43NrXjXRa-2tfsBGh4w10xdzsZFuAYcWf9E3so-FcBzmfiEVZ81ynvpLal8ACWuf9LQRiv4_am788zt9gjnKg
 JwsAlgorithm.xLibTest > JWS Header: {"alg":"PS256","typ":"JWT"}
 JwsAlgorithm.xLibTest > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JwsAlgorithm.xLibTest > JWS Signature: kLcIbP1ojjehpLLukMPo2BzXYyvJ0BR30KlTtxw4MoO5sCNPGTvFEl1wCtOxF7mJtcAP-TFNHdJESNNK6KP7By93drnz_O3sqyFXq_RwDlRsNT7Z_ymPcdRAVuXDDHdQV9NyXROgZAc4UvIaPORN9dq4YujTwgYfptwLEHGdYtq6tIK4tm0oI-KuyCLmhIZDEC4jA9ct7gPvaTJ9LBFlf01CMfPqNWVFFAkYkoukmdmrb7WaV9FaryEJq_YJVmHD-1QFhy9ilz3V1-4xnvhubCIuNTmg3BC7gs_C-F-geqWw5ybPrYwvAdN0C3QcoVpAg9pVM6f-BJoHx5RWZv6Ceg
+JwsAlgorithm.xLibTest > JWS Signature: KmF0RCP58yNFPhdHGzFLK2BIoqshXdbPyKAOEL5iJSda803LmeexiqneJ_juj3jZy4rMQUgRdMO0nrfDNmPh5r5eB0JY7VdMbQcBCt1mp2ZeQx6gMSpMYZlJ_E5Mb5bhzQPHd5rkmR21SK0s6pLOW52y2V4J0jsTvKkbHBh-uORROmn887Iyz26VxVn70WLQWnDld8uKhh5Hw90Q0QmOC208JKPuXdQ81PRi5gr6dzn0AzxN9YEyXfhP7jm3Nb6sV43NrXjXRa-2tfsBGh4w10xdzsZFuAYcWf9E3so-FcBzmfiEVZ81ynvpLal8ACWuf9LQRiv4_am788zt9gjnKg
 JwsAlgorithm.xLibTest > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 JWS_PS384_Param.Create > JWS Header: {"alg":"PS384","typ":"JWT"}
 JWS_PS384_Param.Create > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JWS_PS384_Param.Create > JWS Signature: E2TG3vohjFWuvKQ66MEdmdOCewW2F1fh73YTAjsZaZuUsh65lez2bA3iyENrcngl2WZ1w-ZIiIZ_9DuB-VTxm1Yu2PB1JhHYrbE92bFzXYHcYVlblNJAucY0R0y5172JpmBy6V61v_nIdFDsy_0aQ6HUqTuOLFtICCwdAIQp82TzmHa7q3u1yjX208lcUPzWREwA2zE_j07aylM46RI8udSXrrlvKxPGNKvLXSZyggSWN4vVUXUO4rELZAETZ0ODi2ptDNt0L1TpsOeJQtJUzeeM6JAw7NIrrtd8W6oSd8niR1V9_DVrY66-5lq-a3J0K3dIMHJzCzh_R2Iq77E5hA
+JWS_PS384_Param.Create > JWS Signature: r6lUtTE4FG6kNe7vxqXb4F7FHq1YbYyqQzrDEDLML_TXseypsW35RixGPXaNfzV2-wtM0dmc-NgSoLxBIkVtvgMuht2Heu5MnWO_UAdTWCqbKZ0CR6N1wEmmMWrE8CJBVhNM3MOwc7vUytkQCAtFjvySF1Jvu9GWr7R4cHl8GbSro288-Dj-eU_VrnxwhKWrgPPgNTYpKkXs0gCAVq9IgIlR0IRkBqu4d3LQRqHn50Sx2ziw_0Rey6sP4Lvz-M_mQKn6KvgbmwxARLIlu8rAFBRgOG_loRcQnYmh5l7G38GarQ8cSupz6w3XWpS3RL_lyx43lZFOYD4wJAKngVZ_KQ
 JWS_PS384_Param.Verify > True
-JwsAlgorithm.xLibTest > Original:eyJhbGciOiJQUzM4NCIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.E2TG3vohjFWuvKQ66MEdmdOCewW2F1fh73YTAjsZaZuUsh65lez2bA3iyENrcngl2WZ1w-ZIiIZ_9DuB-VTxm1Yu2PB1JhHYrbE92bFzXYHcYVlblNJAucY0R0y5172JpmBy6V61v_nIdFDsy_0aQ6HUqTuOLFtICCwdAIQp82TzmHa7q3u1yjX208lcUPzWREwA2zE_j07aylM46RI8udSXrrlvKxPGNKvLXSZyggSWN4vVUXUO4rELZAETZ0ODi2ptDNt0L1TpsOeJQtJUzeeM6JAw7NIrrtd8W6oSd8niR1V9_DVrY66-5lq-a3J0K3dIMHJzCzh_R2Iq77E5hA
+JwsAlgorithm.xLibTest > Original:eyJhbGciOiJQUzM4NCIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.r6lUtTE4FG6kNe7vxqXb4F7FHq1YbYyqQzrDEDLML_TXseypsW35RixGPXaNfzV2-wtM0dmc-NgSoLxBIkVtvgMuht2Heu5MnWO_UAdTWCqbKZ0CR6N1wEmmMWrE8CJBVhNM3MOwc7vUytkQCAtFjvySF1Jvu9GWr7R4cHl8GbSro288-Dj-eU_VrnxwhKWrgPPgNTYpKkXs0gCAVq9IgIlR0IRkBqu4d3LQRqHn50Sx2ziw_0Rey6sP4Lvz-M_mQKn6KvgbmwxARLIlu8rAFBRgOG_loRcQnYmh5l7G38GarQ8cSupz6w3XWpS3RL_lyx43lZFOYD4wJAKngVZ_KQ
 JwsAlgorithm.xLibTest > JWS Header: {"alg":"PS384","typ":"JWT"}
 JwsAlgorithm.xLibTest > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JwsAlgorithm.xLibTest > JWS Signature: E2TG3vohjFWuvKQ66MEdmdOCewW2F1fh73YTAjsZaZuUsh65lez2bA3iyENrcngl2WZ1w-ZIiIZ_9DuB-VTxm1Yu2PB1JhHYrbE92bFzXYHcYVlblNJAucY0R0y5172JpmBy6V61v_nIdFDsy_0aQ6HUqTuOLFtICCwdAIQp82TzmHa7q3u1yjX208lcUPzWREwA2zE_j07aylM46RI8udSXrrlvKxPGNKvLXSZyggSWN4vVUXUO4rELZAETZ0ODi2ptDNt0L1TpsOeJQtJUzeeM6JAw7NIrrtd8W6oSd8niR1V9_DVrY66-5lq-a3J0K3dIMHJzCzh_R2Iq77E5hA
+JwsAlgorithm.xLibTest > JWS Signature: r6lUtTE4FG6kNe7vxqXb4F7FHq1YbYyqQzrDEDLML_TXseypsW35RixGPXaNfzV2-wtM0dmc-NgSoLxBIkVtvgMuht2Heu5MnWO_UAdTWCqbKZ0CR6N1wEmmMWrE8CJBVhNM3MOwc7vUytkQCAtFjvySF1Jvu9GWr7R4cHl8GbSro288-Dj-eU_VrnxwhKWrgPPgNTYpKkXs0gCAVq9IgIlR0IRkBqu4d3LQRqHn50Sx2ziw_0Rey6sP4Lvz-M_mQKn6KvgbmwxARLIlu8rAFBRgOG_loRcQnYmh5l7G38GarQ8cSupz6w3XWpS3RL_lyx43lZFOYD4wJAKngVZ_KQ
 JwsAlgorithm.xLibTest > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 JWS_PS512_Param.Create > JWS Header: {"alg":"PS512","typ":"JWT"}
 JWS_PS512_Param.Create > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JWS_PS512_Param.Create > JWS Signature: NgXKAnVKjebo0_xuetaupQ6NccXjA6LQ53B3cOYhK1NH8yHX9FsUa64Do27FaXHHoQCc6BUOLS10GlGHH5OlKeXvEenlFGWUA-nnLdEZV2KgixML7lgvBp0Sae-7WAq-o2kDLj-2lBrgZMw-zUQFUjb9AxQBbKw-DkFynXStG43mUVslHQZWEaYRBqrHHx_Y75zC9-LwQYRUyNDdjshQkoJSGtNBAxgEKkniubg8aYWMHVnMTe1WbDc_Ie9r-OWa9hiYQjO0yUiPV4Up_euYA57O2fSTk1uWON9ZO-pA9kaKyYzT-hhogFAtvpNtBvQpRV7bSy5MgJ7NpfftUo7qyg
+JWS_PS512_Param.Create > JWS Signature: TKQhT_ZWktM6xKnckqkzH1pHvkA5KJFBYF0TtM4ptyq93qacbLHT5xvXAmf7BbNiAALtkTofIRpz2L3pmq2gSAaf_n6DAn58VixvQiM0asdnoh6OryMDE1EDgEiRriDyZQnqqOYC1an5i-UY8yaFuwNL9lUxoFZ10LozRGlsM7pGPoptIkjnM6L_i2nfiQnzQMOQCuOOjumtS8BTo2-MfIxipS9HqEFNG8JVr2T-jKNTw7gFAVstXYtwNAiDL1MHPBkGe_bRtC3-SKaTjtnoYor9qbnDeN3zNkKAW774fotkSLFMLOsG23pMF7Vj1UGT5iNP69WLLynG8ksttCCGKw
 JWS_PS512_X509.Verify > True
-JwsAlgorithm.xLibTest > Original:eyJhbGciOiJQUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.NgXKAnVKjebo0_xuetaupQ6NccXjA6LQ53B3cOYhK1NH8yHX9FsUa64Do27FaXHHoQCc6BUOLS10GlGHH5OlKeXvEenlFGWUA-nnLdEZV2KgixML7lgvBp0Sae-7WAq-o2kDLj-2lBrgZMw-zUQFUjb9AxQBbKw-DkFynXStG43mUVslHQZWEaYRBqrHHx_Y75zC9-LwQYRUyNDdjshQkoJSGtNBAxgEKkniubg8aYWMHVnMTe1WbDc_Ie9r-OWa9hiYQjO0yUiPV4Up_euYA57O2fSTk1uWON9ZO-pA9kaKyYzT-hhogFAtvpNtBvQpRV7bSy5MgJ7NpfftUo7qyg
+JwsAlgorithm.xLibTest > Original:eyJhbGciOiJQUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.TKQhT_ZWktM6xKnckqkzH1pHvkA5KJFBYF0TtM4ptyq93qacbLHT5xvXAmf7BbNiAALtkTofIRpz2L3pmq2gSAaf_n6DAn58VixvQiM0asdnoh6OryMDE1EDgEiRriDyZQnqqOYC1an5i-UY8yaFuwNL9lUxoFZ10LozRGlsM7pGPoptIkjnM6L_i2nfiQnzQMOQCuOOjumtS8BTo2-MfIxipS9HqEFNG8JVr2T-jKNTw7gFAVstXYtwNAiDL1MHPBkGe_bRtC3-SKaTjtnoYor9qbnDeN3zNkKAW774fotkSLFMLOsG23pMF7Vj1UGT5iNP69WLLynG8ksttCCGKw
 JwsAlgorithm.xLibTest > JWS Header: {"alg":"PS512","typ":"JWT"}
 JwsAlgorithm.xLibTest > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JwsAlgorithm.xLibTest > JWS Signature: NgXKAnVKjebo0_xuetaupQ6NccXjA6LQ53B3cOYhK1NH8yHX9FsUa64Do27FaXHHoQCc6BUOLS10GlGHH5OlKeXvEenlFGWUA-nnLdEZV2KgixML7lgvBp0Sae-7WAq-o2kDLj-2lBrgZMw-zUQFUjb9AxQBbKw-DkFynXStG43mUVslHQZWEaYRBqrHHx_Y75zC9-LwQYRUyNDdjshQkoJSGtNBAxgEKkniubg8aYWMHVnMTe1WbDc_Ie9r-OWa9hiYQjO0yUiPV4Up_euYA57O2fSTk1uWON9ZO-pA9kaKyYzT-hhogFAtvpNtBvQpRV7bSy5MgJ7NpfftUo7qyg
+JwsAlgorithm.xLibTest > JWS Signature: TKQhT_ZWktM6xKnckqkzH1pHvkA5KJFBYF0TtM4ptyq93qacbLHT5xvXAmf7BbNiAALtkTofIRpz2L3pmq2gSAaf_n6DAn58VixvQiM0asdnoh6OryMDE1EDgEiRriDyZQnqqOYC1an5i-UY8yaFuwNL9lUxoFZ10LozRGlsM7pGPoptIkjnM6L_i2nfiQnzQMOQCuOOjumtS8BTo2-MfIxipS9HqEFNG8JVr2T-jKNTw7gFAVstXYtwNAiDL1MHPBkGe_bRtC3-SKaTjtnoYor9qbnDeN3zNkKAW774fotkSLFMLOsG23pMF7Vj1UGT5iNP69WLLynG8ksttCCGKw
 JwsAlgorithm.xLibTest > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 JWS_ES256_X509.Create > JWS Header: {"alg":"ES256","typ":"JWT"}
 JWS_ES256_X509.Create > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JWS_ES256_X509.Create > JWS Signature: db0Bikx2If7zBSY10SHk2y0rHUBtsiEnhqIEu2xEZ-QDoB2nTyj336xBA6oSKrb7JaOI0xbEfJntKQ40O0jL3A
+JWS_ES256_X509.Create > JWS Signature: MrdKhUnnxlztyCrss-kBlByjYgp8PqUPy-n1EZaSrEqW7uf5UMmf18cpUZw2L8wj4z-3arF2H8vCeQPfrEhxkg
 ECDSA JWK > {"kty":"EC","alg":"ES256","crv":"P-256","x":"qdS3bsts3UXi5p0G71GofUB9ls1fJz_z0dRQw9RZ99A","y":"hX6HISTIiDLt90VDEqGmsMj2kSlGLOcXgXSqz75EhV4","kid":"asm1SGqVczG7zj0saZPKiggv2xwRlb6c23CDCNBqBNA"}
 JWS_ES256_X509.Verify > True
 JWS_ES256_Param.Verify > True
-JwsAlgorithm.xLibTest > Original:eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.db0Bikx2If7zBSY10SHk2y0rHUBtsiEnhqIEu2xEZ-QDoB2nTyj336xBA6oSKrb7JaOI0xbEfJntKQ40O0jL3A
+JwsAlgorithm.xLibTest > Original:eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.MrdKhUnnxlztyCrss-kBlByjYgp8PqUPy-n1EZaSrEqW7uf5UMmf18cpUZw2L8wj4z-3arF2H8vCeQPfrEhxkg
 JwsAlgorithm.xLibTest > JWS Header: {"alg":"ES256","typ":"JWT"}
 JwsAlgorithm.xLibTest > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JwsAlgorithm.xLibTest > JWS Signature: db0Bikx2If7zBSY10SHk2y0rHUBtsiEnhqIEu2xEZ-QDoB2nTyj336xBA6oSKrb7JaOI0xbEfJntKQ40O0jL3A
+JwsAlgorithm.xLibTest > JWS Signature: MrdKhUnnxlztyCrss-kBlByjYgp8PqUPy-n1EZaSrEqW7uf5UMmf18cpUZw2L8wj4z-3arF2H8vCeQPfrEhxkg
 JwsAlgorithm.xLibTest > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 JWS_ES384_X509.Create > JWS Header: {"alg":"ES384","typ":"JWT"}
 JWS_ES384_X509.Create > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JWS_ES384_X509.Create > JWS Signature: c7rwNLr_SwKCYx7j_sKrf1GHAEZq8oFz-b2_3KkcOMizbe6F0-Y9ikayJvGmniHKSJECfz3vmG_c2GE1ajI7ulwDlOTHRYpUlhd2QGAmsY0HvQGrZj5qc9js0tjZmD_A
+JWS_ES384_X509.Create > JWS Signature: bwIPi8aB-JHsTtXbwXfTbK2es_kiCRslO98f4KzW1uOeMv9S_w2WtjfnwLj44aLXvfx7LDCE2k3iiiZyrUaRafWyRSAzYPlDjb8D-Q42PQXnI6hMS7SaRbMMPQrteXhA
 JWS_ES384_X509.Verify > True
 ECDSA JWK > {"kty":"EC","alg":"ES384","crv":"P-384","x":"qeyd2iMw8DZT7Yy3KO0mOuok1JBBdMwEuJTa81Upg06fbVbotK8yuhDSVkzSFsw3","y":"thH6faasSDmEO4zeVNdc5LbZJprQmL7JN3NZzYUJmF1GhQEl6QaZh-6f1QhDH0St","kid":"e_kI1ZJ_x9ttzEU_DICgGhJeNK8ghcW3bSl7KFM6eVefpKJHA5ecCowzJw69r9Vr"}
 JWS_ES384_X509.Verify > True
 JWS_ES384_Param.Verify > True
-JwsAlgorithm.xLibTest > Original:eyJhbGciOiJFUzM4NCIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.c7rwNLr_SwKCYx7j_sKrf1GHAEZq8oFz-b2_3KkcOMizbe6F0-Y9ikayJvGmniHKSJECfz3vmG_c2GE1ajI7ulwDlOTHRYpUlhd2QGAmsY0HvQGrZj5qc9js0tjZmD_A
+JwsAlgorithm.xLibTest > Original:eyJhbGciOiJFUzM4NCIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.bwIPi8aB-JHsTtXbwXfTbK2es_kiCRslO98f4KzW1uOeMv9S_w2WtjfnwLj44aLXvfx7LDCE2k3iiiZyrUaRafWyRSAzYPlDjb8D-Q42PQXnI6hMS7SaRbMMPQrteXhA
 JwsAlgorithm.xLibTest > JWS Header: {"alg":"ES384","typ":"JWT"}
 JwsAlgorithm.xLibTest > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JwsAlgorithm.xLibTest > JWS Signature: c7rwNLr_SwKCYx7j_sKrf1GHAEZq8oFz-b2_3KkcOMizbe6F0-Y9ikayJvGmniHKSJECfz3vmG_c2GE1ajI7ulwDlOTHRYpUlhd2QGAmsY0HvQGrZj5qc9js0tjZmD_A
+JwsAlgorithm.xLibTest > JWS Signature: bwIPi8aB-JHsTtXbwXfTbK2es_kiCRslO98f4KzW1uOeMv9S_w2WtjfnwLj44aLXvfx7LDCE2k3iiiZyrUaRafWyRSAzYPlDjb8D-Q42PQXnI6hMS7SaRbMMPQrteXhA
 JwsAlgorithm.xLibTest > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 JWS_ES512_X509.Create > JWS Header: {"alg":"ES512","typ":"JWT"}
 JWS_ES512_X509.Create > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JWS_ES512_X509.Create > JWS Signature: ADal69wqJHult4vvqYxPjkysXYoI8rKj10djmfONzK3nFnncU3QFdd8s5MQWA9AA1S6UKFI9PPox_dLMzt920lZuANzJTfGkAq_ipo3fX8TVxxXq3LRsRQUstLVYqQF5mhfhvL8WoMk_WAi1yrSia1fIKUn-nd_InsPGSJNTY4oIfVMS
+JWS_ES512_X509.Create > JWS Signature: Ackc9Aws9p6-pYK7G9VEiw0Y2UDYexGM1MgG3wW9AC8p1aGWdkkfK8tadY9hr5I_EULx-aBRxoCDwo81ElALDPzqAEWTGYxc5QYEHgt4Mja_cx0qllqnYvUV4IVtaQLWkpmXA29bVr0glGPqaI_Fq4CxetP7ojWhg9nawpa-ESnDuWnu
 JWS_ES512_X509.Verify > True
 ECDSA JWK > {"kty":"EC","alg":"ES512","crv":"P-521","x":"AQoRdSDzXLfin6CFhLxDOL0_Cfn-QcwgdbMkMGgwTeA4gDIygCOEy4m0eyTmEnjYdBOMN5JtYUiprdZZriAGzrHC","y":"ATj5JBej9ztfsArJLUMCs4edyCgPuItefh7KFGfeefI7YjB-pakcKxzhHZ1h2UhR183bnQ4rrXc71N5WAl3d5BqZ","kid":"OaO51pUD4-aJ8skED2eag0nvd1kfqIwo9BhB86PEZ34PBLE4TiHv6v9LCK20r0c6x06bULLSi84PcldSN2n6DQ"}
 JWS_ES512_X509.Verify > True
 JWS_ES512_Param.Verify > True
-JwsAlgorithm.xLibTest > Original:eyJhbGciOiJFUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.ADal69wqJHult4vvqYxPjkysXYoI8rKj10djmfONzK3nFnncU3QFdd8s5MQWA9AA1S6UKFI9PPox_dLMzt920lZuANzJTfGkAq_ipo3fX8TVxxXq3LRsRQUstLVYqQF5mhfhvL8WoMk_WAi1yrSia1fIKUn-nd_InsPGSJNTY4oIfVMS
+JwsAlgorithm.xLibTest > Original:eyJhbGciOiJFUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.Ackc9Aws9p6-pYK7G9VEiw0Y2UDYexGM1MgG3wW9AC8p1aGWdkkfK8tadY9hr5I_EULx-aBRxoCDwo81ElALDPzqAEWTGYxc5QYEHgt4Mja_cx0qllqnYvUV4IVtaQLWkpmXA29bVr0glGPqaI_Fq4CxetP7ojWhg9nawpa-ESnDuWnu
 JwsAlgorithm.xLibTest > JWS Header: {"alg":"ES512","typ":"JWT"}
 JwsAlgorithm.xLibTest > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JwsAlgorithm.xLibTest > JWS Signature: ADal69wqJHult4vvqYxPjkysXYoI8rKj10djmfONzK3nFnncU3QFdd8s5MQWA9AA1S6UKFI9PPox_dLMzt920lZuANzJTfGkAq_ipo3fX8TVxxXq3LRsRQUstLVYqQF5mhfhvL8WoMk_WAi1yrSia1fIKUn-nd_InsPGSJNTY4oIfVMS
+JwsAlgorithm.xLibTest > JWS Signature: Ackc9Aws9p6-pYK7G9VEiw0Y2UDYexGM1MgG3wW9AC8p1aGWdkkfK8tadY9hr5I_EULx-aBRxoCDwo81ElALDPzqAEWTGYxc5QYEHgt4Mja_cx0qllqnYvUV4IVtaQLWkpmXA29bVr0glGPqaI_Fq4CxetP7ojWhg9nawpa-ESnDuWnu
 JwsAlgorithm.xLibTest > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 JWE_RsaOaepAesGcm_X509.Decrypt > True : {"sub":"mr.x@contoso.com","exp":1300819380}
-JweAlgorithm.xLibTest > Original:eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkEyNTZHQ00iLCJ0eXAiOiJKV1QifQ.TXK8NwOJNd6e_oCmUh6Tm__vofJB7lGDuEZqTukYYOsCRzHpsDSqNXXle7fZl_4RtbB9YKGpev3H6Nq9ivsGQXIh9VGH1ZWz9SK6eRobf5O0kL6B6t0LY62ZCiXFWx-bNk6Dz3KAjRyIfZRb9thRaR6gxhLIu0ODqrG2VMUfvbGE3fXcAawpxmXFcHMyWX1NFuzmvFKW--OnvZutBnifTo8ju8v3MRmKn5Qy3iO3HjAdd--gCXu9JydXplo-RPhalGGlxDq18W_pDW_ebv2_r1G9ztuh7JKh8dUm5DiY0heJfF6OpwgTxTU57bQE2JuYgD6CjRF3awOoON16zD6AxQ.SHI0QW2TD4abeK4a.GipKSgk5BVknBOHYpgTONZraGr5PRmOrmZA_qLbSDHz4zwcVw7uXWuoK8Q.KaQY29M1j3-oJHr3p9PPSg
+JweAlgorithm.xLibTest > Original:eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkEyNTZHQ00iLCJ0eXAiOiJKV1QifQ.gVPWxKYqgjQiyxzN-mUo8GhseVWMgz-yhxftRwp2qxrjQkXwRdxJ51UPywy-cy2X7OmaJ_QytyA4lMp_MHteJdEYXQp4Lp4mqyCAOaTPN9xU0N6yByNp--dj58enapp2dgYISaCySVsSFn-HLIdmLucGG8zz6Qt2z6wCsMq2iHhgxMiNZy5NwYvOVoHqPTyCqPCEOd63vvLv__4kLscUT_tutuu_kxtQcXtEV_fxjIdPzwfTtf75hbv02rEwx0wmdC7xXLiKfB9_SFhAjecswl8mDaDcfgU08ORmqD-24BhRg--HAGVrNJjNmOBB0jVZ21RykAgvUxwVMmHySV10nA.VNM6GAMHWCzpjC0b.ud-8ohX4UeuE8kmZxswAix8-L1dxx5NYvpB5HVEPkHpbpBfxFGhgGENERg.GrIBuCW8X8Hby2SJaOI1Dw
 JweAlgorithm.xLibTest > JWE Header: {"alg":"RSA-OAEP","enc":"A256GCM","typ":"JWT"}
-JweAlgorithm.xLibTest > JWE Encrypted Key: TXK8NwOJNd6e_oCmUh6Tm__vofJB7lGDuEZqTukYYOsCRzHpsDSqNXXle7fZl_4RtbB9YKGpev3H6Nq9ivsGQXIh9VGH1ZWz9SK6eRobf5O0kL6B6t0LY62ZCiXFWx-bNk6Dz3KAjRyIfZRb9thRaR6gxhLIu0ODqrG2VMUfvbGE3fXcAawpxmXFcHMyWX1NFuzmvFKW--OnvZutBnifTo8ju8v3MRmKn5Qy3iO3HjAdd--gCXu9JydXplo-RPhalGGlxDq18W_pDW_ebv2_r1G9ztuh7JKh8dUm5DiY0heJfF6OpwgTxTU57bQE2JuYgD6CjRF3awOoON16zD6AxQ
-JweAlgorithm.xLibTest > JWE Initialization Vector: SHI0QW2TD4abeK4a
-JweAlgorithm.xLibTest > JWE Ciphertext: GipKSgk5BVknBOHYpgTONZraGr5PRmOrmZA_qLbSDHz4zwcVw7uXWuoK8Q
-JweAlgorithm.xLibTest > JWE Authentication Tag: KaQY29M1j3-oJHr3p9PPSg
+JweAlgorithm.xLibTest > JWE Encrypted Key: gVPWxKYqgjQiyxzN-mUo8GhseVWMgz-yhxftRwp2qxrjQkXwRdxJ51UPywy-cy2X7OmaJ_QytyA4lMp_MHteJdEYXQp4Lp4mqyCAOaTPN9xU0N6yByNp--dj58enapp2dgYISaCySVsSFn-HLIdmLucGG8zz6Qt2z6wCsMq2iHhgxMiNZy5NwYvOVoHqPTyCqPCEOd63vvLv__4kLscUT_tutuu_kxtQcXtEV_fxjIdPzwfTtf75hbv02rEwx0wmdC7xXLiKfB9_SFhAjecswl8mDaDcfgU08ORmqD-24BhRg--HAGVrNJjNmOBB0jVZ21RykAgvUxwVMmHySV10nA
+JweAlgorithm.xLibTest > JWE Initialization Vector: VNM6GAMHWCzpjC0b
+JweAlgorithm.xLibTest > JWE Ciphertext: ud-8ohX4UeuE8kmZxswAix8-L1dxx5NYvpB5HVEPkHpbpBfxFGhgGENERg
+JweAlgorithm.xLibTest > JWE Authentication Tag: GrIBuCW8X8Hby2SJaOI1Dw
 JweAlgorithm.xLibTest > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 JWE_Rsa15A128CbcHS256_X509.Decrypt > True : {"sub":"mr.x@contoso.com","exp":1300819380}
-JweAlgorithm.xLibTest > Original:eyJhbGciOiJSU0ExXzUiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2IiwidHlwIjoiSldUIn0.iginfaWQKga4llR8WNewu20A8HQCo_KbBcOQi-pTDxRarw_K9xNhn1Xk1Yy3HdEZCJdFZ2xf3Jreij9ARowWlb8sX5rzit4B2R8AdWBlc6sWXVZ4xli0sDZzlv1YHec45KDtQEAouzodMHprzBKdN0MjTJslLP-3hciXsAIwWRk-n5UXT_NHoPAHjNxWRMg686hjzJb1YlVWxen_ZRiEIsBjo4sRgzTvb2YkawBbA_ZE6kZug3EKzQNrNVUwIqz-IEtcs6wctVAHuRr9Afz9BWN0L5UGKuxV4pzv91F8UrPq3nxZy1xQTwjza5tqiuy_GatiWf3feVnv607cR2jBZQ.2XrjwjeTsLhu-y92ccGJ8A.8vLno9NUsaVVZKrguTf7p6OC0FrUkV4S7CEucnKYtqSIiHwgxci6xzsRwcjzo5za.CzGXhNm8vBUF9t9CL7uWUw
+JweAlgorithm.xLibTest > Original:eyJhbGciOiJSU0ExXzUiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2IiwidHlwIjoiSldUIn0.Vnisa3NOVTwnJ0UKDIWsVcfoOpQM3yTNieA02TsCsxmKNUdtv8qJVdp1vFVLc1HVvN08zBYjg3W2Sp6Piz5xeGKLTnEhGneN-FS_Yu1DWiHorQY7yG2Czm-eTCsVwJlLNc7pwXgMnZoeYxI7D4INPQJ6pIJiY0OZ04FQWqSw-27Ej8rNjggbFqDPYlSJbXnoK4ABvemD_oHWA5DjHWf7XwdA-GVlbX-leFGmmkcKCvyJCNc3QtvzLT135iYCZL3a52po2_15I52BH6PUpFAxHyXJb71WQrBuLAiV8gny7AjB8-IR-9u3V05dpRhYrAtRkxTW9zjwRXETa1P0A2X4tg.mfoU7uwp7sGP6qXo0hqsWA.XsZHQdsFPwWGvvD_Mnq0cidcB2QPGnDI-k6F4ovDfDWtX9_eFI3zXLaWbNi-Np4j.-JHOaUH4L6dD7fd8fug42A
 JweAlgorithm.xLibTest > JWE Header: {"alg":"RSA1_5","enc":"A128CBC-HS256","typ":"JWT"}
-JweAlgorithm.xLibTest > JWE Encrypted Key: iginfaWQKga4llR8WNewu20A8HQCo_KbBcOQi-pTDxRarw_K9xNhn1Xk1Yy3HdEZCJdFZ2xf3Jreij9ARowWlb8sX5rzit4B2R8AdWBlc6sWXVZ4xli0sDZzlv1YHec45KDtQEAouzodMHprzBKdN0MjTJslLP-3hciXsAIwWRk-n5UXT_NHoPAHjNxWRMg686hjzJb1YlVWxen_ZRiEIsBjo4sRgzTvb2YkawBbA_ZE6kZug3EKzQNrNVUwIqz-IEtcs6wctVAHuRr9Afz9BWN0L5UGKuxV4pzv91F8UrPq3nxZy1xQTwjza5tqiuy_GatiWf3feVnv607cR2jBZQ
-JweAlgorithm.xLibTest > JWE Initialization Vector: 2XrjwjeTsLhu-y92ccGJ8A
-JweAlgorithm.xLibTest > JWE Ciphertext: 8vLno9NUsaVVZKrguTf7p6OC0FrUkV4S7CEucnKYtqSIiHwgxci6xzsRwcjzo5za
-JweAlgorithm.xLibTest > JWE Authentication Tag: CzGXhNm8vBUF9t9CL7uWUw
+JweAlgorithm.xLibTest > JWE Encrypted Key: Vnisa3NOVTwnJ0UKDIWsVcfoOpQM3yTNieA02TsCsxmKNUdtv8qJVdp1vFVLc1HVvN08zBYjg3W2Sp6Piz5xeGKLTnEhGneN-FS_Yu1DWiHorQY7yG2Czm-eTCsVwJlLNc7pwXgMnZoeYxI7D4INPQJ6pIJiY0OZ04FQWqSw-27Ej8rNjggbFqDPYlSJbXnoK4ABvemD_oHWA5DjHWf7XwdA-GVlbX-leFGmmkcKCvyJCNc3QtvzLT135iYCZL3a52po2_15I52BH6PUpFAxHyXJb71WQrBuLAiV8gny7AjB8-IR-9u3V05dpRhYrAtRkxTW9zjwRXETa1P0A2X4tg
+JweAlgorithm.xLibTest > JWE Initialization Vector: mfoU7uwp7sGP6qXo0hqsWA
+JweAlgorithm.xLibTest > JWE Ciphertext: XsZHQdsFPwWGvvD_Mnq0cidcB2QPGnDI-k6F4ovDfDWtX9_eFI3zXLaWbNi-Np4j
+JweAlgorithm.xLibTest > JWE Authentication Tag: -JHOaUH4L6dD7fd8fug42A
 JweAlgorithm.xLibTest > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 JwsAlgorithm.none > eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.
 JwsAlgorithm.HS256 > Original:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.dvd5Ak6zcBy0OB7gxVtehT3Ab5NO7XEggon6r_CTSfE
@@ -183,59 +183,59 @@ JwsAlgorithm.RS256 > JWS Header: {"alg":"RS256","typ":"JWT"}
 JwsAlgorithm.RS256 > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
 JwsAlgorithm.RS256 > JWS Signature: jMJbrOaZ_p0xouAFfetm_orlTuwPbJK65-rEto5lIGgCR_oCG_ApQWeCXc5xikto_IcN2nNsHWMOMJMII6WlhVmn9pFTuuj-fZH_aB-aasDSguyXd59BA43a4glZbPCITOwZFfeNMpXGrKG_YNvexP5mtiJYYCDXMgq2zBHS9lQYcGXy4YyGPD_jNu6ziLRNDdKCkRqTppTE2SexZAwaSJRGGuY-fHA3jVPBV90Cty7yBC3ybKmiE4imVQs8CUw7ic61HSytgItIlreol4PMMP8fXB6O1e_K8QJFfRIf9oC07y9Mo5OWl4CCOxvKAo9nos0GTWUUNUH-sugJhUV14A
 JwsAlgorithm.RS256 > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
-JwsAlgorithm.ES256 > Original:eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.yAgmtHFaBBpXAjlkH6THXmr8ZDJyCKaFWZ9una0vEPngBBX7RFDFgHjxjiXvJ73AiTKcCCgZaBcLVhZpgl6KBQ
+JwsAlgorithm.ES256 > Original:eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.mfBIGOAEtWtgyt0MRtSLQeMLiZpKkMFt23-wbpgwGbWBeUszQ25aROm8HwoFSUMVxBMXqrg7wQMrspe_SCzHOg
 JwsAlgorithm.ES256 > JWS Header: {"alg":"ES256","typ":"JWT"}
 JwsAlgorithm.ES256 > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JwsAlgorithm.ES256 > JWS Signature: yAgmtHFaBBpXAjlkH6THXmr8ZDJyCKaFWZ9una0vEPngBBX7RFDFgHjxjiXvJ73AiTKcCCgZaBcLVhZpgl6KBQ
+JwsAlgorithm.ES256 > JWS Signature: mfBIGOAEtWtgyt0MRtSLQeMLiZpKkMFt23-wbpgwGbWBeUszQ25aROm8HwoFSUMVxBMXqrg7wQMrspe_SCzHOg
 JwsAlgorithm.ES256 > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 Inspect ECCurve > [Oid = null, IsPrime = True, IsCharacteristic2 = False, IsExplicit = True, IsNamed = False, A = [255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 252], B = [90, 198, 53, 216, 170, 58, 147, 231, 179, 235, 189, 85, 118, 152, 134, 188, 101, 29, 6, 176, 204, 83, 176, 246, 59, 206, 60, 62, 39, 210, 96, 75], G = [X = [107, 23, 209, 242, 225, 44, 66, 71, 248, 188, 230, 229, 99, 164, 64, 242, 119, 3, 125, 129, 45, 235, 51, 160, 244, 161, 57, 69, 216, 152, 194, 150], Y = [79, 227, 66, 226, 254, 26, 127, 155, 142, 231, 235, 74, 124, 15, 158, 22, 43, 206, 51, 87, 107, 49, 94, 206, 203, 182, 64, 104, 55, 191, 81, 245]], Order = [255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 188, 230, 250, 173, 167, 23, 158, 132, 243, 185, 202, 194, 252, 99, 37, 81], Cofactor = [1], Seed = [196, 157, 54, 8, 134, 231, 4, 147, 106, 102, 120, 225, 19, 157, 38, 183, 129, 159, 126, 144], CurveType = PrimeShortWeierstrass, Hash = null, Polynomial = null, Prime = [255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]]
-JwsAlgorithm.ES256 > Original:eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.joXCxz6CMKq10-C1R8mGV5bTg3AHVagqyB4uA46gQ_sG7AEFBP80igI-iIYam14f_drQpAWGTE5rklK-2TS8Xg
+JwsAlgorithm.ES256 > Original:eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.jFLidw0Q-RgycNHE6USMY42zHNf3kE3N9-FgLq0DX2SRWU6M0eb5SCKxWvodBmW8lO0CbTv8VQYwy2rFK8eTtA
 JwsAlgorithm.ES256 > JWS Header: {"alg":"ES256","typ":"JWT"}
 JwsAlgorithm.ES256 > JWS Payload: {"sub":"mr.x@contoso.com","exp":1300819380}
-JwsAlgorithm.ES256 > JWS Signature: joXCxz6CMKq10-C1R8mGV5bTg3AHVagqyB4uA46gQ_sG7AEFBP80igI-iIYam14f_drQpAWGTE5rklK-2TS8Xg
+JwsAlgorithm.ES256 > JWS Signature: jFLidw0Q-RgycNHE6USMY42zHNf3kE3N9-FgLq0DX2SRWU6M0eb5SCKxWvodBmW8lO0CbTv8VQYwy2rFK8eTtA
 JwsAlgorithm.ES256 > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
-JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > Original:eyJhbGciOiJSU0ExXzUiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0.Vd0XCGF2H7t9ef51ba_bHr1phPHZ-pzihnQitTELQY5c7pkYKVapW_m4Pa-k7PROZ6az1tPwLGddatdnHEpQOUO8w_2KrVidB4RDqdqB3FU5dzNX5qPKKcwtrr80lcsJxpwXBHwt4_Bed_z30EdLd6IPfLblqQYMBJrqG5ssgQg93ituFRt0bGu1LUWHoA6xek7II81zCgY5rr0v2xLAyJD3T9-k6V_6D3-5SitxFGEVE2yTLDgJS8OqaVluyVbzg8JTbDYg-3xSIqxR6sXSO-G3SxYNQzoI6HIO5yxL0oKK2ek_ViK6kVnK0aptd_9Cuukd4TW_Ddbhwb-bS-PLTQ.MA0q0Gxb_zw41Y333_34sQ.7GJf0IHlUXmkB0Wt5yubMo3z4yOZnE_B93h8pyP0wxhLulXbIdk-taRPMEaeTAld.1gARdb4HibPpUfph2AOiLA
+JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > Original:eyJhbGciOiJSU0ExXzUiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0.joNtw33fxNohg0LzzKiRBLAgCHbdtACsmigX3gx4JcVUGXXoVLDV2wgikschh4upCjrfRbVdXXUGHpwRlNyoiJKwZ3lpL-cTu0WPxa1FeoA0ZzAGEGuCqLOg_8la-aQ-xw8EBI124_yt1JgJjQYU013pDcItBXgnWqvB1kz8PYgo16hYy9GXgd4W7wSEINiTcvCXW4je_bClTUZqCq8RIagNrE1VHqTsZmqQs7uIF1jpSWIYC-UnU8buaRP78p8gPpczmDorC-fzTvRiuroJ3_O9D1dPdiMSqPTyRjQaGrWV9WKcD2E_dc-3P1Uw_EW-Wbl0B9kFEJAUO6vLY93tUA.L53WGfbgchYMOZ4uevzCtQ.pyeEq5v6iOo1GL-F0cxzrCTa1ur3wveU3WPy9ykddjW44gxZluaCsXNXOBu3XjrQ.mLS0kdJ4Gla1KKIN1SLWog
 JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > JWE Header: {"alg":"RSA1_5","enc":"A128CBC-HS256"}
-JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > JWE Encrypted Key: Vd0XCGF2H7t9ef51ba_bHr1phPHZ-pzihnQitTELQY5c7pkYKVapW_m4Pa-k7PROZ6az1tPwLGddatdnHEpQOUO8w_2KrVidB4RDqdqB3FU5dzNX5qPKKcwtrr80lcsJxpwXBHwt4_Bed_z30EdLd6IPfLblqQYMBJrqG5ssgQg93ituFRt0bGu1LUWHoA6xek7II81zCgY5rr0v2xLAyJD3T9-k6V_6D3-5SitxFGEVE2yTLDgJS8OqaVluyVbzg8JTbDYg-3xSIqxR6sXSO-G3SxYNQzoI6HIO5yxL0oKK2ek_ViK6kVnK0aptd_9Cuukd4TW_Ddbhwb-bS-PLTQ
-JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > JWE Initialization Vector: MA0q0Gxb_zw41Y333_34sQ
-JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > JWE Ciphertext: 7GJf0IHlUXmkB0Wt5yubMo3z4yOZnE_B93h8pyP0wxhLulXbIdk-taRPMEaeTAld
-JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > JWE Authentication Tag: 1gARdb4HibPpUfph2AOiLA
+JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > JWE Encrypted Key: joNtw33fxNohg0LzzKiRBLAgCHbdtACsmigX3gx4JcVUGXXoVLDV2wgikschh4upCjrfRbVdXXUGHpwRlNyoiJKwZ3lpL-cTu0WPxa1FeoA0ZzAGEGuCqLOg_8la-aQ-xw8EBI124_yt1JgJjQYU013pDcItBXgnWqvB1kz8PYgo16hYy9GXgd4W7wSEINiTcvCXW4je_bClTUZqCq8RIagNrE1VHqTsZmqQs7uIF1jpSWIYC-UnU8buaRP78p8gPpczmDorC-fzTvRiuroJ3_O9D1dPdiMSqPTyRjQaGrWV9WKcD2E_dc-3P1Uw_EW-Wbl0B9kFEJAUO6vLY93tUA
+JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > JWE Initialization Vector: L53WGfbgchYMOZ4uevzCtQ
+JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > JWE Ciphertext: pyeEq5v6iOo1GL-F0cxzrCTa1ur3wveU3WPy9ykddjW44gxZluaCsXNXOBu3XjrQ
+JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > JWE Authentication Tag: mLS0kdJ4Gla1KKIN1SLWog
 JweAlgorithm.RSA1_5, JweEncryption.A128CBC_HS256 > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
-JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > Original:eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkEyNTZHQ00ifQ.Vo6xQhP5de_2_bVkLPhBKk0xhyFFa78bJSa9ZOLEiWZOlT3sKWG2DHoYAsmMgNegRaOfcD1S-N-lj-BYx2HoHxpNF2FZlB2V9pvU71Sm-jlf6GG1Wq91RMcdMjDx6yvbf2aZ2qkTxJcClFw32ZTgf4MEjx2W5WuFMvYI-fPDoKfwrYm_TEQZca9S0xrB1i-hjsjQ5bCD6Knjp8eTqYCy6VjjSAgLU1SnIdiTrBeQ06Y1u6DVXghtyuQ4mh9RlEMwvxy-Zgq63w4WnZDlEuv8kspXKIi-bryO5e0KrmLugdAUjqkocU24G_iaHprAzk5Rn2NHi7znwsS1QtKxJPCXUw.VitEg2Zs_aUn2eXS.flVPAINiS8CFCJZGYtLnmdL5fEjvR-IBaGDG6cUsdWRNYOcjmZJAQ9zHmg.wnLItcMVrylr3XD10NKbnQ
+JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > Original:eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkEyNTZHQ00ifQ.DnH_6jhMoc6ZXethhaCZQN4hxv3wKz7AXwv0tjuW4F4liDZhZIbeoUhFJjDbBdhGP_79w0IdWuDvGccnuoEzlvz33LwWg1bc8SLhVTzbXBRSxrJ2naPF6jxE0tzz9QJYL6JBnkQKNcLGlseTzGZ16wlGD-zp8RC2Yqmj3TguMT9ObbA4KQsebpmitlhBeogBqdgqzpoQUsz1GAZfzu1nLdM2hflx8xZv-PFV47ODiZU_zJvUDVjacO9L0xmX0a_4IFhYgXNhuqN_WPN7_yTppQMha3ZAnCvBhuCpSpt_enOgVXTHPc-4M2wS9wCAQhjyhsP-lthOtJoI4vt0tjDxTw.KnrE1Oxl4sI1K039.31Yl6D9ngV0WP-0L9J_B2QSq58WjU3E6b5C9xma6JnIahFLoD_WV0EWohA._UCgnRJWaizZmHgFL1BzjQ
 JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > JWE Header: {"alg":"RSA-OAEP","enc":"A256GCM"}
-JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > JWE Encrypted Key: Vo6xQhP5de_2_bVkLPhBKk0xhyFFa78bJSa9ZOLEiWZOlT3sKWG2DHoYAsmMgNegRaOfcD1S-N-lj-BYx2HoHxpNF2FZlB2V9pvU71Sm-jlf6GG1Wq91RMcdMjDx6yvbf2aZ2qkTxJcClFw32ZTgf4MEjx2W5WuFMvYI-fPDoKfwrYm_TEQZca9S0xrB1i-hjsjQ5bCD6Knjp8eTqYCy6VjjSAgLU1SnIdiTrBeQ06Y1u6DVXghtyuQ4mh9RlEMwvxy-Zgq63w4WnZDlEuv8kspXKIi-bryO5e0KrmLugdAUjqkocU24G_iaHprAzk5Rn2NHi7znwsS1QtKxJPCXUw
-JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > JWE Initialization Vector: VitEg2Zs_aUn2eXS
-JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > JWE Ciphertext: flVPAINiS8CFCJZGYtLnmdL5fEjvR-IBaGDG6cUsdWRNYOcjmZJAQ9zHmg
-JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > JWE Authentication Tag: wnLItcMVrylr3XD10NKbnQ
+JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > JWE Encrypted Key: DnH_6jhMoc6ZXethhaCZQN4hxv3wKz7AXwv0tjuW4F4liDZhZIbeoUhFJjDbBdhGP_79w0IdWuDvGccnuoEzlvz33LwWg1bc8SLhVTzbXBRSxrJ2naPF6jxE0tzz9QJYL6JBnkQKNcLGlseTzGZ16wlGD-zp8RC2Yqmj3TguMT9ObbA4KQsebpmitlhBeogBqdgqzpoQUsz1GAZfzu1nLdM2hflx8xZv-PFV47ODiZU_zJvUDVjacO9L0xmX0a_4IFhYgXNhuqN_WPN7_yTppQMha3ZAnCvBhuCpSpt_enOgVXTHPc-4M2wS9wCAQhjyhsP-lthOtJoI4vt0tjDxTw
+JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > JWE Initialization Vector: KnrE1Oxl4sI1K039
+JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > JWE Ciphertext: 31Yl6D9ngV0WP-0L9J_B2QSq58WjU3E6b5C9xma6JnIahFLoD_WV0EWohA
+JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > JWE Authentication Tag: _UCgnRJWaizZmHgFL1BzjQ
 JweAlgorithm.RSA_OAEP, JweEncryption.A256GCM > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
-JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > Original:eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0..-8QZCPTeMgwMcSL9ltKdww.9kHOu-o2b95NSKcl-geL3WaWblrc82lCqxsAyUtWlCrOBOcDR4ZY0KUmKluWWLA-.R3ScpK3RNCr1tlSF05go-A
+JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > Original:eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0..a-7NYw7RJ7sy1_aValqu3A.cz-uikVf42EegwANthloS9U-W_aiSnzCCH2uhGG52yOBwFoCtYpYroEf_e86rTA_.4M4JNDdYrpXDUzDXLpj2sw
 JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > JWE Header: {"alg":"dir","enc":"A128CBC-HS256"}
 JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > JWE Encrypted Key: 
-JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > JWE Initialization Vector: -8QZCPTeMgwMcSL9ltKdww
-JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > JWE Ciphertext: 9kHOu-o2b95NSKcl-geL3WaWblrc82lCqxsAyUtWlCrOBOcDR4ZY0KUmKluWWLA-
-JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > JWE Authentication Tag: R3ScpK3RNCr1tlSF05go-A
+JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > JWE Initialization Vector: a-7NYw7RJ7sy1_aValqu3A
+JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > JWE Ciphertext: cz-uikVf42EegwANthloS9U-W_aiSnzCCH2uhGG52yOBwFoCtYpYroEf_e86rTA_
+JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > JWE Authentication Tag: 4M4JNDdYrpXDUzDXLpj2sw
 JweAlgorithm.DIR, JweEncryption.A128CBC_HS256 > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
-JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > Original:eyJhbGciOiJBMjU2S1ciLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIn0.PTpTXligHCp_IdF1V6Y5vYF777DUB4SQHKmdn0bzo4Lh4ZdKLFvGVTAc6fS1Etv65afkcy5NuSFWRijWvi_CkrJhjEYk5o6J.ygiNobwDmWRV46nXLvEKag.q34L9j0DKN1gTKSKFnriQ8lsjM_iZYhEPxtE-H2pNO5BhI5gF5WR_mr7orskf3jT.X6wJLlLiwSmsL8APFTKaAdFEkLxDL46-SVCwlhVDSVA
+JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > Original:eyJhbGciOiJBMjU2S1ciLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIn0.H37G_BboJXz-0qkSU38z8EG075nEUUMSOVDwhOAiujTfbIULweeTmXIyS55Nsfk1G108ShMxBNVi3nx3JYRJKoMcayptiJaZ.Dvv8fglBW8WnW2-XCcgT5Q._u-tQD4V5JoO6lkfQ6H6sPNL2S4ITaZJFZky2jQvFiV37o_AenfzcfG6iokBT-zp.LVStQGV0omlZPLeRJgRS02VkRiIl3r0lhUCmM2bu34k
 JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > JWE Header: {"alg":"A256KW","enc":"A256CBC-HS512"}
-JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > JWE Encrypted Key: PTpTXligHCp_IdF1V6Y5vYF777DUB4SQHKmdn0bzo4Lh4ZdKLFvGVTAc6fS1Etv65afkcy5NuSFWRijWvi_CkrJhjEYk5o6J
-JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > JWE Initialization Vector: ygiNobwDmWRV46nXLvEKag
-JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > JWE Ciphertext: q34L9j0DKN1gTKSKFnriQ8lsjM_iZYhEPxtE-H2pNO5BhI5gF5WR_mr7orskf3jT
-JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > JWE Authentication Tag: X6wJLlLiwSmsL8APFTKaAdFEkLxDL46-SVCwlhVDSVA
+JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > JWE Encrypted Key: H37G_BboJXz-0qkSU38z8EG075nEUUMSOVDwhOAiujTfbIULweeTmXIyS55Nsfk1G108ShMxBNVi3nx3JYRJKoMcayptiJaZ
+JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > JWE Initialization Vector: Dvv8fglBW8WnW2-XCcgT5Q
+JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > JWE Ciphertext: _u-tQD4V5JoO6lkfQ6H6sPNL2S4ITaZJFZky2jQvFiV37o_AenfzcfG6iokBT-zp
+JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > JWE Authentication Tag: LVStQGV0omlZPLeRJgRS02VkRiIl3r0lhUCmM2bu34k
 JweAlgorithm.A256KW, JweEncryption.A256CBC_HS512 > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
-JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > Original:eyJhbGciOiJBMjU2R0NNS1ciLCJpdiI6InAxemNwTjV4UGMzczNmUWsiLCJ0YWciOiItekdUY0JYZ25adzJpOGtzT0hEM1d3IiwiZW5jIjoiQTI1NkNCQy1IUzUxMiJ9.j_0guzWO4exhmIYEOawI6nHtNf_fXGTADAl2gWiaTq66c8cSe9DVGTZGSAimUGi_WKLmtyShdN36bKvAfLIolA.9WtOoBsdo7GJ2Yxgotq_dg.UWbljPL_-L7Wr-YOUzENNacwKXpcfh20iE-3PXq8jZ3zmMl-sOE8Xz1IRVTq3lmG.eT7CnZg14TysAYNHC3ssdNpMwQcvuzB0SZRe4hXilig
-JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > JWE Header: {"alg":"A256GCMKW","iv":"p1zcpN5xPc3s3fQk","tag":"-zGTcBXgnZw2i8ksOHD3Ww","enc":"A256CBC-HS512"}
-JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > JWE Encrypted Key: j_0guzWO4exhmIYEOawI6nHtNf_fXGTADAl2gWiaTq66c8cSe9DVGTZGSAimUGi_WKLmtyShdN36bKvAfLIolA
-JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > JWE Initialization Vector: 9WtOoBsdo7GJ2Yxgotq_dg
-JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > JWE Ciphertext: UWbljPL_-L7Wr-YOUzENNacwKXpcfh20iE-3PXq8jZ3zmMl-sOE8Xz1IRVTq3lmG
-JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > JWE Authentication Tag: eT7CnZg14TysAYNHC3ssdNpMwQcvuzB0SZRe4hXilig
+JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > Original:eyJhbGciOiJBMjU2R0NNS1ciLCJpdiI6InU0eF93Y1JEZWFJbDdlUWoiLCJ0YWciOiJJQ0N1NkpIeEQ1RE00a2E3R2dUbXZnIiwiZW5jIjoiQTI1NkNCQy1IUzUxMiJ9.nZ5GKqqcOKD1fJnqCVMVL_11BxHC9EkCqvU0JHjKR4KmlzGS-RuYx2oExqVs_Z879-ZMJr59xFkHb1GY5OebvQ.gHJcK2GjIMviRH1EuqA2RQ.WS4DI3vcQ1H1mfVqcXzj7u_66lomZFbwKKSD6DD_tRMYHj55j-WX178GOkKGtH-F.39QceLL1z0XvJhCtQ8I1jKn1G8ER7EVaPo8XLX_Cjs4
+JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > JWE Header: {"alg":"A256GCMKW","iv":"u4x_wcRDeaIl7eQj","tag":"ICCu6JHxD5DM4ka7GgTmvg","enc":"A256CBC-HS512"}
+JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > JWE Encrypted Key: nZ5GKqqcOKD1fJnqCVMVL_11BxHC9EkCqvU0JHjKR4KmlzGS-RuYx2oExqVs_Z879-ZMJr59xFkHb1GY5OebvQ
+JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > JWE Initialization Vector: gHJcK2GjIMviRH1EuqA2RQ
+JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > JWE Ciphertext: WS4DI3vcQ1H1mfVqcXzj7u_66lomZFbwKKSD6DD_tRMYHj55j-WX178GOkKGtH-F
+JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > JWE Authentication Tag: 39QceLL1z0XvJhCtQ8I1jKn1G8ER7EVaPo8XLX_Cjs4
 JweAlgorithm.A256GCMKW, JweEncryption.A256CBC_HS512 > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 JweAlgorithm.ECDH_ES, JweEncryption.A256GCM > System.PlatformNotSupportedException, Windows Cryptography Next Generation (CNG) is not supported on this platform.
-JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > Original:eyJhbGciOiJQQkVTMi1IUzI1NitBMTI4S1ciLCJwMmMiOjgxOTIsInAycyI6InpJQXZDaGdEM3hONm9CUDQiLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIn0.A1U7lT49uG3crHdAfey4TDR7NYE11ZiceHfgMZBFEnUwFM0tSv2_qqwk2SMfRvi3lz_O7pcz8cvXhch_7OhB48_ee3OupAEW.miir7TMYVZke7WpXgFGToQ.a_2Q-QK2GllJsWlpcZsnPsuwWOVxacb-e7kO_9LG4uY8cPOf7DAoBrVNF8MMRbcL.7yMKzaxysz2-BTWa32i04_5B02ceWNLJe2CezVZPqVE
-JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > JWE Header: {"alg":"PBES2-HS256+A128KW","p2c":8192,"p2s":"zIAvChgD3xN6oBP4","enc":"A256CBC-HS512"}
-JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > JWE Encrypted Key: A1U7lT49uG3crHdAfey4TDR7NYE11ZiceHfgMZBFEnUwFM0tSv2_qqwk2SMfRvi3lz_O7pcz8cvXhch_7OhB48_ee3OupAEW
-JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > JWE Initialization Vector: miir7TMYVZke7WpXgFGToQ
-JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > JWE Ciphertext: a_2Q-QK2GllJsWlpcZsnPsuwWOVxacb-e7kO_9LG4uY8cPOf7DAoBrVNF8MMRbcL
-JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > JWE Authentication Tag: 7yMKzaxysz2-BTWa32i04_5B02ceWNLJe2CezVZPqVE
+JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > Original:eyJhbGciOiJQQkVTMi1IUzI1NitBMTI4S1ciLCJwMmMiOjgxOTIsInAycyI6IlNlbzE5cFhFLUNRcnhuTmoiLCJlbmMiOiJBMjU2Q0JDLUhTNTEyIn0._EqWuJA6cQQ1peAcTm-bOoL1Z07aqnoCdc8ROXaLNGv586WxGqniwxIcob2vOD7nj47xoMjOGvH8Qs7YqoCEM-i7RenY63k0.oTYpt0z7oyT9TceXsZebHA.fkkv9mgeww-iovzePqvhvE412BnIhWDpBzQtppG_bR162gPDVUiFNNk_KtGp7gW_._8rdjvSCjo3cKoaBMIaiRnVzG1z3WsEo6xql1N1teOc
+JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > JWE Header: {"alg":"PBES2-HS256+A128KW","p2c":8192,"p2s":"Seo19pXE-CQrxnNj","enc":"A256CBC-HS512"}
+JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > JWE Encrypted Key: _EqWuJA6cQQ1peAcTm-bOoL1Z07aqnoCdc8ROXaLNGv586WxGqniwxIcob2vOD7nj47xoMjOGvH8Qs7YqoCEM-i7RenY63k0
+JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > JWE Initialization Vector: oTYpt0z7oyT9TceXsZebHA
+JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > JWE Ciphertext: fkkv9mgeww-iovzePqvhvE412BnIhWDpBzQtppG_bR162gPDVUiFNNk_KtGp7gW_
+JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > JWE Authentication Tag: _8rdjvSCjo3cKoaBMIaiRnVzG1z3WsEo6xql1N1teOc
 JweAlgorithm.PBES2_HS256_A128KW, JweEncryption.A256CBC_HS512 > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 Adding extra headers to RS256 > Original:eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImN0eSI6IkpXVCIsImtleWlkIjoiMTExLTIyMi0zMzMifQ.eyJzdWIiOiJtci54QGNvbnRvc28uY29tIiwiZXhwIjoxMzAwODE5MzgwfQ.KwtpHrjNKBnyHo6QRaULxcWZDF9mDKHiQG1QBSmnrwHi7vJSiLH_3fFIcTkQvdu7FstmPOuuVD-T3EPKfv61aHz5o-0dRTylooln5tS_2_uZ4lPV4A2C_Pr_cYzRawUIuTwhCi3n0i-fQapYvKT41qjh0vKalEuDmd6-WDnpGcKdI3dv-kSB_42FfIdbEKDEtYvgyzwj5An9YJim29OsiM-GW6tyqei3nzHrQ0yPhgfKOd89M_azGynAVTTNKvPyZujnILu-XnVu54So-5W2fwg-WkKIpvP2ZZFAWRs-DEapBJWrNm10GGZdid-98SmGoifkaDNpCeIcQe3uetDB6w
 Adding extra headers to RS256 > JWS Header: {"alg":"RS256","typ":"JWT","cty":"JWT","keyid":"111-222-333"}
@@ -243,4 +243,4 @@ Adding extra headers to RS256 > JWS Payload: {"sub":"mr.x@contoso.com","exp":130
 Adding extra headers to RS256 > JWS Signature: KwtpHrjNKBnyHo6QRaULxcWZDF9mDKHiQG1QBSmnrwHi7vJSiLH_3fFIcTkQvdu7FstmPOuuVD-T3EPKfv61aHz5o-0dRTylooln5tS_2_uZ4lPV4A2C_Pr_cYzRawUIuTwhCi3n0i-fQapYvKT41qjh0vKalEuDmd6-WDnpGcKdI3dv-kSB_42FfIdbEKDEtYvgyzwj5An9YJim29OsiM-GW6tyqei3nzHrQ0yPhgfKOd89M_azGynAVTTNKvPyZujnILu-XnVu54So-5W2fwg-WkKIpvP2ZZFAWRs-DEapBJWrNm10GGZdid-98SmGoifkaDNpCeIcQe3uetDB6w
 Adding extra headers to RS256 > Decoded:{"sub":"mr.x@contoso.com","exp":1300819380}
 Strict validation(RS256) > {"sub":"mr.x@contoso.com","exp":1300819380}
-Verify nested signedXml > True : <?xml version="1.0" encoding="utf-8"?><xml><a ID="a"><b ID="b"><c /><Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#" /><SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" /><Reference URI="#b"><Transforms><Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature" /><Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#" /></Transforms><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256" /><DigestValue>+sg4j+LFYSzu6ZSzp2Jrh7CxLATJlNH/KTEQlXcfmtM=</DigestValue></Reference></SignedInfo><SignatureValue>rKjVx/n1mTYWofSU9WbA7l+mqrtJ1rteFwVCe2TwwmF5koFQp515UxKgXaNQmBVBbhTGQrFAL4Kf4ANR9Uaf0hj8+JDtw5+uFRmEX4GQvd9Z/5HFxGZhA8woysUHJ/d+/u/1bEmwWyq9+3WHkb6VuMwLlWOr/qbIgO4uEPXA1r4=</SignatureValue></Signature></b><Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#" /><SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" /><Reference URI="#a"><Transforms><Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature" /><Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#" /></Transforms><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256" /><DigestValue>tbu8rHCxWhQ6mYSnG7+wtCpWmeeHXvPu08N7MxW29C8=</DigestValue></Reference></SignedInfo><SignatureValue>k/Iby4fHdAyRavT59wL+txRy9EtyTcq/WKKzz+5dSokgahkqdm0bYH3SeyCqMhwbi7ULOjYKwW8WaXVo/+hOILsveoDw9amp6xjv+uZzWImXCIbabs6c9igWvrYqEjc8sHBr8J3cINRPgW7vpv86cCLT9ZRZdpysxV9bl3b/vvA=</SignatureValue></Signature></a></xml>
+Verify nested signedXml > True : <?xml version="1.0" encoding="utf-8"?><xml><a ID="a"><b ID="b"><c /><Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#" /><SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" /><Reference URI="#b"><Transforms><Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature" /><Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#" /></Transforms><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256" /><DigestValue>+sg4j+LFYSzu6ZSzp2Jrh7CxLATJlNH/KTEQlXcfmtM=</DigestValue></Reference></SignedInfo><SignatureValue>lqb6wBubdCvqkNlXYssLirBv5qRWGy3/HqEzuQ3oBRQoRPftS5OGf46g5Qrr3KWHh4P/oZj5aneihLyrSQS37UFcWzcig4mzqXHpn+TJwAI3P0VZ6AUBJZ42sxNdJxfzvI3r+X8/5fG53gJUsh0Lb83ifZKbl+0iEDRS6lwfjg4=</SignatureValue></Signature></b><Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#" /><SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256" /><Reference URI="#a"><Transforms><Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature" /><Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#" /></Transforms><DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256" /><DigestValue>dpr5wg04dSGGFKBxiWC3p1XA+Au76xdWcWFx6i2RXMM=</DigestValue></Reference></SignedInfo><SignatureValue>At0Cw+wklpmcrlOhq/GbuTu5VpVku33TMumSgTAyrFf+Y3dmjWE1m1nI04nbYWsBlQee/q0qvaXBOkM+7YVdT3qRgn5nXdzpNsgRXydRJNrj3Q0DEu1VV+WMheIAYmknigPCvylB9RX2Oq0O3fys77R6IAccfXtEW60phcY0O2M=</SignatureValue></Signature></a></xml>

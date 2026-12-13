@@ -32,6 +32,8 @@
 //*  2026/11/20  玄人 幸道         GetJwkByDiscoveryAsync が、キャッシュの鍵を引くときも expectedIssuer を照合するようにした（#715）
 //*  2026/11/20  玄人 幸道         取得の口に、呼び出しごとに HttpClient を渡せる版を追加。取得中のまとめと取り直しの下限を、URL と HttpClient の組ごとにした（#718）
 //*  2026/12/02  玄人 幸道         DiscoveryUrlOf を、OS・TFM によらず http / https の絶対 URL だけを受けるようにした（UriOperator.TryCreateAbsoluteUri。#728）
+//*  2026/12/13  玄人 幸道         ResolveJwksUriAsync：期待する Issuer が空なら、取りに行かずに空文字を返すようにした（GetJwkByDiscoveryAsync と同じ）。
+//*                                WarmUpAsync：戻り値を、キャッシュに鍵が在るかではなく、今回の取得で読めたかにした（#786）
 //**********************************************************************************
 
 using System;
@@ -363,9 +365,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>discovery を読み、jwks_uri を返す</summary>
         /// <param name="discoveryUrl">string（相手の discovery の URL）</param>
-        /// <param name="expectedIssuer">string（期待する Issuer）</param>
-        /// <returns>jwks_uri（issuer が違う・読めなければ空文字）</returns>
-        /// <remarks>自由に利用できる。キャッシュしない。</remarks>
+        /// <param name="expectedIssuer">string（期待する Issuer。null・空なら、取りに行かずに空文字）</param>
+        /// <returns>jwks_uri（issuer が違う・読めない・期待する Issuer が空なら空文字）</returns>
+        /// <remarks>
+        /// 自由に利用できる。キャッシュしない。
+        /// **期待する Issuer が null・空なら、取りに行かずに空文字を返す**（GetJwkByDiscoveryAsync と同じ。#786）。
+        /// 2026/12/13 まで、discovery に issuer も無いと、空どうしが一致して jwks_uri を返していた。
+        /// </remarks>
         public static Task<string> ResolveJwksUriAsync(string discoveryUrl, string expectedIssuer)
         {
             return RemoteJwkSetStore.ResolveJwksUriAsync(discoveryUrl, expectedIssuer, null);
@@ -373,10 +379,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>discovery を読み、jwks_uri を返す（取りに行く HttpClient を指定する版。#718）</summary>
         /// <param name="discoveryUrl">string（相手の discovery の URL）</param>
-        /// <param name="expectedIssuer">string（期待する Issuer）</param>
+        /// <param name="expectedIssuer">string（期待する Issuer。null・空なら、取りに行かずに空文字）</param>
         /// <param name="httpClient">HttpClient（この呼び出しで取りに行くもの。null なら HttpClient プロパティ、それも null なら共有の OAuth2AndOIDCClient.HttpClient）</param>
-        /// <returns>jwks_uri（issuer が違う・読めなければ空文字）</returns>
-        /// <remarks>自由に利用できる。キャッシュしない。</remarks>
+        /// <returns>jwks_uri（issuer が違う・読めない・期待する Issuer が空なら空文字）</returns>
+        /// <remarks>自由に利用できる。キャッシュしない。期待する Issuer の扱いは ResolveJwksUriAsync(discoveryUrl, expectedIssuer) と同じ（#786）。</remarks>
         public static Task<string> ResolveJwksUriAsync(
             string discoveryUrl, string expectedIssuer, HttpClient httpClient)
         {
@@ -392,6 +398,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         private static async Task<string> ResolveJwksUriCoreAsync(
             string discoveryUrl, string expectedIssuer, HttpClient client)
         {
+            // 期待する Issuer が無ければ、照合できないので取りに行かない（#786）
+            if (string.IsNullOrEmpty(expectedIssuer))
+            {
+                Debug.WriteLine("RemoteJwkSetStore: the expected issuer is empty.");
+                return "";
+            }
+
             JObject discovery = await RemoteJwkSetStore.GetJsonAsync(discoveryUrl, client).ConfigureAwait(false);
 
             if (discovery == null)
@@ -411,9 +424,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>取りに行って、キャッシュへ入れる（下限を見ない）</summary>
         /// <param name="jwkSetUrl">string（相手の JWK Set の URL）</param>
-        /// <returns>鍵が 1 本でも載ったなら true</returns>
+        /// <returns>今回の取得で JWK Set を読めて、鍵が 1 本でも載ったなら true</returns>
         /// <remarks>
         /// 自由に利用できる。
+        /// **戻り値は、今回の取得で読めたか**（#786）。読めなければ、前に取った鍵がキャッシュに残っていても false
+        /// （前の鍵は、今までどおりキャッシュに残す）。2026/12/13 まで、キャッシュに鍵が残っていれば true を返していた。
         /// クライアントの登録のときなど、**待てて、かつ外から自由に起こせない経路**で使う
         /// （鍵を入れ替えた相手が、その場で反映できる）。
         /// 外から起こせる経路では、下限を見る GetJwkAsync / RefillInBackground を使うこと。
@@ -428,10 +443,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>取りに行って、キャッシュへ入れる（下限を見ない。取りに行く HttpClient を指定する版。#718）</summary>
         /// <param name="jwkSetUrl">string（相手の JWK Set の URL）</param>
         /// <param name="httpClient">HttpClient（この呼び出しで取りに行くもの。null なら HttpClient プロパティ、それも null なら共有の OAuth2AndOIDCClient.HttpClient）</param>
-        /// <returns>鍵が 1 本でも載ったなら true</returns>
+        /// <returns>今回の取得で JWK Set を読めて、鍵が 1 本でも載ったなら true</returns>
         /// <remarks>
-        /// 自由に利用できる。動作は WarmUpAsync(jwkSetUrl) と同じ（取得中かどうかは見ない）。
-        /// 取れた鍵は URL ごとのキャッシュに入るので、別の HttpClient で取った同じ URL の鍵も、戻り値の判定（true）に含まれる。
+        /// 自由に利用できる。動作と戻り値は WarmUpAsync(jwkSetUrl) と同じ（取得中かどうかは見ない。戻り値は今回の取得で読めたか。#786）。
         /// </remarks>
         public static async Task<bool> WarmUpAsync(string jwkSetUrl, HttpClient httpClient)
         {
@@ -440,10 +454,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return false;
             }
 
-            await RemoteJwkSetStore.FetchJwkSetAsync(
+            JObject fetched = await RemoteJwkSetStore.FetchJwkSetAsync(
                 jwkSetUrl, RemoteJwkSetStore.Resolve(httpClient)).ConfigureAwait(false);
 
-            return RemoteJwkSetStore.HasKeysInCache(jwkSetUrl);
+            // 今回読めたときだけ、キャッシュ（今回の JWK Set に入れ替わっている）に鍵が在るかを見る（#786）。
+            // 読めなければ、前の鍵が残っていても false
+            return fetched != null && RemoteJwkSetStore.HasKeysInCache(jwkSetUrl);
         }
 
         #endregion
@@ -730,12 +746,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>JWK Set を取ってキャッシュする</summary>
         /// <param name="jwkSetUrl">string</param>
         /// <param name="httpClient">HttpClient（取りに行くもの。null は共有）</param>
-        /// <returns>Task</returns>
+        /// <returns>今回読めた JWK Set（読めなければ null。WarmUpAsync の戻り値に使う。#786）</returns>
         /// <remarks>失敗しても取りに行った時刻は記録する（失敗した相手を叩き続けないため）。</remarks>
-        private static async Task FetchJwkSetAsync(string jwkSetUrl, HttpClient httpClient)
+        private static async Task<JObject> FetchJwkSetAsync(string jwkSetUrl, HttpClient httpClient)
         {
             JObject jwkSet = await RemoteJwkSetStore.GetJsonAsync(jwkSetUrl, httpClient).ConfigureAwait(false);
             RemoteJwkSetStore.Store(jwkSetUrl, httpClient, jwkSet);
+            return jwkSet;
         }
 
         /// <summary>キャッシュへ入れる</summary>

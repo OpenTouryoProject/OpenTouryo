@@ -30,6 +30,7 @@
 //*                                受けない版は従来どおり、Audience に ACS URL を入れる（#693）
 //*  2026/11/20  玄人 幸道         inResponseTo が空なら InResponseTo 属性を省くこと、値のエスケープを、説明に書いた（#700）
 //*  2026/12/02  玄人 幸道         Web SSO の応答は HTTP-POST で返すこと（CreateRedirectResponse は使わない。SAML Profiles §4.1.2 の手順 5）を、説明に書いた（#737）
+//*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を受ける版を足した（設定を読む版と Audience を指定する版。SAML Core 2.0 §3.2.2.2。#794）
 //**********************************************************************************
 
 using System;
@@ -91,6 +92,33 @@ namespace Touryo.Infrastructure.Framework.Authentication
             IEnumerable<Tuple<string, string, string, string>> attributes, string relayState,
             HashAlgorithmName? hashAlgorithmName = null)
         {
+            return SAML2Client.CreateRedirectResponse(acsUrl, inResponseTo, statusCode, null,
+                nameId, nameIDFormat, authnContextClassRef, attributes, relayState, hashAlgorithmName);
+        }
+
+        /// <summary>CreateRedirectResponse（HTTP-Redirect で返す応答を作る。設定を読む版。2 段目の状態コードを受ける）</summary>
+        /// <param name="acsUrl">string（応答を返す先。事前登録の ACS URL）</param>
+        /// <param name="inResponseTo">string（要求の ID。null・空なら、InResponseTo 属性ごと省く。SAML 2.0 Core 3.2.2。#700）</param>
+        /// <param name="statusCode">SAML2Enum.StatusCode（最上位）</param>
+        /// <param name="secondLevelStatusCode">SAML2Enum.SecondLevelStatusCode?（2 段目。null なら書かない。Success には渡せない）</param>
+        /// <param name="nameId">string（Assertion の NameID）</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
+        /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
+        /// <param name="relayState">string（要求の RelayState をそのまま返す）</param>
+        /// <param name="hashAlgorithmName">HashAlgorithmName（既定は SHA256）</param>
+        /// <returns>queryString（SAMLResponse・RelayState・SigAlg・Signature）</returns>
+        /// <remarks>
+        /// **Web SSO（AuthnRequest への応答）には使わない。CreatePostResponse を使う**（SAML Profiles §4.1.2 の手順 5。#737）。
+        /// 2 段目の扱いは SAML2Bindings.CreateResponse（2 段目の状態コードを受ける版）と同じ（#794）。
+        /// 読む設定は、2 段目を受けない版と同じ。
+        /// </remarks>
+        public static string CreateRedirectResponse(
+            string acsUrl, string inResponseTo, SAML2Enum.StatusCode statusCode, SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode,
+            string nameId, SAML2Enum.NameIDFormat nameIDFormat, SAML2Enum.AuthnContextClassRef authnContextClassRef,
+            IEnumerable<Tuple<string, string, string, string>> attributes, string relayState,
+            HashAlgorithmName? hashAlgorithmName = null)
+        {
             string issuer = CmnServerParams.IssuerId;
             double expiresInSeconds = CmnServerParams.Saml2AssertionExpireTimeSpanFromMinutes * 60;
 
@@ -98,7 +126,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 CmnServerParams.RsaPfxFilePath,
                 CmnServerParams.RsaPfxPassword, hashAlgorithmName ?? HashAlgorithmName.SHA256);
 
-            return SAML2Client.CreateRedirectResponse(issuer, acsUrl, inResponseTo, statusCode,
+            return SAML2Client.CreateRedirectResponse(issuer, acsUrl, null, inResponseTo, statusCode, secondLevelStatusCode,
                 nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, relayState, dsX509);
         }
 
@@ -119,6 +147,30 @@ namespace Touryo.Infrastructure.Framework.Authentication
             string nameId, SAML2Enum.NameIDFormat nameIDFormat, SAML2Enum.AuthnContextClassRef authnContextClassRef,
             IEnumerable<Tuple<string, string, string, string>> attributes)
         {
+            return SAML2Client.CreatePostResponse(acsUrl, inResponseTo, statusCode, null,
+                nameId, nameIDFormat, authnContextClassRef, attributes);
+        }
+
+        /// <summary>CreatePostResponse（HTTP-POST で返す応答を作る。設定を読む版。2 段目の状態コードを受ける）</summary>
+        /// <param name="acsUrl">string（応答を返す先。事前登録の ACS URL）</param>
+        /// <param name="inResponseTo">string（要求の ID。null・空なら、InResponseTo 属性ごと省く。SAML 2.0 Core 3.2.2。#700）</param>
+        /// <param name="statusCode">SAML2Enum.StatusCode（最上位）</param>
+        /// <param name="secondLevelStatusCode">SAML2Enum.SecondLevelStatusCode?（2 段目。null なら書かない。Success には渡せない）</param>
+        /// <param name="nameId">string（Assertion の NameID）</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
+        /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
+        /// <returns>SAMLResponse（XML 署名して Base64 にしたもの）</returns>
+        /// <remarks>
+        /// 2 段目の扱いは SAML2Bindings.CreateResponse（2 段目の状態コードを受ける版）と同じ（#794）。
+        /// 例：IsPassive="true" の要求に、画面を出さずに応えられないときは、Responder と NoPassive（SAML Core 2.0 §3.2.2.2）。
+        /// 読む設定は CreateRedirectResponse（設定を読む版）と同じ。
+        /// </remarks>
+        public static string CreatePostResponse(
+            string acsUrl, string inResponseTo, SAML2Enum.StatusCode statusCode, SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode,
+            string nameId, SAML2Enum.NameIDFormat nameIDFormat, SAML2Enum.AuthnContextClassRef authnContextClassRef,
+            IEnumerable<Tuple<string, string, string, string>> attributes)
+        {
             string issuer = CmnServerParams.IssuerId;
             double expiresInSeconds = CmnServerParams.Saml2AssertionExpireTimeSpanFromMinutes * 60;
             string pfxFilePath = CmnServerParams.RsaPfxFilePath;
@@ -128,7 +180,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 #else
             X509Certificate2 x509 = new X509Certificate2(pfxFilePath, CmnServerParams.RsaPfxPassword);
 #endif
-            return SAML2Client.CreatePostResponse(issuer, acsUrl, inResponseTo, statusCode,
+            return SAML2Client.CreatePostResponse(issuer, acsUrl, null, inResponseTo, statusCode, secondLevelStatusCode,
                 nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, x509.GetRSAPrivateKey());
         }
 
@@ -200,13 +252,44 @@ namespace Touryo.Infrastructure.Framework.Authentication
             double expiresInSeconds, IEnumerable<Tuple<string, string, string, string>> attributes,
             string relayState, DigitalSign digitalSign)
         {
+            return SAML2Client.CreateRedirectResponse(issuer, acsUrl, audience, inResponseTo, statusCode, null,
+                nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, relayState, digitalSign);
+        }
+
+        /// <summary>CreateRedirectResponse（HTTP-Redirect で返す応答を作る。Audience を指定する版。2 段目の状態コードを受ける）</summary>
+        /// <param name="issuer">string（IdP の entityID）</param>
+        /// <param name="acsUrl">string（応答を返す先。事前登録の ACS URL。Destination・Recipient になる）</param>
+        /// <param name="audience">string（Audience に入れる SP の entityID。null・空なら、従来どおり acsUrl）</param>
+        /// <param name="inResponseTo">string（要求の ID。null・空なら、InResponseTo 属性ごと省く。SAML 2.0 Core 3.2.2。#700）</param>
+        /// <param name="statusCode">SAML2Enum.StatusCode（最上位。Success 以外なら Assertion を組み込まない）</param>
+        /// <param name="secondLevelStatusCode">SAML2Enum.SecondLevelStatusCode?（2 段目。null なら書かない。Success には渡せない）</param>
+        /// <param name="nameId">string（Assertion の NameID）</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
+        /// <param name="relayState">string（要求の RelayState をそのまま返す）</param>
+        /// <param name="digitalSign">DigitalSign（IdP の秘密鍵。SigAlg もこのアルゴリズムから決まる。null は受けない）</param>
+        /// <returns>queryString（SAMLResponse・RelayState・SigAlg・Signature）</returns>
+        /// <remarks>
+        /// **Web SSO（AuthnRequest への応答）には使わない。CreatePostResponse を使う**（SAML Profiles §4.1.2 の手順 5。#737）。
+        /// 2 段目の扱いは SAML2Bindings.CreateResponse（2 段目の状態コードを受ける版）と同じ（#794）。
+        /// Audience の扱いは、2 段目を受けない版と同じ。
+        /// </remarks>
+        public static string CreateRedirectResponse(
+            string issuer, string acsUrl, string audience, string inResponseTo,
+            SAML2Enum.StatusCode statusCode, SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode,
+            string nameId, SAML2Enum.NameIDFormat nameIDFormat, SAML2Enum.AuthnContextClassRef authnContextClassRef,
+            double expiresInSeconds, IEnumerable<Tuple<string, string, string, string>> attributes,
+            string relayState, DigitalSign digitalSign)
+        {
             if (digitalSign == null)
             {
                 throw new ArgumentNullException(nameof(digitalSign));
             }
 
             string id;
-            XmlDocument response = SAML2Client.BuildResponse(issuer, acsUrl, audience, inResponseTo, statusCode,
+            XmlDocument response = SAML2Client.BuildResponse(issuer, acsUrl, audience, inResponseTo, statusCode, secondLevelStatusCode,
                 nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, out id);
 
             return SAML2Bindings.EncodeAndSignRedirect(
@@ -258,13 +341,43 @@ namespace Touryo.Infrastructure.Framework.Authentication
             double expiresInSeconds, IEnumerable<Tuple<string, string, string, string>> attributes,
             RSA rsa)
         {
+            return SAML2Client.CreatePostResponse(issuer, acsUrl, audience, inResponseTo, statusCode, null,
+                nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, rsa);
+        }
+
+        /// <summary>CreatePostResponse（HTTP-POST で返す応答を作る。Audience を指定する版。2 段目の状態コードを受ける）</summary>
+        /// <param name="issuer">string（IdP の entityID）</param>
+        /// <param name="acsUrl">string（応答を返す先。事前登録の ACS URL）</param>
+        /// <param name="audience">string（Audience に入れる SP の entityID。null・空なら、従来どおり acsUrl）</param>
+        /// <param name="inResponseTo">string（要求の ID。null・空なら、InResponseTo 属性ごと省く。SAML 2.0 Core 3.2.2。#700）</param>
+        /// <param name="statusCode">SAML2Enum.StatusCode（最上位。Success 以外なら Assertion を組み込まない）</param>
+        /// <param name="secondLevelStatusCode">SAML2Enum.SecondLevelStatusCode?（2 段目。null なら書かない。Success には渡せない）</param>
+        /// <param name="nameId">string（Assertion の NameID）</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
+        /// <param name="rsa">RSA（IdP の秘密鍵。null は受けない）</param>
+        /// <returns>SAMLResponse（XML 署名して Base64 にしたもの。RelayState は呼び出し側でフォームに載せる）</returns>
+        /// <remarks>
+        /// 2 段目の扱いは SAML2Bindings.CreateResponse（2 段目の状態コードを受ける版）と同じ（#794）。
+        /// 例：IsPassive="true" の要求に、画面を出さずに応えられないときは、Responder と NoPassive（SAML Core 2.0 §3.2.2.2）。
+        /// Audience の扱いは、CreateRedirectResponse（Audience を指定する版）と同じ。
+        /// </remarks>
+        public static string CreatePostResponse(
+            string issuer, string acsUrl, string audience, string inResponseTo,
+            SAML2Enum.StatusCode statusCode, SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode,
+            string nameId, SAML2Enum.NameIDFormat nameIDFormat, SAML2Enum.AuthnContextClassRef authnContextClassRef,
+            double expiresInSeconds, IEnumerable<Tuple<string, string, string, string>> attributes,
+            RSA rsa)
+        {
             if (rsa == null)
             {
                 throw new ArgumentNullException(nameof(rsa));
             }
 
             string id;
-            XmlDocument response = SAML2Client.BuildResponse(issuer, acsUrl, audience, inResponseTo, statusCode,
+            XmlDocument response = SAML2Client.BuildResponse(issuer, acsUrl, audience, inResponseTo, statusCode, secondLevelStatusCode,
                 nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, out id);
 
             return SAML2Bindings.EncodeAndSignPost(response.OuterXml, id, rsa);
@@ -280,6 +393,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="audience">string（Audience に入れる SP の entityID。null・空なら acsUrl）</param>
         /// <param name="inResponseTo">string</param>
         /// <param name="statusCode">SAML2Enum.StatusCode</param>
+        /// <param name="secondLevelStatusCode">SAML2Enum.SecondLevelStatusCode?（null なら書かない。#794）</param>
         /// <param name="nameId">string</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
@@ -292,7 +406,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 属性は、署名の前に Assertion へ足す（後から足すと署名が合わなくなる）。
         /// </remarks>
         private static XmlDocument BuildResponse(
-            string issuer, string acsUrl, string audience, string inResponseTo, SAML2Enum.StatusCode statusCode,
+            string issuer, string acsUrl, string audience, string inResponseTo,
+            SAML2Enum.StatusCode statusCode, SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode,
             string nameId, SAML2Enum.NameIDFormat nameIDFormat, SAML2Enum.AuthnContextClassRef authnContextClassRef,
             double expiresInSeconds, IEnumerable<Tuple<string, string, string, string>> attributes, out string id)
         {
@@ -306,7 +421,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentNullException(nameof(acsUrl));
             }
 
-            XmlDocument response = SAML2Bindings.CreateResponse(issuer, acsUrl, inResponseTo, statusCode, out id);
+            XmlDocument response = SAML2Bindings.CreateResponse(issuer, acsUrl, inResponseTo, statusCode, secondLevelStatusCode, out id);
 
             if (statusCode == SAML2Enum.StatusCode.Success)
             {

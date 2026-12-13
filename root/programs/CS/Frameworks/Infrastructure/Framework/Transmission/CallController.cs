@@ -75,6 +75,20 @@
 //*  2026/08/17  玄人 幸道         WCF_TCPIPの呼び出しを戻した（#561）。#546で実装を
 //*                                メソッドに切り出した際、呼び出しが欠落していた。
 //*  2026/10/22  玄人 幸道         Content-Typeの直書きをPubLiteral.HTTP_CONTENT_TYPE_JSONに寄せた
+//*  2026/12/12  玄人 幸道         ASP.NET WebAPIのHttpClientを、remarksのとおりserviceName毎に
+//*                                プールするようにした（#783）。クライアント証明書は
+//*                                ハンドラを作る時に1度だけ足し（呼ぶ度に溜まっていた）、
+//*                                User-Agentは要求毎のヘッダに、Timeoutは作る時に設定する。
+//*  2026/12/12  玄人 幸道         2021/05/21の「HTTPClientは都度生成せずserviceName毎に
+//*                                プールする」は、HttpClientを辞書に入れる行が無く、#783
+//*                                まで実現していなかった（ハンドラだけをプールしていた）。
+//*                                サーバで使うときの注意をremarksに追記（#783）。
+//*  2026/12/12  玄人 幸道         サーバで使うときのremarksの、接続の再利用の誤りを直した
+//*                                （#790）。net48でも接続はハンドラ毎に分かれる。
+//*  2026/12/12  玄人 幸道         ASP.NET WebAPIの応答が2xx以外なら状態コードの分かる、本文が
+//*                                期待する形でなければ形が不正というFrameworkExceptionにした
+//*                                （#791）。NullReferenceException等になっていた。
+//*  2026/12/13  玄人 幸道         CreateX509Certificate の summary（CreateCredentials の写し）を直した（#788）
 //**********************************************************************************
 
 using System;
@@ -119,7 +133,33 @@ namespace Touryo.Infrastructure.Framework.Transmission
 {
 
     /// <summary>クライアント ライブラリ</summary>
-    /// <remarks>自由に利用できる。</remarks>
+    /// <remarks>
+    /// 自由に利用できる。
+    ///
+    /// ＜ASP.NET WebAPI（AspNetWebAPI）の HttpClient のプール＞（#783）
+    ///   ハンドラと HttpClient は、**インスタンスの中で** serviceName ごとに 1 つ作って使い回す
+    ///   （_handlerCD / _httpClientCD）。プールが効くのは、同じインスタンスで同じサービスを
+    ///   繰り返し呼ぶときだけである。呼ぶたびに new CallController するなら、毎回作られる。
+    ///   ・1 つのインスタンスを、複数のスレッドから同時に使えない（辞書は同期していない）
+    ///   ・ハンドラと HttpClient は、そのサービスを**初めて呼ぶときに**、定義ファイルのプロパティ
+    ///     （資格情報・プロキシ・圧縮・クライアント証明書・タイムアウト）と、このインスタンスの
+    ///     ProxyUrl・CookieContainer を読んで作る。**その後に ProxyUrl・CookieContainer を変えても、
+    ///     そのサービスには使われない。** 変えるなら、新しい CallController を作る
+    ///
+    /// ＜サーバ（ASP.NET など）で使うとき＞
+    ///   **要求ごと（利用者ごと）に CallController を作れば、サーバでも使える。**
+    ///   **1 つのインスタンスを、複数の要求・利用者で共有しない。**
+    ///   ・スレッド間で共有できない（上のとおり）
+    ///   ・インスタンスは、利用者の情報（Context。呼び出しの後に、サーバから返った値で書き換わる）と
+    ///     CookieContainer を持つ。共有すると、利用者の間でコンテキストと Cookie が混ざる
+    ///   要求ごとに作るので、プール（_handlerCD / _httpClientCD）が効くのは、**1 つの要求の中で**
+    ///   同じサービスを繰り返し呼ぶときだけで、要求をまたいでは効かない。
+    ///   **接続も、要求をまたいでは使い回されない。** net48 の HttpClientHandler（WebRequestHandler）は、
+    ///   インスタンスごとに一意の接続グループの名前を HttpWebRequest に付けるので、ServicePoint の
+    ///   接続プールはハンドラごとに分かれる（#790 で確かめた）。要求ごとに作ると、要求ごとに
+    ///   新しい接続になる。使わなくなった接続は、ServicePoint のアイドルの時間
+    ///   （ServicePointManager.MaxServicePointIdleTime。既定 100 秒）で閉じられる。
+    /// </remarks>
     public class CallController
     {
         #region グローバル変数
@@ -597,6 +637,16 @@ namespace Touryo.Infrastructure.Framework.Transmission
         /// <param name="parameterValueObject">byte[]</param>
         /// <param name="returnValueObject">byte[]</param>
         /// <returns>エラー情報のバイト配列</returns>
+        /// <remarks>
+        /// 呼び出し先（ServiceInterface の FxController）は、業務の例外でも 200 を返し、
+        /// 例外は本文の Return（WSErrorInfo）で返す。そのため、次は呼び出し先の外の失敗
+        /// （認証の 401、IIS・プロキシのエラー ページ、URL の誤り、ログイン画面への遷移など）である。
+        /// ・2xx 以外 … 状態コードの分かる FrameworkException（TRANSMISSION_HTTP_STATUS_ERROR）
+        /// ・2xx でも、本文が JSON でない・Return・ContextObject・ReturnValueObject が無い・Base64 でない
+        ///   … 応答の形が不正という FrameworkException（TRANSMISSION_RESPONSE_FORMAT_ERROR）
+        /// どちらも、本文はメッセージに入れない（エラー ページにはサーバの内部の情報が入ることがあり、
+        /// 例外のメッセージはログに出るため）。#791 の前は、NullReferenceException などになっていた。
+        /// </remarks>
         private byte[] ASPNETWebAPI(
             string serviceName, string url, int timeout, Dictionary<string, string> props,
             byte[] contextObject, byte[] parameterValueObject, out byte[] returnValueObject)
@@ -700,6 +750,18 @@ namespace Touryo.Infrastructure.Framework.Transmission
 
                 #endregion
 
+                #region クライアント証明書 CERTIFICATE
+
+                // ハンドラを作るときに 1 度だけ足す（#783）。
+                // 呼ぶたびに足すと、同じ証明書が溜まり、要求のたびに一覧ごと渡る。
+                X509Certificate2 x509 = this.CreateX509Certificate(props);
+                if (x509 != null)
+                {
+                    handler.ClientCertificates.Add(x509);
+                }
+
+                #endregion
+
                 this._handlerCD[serviceName] = handler;
             }
             else
@@ -722,6 +784,20 @@ namespace Touryo.Infrastructure.Framework.Transmission
                 // HttpClientFactoryはdisposeHandlerをfalseにして、
                 // handlerをプールするらしいが、handler構築するには、
                 // HttpClientBuilderなどを使う必要があるとか。
+
+                #region タイムアウト
+
+                // HttpClient のプロパティは、最初の要求の後に変えると
+                // InvalidOperationException になるので、作るときに 1 度だけ設定する（#783）。
+                // timeout は定義ファイルの serviceName ごとの値で、呼ぶたびに変わらない。
+                if (0 <= timeout)
+                {
+                    client.Timeout = TimeSpan.FromSeconds(timeout);
+                }
+
+                #endregion
+
+                this._httpClientCD[serviceName] = client;
             }
             else
             {
@@ -745,24 +821,9 @@ namespace Touryo.Infrastructure.Framework.Transmission
                     Encoding.UTF8, PubLiteral.HTTP_CONTENT_TYPE_JSON),
             };
 
-            #region タイムアウト
-            if (0 <= timeout)
-            {
-                client.Timeout = TimeSpan.FromSeconds(timeout);
-            }
-            #endregion
+            #region エージェント ヘッダ、接続グループ.etc
 
-            #region クライアント証明書、エージェント ヘッダ、接続グループ.etc
-
-            #region クライアント証明書 CERTIFICATE
-
-            X509Certificate2 x509 = this.CreateX509Certificate(props);
-            if (x509 != null)
-            {
-                handler.ClientCertificates.Add(x509);
-            }
-
-            #endregion
+            // タイムアウトとクライアント証明書は、HttpClient・ハンドラを作るときに設定した（#783）
 
             #region ユーザ エージェント ヘッダ値
 
@@ -780,7 +841,9 @@ namespace Touryo.Infrastructure.Framework.Transmission
                 else
                 {
                     // XML定義：あり
-                    client.DefaultRequestHeaders.Add(
+                    // HttpClient をプールするので、DefaultRequestHeaders ではなく
+                    // 要求ごとのヘッダに付ける（足すと呼ぶたびに値が溜まる。#783）。
+                    httpRequestMessage.Headers.Add(
                         "User-Agent",
                         props[FxLiteral.TRANSMISSION_HTTP_PROP_USER_AGENT]);
                 }
@@ -800,12 +863,71 @@ namespace Touryo.Infrastructure.Framework.Transmission
 
             // 同期呼び出しで実行
             httpResponseMessage = client.SendAsync(httpRequestMessage).Result;
-            string result = httpResponseMessage.Content.ReadAsStringAsync().Result;
-            JObject jObject = (JObject)JsonConvert.DeserializeObject(result);
 
-            byte[] ret = CustomEncode.FromBase64String((string)jObject["Return"]);
-            contextObject = CustomEncode.FromBase64String((string)jObject["ContextObject"]);
-            returnValueObject = CustomEncode.FromBase64String((string)jObject["ReturnValueObject"]);
+            #region 応答の状態コード（#791）
+
+            if (!httpResponseMessage.IsSuccessStatusCode)
+            {
+                // 本文は読まない（メッセージにも入れない）。接続を返すため、応答は破棄する。
+                string status = ((int)httpResponseMessage.StatusCode).ToString()
+                    + (string.IsNullOrEmpty(httpResponseMessage.ReasonPhrase) ? "" : " " + httpResponseMessage.ReasonPhrase);
+                httpResponseMessage.Dispose();
+
+                throw new FrameworkException(
+                    FrameworkExceptionMessage.TRANSMISSION_HTTP_STATUS_ERROR[0],
+                    String.Format(FrameworkExceptionMessage.TRANSMISSION_HTTP_STATUS_ERROR[1],
+                        serviceName, status, url));
+            }
+
+            #endregion
+
+            string result = httpResponseMessage.Content.ReadAsStringAsync().Result;
+
+            #region 応答の本文（#791）
+
+            // 期待する形：{"Return":Base64,"ContextObject":Base64,"ReturnValueObject":Base64}
+            // 形が違えば、NullReferenceException などではなく、形が不正という例外にする。
+            byte[] ret = null;
+            byte[] ctx = null;
+            returnValueObject = null;
+
+            try
+            {
+                JObject jObject = JsonConvert.DeserializeObject(result) as JObject;
+
+                string retB64 = (jObject == null) ? null : jObject.Value<string>("Return");
+                string ctxB64 = (jObject == null) ? null : jObject.Value<string>("ContextObject");
+                string rvB64 = (jObject == null) ? null : jObject.Value<string>("ReturnValueObject");
+
+                if (retB64 != null && ctxB64 != null && rvB64 != null)
+                {
+                    ret = CustomEncode.FromBase64String(retB64);
+                    ctx = CustomEncode.FromBase64String(ctxB64);
+                    returnValueObject = CustomEncode.FromBase64String(rvB64);
+                }
+            }
+            catch (JsonException)
+            {
+                // JSON でない（下で例外にする）
+            }
+            catch (InvalidCastException)
+            {
+                // 値が文字列でない（下で例外にする）
+            }
+            catch (FormatException)
+            {
+                // Base64 でない（下で例外にする）
+            }
+
+            if (ret == null || ctx == null || returnValueObject == null)
+            {
+                throw new FrameworkException(
+                    FrameworkExceptionMessage.TRANSMISSION_RESPONSE_FORMAT_ERROR[0],
+                    String.Format(FrameworkExceptionMessage.TRANSMISSION_RESPONSE_FORMAT_ERROR[1],
+                        serviceName, url));
+            }
+
+            #endregion
 
             return ret;
         }
@@ -975,9 +1097,9 @@ namespace Touryo.Infrastructure.Framework.Transmission
             return nwcWAS;
         }
 
-        /// <summary>CreateCredentials</summary>
+        /// <summary>CreateX509Certificate（クライアント証明書を作る）</summary>
         /// <param name="props">Dictionary(string, string)</param>
-        /// <returns>X509Certificate</returns>
+        /// <returns>X509Certificate2</returns>
         private X509Certificate2 CreateX509Certificate(Dictionary<string, string> props)
         {
             X509Certificate2 x509 = null;

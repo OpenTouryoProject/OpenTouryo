@@ -37,6 +37,7 @@
 //*  2026/10/19  玄人 幸道         CreateDigitalSignSP：DsaOpenSsl_SHA256 が SHA1 になっていたのを修正（#631）
 //*  2026/12/02  玄人 幸道         CreateDigitalSignSP：ECDsaOpenSsl_* を Linux 以外で渡すと、鍵を作らずに null を返していたのを、NotImplementedException にした（#729）
 //*  2026/12/07  玄人 幸道         鍵を渡さずに作る RSA の鍵を 2048 ビット（DefaultRsaKeySize）にした。CreateDigitalSignSP・CreateCryptographySP（RsaCsp）・RsaFactory（#755）
+//*  2026/12/13  玄人 幸道         CreateCryptographySP：summary の「対称」を「非対称」に直し、RsaOpenSsl がその環境の既定の実装を返すことを remarks に書いた（#786）
 //**********************************************************************************
 
 using System;
@@ -183,12 +184,18 @@ namespace Touryo.Infrastructure.Public.Security
 
         #region CreateCryptographySP
 
-        /// <summary>対称アルゴリズム暗号化サービスプロバイダ生成</summary>
+        /// <summary>非対称アルゴリズム暗号化サービスプロバイダ生成</summary>
         /// <param name="easa">EnumASymmetricAlgorithm</param>
         /// <param name="certificateFilePath">X.509証明書(*.pfx, *.cer)へのパス</param>
         /// <param name="password">パスワード</param>
         /// <param name="flag">X509KeyStorageFlags</param>
         /// <returns>AsymmetricAlgorithm</returns>
+        /// <remarks>
+        /// **RsaOpenSsl は、その環境の既定の RSA の実装を返す**（RSAOpenSsl.Create() は親の RSA.Create() である。#786）。
+        /// Linux では OpenSSL の実装になるが、Windows では CNG（BCrypt）、macOS では Apple の実装で、OpenSSL ではない。
+        /// RSAOpenSsl の型は Windows では作れない（PlatformNotSupportedException）ので、RsaCng（#628）のように型を寄せていない。
+        /// net48 には RsaOpenSsl の分岐が無く、null を返す。
+        /// </remarks>
         public static AsymmetricAlgorithm CreateCryptographySP(
             EnumASymmetricAlgorithm easa, string certificateFilePath = "", string password = "",
             X509KeyStorageFlags flag = X509KeyStorageFlags.Exportable | X509KeyStorageFlags.MachineKeySet)
@@ -255,6 +262,8 @@ namespace Touryo.Infrastructure.Public.Security
                 else if (easa == EnumASymmetricAlgorithm.RsaOpenSsl)
                 {
                     // RSAOpenSslサービスプロバイダ
+                    // **RSAOpenSsl.Create() は親の RSA.Create() で、その環境の既定の実装を返す**（Windows は CNG。#786）。
+                    //   new RSAOpenSsl() は Windows で PlatformNotSupportedException になるので、型を寄せない（remarks）
                     asa = RSAOpenSsl.Create(); // devps(1703)
                 }
 #endif

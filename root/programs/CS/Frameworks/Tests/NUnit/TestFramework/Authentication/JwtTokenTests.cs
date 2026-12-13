@@ -41,6 +41,8 @@
 //*  2026/12/01  玄人 幸道         CmnJwtToken.Verify が、ASCII 以外の文字を含むペイロードを UTF-8 で読むことのテストを足した（#732）
 //*  2026/12/01  玄人 幸道         IdToken.Verify の、必須のハッシュ・クレーム（HashClaimType）を受ける版のテストを足した（#734）
 //*  2026/12/01  玄人 幸道         IdToken の at_hash・c_hash・s_hash を、ID トークンの alg のハッシュで求めることのテストを足した（#730）
+//*  2026/12/13  玄人 幸道         CreateJtiClaim のテストを足し、aud が文字列でない（オブジェクト・数値）ときに、IdToken・ResponseObject・AccessToken の Verify が
+//*                                例外ではなく false になることのテストを足した（#786）
 //**********************************************************************************
 
 using System;
@@ -102,6 +104,9 @@ namespace TestFramework.Authentication
         [Basis("RFC 7519 4.1.4（exp を過ぎたら受けない）・4.1.5（nbf より前は受けない）・4.1.6（iat は NumericDate）")]
         public void CmnJwtToken_Claims()
         {
+            Assert.That(CmnJwtToken.CreateJtiClaim(), Has.Length.EqualTo(32));
+            Assert.That(CmnJwtToken.CreateJtiClaim(), Is.Not.EqualTo(CmnJwtToken.CreateJtiClaim()));
+            // 綴りの違う古い版（Obsolete。#786）も、同じ形の値を返す
             Assert.That(CmnJwtToken.CreateJitClaim(), Has.Length.EqualTo(32));
             Assert.That(CmnJwtToken.CreateJitClaim(), Is.Not.EqualTo(CmnJwtToken.CreateJitClaim()));
 
@@ -923,6 +928,63 @@ namespace TestFramework.Authentication
 
             (JWS _, JWS other) = CreateKeyPair(alg);
             Assert.That(IdToken.Verify(idToken, "", "", "", other, Iss, Aud, out sub, out nonce, out jobj), Is.False, "別の鍵");
+        }
+
+        #endregion
+
+        #region aud が文字列でない（#786）
+
+        /// <summary>
+        /// IdToken・ResponseObject・AccessToken の、jws・iss・aud を受ける Verify：
+        /// **aud が文字列でも文字列の配列でもないなら、例外ではなく false**（#786）。
+        /// 2026/12/13 まで、オブジェクト（配列の要素を含む）で例外を投げていた。AccessToken は、数値を文字列にして照合していた。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7519 4.1.3（aud は StringOrURI の配列か、1 つの StringOrURI）")]
+        [Basis("#786")]
+        public void Verify_AudNotString()
+        {
+            JToken[] auds = new JToken[]
+            {
+                new JObject(new JProperty("x", Aud)),
+                new JArray(new JObject(new JProperty("x", Aud)), Aud),
+                new JValue(123),
+                new JArray(123, Aud)
+            };
+
+            foreach (JToken aud in auds)
+            {
+                JObject p = new JObject
+                {
+                    [OAuth2AndOIDCConst.iss] = Iss,
+                    [OAuth2AndOIDCConst.aud] = aud,
+                    [OAuth2AndOIDCConst.sub] = "user01"
+                };
+                string token = this.Sign(p);
+                string label = aud.ToString(Formatting.None);
+
+                string sub, nonce; JObject jobj;
+                Assert.That(IdToken.Verify(token, "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "IdToken : " + label);
+                Assert.That(ResponseObject.Verify(token, this._opPublic, Iss, Aud, out jobj), Is.False, "ResponseObject : " + label);
+
+                List<string> roles, scopes;
+                Assert.That(AccessToken.Verify(token, this._opPublic, Iss, new[] { Aud, "123" }, out sub, out roles, out scopes, out jobj), Is.False, "AccessToken : " + label);
+            }
+
+            // 文字列・文字列の配列は、今までどおり照合する
+            JObject ok = new JObject
+            {
+                [OAuth2AndOIDCConst.iss] = Iss,
+                [OAuth2AndOIDCConst.aud] = new JArray("other", Aud),
+                [OAuth2AndOIDCConst.sub] = "user01"
+            };
+            string okToken = this.Sign(ok);
+            {
+                string sub, nonce; JObject jobj; List<string> roles, scopes;
+                Assert.That(IdToken.Verify(okToken, "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True);
+                Assert.That(ResponseObject.Verify(okToken, this._opPublic, Iss, Aud, out jobj), Is.True);
+                Assert.That(AccessToken.Verify(okToken, this._opPublic, Iss, new[] { Aud }, out sub, out roles, out scopes, out jobj), Is.True);
+            }
         }
 
         #endregion

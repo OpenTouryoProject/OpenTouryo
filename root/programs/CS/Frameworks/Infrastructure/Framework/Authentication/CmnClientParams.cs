@@ -34,6 +34,7 @@
 //*  2026/11/06  玄人 幸道         設定キー SpRp_Isser を SpRp_Issuer に改名した。改名前の名前も読み、
 //*                                改名前の名前が残っている設定を返す OldKeysStillUsed・RenamedKeysInConflict を追加（#666）
 //*  2026/11/14  玄人 幸道         自分（SP）の entityID（SpRp_Saml2SpEntityId）を追加（SAML2 の Audience の照合。#693）
+//*  2026/12/13  玄人 幸道         SpRp_Saml2AcsUri の remarks に、署名した応答の Destination にも照合することを書いた（#792）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -150,7 +151,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>SpRp_Saml2AcsUri（自分の ACS の URL）</summary>
         /// <remarks>
-        /// 設定を読む版の SAML2Client.VerifyResponseWithReason が、Recipient に照合する。空なら照合しない。
+        /// 設定を読む版の SAML2Client.VerifyResponseWithReason が、Recipient と、署名した応答の Destination（#792）に照合する。空なら照合しない。
         /// **Audience にも照合するのは、SpRp_Saml2SpEntityId が空のときだけ**（従来の照合。#693）。
         /// </remarks>
         public static string SpRp_Saml2AcsUri

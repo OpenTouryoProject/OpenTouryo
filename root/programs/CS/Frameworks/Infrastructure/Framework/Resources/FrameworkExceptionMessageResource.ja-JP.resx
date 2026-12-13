@@ -318,4 +318,10 @@
   <data name="TRANSACTION_CONTROL_XML_FORMAT_ERROR_tp" xml:space="preserve">
     <value>FxLiteral.XML_TX_TAG_TRANSACTION_PATTERNタグに合致するid属性値（{0}）がありません。</value>
   </data>
+  <data name="TRANSMISSION_HTTP_STATUS_ERROR" xml:space="preserve">
+    <value>サービス（{0}）の呼び出しで、成功でない HTTP の状態コードが返りました（{1}）。URL：{2}</value>
+  </data>
+  <data name="TRANSMISSION_RESPONSE_FORMAT_ERROR" xml:space="preserve">
+    <value>サービス（{0}）の呼び出しで、応答の本文が期待する形（JSON の Return・ContextObject・ReturnValueObject）ではありませんでした。URL：{1}</value>
+  </data>
 </root>

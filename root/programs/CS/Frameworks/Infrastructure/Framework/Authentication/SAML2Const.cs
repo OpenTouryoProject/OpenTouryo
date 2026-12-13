@@ -42,6 +42,8 @@
 //*  2026/11/14  玄人 幸道         AudienceRestriction の XPath、要素名 Audience、属性名 Destination を追加（#693）
 //*  2026/11/20  玄人 幸道         要素名 Issuer・NameID・SubjectConfirmationData を追加（応答の値を DOM の API で入れるため。#700）
 //*  2026/12/01  玄人 幸道         属性名 NotBefore を追加（#733）
+//*  2026/12/13  玄人 幸道         属性名 cacheDuration を追加（#793）
+//*  2026/12/13  玄人 幸道         2 段目の状態コードの URI、2 段目の StatusCode の XPath、要素名 StatusCode を追加（#794）
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -173,6 +175,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>XPathStatusCodeInResponse</summary>
         public const string XPathStatusCodeInResponse = XPathResponse + @"/samlp:Status/samlp:StatusCode";
+
+        /// <summary>XPathSecondLevelStatusCodeInResponse（最上位の StatusCode の中の、2 段目の StatusCode。#794）</summary>
+        public const string XPathSecondLevelStatusCodeInResponse = XPathStatusCodeInResponse + @"/samlp:StatusCode";
 
         /// <summary>XPathAssertionInResponse</summary>
         public const string XPathAssertionInResponse = XPathResponse + @"/saml:Assertion";
@@ -322,6 +327,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>要素名：Audience（AudienceRestriction）</summary>
         public const string ElementAudience = "Audience";
 
+        /// <summary>要素名：StatusCode（Status。samlp の名前空間。2 段目は最上位の中に入れ子で書く。#794）</summary>
+        public const string ElementStatusCode = "StatusCode";
+
         /// <summary>属性名：InResponseTo（Response / SubjectConfirmationData）</summary>
         public const string AttrInResponseTo = "InResponseTo";
 
@@ -350,6 +358,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>属性名：entityID（EntityDescriptor）</summary>
         public const string AttrEntityID = "entityID";
+
+        /// <summary>属性名：cacheDuration（EntityDescriptor。根の要素には、これか validUntil が要る。Metadata 2.3.2。#793）</summary>
+        public const string AttrCacheDuration = "cacheDuration";
 
         /// <summary>属性名：use（KeyDescriptor）</summary>
         public const string AttrUse = "use";
@@ -509,14 +520,67 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>StatusのStatusCodeをResponderに指定する。</summary>
         public const string UrnStatusCodeResponder = UrnHeader20 + "status:Responder";
 
-        /// <summary>StatusのStatusCodeをAuthnFailedに指定する。</summary>
-        public const string UrnStatusCodeAuthnFailed = UrnHeader20 + "status:AuthnFailed";
-
-        /// <summary>StatusのStatusCodeをUnknownPrincipalに指定する。</summary>
-        public const string UrnStatusCodeUnknownPrincipal = UrnHeader20 + "status:UnknownPrincipal";
-
         /// <summary>StatusのStatusCodeをVersionMismatchに指定する。</summary>
         public const string UrnStatusCodeVersionMismatch = UrnHeader20 + "status:VersionMismatch";
+
+        // 以下は 2 段目の状態コード（SAML Core 2.0 §3.2.2.2。最上位には置けない。#794）
+
+        /// <summary>2 段目の StatusCode：AuthnFailed（最上位には置けない。#794）</summary>
+        public const string UrnStatusCodeAuthnFailed = UrnHeader20 + "status:AuthnFailed";
+
+        /// <summary>2 段目の StatusCode：InvalidAttrNameOrValue</summary>
+        public const string UrnStatusCodeInvalidAttrNameOrValue = UrnHeader20 + "status:InvalidAttrNameOrValue";
+
+        /// <summary>2 段目の StatusCode：InvalidNameIDPolicy</summary>
+        public const string UrnStatusCodeInvalidNameIDPolicy = UrnHeader20 + "status:InvalidNameIDPolicy";
+
+        /// <summary>2 段目の StatusCode：NoAuthnContext</summary>
+        public const string UrnStatusCodeNoAuthnContext = UrnHeader20 + "status:NoAuthnContext";
+
+        /// <summary>2 段目の StatusCode：NoAvailableIDP</summary>
+        public const string UrnStatusCodeNoAvailableIDP = UrnHeader20 + "status:NoAvailableIDP";
+
+        /// <summary>2 段目の StatusCode：NoPassive</summary>
+        public const string UrnStatusCodeNoPassive = UrnHeader20 + "status:NoPassive";
+
+        /// <summary>2 段目の StatusCode：NoSupportedIDP</summary>
+        public const string UrnStatusCodeNoSupportedIDP = UrnHeader20 + "status:NoSupportedIDP";
+
+        /// <summary>2 段目の StatusCode：PartialLogout</summary>
+        public const string UrnStatusCodePartialLogout = UrnHeader20 + "status:PartialLogout";
+
+        /// <summary>2 段目の StatusCode：ProxyCountExceeded</summary>
+        public const string UrnStatusCodeProxyCountExceeded = UrnHeader20 + "status:ProxyCountExceeded";
+
+        /// <summary>2 段目の StatusCode：RequestDenied</summary>
+        public const string UrnStatusCodeRequestDenied = UrnHeader20 + "status:RequestDenied";
+
+        /// <summary>2 段目の StatusCode：RequestUnsupported</summary>
+        public const string UrnStatusCodeRequestUnsupported = UrnHeader20 + "status:RequestUnsupported";
+
+        /// <summary>2 段目の StatusCode：RequestVersionDeprecated</summary>
+        public const string UrnStatusCodeRequestVersionDeprecated = UrnHeader20 + "status:RequestVersionDeprecated";
+
+        /// <summary>2 段目の StatusCode：RequestVersionTooHigh</summary>
+        public const string UrnStatusCodeRequestVersionTooHigh = UrnHeader20 + "status:RequestVersionTooHigh";
+
+        /// <summary>2 段目の StatusCode：RequestVersionTooLow</summary>
+        public const string UrnStatusCodeRequestVersionTooLow = UrnHeader20 + "status:RequestVersionTooLow";
+
+        /// <summary>2 段目の StatusCode：ResourceNotRecognized</summary>
+        public const string UrnStatusCodeResourceNotRecognized = UrnHeader20 + "status:ResourceNotRecognized";
+
+        /// <summary>2 段目の StatusCode：TooManyResponses</summary>
+        public const string UrnStatusCodeTooManyResponses = UrnHeader20 + "status:TooManyResponses";
+
+        /// <summary>2 段目の StatusCode：UnknownAttrProfile</summary>
+        public const string UrnStatusCodeUnknownAttrProfile = UrnHeader20 + "status:UnknownAttrProfile";
+
+        /// <summary>2 段目の StatusCode：UnknownPrincipal（最上位には置けない。#794）</summary>
+        public const string UrnStatusCodeUnknownPrincipal = UrnHeader20 + "status:UnknownPrincipal";
+
+        /// <summary>2 段目の StatusCode：UnsupportedBinding</summary>
+        public const string UrnStatusCodeUnsupportedBinding = UrnHeader20 + "status:UnsupportedBinding";
         #endregion
 
         #endregion

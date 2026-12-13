@@ -32,6 +32,8 @@
 //*  2026/11/05  玄人 幸道         Redirect：署名の検証と SAML の取り出しが同じ値を読むこと、SAMLRequest の側、空の RelayState のテストを足した（#649 のレビュー）
 //*  2026/11/05  玄人 幸道         Redirect：空の RelayState を、仕様どおりの照合（Basis）と互換の許容（Observation）に分け、壊れた % の名前のテストを足した（#649 のレビュー）
 //*  2026/12/01  玄人 幸道         ASCII 以外の文字を含む XML の Redirect・POST の往復と、正しくない UTF-8・対になっていないサロゲートのテストを足した（#736）
+//*  2026/12/12  玄人 幸道         CreateRequest の issuer・CreateMetadata の値が、XML の特殊な文字を含んでも、そのままの値で入ることのテストを足した（#787）
+//*  2026/12/13  玄人 幸道         メタデータの根の要素に cacheDuration（既定 PT1H・渡した期間）が入ること、0 以下を断ることのテストを足した（#793）
 //**********************************************************************************
 
 using System;
@@ -565,6 +567,124 @@ namespace TestFramework.Authentication
             Assert.That(xml, Does.Contain("https://idp.example.com/post"));
             Assert.That(xml, Does.Contain("MIIBpem"));
             Assert.That(xml, Does.Contain(SAML2Enum.EnumToString(SAML2Enum.NameIDFormat.EmailAddress)));
+        }
+
+        /// <summary>
+        /// メタデータの根の EntityDescriptor に、cacheDuration が入る。既定は PT1H（1 時間）で、
+        /// cacheDuration を受ける版は渡した期間（xs:duration）を入れる（#793）。SP の側（SAML2Metadata.Parse）は、そのまま読める。
+        /// 2026/12/13 までは、validUntil も cacheDuration も無かった。
+        /// </summary>
+        [Test]
+        [Basis("SAML Metadata 2.0 2.3.2（根の EntityDescriptor は、validUntil か cacheDuration を持たなければならない）")]
+        [Basis("#793")]
+        public void CreateMetadata_CacheDuration()
+        {
+            SAML2Enum.NameIDFormat[] formats = new[] { SAML2Enum.NameIDFormat.Unspecified };
+
+            XmlDocument md = SAML2Bindings.CreateMetadata("https://idp.example.com/", "MIIBpem", formats,
+                "https://idp.example.com/redirect", "https://idp.example.com/post");
+            Assert.That(md.DocumentElement.LocalName, Is.EqualTo("EntityDescriptor"));
+            Assert.That(md.DocumentElement.GetAttribute(SAML2Const.AttrCacheDuration), Is.EqualTo("PT1H"));
+            Assert.That(SAML2Bindings.DefaultMetadataCacheDuration, Is.EqualTo(TimeSpan.FromHours(1)));
+
+            XmlDocument md10 = SAML2Bindings.CreateMetadata("https://idp.example.com/", "MIIBpem", formats,
+                "https://idp.example.com/redirect", "https://idp.example.com/post", TimeSpan.FromMinutes(10));
+            Assert.That(md10.DocumentElement.GetAttribute(SAML2Const.AttrCacheDuration), Is.EqualTo("PT10M"));
+            Assert.That(XmlConvert.ToTimeSpan(md10.DocumentElement.GetAttribute(SAML2Const.AttrCacheDuration)),
+                Is.EqualTo(TimeSpan.FromMinutes(10)), "xs:duration として読み戻せる");
+
+            XmlDocument md36 = SAML2Bindings.CreateMetadata("https://idp.example.com/", "MIIBpem", formats,
+                "https://idp.example.com/redirect", "https://idp.example.com/post", TimeSpan.FromHours(36));
+            Assert.That(md36.DocumentElement.GetAttribute(SAML2Const.AttrCacheDuration), Is.EqualTo("P1DT12H"), "日をまたぐ長さ");
+            Assert.That(XmlConvert.ToTimeSpan(md36.DocumentElement.GetAttribute(SAML2Const.AttrCacheDuration)),
+                Is.EqualTo(TimeSpan.FromHours(36)));
+
+            SAML2Metadata parsed = SAML2Metadata.Parse(md10.OuterXml);
+            Assert.That(parsed, Is.Not.Null, "SP の側は、cacheDuration の在るメタデータを読める");
+            Assert.That(parsed.EntityId, Is.EqualTo("https://idp.example.com/"));
+        }
+
+        /// <summary>cacheDuration を受ける版：0 以下は ArgumentOutOfRangeException（#793）。</summary>
+        [TestCase(0)]
+        [TestCase(-60)]
+        [Basis("設計：SAML2Bindings.CreateMetadata（cacheDuration を受ける版）の <param name=\"cacheDuration\">（0 以下は ArgumentOutOfRangeException）")]
+        public void CreateMetadata_CacheDuration_NotPositive(int seconds)
+        {
+            ArgumentOutOfRangeException ex = Assert.Throws<ArgumentOutOfRangeException>(() => SAML2Bindings.CreateMetadata(
+                "https://idp.example.com/", "MIIBpem", new[] { SAML2Enum.NameIDFormat.Unspecified },
+                "https://idp.example.com/redirect", "https://idp.example.com/post", TimeSpan.FromSeconds(seconds)));
+            Assert.That(ex.ParamName, Is.EqualTo("cacheDuration"));
+        }
+
+        /// <summary>
+        /// 要求（AuthnRequest）の Issuer は、XML の特殊な文字（&amp; &lt; &quot;）を含んでも、そのままの値で入る（#787）。
+        /// #787 の前は文字列の置換で入れたので、&amp; で XML が壊れ（例外）、要素を閉じる文字列なら別の要素を差し込めた。
+        /// </summary>
+        [TestCase("https://sp.example.com/?a=1&b=<x>\"")]
+        [TestCase("x</saml:Issuer><saml:Injected/><saml:Issuer>y")]
+        [TestCase("")]
+        [Basis("#787")]
+        public void CreateRequest_IssuerIsEscaped(string issuer)
+        {
+            string id;
+            XmlDocument req = SAML2Bindings.CreateRequest(issuer,
+                SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified, Recipient, "https://idp.example.com/sso", out id);
+            XmlNamespaceManager ns = SAML2Bindings.CreateNamespaceManager(req);
+
+            Assert.That(SAML2Bindings.GetIssuerInRequest(req, ns), Is.EqualTo(issuer));
+            Assert.That(req.GetElementsByTagName("Injected", SAML2Const.UrnAssertion).Count, Is.EqualTo(0), "要素を差し込めない");
+            Assert.That(req.DocumentElement.ChildNodes.Count, Is.EqualTo(2), "Issuer と NameIDPolicy だけ");
+            Assert.That(SAML2Bindings.VerifyByXPath(req, SAML2Enum.SamlSchema.Request, ns), Is.True);
+        }
+
+        /// <summary>
+        /// メタデータの entityID・SSO の口の URL・証明書は、XML の特殊な文字を含んでも、そのままの値で入る（#787）。
+        /// #787 の前は文字列の置換で入れたので、クエリ文字列の &amp; を含む URL で例外になった。
+        /// </summary>
+        [Test]
+        [Basis("#787")]
+        public void CreateMetadata_ValuesAreEscaped()
+        {
+            const string entityId = "https://idp.example.com/?tenant=a&x=\"<y>\"";
+            const string redirect = "https://idp.example.com/sso?binding=redirect&tenant=a";
+            const string post = "https://idp.example.com/sso?binding=post&tenant=a";
+            const string pem = "MIIB<&>";
+
+            XmlDocument md = SAML2Bindings.CreateMetadata(entityId, pem,
+                new[] { SAML2Enum.NameIDFormat.Unspecified }, redirect, post);
+
+            Assert.That(md.DocumentElement.GetAttribute(SAML2Const.AttrEntityID), Is.EqualTo(entityId));
+            Assert.That(md.GetElementsByTagName("X509Certificate", SAML2Const.UrnDSig)[0].InnerText, Is.EqualTo(pem));
+
+            XmlNodeList sso = md.GetElementsByTagName("SingleSignOnService", SAML2Const.UrnMetadata);
+            Assert.That(sso.Count, Is.EqualTo(2));
+            Assert.That(((XmlElement)sso[0]).GetAttribute(SAML2Const.AttrBinding), Is.EqualTo(SAML2Const.UrnBindingsRedirect));
+            Assert.That(((XmlElement)sso[0]).GetAttribute(SAML2Const.AttrLocation), Is.EqualTo(redirect));
+            Assert.That(((XmlElement)sso[1]).GetAttribute(SAML2Const.AttrBinding), Is.EqualTo(SAML2Const.UrnBindingsPost));
+            Assert.That(((XmlElement)sso[1]).GetAttribute(SAML2Const.AttrLocation), Is.EqualTo(post));
+        }
+
+        /// <summary>
+        /// null の値は、#787 の前（文字列の置換で null を空に置き換えた）と同じく、空として入る（#787）。
+        /// </summary>
+        [Test]
+        [Basis("#787")]
+        public void CreateRequestAndMetadata_NullIsEmpty()
+        {
+            string id;
+            XmlDocument req = SAML2Bindings.CreateRequest(null,
+                SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified, Recipient, out id);
+            Assert.That(SAML2Bindings.GetIssuerInRequest(req, SAML2Bindings.CreateNamespaceManager(req)), Is.Empty);
+
+            XmlDocument md = SAML2Bindings.CreateMetadata(null, null,
+                new[] { SAML2Enum.NameIDFormat.Unspecified }, null, null);
+            Assert.That(md.DocumentElement.HasAttribute(SAML2Const.AttrEntityID), Is.True);
+            Assert.That(md.DocumentElement.GetAttribute(SAML2Const.AttrEntityID), Is.Empty);
+            Assert.That(md.GetElementsByTagName("X509Certificate", SAML2Const.UrnDSig)[0].InnerText, Is.Empty);
+            foreach (XmlElement sso in md.GetElementsByTagName("SingleSignOnService", SAML2Const.UrnMetadata))
+            {
+                Assert.That(sso.GetAttribute(SAML2Const.AttrLocation), Is.Empty);
+            }
         }
 
         /// <summary>Redirect の SigAlg を読む（URL デコード済み）</summary>

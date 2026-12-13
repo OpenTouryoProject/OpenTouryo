@@ -38,6 +38,9 @@
 //*                                そのときは、Issuer・InResponseTo を署名した Assertion から採る（#769）
 //*  2026/12/11  玄人 幸道         応答の XML を、DTD を処理せずに読むようにした（DTD を含む応答は Unreadable。#770）
 //*  2026/12/11  玄人 幸道         Response の Issuer が無い応答を、Assertion の Issuer で照合して通すことを remarks に書いた（#777）
+//*  2026/12/13  玄人 幸道         署名した応答（Response を署名した POST・Redirect）の Destination を、expectedAcsUrl と照合するようにした。
+//*                                無い・空も断る（DestinationMismatch。SAML Bindings 3.5.5.2・3.4.5.2）。Assertion だけを署名した応答では照合しない（#792）
+//*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を読み、結果に入れるようにした（判定は変えない。#794）
 //**********************************************************************************
 
 using System;
@@ -72,7 +75,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// | 署名を検証する鍵 | CmnClientParams.RsaCerFilePath（SpRp_RsaCerFilePath。VerifyResponse と同じ） |
         /// | 期待する Issuer | CmnClientParams.SpRp_Saml2EntityId |
         /// | 自分（SP）の entityID | CmnClientParams.SpRp_Saml2SpEntityId（**在れば Audience に照合する**。#693） |
-        /// | 自分の ACS URL | CmnClientParams.SpRp_Saml2AcsUri（Recipient に照合する。**SpRp_Saml2SpEntityId が空なら、Audience にも照合する**（従来）。空なら照合しない） |
+        /// | 自分の ACS URL | CmnClientParams.SpRp_Saml2AcsUri（Recipient と、署名した応答の Destination に照合する（#792）。**SpRp_Saml2SpEntityId が空なら、Audience にも照合する**（従来）。空なら照合しない） |
         ///
         /// SpRp_RsaCerFilePath が空なら、鍵が無いものとして NoKey を返す。
         /// メタデータの鍵（ロールオーバー中は複数）で検証するなら、
@@ -105,7 +108,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="samlResponse">string（POST Binding のときの SAMLResponse）</param>
         /// <param name="rsaKeys">IEnumerable（署名を検証する相手の鍵。ロールオーバー中は複数。SAML2Metadata.GetSigningKeys）</param>
         /// <param name="expectedIssuer">string（期待する Issuer＝相手の entityID）</param>
-        /// <param name="expectedAcsUrl">string（自分の ACS URL。Audience と Recipient に照合する。空なら照合しない）</param>
+        /// <param name="expectedAcsUrl">string（自分の ACS URL。Audience・Recipient・Destination に照合する。空なら照合しない）</param>
         /// <param name="expectedInResponseTo">string（送った AuthnRequest の ID。空なら照合しない）</param>
         /// <param name="relayState">string（受け取った RelayState）</param>
         /// <param name="expectedRelayState">string（送った state。空なら照合しない）</param>
@@ -129,6 +132,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - **DTD（&lt;!DOCTYPE ...&gt;）を含む応答は、読めないもの（Unreadable）として断る**（DTD を処理しない。
         ///   2026/12/11 までは処理し、実体を .NET の上限まで展開していた。#770）
         /// - **認証の判断には IsValid だけを使うこと**
+        /// - **署名した応答（Response を署名した POST の応答・Redirect の応答）は、Destination を expectedAcsUrl と照合する。
+        ///   Destination が無い・空でも断る**（DestinationMismatch。SAML Bindings 3.5.5.2・3.4.5.2：署名したメッセージは
+        ///   Destination を含めなければならず、受けた側は受けた場所と一致することを確かめなければならない）。
+        ///   **Assertion だけを署名した応答では照合しない**（Destination は署名の外にあり、替えも消しもできる。
+        ///   宛先の取り違えは、署名した Assertion の Recipient の照合が断る）。expectedAcsUrl が空なら照合しない。
+        ///   2026/12/13 までは Destination を読まず、別の SP の ACS URL にして署名し直した応答も通していた（#792）
         ///
         /// **Audience を ACS URL と照合する**（従来の照合。仕様は SP の entityID。SAML Profiles 4.1.4.2）。
         /// SP の entityID と照合するなら、expectedSpEntityId を受ける版を使う（#693）。
@@ -151,7 +160,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="expectedSpEntityId">
         /// string（自分（SP）の entityID。Audience に照合する。**null・空なら、従来どおり Audience を expectedAcsUrl と照合する**）
         /// </param>
-        /// <param name="expectedAcsUrl">string（自分の ACS URL。Recipient に照合する。空なら照合しない）</param>
+        /// <param name="expectedAcsUrl">string（自分の ACS URL。Recipient・Destination（署名した応答のとき。#792）に照合する。空なら照合しない）</param>
         /// <param name="expectedInResponseTo">string（送った AuthnRequest の ID。空なら照合しない）</param>
         /// <param name="relayState">string（受け取った RelayState）</param>
         /// <param name="expectedRelayState">string（送った state。空なら照合しない）</param>
@@ -242,6 +251,18 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 SAML2Enum.StatusCode? statusCode = null;
                 SAML2Enum.StringToEnum(SAML2Bindings.GetStatusCodeInResponse(samlResponse2, samlNsMgr), out statusCode);
                 ret.StatusCode = statusCode;
+
+                // 2 段目の StatusCode（任意。SAML Core 2.0 §3.2.2.2）も読む。判定には使わない（#794）。
+                XmlNode secondLevel = samlResponse2.SelectSingleNode(
+                    SAML2Const.XPathSecondLevelStatusCodeInResponse, samlNsMgr);
+                if (secondLevel != null && secondLevel.Attributes[SAML2Const.AttrValue] != null)
+                {
+                    ret.SecondLevelStatusCodeValue = secondLevel.Attributes[SAML2Const.AttrValue].Value;
+                    SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode = null;
+                    SAML2Enum.StringToEnum(ret.SecondLevelStatusCodeValue, out secondLevelStatusCode);
+                    ret.SecondLevelStatusCode = secondLevelStatusCode;
+                }
+
                 ret.Response = samlResponse2;
             }
             catch (Exception ex)
@@ -333,6 +354,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             ret.Audience = SAML2Bindings.GetAudienceInAssertion(samlResponse2, samlNsMgr) ?? "";
 
+            // Destination（Response の属性。#792）。Assertion だけを署名した応答では、署名されていない（照合には使わない）
+            XmlElement responseElement = samlResponse2.SelectSingleNode(SAML2Const.XPathResponse, samlNsMgr) as XmlElement;
+            ret.Destination = (responseElement == null) ? "" : responseElement.GetAttribute(SAML2Const.AttrDestination);
+
             // NotOnOrAfter は 2 か所に在る。短い方を採る（VerifyResponse と同じ）。
             // 値が在るのに読めなければ、使わない（読めない方を無視して、もう片方で通さない）。
             DateTime? notOnOrAfter = null;
@@ -414,6 +439,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 ret.RecipientMatched = (ret.Recipient == expectedAcsUrl);
             }
 
+            if (!string.IsNullOrEmpty(expectedAcsUrl) && !assertionOnly)
+            {
+                // **署名した応答（Response を署名した POST・Redirect）は、Destination を受けた場所と照合する。無い・空も断る**
+                //   （SAML Bindings 3.5.5.2・3.4.5.2。#792）。Assertion だけを署名した応答では、Destination が署名の外にあるので照合しない
+                ret.DestinationMatched = (ret.Destination == expectedAcsUrl);
+            }
+
             if (!string.IsNullOrEmpty(expectedInResponseTo))
             {
                 ret.InResponseToMatched = (ret.InResponseTo == expectedInResponseTo);
@@ -439,6 +471,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     "The Recipient does not match the ACS URL.");
             }
 
+            if (ret.DestinationMatched == false)
+            {
+                return SAML2Client.SetReason(ret, SAML2VerifyResult.Reasons.DestinationMismatch,
+                    string.IsNullOrEmpty(ret.Destination)
+                        ? "The signed response has no Destination."
+                        : "The Destination does not match the ACS URL.");
+            }
+
             if (ret.InResponseToMatched == false)
             {
                 return SAML2Client.SetReason(ret, SAML2VerifyResult.Reasons.InResponseToMismatch,
@@ -455,7 +495,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             ret.IsValid = true;
             return SAML2Client.SetReason(ret, SAML2VerifyResult.Reasons.Valid,
-                "The signature, Issuer, Audience, Recipient, InResponseTo and RelayState were verified.");
+                "The signature, Issuer, Audience, Recipient, Destination, InResponseTo and RelayState were verified.");
         }
 
         #endregion

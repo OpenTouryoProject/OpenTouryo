@@ -27,6 +27,9 @@
 //*  2026/10/22  玄人 幸道         Expired に「NotOnOrAfter が読めない」を含めた
 //*  2026/11/14  玄人 幸道         AudienceMatched・AudienceMismatch の説明を、SP の entityID との照合（#693）に合わせた
 //*  2026/12/01  玄人 幸道         NotBefore の理由（NotYetValid）と値（NotBefore）を足した（#733）
+//*  2026/12/12  玄人 幸道         Valid・ErrorStatus・SignatureVerified の XML ドキュメントを振る舞いに合わせた（#787）
+//*  2026/12/13  玄人 幸道         Destination の照合の理由（DestinationMismatch）と、結果（DestinationMatched・Destination）を足した（#792）
+//*  2026/12/13  玄人 幸道         2 段目の状態コード（SecondLevelStatusCode・SecondLevelStatusCodeValue）を足した（#794）
 //**********************************************************************************
 
 using System;
@@ -49,7 +52,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>判定の理由</summary>
         public enum Reasons : int
         {
-            /// <summary>すべて照合できた</summary>
+            /// <summary>
+            /// すべて照合できた。**期待値を渡さなかった（null・空の）項目は照合していない**
+            /// （Audience・Recipient・InResponseTo・RelayState。その *Matched は null。#787）
+            /// </summary>
             Valid,
 
             /// <summary>SAMLResponse が無い</summary>
@@ -64,7 +70,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
             /// <summary>応答を読めなかった（XML でない・展開できない）</summary>
             Unreadable,
 
-            /// <summary>エラー応答である（StatusCode が Success でない）</summary>
+            /// <summary>
+            /// エラー応答である（StatusCode が Success でない）。
+            /// **署名を確かめられなかった応答でも、StatusCode を読めて Success でなければ、この理由になる**
+            /// （SignatureInvalid より先に判定する）。署名を確かめられたかは SignatureVerified では分からない
+            /// （エラー応答では常に false）ので、VerifiedKeyIndex（確かめられなければ -1）で見る（#787）
+            /// </summary>
             ErrorStatus,
 
             /// <summary>署名または XML（スキーマ）の検証で落ちた</summary>
@@ -95,7 +106,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             /// NotBefore が読めない、または、まだ来ていない（時計のずれの許容幅を超えて未来。SAML Core 2.5.1.2。#733）。
             /// ReasonDescription で書き分ける。**末尾に足した**（既存の値の数値を変えないため）
             /// </summary>
-            NotYetValid
+            NotYetValid,
+
+            /// <summary>
+            /// 署名した応答（Response を署名した POST の応答・Redirect の応答）の Destination が、自分の ACS URL と違う、または無い
+            /// （SAML Bindings 3.5.5.2・3.4.5.2。#792）。**末尾に足した**（既存の値の数値を変えないため）
+            /// </summary>
+            DestinationMismatch
         }
 
         #region 判定
@@ -113,7 +130,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         #region 確かめた項目ごとの結果
 
-        /// <summary>署名と XML（スキーマ）と値の整合（食い違い・期限）を確かめられたか</summary>
+        /// <summary>
+        /// 署名と XML（スキーマ）と値の整合（食い違い・期限）を確かめられたか。
+        /// **エラー応答（ErrorStatus）では、署名が通っても false**（値の整合まで確かめないため。#787）
+        /// </summary>
         public bool SignatureVerified { get; internal set; }
 
         /// <summary>何本目の鍵で署名を確かめたか（0 起点。確かめられなければ -1）</summary>
@@ -130,6 +150,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>Recipient が自分の ACS URL と一致したか（期待値が無ければ null）</summary>
         public bool? RecipientMatched { get; internal set; }
+
+        /// <summary>
+        /// Destination が自分の ACS URL と一致したか（#792。SAML Bindings 3.5.5.2・3.4.5.2）。
+        /// **期待値（ACS URL）が無いか、Assertion だけを署名した応答（Destination が署名の外にある）なら null（照合していない）**
+        /// </summary>
+        public bool? DestinationMatched { get; internal set; }
 
         /// <summary>InResponseTo が送った AuthnRequest の ID と一致したか（期待値が無ければ null。Web SSO Profile 4.1.4.3）</summary>
         public bool? InResponseToMatched { get; internal set; }
@@ -156,6 +182,17 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>StatusCode（読めなければ null）</summary>
         public SAML2Enum.StatusCode? StatusCode { get; internal set; }
 
+        /// <summary>2 段目の StatusCode（無い・SAML Core 2.0 §3.2.2.2 に無い URI なら null。#794）</summary>
+        /// <remarks>
+        /// 最上位の StatusCode の中の、入れ子の StatusCode。**判定（IsValid・Reason）には使わない。** 理由の詳しさ（NoPassive なら画面付きで送り直す、など）を決める材料である。
+        /// StatusCode と同じく Response の側の値で、**Assertion だけを署名した応答では、署名されていない。**
+        /// </remarks>
+        public SAML2Enum.SecondLevelStatusCode? SecondLevelStatusCode { get; internal set; }
+
+        /// <summary>2 段目の StatusCode の URI（無ければ null。仕様に無い独自の URI も、そのまま入る。#794）</summary>
+        /// <remarks>SecondLevelStatusCode と同じ値を、文字列で持つ。**相手が書いた値なので、ログに出すときは長さ・文字を確かめる。**</remarks>
+        public string SecondLevelStatusCodeValue { get; internal set; }
+
         /// <summary>Issuer</summary>
         public string Issuer { get; internal set; }
 
@@ -173,6 +210,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>Recipient（SubjectConfirmationData）</summary>
         public string Recipient { get; internal set; }
+
+        /// <summary>
+        /// Destination（Response の属性。無ければ空。#792）。
+        /// **Assertion だけを署名した応答では、署名されていない値**（参考。照合には使っていない）
+        /// </summary>
+        public string Destination { get; internal set; }
 
         /// <summary>NotOnOrAfter（SubjectConfirmationData と Conditions の早い方。UTC）</summary>
         public DateTime? NotOnOrAfter { get; internal set; }
@@ -209,6 +252,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             this.Audience = "";
             this.InResponseTo = "";
             this.Recipient = "";
+            this.Destination = "";
             this.Attributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
     }

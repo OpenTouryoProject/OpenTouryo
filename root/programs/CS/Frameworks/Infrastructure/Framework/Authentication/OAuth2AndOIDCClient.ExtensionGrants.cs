@@ -30,6 +30,8 @@
 //*  2026/11/09  玄人 幸道         CIBA の remarks に、空の値で ArgumentNullException になることを書いた（#678 の追補。#680 のレビューの指摘）
 //*  2026/11/20  玄人 幸道         JWT Bearer・Device AuthZ・CIBA の各形に、使う HttpClient を指定できる版を追加した（#719）
 //*  2026/12/12  玄人 幸道         デバイス フローの 2 つと、authMethod を受ける古い CIBA のトークン要求で、client_id が空なら送らずに ArgumentNullException にした（#784）
+//*  2026/12/13  玄人 幸道         request_uri だけを送り、クライアント認証を付けない CibaAuthZRequestAsync（2 つ）を消した
+//*                                （CIBA Core 1.0 に無い独自の形で、認証を求める相手には使えない。request と資格情報を受ける版を使う。#788）
 //**********************************************************************************
 
 using System;
@@ -236,50 +238,6 @@ namespace Touryo.Infrastructure.Framework.Authentication
         #endregion
 
         #region CIBA（CIBA Core 1.0）
-
-        /// <summary>FAPI CIBAの認可リクエスト（WebAPI）</summary>
-        /// <param name="cibaAuthZUri">Uri</param>
-        /// <param name="requestObjectUri">string</param>
-        /// <returns>結果のJSON文字列</returns>
-        /// <remarks>
-        /// request_uriでRequest Objectの在り処を渡す（CIBA Core 1.0 に無い、独自の形）。
-        /// 標準の形（§7.1.1）で送るには、requestパラメタで送るオーバーロードを使用する。
-        /// </remarks>
-        public static Task<string> CibaAuthZRequestAsync(Uri cibaAuthZUri, string requestObjectUri)
-        {
-            return OAuth2AndOIDCClient.CibaAuthZRequestAsync(cibaAuthZUri, requestObjectUri, (HttpClient)null);
-        }
-
-        /// <summary>FAPI CIBAの認可リクエスト（WebAPI。使う HttpClient を指定する版。#719）</summary>
-        /// <param name="cibaAuthZUri">Uri</param>
-        /// <param name="requestObjectUri">string</param>
-        /// <param name="httpClient">HttpClient（この呼び出しで送るもの。null なら HttpClient プロパティの共有のもの）</param>
-        /// <returns>結果のJSON文字列</returns>
-        /// <remarks>自由に利用できる。動作は CibaAuthZRequestAsync(cibaAuthZUri, requestObjectUri) と同じ（request_uri で送る形）。</remarks>
-        public static async Task<string> CibaAuthZRequestAsync(
-            Uri cibaAuthZUri, string requestObjectUri, HttpClient httpClient)
-        {
-            // 通信用の変数
-            HttpRequestMessage httpRequestMessage = null;
-            HttpResponseMessage httpResponseMessage = null;
-
-            // HttpRequestMessage (Method & RequestUri)
-            httpRequestMessage = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = cibaAuthZUri,
-            };
-
-            httpRequestMessage.Content = new FormUrlEncodedContent(
-                   new Dictionary<string, string>
-                   {
-                        { OAuth2AndOIDCConst.request_uri, requestObjectUri }
-                   });
-
-            // HttpResponseMessage
-            httpResponseMessage = await OAuth2AndOIDCClient.SendCoreAsync(httpRequestMessage, httpClient).ConfigureAwait(false);
-            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
-        }
 
         /// <summary>FAPI CIBAの認可リクエスト（WebAPI、CIBA Core 1.0 §7.1.1）</summary>
         /// <param name="cibaAuthZUri">Uri（バックチャネル認証エンドポイント）</param>

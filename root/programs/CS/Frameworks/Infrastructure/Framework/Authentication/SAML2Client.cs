@@ -47,6 +47,9 @@
 //*  2026/11/14  玄人 幸道         CreateRedirectRequest / CreatePostRequest に、Destination（送り先）を受ける版を追加し、
 //*                                受けない従来の 4 つを Obsolete（警告）にした。署名した要求に Destination が無く、
 //*                                仕様（SAML Bindings 3.4.5.2・3.5.5.2）に反していた。従来の版の振る舞いは変えていない（#693）
+//*  2026/12/12  玄人 幸道         CreatePostRequest（4 つ）は relayState を受けるが使わないので（HTTP-POST では RelayState は
+//*                                フォームの別の項目で、呼び出し側が入れる）、relayState を受けない CreatePostRequest2 を足し、
+//*                                CreatePostRequest の 4 つを Obsolete（警告）にした。4.0 で消す。振る舞いは変えていない（#785）
 //**********************************************************************************
 
 using System;
@@ -65,7 +68,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
     ///
     /// | ファイル | 区分 |
     /// |---|---|
-    /// | SAML2Client.cs | 要求の作成（SP → IdP。Redirect / POST） |
+    /// | SAML2Client.cs | 要求の作成（SP → IdP。Redirect / POST。POST は CreatePostRequest2。#785） |
     /// | SAML2Client.VerifyResponse.cs | 応答の検証（bool を返す従来の版） |
     /// | SAML2Client.VerifyResponseWithReason.cs | 応答の検証（理由を返す版。#634） |
     /// | SAML2Client.VerifyRequest.cs | 要求の検証（IdP 側。SP → IdP。#634） |
@@ -119,7 +122,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="iss">string</param>
         /// <param name="assertionConsumerService">string</param>
-        /// <param name="relayState">string</param>
+        /// <param name="relayState">string（使わない。互換のために残している。RelayState は、呼び出し側がフォームの別の項目に入れる。remarks を参照。#785）</param>
         /// <param name="id">out string</param>
         /// <returns>samlRequest</returns>
         /// <remarks>
@@ -127,8 +130,17 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 相手（IdP）ごとに鍵を替える場合は、rsa を受けるオーバーロードを使う（#606）。
         ///
         /// **Destination を入れない**（署名した要求には要る。SAML Bindings 3.5.5.2）。destination を受ける版を使う（#693）。
+        ///
+        /// **relayState は使わない**（#785）。HTTP-POST Binding では、RelayState は SAMLRequest とは別の
+        /// フォームの hidden の項目（name="RelayState"）で送る（SAML 2.0 Bindings 3.5.4）。
+        /// そのため、戻り値は SAMLRequest の値だけで、RelayState は呼び出し側がフォームに入れる。
+        /// RelayState は XML 署名で守られないので、80 バイト以下にし、改ざんされていないことを、
+        /// チェックサムや推測できない値などで確かめる（3.5.3）。
+        /// 引数は、既存の呼び出し元との互換のために残し、この版は Obsolete にした。relayState を受けない CreatePostRequest2 を使う
+        /// （4.0 で、この版は消す）。対になる CreatePostResponse も、relayState を受けない同じ形である。
+        /// Redirect Binding（CreateRedirectRequest）は、RelayState をクエリ文字列に入れて署名する（3.4.4.1）。
         /// </remarks>
-        [Obsolete("This overload does not set the Destination of the signed request, please use the overload that receives the destination instead.")]
+        [Obsolete("This overload does not set the Destination of the signed request and does not use the relayState, please use CreatePostRequest2 instead.")]
         public static string CreatePostRequest(
             SAML2Enum.ProtocolBinding protocolBinding,
             SAML2Enum.NameIDFormat nameIDFormat,
@@ -188,7 +200,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="iss">string</param>
         /// <param name="assertionConsumerService">string</param>
         /// <param name="destination">string（送り先。IdP の SSO の口（HTTP-POST）。null・空は受けない）</param>
-        /// <param name="relayState">string</param>
+        /// <param name="relayState">string（使わない。互換のために残している。RelayState は、呼び出し側がフォームの別の項目に入れる。remarks を参照。#785）</param>
         /// <param name="id">out string</param>
         /// <returns>samlRequest</returns>
         /// <remarks>
@@ -199,20 +211,65 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// **この版を足したので、従来の鍵を受ける版に、鍵の null をリテラルで渡す呼び出しは、曖昧になる（CS0121）。**
         /// 引数の数が同じで、6 番目の string（relayState）にも null が当てはまるため。鍵は型を付けて渡す（(RSA)null など）。
+        ///
+        /// **relayState は使わない**（#785）。HTTP-POST Binding では、RelayState は SAMLRequest とは別の
+        /// フォームの hidden の項目（name="RelayState"）で送る（SAML 2.0 Bindings 3.5.4）。
+        /// そのため、戻り値は SAMLRequest の値だけで、RelayState は呼び出し側がフォームに入れる。
+        /// RelayState は XML 署名で守られないので、80 バイト以下にし、改ざんされていないことを、
+        /// チェックサムや推測できない値などで確かめる（3.5.3）。
+        /// 引数は、既存の呼び出し元との互換のために残し、この版は Obsolete にした。relayState を受けない CreatePostRequest2 を使う
+        /// （4.0 で、この版は消す）。対になる CreatePostResponse も、relayState を受けない同じ形である。
+        /// Redirect Binding（CreateRedirectRequest）は、RelayState をクエリ文字列に入れて署名する（3.4.4.1）。
         /// </remarks>
+        [Obsolete("This overload does not use the relayState (with the HTTP-POST binding, the RelayState is sent in a separate form control), please use CreatePostRequest2 instead.")]
         public static string CreatePostRequest(
             SAML2Enum.ProtocolBinding protocolBinding,
             SAML2Enum.NameIDFormat nameIDFormat,
             string iss, string assertionConsumerService, string destination, string relayState, out string id)
+        {
+            // relayState は使わない（#785）。relayState を受けない版へ渡す。
+            return SAML2Client.CreatePostRequest2(
+                protocolBinding, nameIDFormat,
+                iss, assertionConsumerService, destination, out id);
+        }
+
+        /// <summary>CreatePostRequest2（HTTP-POST の要求を作る。relayState を受けない。#785）</summary>
+        /// <param name="protocolBinding">SAML2Enum.ProtocolBinding</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="iss">string</param>
+        /// <param name="assertionConsumerService">string</param>
+        /// <param name="destination">string（送り先。IdP の SSO の口（HTTP-POST）。null・空は受けない）</param>
+        /// <param name="id">out string</param>
+        /// <returns>samlRequest（XML 署名して Base64 にしたもの。フォームの SAMLRequest の値）</returns>
+        /// <remarks>
+        /// 自由に利用できる。署名には CmnClientParams.RsaPfxFilePath の鍵を使う。
+        /// 相手（IdP）ごとに鍵を替える場合は、rsa を受けるオーバーロードを使う。
+        ///
+        /// **署名した要求には、Destination に送り先の URL を入れなければならない**（SAML Bindings 3.5.5.2。#693）。
+        /// 要求は必ず署名するので、destination の null・空は ArgumentNullException にする。
+        ///
+        /// **RelayState は、呼び出し側がフォームに入れる**（#785）。HTTP-POST Binding では、RelayState は SAMLRequest とは別の
+        /// フォームの hidden の項目（name="RelayState"）で送る（SAML 2.0 Bindings 3.5.4）ので、この版は relayState を受けない。
+        /// RelayState は XML 署名で守られないので、80 バイト以下にし、改ざんされていないことを、
+        /// チェックサムや推測できない値などで確かめる（3.5.3）。
+        ///
+        /// relayState を受ける CreatePostRequest（使わない。Obsolete）に替わる版である。同じ名前にしなかったのは、
+        /// relayState を外すと、公開済みの CreatePostRequest（iss, assertionConsumerService, relayState, out id）と
+        /// 引数の型の並びが同じになり、宣言できないため。
+        /// </remarks>
+        public static string CreatePostRequest2(
+            SAML2Enum.ProtocolBinding protocolBinding,
+            SAML2Enum.NameIDFormat nameIDFormat,
+            string iss, string assertionConsumerService, string destination, out string id)
         {
 #if NETSTD
             X509Certificate2 x509 = X509CertificateLoader.LoadPkcs12FromFile(CmnClientParams.RsaPfxFilePath, CmnClientParams.RsaPfxPassword);
 #else
             X509Certificate2 x509 = new X509Certificate2(CmnClientParams.RsaPfxFilePath, CmnClientParams.RsaPfxPassword);
 #endif
-            return SAML2Client.CreatePostRequest(
+            return SAML2Client.CreatePostRequest2(
                 protocolBinding, nameIDFormat,
-                iss, assertionConsumerService, destination, relayState, x509.GetRSAPrivateKey(), out id);
+                iss, assertionConsumerService, destination, x509.GetRSAPrivateKey(), out id);
         }
 
         #endregion
@@ -270,7 +327,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="iss">string</param>
         /// <param name="assertionConsumerService">string</param>
-        /// <param name="relayState">string</param>
+        /// <param name="relayState">string（使わない。互換のために残している。RelayState は、呼び出し側がフォームの別の項目に入れる。remarks を参照。#785）</param>
         /// <param name="rsa">
         /// 署名に使う RSA（自分の秘密鍵）。
         /// null は受けない（ArgumentNullException）。
@@ -285,8 +342,17 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// null を素通しにすると、黙って無署名の要求を出すことになる。そのため null は例外にする。
         ///
         /// **Destination を入れない**（署名した要求には要る。SAML Bindings 3.5.5.2）。destination を受ける版を使う（#693）。
+        ///
+        /// **relayState は使わない**（#785）。HTTP-POST Binding では、RelayState は SAMLRequest とは別の
+        /// フォームの hidden の項目（name="RelayState"）で送る（SAML 2.0 Bindings 3.5.4）。
+        /// そのため、戻り値は SAMLRequest の値だけで、RelayState は呼び出し側がフォームに入れる。
+        /// RelayState は XML 署名で守られないので、80 バイト以下にし、改ざんされていないことを、
+        /// チェックサムや推測できない値などで確かめる（3.5.3）。
+        /// 引数は、既存の呼び出し元との互換のために残し、この版は Obsolete にした。relayState を受けない CreatePostRequest2 を使う
+        /// （4.0 で、この版は消す）。対になる CreatePostResponse も、relayState を受けない同じ形である。
+        /// Redirect Binding（CreateRedirectRequest）は、RelayState をクエリ文字列に入れて署名する（3.4.4.1）。
         /// </remarks>
-        [Obsolete("This overload does not set the Destination of the signed request, please use the overload that receives the destination instead.")]
+        [Obsolete("This overload does not set the Destination of the signed request and does not use the relayState, please use CreatePostRequest2 instead.")]
         public static string CreatePostRequest(
             SAML2Enum.ProtocolBinding protocolBinding,
             SAML2Enum.NameIDFormat nameIDFormat,
@@ -361,7 +427,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="iss">string</param>
         /// <param name="assertionConsumerService">string</param>
         /// <param name="destination">string（送り先。IdP の SSO の口（HTTP-POST）。null・空は受けない）</param>
-        /// <param name="relayState">string</param>
+        /// <param name="relayState">string（使わない。互換のために残している。RelayState は、呼び出し側がフォームの別の項目に入れる。remarks を参照。#785）</param>
         /// <param name="rsa">
         /// 署名に使う RSA（自分の秘密鍵）。
         /// null は受けない（ArgumentNullException）。
@@ -373,11 +439,55 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// **署名した要求には、Destination に送り先の URL を入れなければならない**（SAML Bindings 3.5.5.2。#693）。
         /// 要求は必ず署名するので、destination の null・空は ArgumentNullException にする。
+        ///
+        /// **relayState は使わない**（#785）。HTTP-POST Binding では、RelayState は SAMLRequest とは別の
+        /// フォームの hidden の項目（name="RelayState"）で送る（SAML 2.0 Bindings 3.5.4）。
+        /// そのため、戻り値は SAMLRequest の値だけで、RelayState は呼び出し側がフォームに入れる。
+        /// RelayState は XML 署名で守られないので、80 バイト以下にし、改ざんされていないことを、
+        /// チェックサムや推測できない値などで確かめる（3.5.3）。
+        /// 引数は、既存の呼び出し元との互換のために残し、この版は Obsolete にした。relayState を受けない CreatePostRequest2 を使う
+        /// （4.0 で、この版は消す）。対になる CreatePostResponse も、relayState を受けない同じ形である。
+        /// Redirect Binding（CreateRedirectRequest）は、RelayState をクエリ文字列に入れて署名する（3.4.4.1）。
         /// </remarks>
+        [Obsolete("This overload does not use the relayState (with the HTTP-POST binding, the RelayState is sent in a separate form control), please use CreatePostRequest2 instead.")]
         public static string CreatePostRequest(
             SAML2Enum.ProtocolBinding protocolBinding,
             SAML2Enum.NameIDFormat nameIDFormat,
             string iss, string assertionConsumerService, string destination, string relayState,
+            RSA rsa, out string id)
+        {
+            // relayState は使わない（#785）。relayState を受けない版へ渡す。
+            return SAML2Client.CreatePostRequest2(
+                protocolBinding, nameIDFormat,
+                iss, assertionConsumerService, destination, rsa, out id);
+        }
+
+        /// <summary>CreatePostRequest2（HTTP-POST の要求を作る。relayState を受けない。#785）</summary>
+        /// <param name="protocolBinding">SAML2Enum.ProtocolBinding</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="iss">string</param>
+        /// <param name="assertionConsumerService">string</param>
+        /// <param name="destination">string（送り先。IdP の SSO の口（HTTP-POST）。null・空は受けない）</param>
+        /// <param name="rsa">
+        /// 署名に使う RSA（自分の秘密鍵）。
+        /// null は受けない（ArgumentNullException）。
+        /// </param>
+        /// <param name="id">out string</param>
+        /// <returns>samlRequest（XML 署名して Base64 にしたもの。フォームの SAMLRequest の値）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        ///
+        /// **署名した要求には、Destination に送り先の URL を入れなければならない**（SAML Bindings 3.5.5.2。#693）。
+        /// 要求は必ず署名するので、destination の null・空は ArgumentNullException にする。
+        /// SAML2Bindings.EncodeAndSignPost は rsa が null なら署名しないので、null を素通しにすると、
+        /// 黙って無署名の要求を出すことになる。そのため rsa の null も例外にする。
+        ///
+        /// **RelayState は、呼び出し側がフォームに入れる**（#785）。設定の鍵を使う版の remarks を参照。
+        /// </remarks>
+        public static string CreatePostRequest2(
+            SAML2Enum.ProtocolBinding protocolBinding,
+            SAML2Enum.NameIDFormat nameIDFormat,
+            string iss, string assertionConsumerService, string destination,
             RSA rsa, out string id)
         {
             if (string.IsNullOrEmpty(destination))

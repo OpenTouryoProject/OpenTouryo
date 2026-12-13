@@ -29,6 +29,7 @@
 //*  2026/11/20  玄人 幸道         Refresh・Revoke・Introspect の各形に、使う HttpClient を指定できる版を追加した（#719）
 //*  2026/12/11  玄人 幸道         Refresh（authMethod を受ける版）・Revoke で、client_secret が空なら、公開クライアントとして client_id だけを送るようにした（#768）
 //*  2026/12/12  玄人 幸道         Basic だけの更新、authMethod を受ける古い Revoke・Introspect で、client_id が空なら送らずに ArgumentNullException にした（#784）
+//*  2026/12/13  玄人 幸道         IntrospectTokenAsync（HttpClient を受けない版）の summary が Revoke の写し（無効化する）だったのを、照会するに直した（#788）
 //**********************************************************************************
 
 using System;
@@ -317,7 +318,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         #region Introspect（RFC 7662）
 
-        /// <summary>Introspectエンドポイントで、Tokenを無効化する。</summary>
+        /// <summary>Introspectエンドポイントで、Tokenの状態を照会する。</summary>
         /// <param name="introspectTokenEndpointUri">IntrospectエンドポイントのUri</param>
         /// <param name="client_id">client_id</param>
         /// <param name="client_secret">client_secret</param>

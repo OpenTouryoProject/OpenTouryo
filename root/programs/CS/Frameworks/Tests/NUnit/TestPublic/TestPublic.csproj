@@ -14,6 +14,12 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
+  <!--ValidateByEmbeddedXsd のテストが読む XSD（xs:any の lax を持つ。#787）。
+      部品に埋め込まれた TestXsd.xsd には xs:any が無いので、テストの側に埋め込む。-->
+  <ItemGroup>
+    <EmbeddedResource Include="Xml\LaxTestXsd.xsd" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
     <PackageReference Include="NUnit" Version="4.6.1" />

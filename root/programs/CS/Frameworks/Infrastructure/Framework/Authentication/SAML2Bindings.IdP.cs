@@ -29,6 +29,10 @@
 //*  2026/10/22  玄人 幸道         AppendSigningCertificates に、証明書を設定（CmnServerParams.PreviousSigningCerFilePaths）から読む版を追加
 //*  2026/11/14  玄人 幸道         CreateAssertion に、Audience（SP の entityID）を指定する版を追加（受けない版は従来どおり recipient。#693）
 //*  2026/11/20  玄人 幸道         CreateResponse・CreateAssertion の値を、文字列の置換ではなく DOM の API で入れるようにした（特殊な文字のエスケープ。inResponseTo が空なら属性ごと省く。#700）
+//*  2026/12/12  玄人 幸道         CreateMetadata の値（entityID・証明書・SSO の口の URL）も、DOM の API で入れるようにした（#787）
+//*  2026/12/13  玄人 幸道         CreateMetadata が、根の EntityDescriptor に cacheDuration（既定 PT1H）を入れるようにし、cacheDuration を受ける版を足した
+//*                                （SAML Metadata 2.0 2.3.2。#793）
+//*  2026/12/13  玄人 幸道         CreateResponse に、2 段目の状態コード（NoPassive など）を受ける版を足した（SAML Core 2.0 §3.2.2.2。#794）
 //**********************************************************************************
 
 using System;
@@ -69,6 +73,45 @@ namespace Touryo.Infrastructure.Framework.Authentication
             string issuer, string destination, string inResponseTo,
             SAML2Enum.StatusCode statusCode, out string id)
         {
+            return SAML2Bindings.CreateResponse(issuer, destination, inResponseTo, statusCode, null, out id);
+        }
+
+        /// <summary>CreateResponse（2 段目の状態コードを受ける版）</summary>
+        /// <param name="issuer">string</param>
+        /// <param name="destination">string</param>
+        /// <param name="inResponseTo">string</param>
+        /// <param name="statusCode">SAML2Enum.StatusCode（最上位。Success・Requester・Responder・VersionMismatch）</param>
+        /// <param name="secondLevelStatusCode">SAML2Enum.SecondLevelStatusCode?（2 段目。null なら書かない）</param>
+        /// <param name="id">string</param>
+        /// <returns>SAMLResponse</returns>
+        /// <remarks>
+        /// 2 段目を渡されたときだけ、最上位の StatusCode の中に、入れ子の StatusCode を書く（SAML Core 2.0 §3.2.2.2。#794）。
+        /// 2 段目は、エラーの詳しい理由を示すもので、**statusCode が Success のときは渡せない**（ArgumentException）。
+        /// **2 段目を渡すときは、statusCode も最上位に置ける値（Requester・Responder・VersionMismatch）に限る**
+        /// （Obsolete の AuthnFailed・UnknownPrincipal は ArgumentException。2 段目を渡さなければ、今までどおり書く）。
+        /// 値の入れ方は、2 段目を受けない版と同じ。
+        /// </remarks>
+        public static XmlDocument CreateResponse(
+            string issuer, string destination, string inResponseTo,
+            SAML2Enum.StatusCode statusCode, SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode, out string id)
+        {
+            if (secondLevelStatusCode.HasValue)
+            {
+                if (statusCode == SAML2Enum.StatusCode.Success)
+                {
+                    // 2 段目は、エラーの詳しい理由である
+                    throw new ArgumentException(PublicExceptionMessage.ARGUMENT_INCORRECT, nameof(secondLevelStatusCode));
+                }
+
+                if (statusCode != SAML2Enum.StatusCode.Requester
+                    && statusCode != SAML2Enum.StatusCode.Responder
+                    && statusCode != SAML2Enum.StatusCode.VersionMismatch)
+                {
+                    // 最上位に置けない値（SAML Core 2.0 §3.2.2.2）を、新しい版では作らない
+                    throw new ArgumentException(PublicExceptionMessage.ARGUMENT_INCORRECT, nameof(statusCode));
+                }
+            }
+
             // idの先頭は[A-Za-z]のみで、s2とするのが慣例っぽい。
             id = SAML2Const.IdPrefix + Guid.NewGuid().ToString("N");
             string xmlString = SAML2Const.ResponseTemplate;
@@ -105,6 +148,15 @@ namespace Touryo.Infrastructure.Framework.Authentication
             SAML2Bindings.SetElementText(xmlDoc, SAML2Const.ElementIssuer, issuer);
             SAML2Bindings.SetAttributeValue(xmlDoc.DocumentElement, SAML2Const.AttrDestination, destination, false);
             SAML2Bindings.SetAttributeValue(xmlDoc.DocumentElement, SAML2Const.AttrInResponseTo, inResponseTo, true);
+
+            // - 2 段目の状態コード（渡されたときだけ。最上位の StatusCode の中に入れ子で書く。#794）
+            if (secondLevelStatusCode.HasValue)
+            {
+                XmlNode topLevel = xmlDoc.GetElementsByTagName(SAML2Const.ElementStatusCode, SAML2Const.UrnProtocol)[0];
+                XmlElement secondLevel = xmlDoc.CreateElement(topLevel.Prefix, SAML2Const.ElementStatusCode, SAML2Const.UrnProtocol);
+                secondLevel.SetAttribute(SAML2Const.AttrValue, SAML2Enum.EnumToString(secondLevelStatusCode.Value));
+                topLevel.AppendChild(secondLevel);
+            }
             #endregion
 
             return xmlDoc;
@@ -290,6 +342,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
         }
 
+        /// <summary>メタデータの cacheDuration の既定（1 時間。#793）</summary>
+        /// <remarks>SAML2Metadata.CacheLifetime（SP の側のキャッシュ）の既定と同じ長さ。**既定値どうしが同じだけで、連動はしない**（CacheLifetime を変えても、この値は変わらない）。</remarks>
+        public static readonly TimeSpan DefaultMetadataCacheDuration = TimeSpan.FromHours(1);
+
         /// <summary>CreateMetadata</summary>
         /// <param name="entityID">string</param>
         /// <param name="pemString">string</param>
@@ -297,12 +353,55 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="saml2RequestEndpoint_Redirect">string</param>
         /// <param name="saml2RequestEndpoint_Post">string</param>
         /// <returns>SAMLMetadata</returns>
+        /// <remarks>
+        /// entityID・pemString・SSO の口の URL は、文字列の置換ではなく、読み込んだ後に DOM の API で入れる（#787）。
+        /// **特殊な文字（&amp;・&lt;・引用符）を含む値も、構造を変えず、エスケープされて入る。**
+        /// #787 の前は文字列の置換で入れたので、クエリ文字列の &amp; を含む URL で XmlException になった。
+        ///
+        /// **根の EntityDescriptor に cacheDuration="PT1H"（DefaultMetadataCacheDuration）を入れる**
+        /// （SAML Metadata 2.0 2.3.2：根の要素は validUntil か cacheDuration を持たなければならない）。
+        /// 2026/12/13 までは、どちらも入れていなかった（#793）。長さを変えるなら、cacheDuration を受ける版を使う。
+        /// </remarks>
         public static XmlDocument CreateMetadata(
             string entityID, string pemString,
             SAML2Enum.NameIDFormat[] nameIDFormats,
             string saml2RequestEndpoint_Redirect,
             string saml2RequestEndpoint_Post)
         {
+            return SAML2Bindings.CreateMetadata(entityID, pemString, nameIDFormats,
+                saml2RequestEndpoint_Redirect, saml2RequestEndpoint_Post, SAML2Bindings.DefaultMetadataCacheDuration);
+        }
+
+        /// <summary>CreateMetadata（cacheDuration を受ける版）</summary>
+        /// <param name="entityID">string</param>
+        /// <param name="pemString">string</param>
+        /// <param name="nameIDFormats">SAML2Enum.NameIDFormat[]</param>
+        /// <param name="saml2RequestEndpoint_Redirect">string</param>
+        /// <param name="saml2RequestEndpoint_Post">string</param>
+        /// <param name="cacheDuration">
+        /// TimeSpan（読んだ側がメタデータを保持してよい期間。根の EntityDescriptor の cacheDuration（xs:duration）になる。
+        /// **0 以下は ArgumentOutOfRangeException**）
+        /// </param>
+        /// <returns>SAMLMetadata</returns>
+        /// <remarks>
+        /// 自由に利用できる（#793）。cacheDuration のほかは、受けない版と同じ。
+        ///
+        /// - SAML Metadata 2.0 2.3.2：根の要素は validUntil か cacheDuration を持たなければならない。こちらは cacheDuration を入れる
+        /// - **鍵の入れ替え（AppendSigningCertificates）の間は、短くするとよい**。読む側が長く保持するほど、新しい鍵を読むのが遅れる
+        /// - Open棟梁 の SP の側（SAML2Metadata）は、cacheDuration を読まず、SAML2Metadata.CacheLifetime（既定 1 時間）で保持する
+        /// </remarks>
+        public static XmlDocument CreateMetadata(
+            string entityID, string pemString,
+            SAML2Enum.NameIDFormat[] nameIDFormats,
+            string saml2RequestEndpoint_Redirect,
+            string saml2RequestEndpoint_Post,
+            TimeSpan cacheDuration)
+        {
+            if (cacheDuration <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(cacheDuration), cacheDuration, PublicExceptionMessage.ARGUMENT_INCORRECT);
+            }
+
             string xmlString = SAML2Const.MetadataTemplate;
 
             #region enum 2 string
@@ -321,17 +420,30 @@ namespace Touryo.Infrastructure.Framework.Authentication
             xmlString = xmlString.Replace("{SingleSignOnServicePost}", SAML2Const.UrnBindingsPost);
 
             // 可変値
-            xmlString = xmlString.Replace("{EntityID}", entityID);
             xmlString = xmlString.Replace("{WantAuthnRequestsSigned}", "true");
-            xmlString = xmlString.Replace("{X509CertificatePemString}", pemString);
             //xmlString = xmlString.Replace("{UrnNameIDFormat}", urnNameIDFormatString);
-            xmlString = xmlString.Replace("{SingleSignOnServiceRedirectLocation}", saml2RequestEndpoint_Redirect);
-            xmlString = xmlString.Replace("{SingleSignOnServicePostLocation}", saml2RequestEndpoint_Post);
+
+            // 呼び出し側の値（entityID・証明書・SSO の口の URL）は、文字列の置換では入れない（#787）。
+            // 読み込んだ後に DOM の API で入れる（特殊な文字もエスケープされる）。
+            xmlString = xmlString.Replace("{EntityID}", "");
+            xmlString = xmlString.Replace("{X509CertificatePemString}", "");
+            xmlString = xmlString.Replace("{SingleSignOnServiceRedirectLocation}", "");
+            xmlString = xmlString.Replace("{SingleSignOnServicePostLocation}", "");
 
             // XmlDocument化
             XmlDocument xmlDoc = new XmlDocument();
             xmlDoc.PreserveWhitespace = false;
             xmlDoc.LoadXml(xmlString);
+
+            // - 呼び出し側の値（DOM の API。#787）
+            SAML2Bindings.SetAttributeValue(xmlDoc.DocumentElement, SAML2Const.AttrEntityID, entityID, false);
+            // 根の要素の cacheDuration（Metadata 2.3.2。xs:duration の形。1 時間なら PT1H。#793）
+            SAML2Bindings.SetAttributeValue(xmlDoc.DocumentElement, SAML2Const.AttrCacheDuration, XmlConvert.ToString(cacheDuration), false);
+            xmlDoc.GetElementsByTagName("X509Certificate", SAML2Const.UrnDSig)[0].InnerText = pemString ?? "";
+            XmlNodeList ssoNodes = xmlDoc.GetElementsByTagName("SingleSignOnService", SAML2Const.UrnMetadata);
+            // テンプレートの順：Redirect、POST
+            SAML2Bindings.SetAttributeValue(ssoNodes[0], SAML2Const.AttrLocation, saml2RequestEndpoint_Redirect, false);
+            SAML2Bindings.SetAttributeValue(ssoNodes[1], SAML2Const.AttrLocation, saml2RequestEndpoint_Post, false);
 
             #endregion
 

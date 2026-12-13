@@ -39,6 +39,7 @@
 //*  2026/08/14  玄人 幸道         DataRowStateをDTRowStateに改名（#544）。
 //*  2026/08/18  玄人 幸道         KeepOriginalを追加し、変更前の値を保持できるようにした（#567）。
 //*  2026/12/08  玄人 幸道         ToDataTableで、変更してから削除した行を変更前の値で作るようにした（#760）。
+//*  2026/12/13  玄人 幸道         KeepOriginal の remarks に、テキストの Save・Load では KeepOriginal も変更前の値も失われることを書いた（#788）
 //**********************************************************************************
 
 using System;
@@ -80,6 +81,13 @@ namespace Touryo.Infrastructure.Public.Dto
         ///   **編集を始める前に設定すること。**
         ///   変更のたびに退避するかどうかを見るため、
         ///   途中で有効にしても、それ以前の変更は退避されない。
+        ///
+        /// ＜往復で残る経路＞（#788）
+        ///   KeepOriginal と変更前の値が残るのは、JSON（DTTables の ToJsonObject・FromJsonObject、SaveJson・LoadJson）と、
+        ///   DataTable との変換（ToDataTable・FromDataTable）である。
+        ///   **ただし DataTable は KeepOriginal を持たない**ので、戻すときに FromDataTable(table, true) と指定する。
+        ///   DTTables.FromDataSet は指定しないので、変更前の値は DataTable の Original に残っても、KeepOriginal は false に戻る。
+        ///   **テキストの Save・Load では、KeepOriginal も変更前の値も失われる**（テキストの形式に、それを書く場所が無い）。
         /// </remarks>
         public bool KeepOriginal
         {

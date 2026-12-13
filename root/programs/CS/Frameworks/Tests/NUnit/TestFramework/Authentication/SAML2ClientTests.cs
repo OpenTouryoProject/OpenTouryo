@@ -33,6 +33,8 @@
 //*  2026/12/01  玄人 幸道         SubjectConfirmationData の NotBefore だけが読めない場合のテストを足した（#733）
 //*  2026/12/01  玄人 幸道         ASCII 以外の文字を含む NameID の POST・Redirect の応答を通すこと、
 //*                                正しくない UTF-8 の応答・要求を読めないものとすることのテストを足した（#736）
+//*  2026/12/12  玄人 幸道         CreatePostRequest2（鍵を受けない版）のテストを足した（#785）
+//*  2026/12/13  玄人 幸道         Redirect の応答の Destination の照合のテストを足した（#792）
 //**********************************************************************************
 
 using System;
@@ -583,6 +585,39 @@ namespace TestFramework.Authentication
             Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.RecipientMismatch));
         }
 
+        /// <summary>
+        /// Redirect の応答（クエリ文字列の全体を署名する）も、Destination を ACS URL と照合する。
+        /// 別の SP の ACS URL・無い Destination は DestinationMismatch、自分の ACS URL なら通る（#792）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Bindings 3.4.5.2（署名したメッセージの Destination は、受けた側が受けた場所と一致することを確かめる）")]
+        [Basis("#792")]
+        public void Redirect_Destination()
+        {
+            DigitalSignParam ds = new DigitalSignParam(
+                TestCertificates.RsaPrivateKey().ExportParameters(true), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+            Func<Action<XmlDocument>, SAML2VerifyResult> verify = edit =>
+            {
+                XmlDocument res = SAML2BindingsTests.CreateResponse(SAML2Enum.StatusCode.Success, true);
+                if (edit != null) edit(res);
+                string query = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, res.OuterXml, "", ds);
+                return SAML2Client.VerifyResponseWithReason(query, null, new RSA[] { TestCertificates.RsaPublicKey() },
+                    SAML2BindingsTests.Issuer, SAML2BindingsTests.Recipient, "", null, null);
+            };
+
+            SAML2VerifyResult ok = verify(null);
+            Assert.That(ok.IsValid, Is.True, ok.ReasonDescription);
+            Assert.That(ok.DestinationMatched, Is.True);
+
+            SAML2VerifyResult other = verify(res => res.DocumentElement.SetAttribute(SAML2Const.AttrDestination, "https://other-sp.example.com/acs"));
+            Assert.That(other.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.DestinationMismatch), other.ReasonDescription);
+            Assert.That(other.DestinationMatched, Is.False);
+
+            SAML2VerifyResult absent = verify(res => res.DocumentElement.RemoveAttribute(SAML2Const.AttrDestination));
+            Assert.That(absent.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.DestinationMismatch), absent.ReasonDescription);
+        }
+
         /// <summary>Redirect で SigAlg が無ければ NoSigAlg（署名を検証できない）。</summary>
         [Test]
         [Basis("SAML 2.0 Bindings 3.4.4.1（署名するなら SigAlg を含める）")]
@@ -722,6 +757,54 @@ namespace TestFramework.Authentication
                 XmlDocument posted = new XmlDocument();
                 posted.LoadXml(decoded);
                 Assert.That(posted.DocumentElement.GetAttribute(SAML2Const.AttrDestination), Is.EqualTo(sso));
+            }
+            finally
+            {
+                Touryo.Infrastructure.Public.Util.GetConfigParameter.InitConfiguration(
+                    new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                        .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string>()).Build());
+            }
+        }
+
+        /// <summary>
+        /// CreatePostRequest2（鍵を受けない版。relayState を受けない。#785）も、設定の鍵で署名し、要求の Destination に送り先を入れる。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Bindings 3.5.5.2（HTTP-POST。署名した要求の Destination には、送り先の URL を入れなければならない）")]
+        [Basis("設計：SAML2Client.CreatePostRequest2（鍵を受けない版）の remarks（CmnClientParams の鍵を使う。destination の null・空は ArgumentNullException。#785）")]
+        public void ConfigOverloads_CreatePostRequest2()
+        {
+            const string sso = "https://idp.example.com/sso";
+            System.Collections.Generic.Dictionary<string, string> values = new System.Collections.Generic.Dictionary<string, string>
+            {
+                { "appSettings:SpRp_RsaPfxFilePath", TestCertificates.RsaPfx },
+                { "appSettings:SpRp_RsaPfxPassword", TestCertificates.Password }
+            };
+
+            try
+            {
+                Touryo.Infrastructure.Public.Util.GetConfigParameter.InitConfiguration(
+                    new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(values).Build());
+
+                string id;
+                RSA pub = TestCertificates.RsaPublicKey();
+
+                string encoded = SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, out id);
+                string decoded = SAML2Bindings.DecodePost(encoded);
+                Assert.That(SAML2Bindings.VerifyPost(decoded, id, pub), Is.True);
+                XmlDocument posted = new XmlDocument();
+                posted.LoadXml(decoded);
+                Assert.That(posted.DocumentElement.GetAttribute(SAML2Const.AttrDestination), Is.EqualTo(sso));
+
+                // 送り先の null・空は ArgumentNullException（鍵を受ける版と同じ）
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, null, out id)).ParamName, Is.EqualTo("destination"));
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, "", out id)).ParamName, Is.EqualTo("destination"));
             }
             finally
             {

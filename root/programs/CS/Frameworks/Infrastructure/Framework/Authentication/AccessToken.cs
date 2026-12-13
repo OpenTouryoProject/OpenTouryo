@@ -40,6 +40,8 @@
 //*                                設定が無ければ従来どおり確かめない（4.0 で断る予定）
 //*  2026/11/05  玄人 幸道         設定を 1 回だけ読み、空白だけの値は無いもの、壊れた JSON は断るとした（#655 のレビュー）
 //*  2026/12/12  玄人 幸道         設定を読む Verify で、期待する iss（SpRp_Issuer）が空なら false にした（iss の無いトークンを通していた。#779）
+//*  2026/12/13  玄人 幸道         jws・iss・aud を受ける Verify：jws が null なら鍵を設定から選ぶことを remarks に書き、
+//*                                aud がオブジェクトなどのとき、例外ではなく false にした（CmnJwtToken.ContainsAud で照合する。IdToken の横展開。#786）
 //**********************************************************************************
 
 using System;
@@ -158,9 +160,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// 自由に利用できる。
         ///
-        /// 設定（CmnClientParams.Isser / OAuth2AndOIDCParams.JwkSetFilePath）は見ない。
+        /// **iss・aud は、渡した値で確かめる**（設定の CmnClientParams.Isser / OAuth2AndOIDCParams.ClientID は見ない）。
+        /// **検証鍵は、jws を渡せば設定を見ない。jws が null なら、CmnJwtToken.Verify(jwtToken, out jwtPayload) と同じく設定から選ぶ**
+        /// （OAuth2AndOIDCParams.JwkSetFilePath・jwks_uri（JwkSetStore）・CmnClientParams の証明書。#786）。
         /// aud は必ず確認する（RFC 9700 2.3 / RFC 9068 4）。
         /// aud が array の場合は、期待する aud のいずれかを含むことを確認する。
+        /// **aud が文字列でも文字列の配列でもない（オブジェクト・数値、配列にオブジェクトを含むなど）なら false**（RFC 7519 4.1.3）。
+        /// 2026/12/13 まで、配列の中のオブジェクトで例外（ArgumentException など）を投げ、数値は文字列にして照合していた（#786）。
         /// typ（at+jwt）は確認しない（RFC 9068 の形式には準拠していないため）。
         /// Keycloakの access_token を検証する場合は、Keycloak 側で aud を付与する設定（Audience mapper）が要る。
         /// </remarks>
@@ -180,20 +186,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             return AccessToken.VerifyCore(access_token,
                 jws, iss,
-                audToken =>
-                {
-                    // aud が無い、空の場合は、一致させない。
-                    if (audToken is JArray)
-                    {
-                        return ((JArray)audToken).Any(x =>
-                            !string.IsNullOrEmpty((string)x) && auds.Contains((string)x));
-                    }
-                    else
-                    {
-                        string aud = (string)audToken;
-                        return !string.IsNullOrEmpty(aud) && auds.Contains(aud);
-                    }
-                },
+                // aud が無い、空の場合は、一致させない。文字列、または文字列の配列だけを受ける（RFC 7519 4.1.3）。
+                // オブジェクトなどは、例外にせず false（#786）
+                audToken => CmnJwtToken.ContainsAud(audToken, auds),
                 out sub, out roles, out scopes, out jobj);
         }
 

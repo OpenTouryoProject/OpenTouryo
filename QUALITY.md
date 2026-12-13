@@ -120,11 +120,16 @@
 - [ ] SAML2：**Assertion だけを署名した応答（Response を署名しない。SAML 2.0 Profiles 4.1.4.5 が求める形）を受けるか**。
       受けるなら、**照合に使う値（`Issuer`・`InResponseTo` など）を、署名していない Response の側から採っていないか**。
       Response に署名が在るのに検証に失敗したとき、Assertion の署名に逃げていないか（#769）
+- [ ] SAML2：**署名したメッセージ（応答・要求）の `Destination` を、受けた場所の URL と照合しているか。無い `Destination` を通していないか**（SAML Bindings 3.5.5.2・3.4.5.2）。
+      `Recipient`・`Audience` を照合していても、`Destination` は別の項目である（#792。汎用認証サイトの E2E で見つかった）
 - [ ] SAML2：**外から受けた XML（応答・要求・メタデータ）を、DTD を処理せずに読んでいるか**（`XmlLib.LoadXmlWithoutDtd`、`DtdProcessing.Prohibit`）。
       `XmlDocument.LoadXml` は DTD を処理し、署名を確かめる前に、実体を .NET の上限まで展開する（XML 爆弾。CWE-776）。
       **検証の部品（`SignedXml2.Verify` など）が、読めない XML で例外を投げていないか**（#770）
 - [ ] SAML2：**仕様で任意の要素を必須にしていないか**（AuthnRequest の `NameIDPolicy` など）、**作る署名の正規化が Exclusive C14N か**（SAML 2.0 Core 5.4.3）。
       **Open棟梁 の部品どうし（MPAS と Open棟梁 の SP）では気付けない。** 別の実装（`Samples4SpRp/DotNet/MVC2` の ITfoxtec）を相手に確かめる（#763）
+- [ ] SAML2：**作るメタデータの根の `EntityDescriptor` に、`validUntil` か `cacheDuration` があるか**（SAML Metadata 2.0 2.3.2 の MUST。読む側が寛容だと気付けない。#793）
+- [ ] SAML2：**応答の最上位の `StatusCode` に、`Success`・`Requester`・`Responder`・`VersionMismatch` 以外の値を書いていないか**（SAML Core 2.0 §3.2.2.2 の MUST）。
+      `AuthnFailed`・`NoPassive`・`UnknownPrincipal` などは 2 段目の値で、最上位の中に入れ子で書く（#794。汎用認証サイトの `IsPassive` の対応で見つかった）
 - [ ] OIDC / OAuth2：`state`・`nonce`、`redirect_uri` の完全一致、PKCE、トークンの紐付け（mTLS・DPoP）、`alg` の固定（`none` を受けない）
 - [ ] トークン要求などで、**受けた資格情報（`client_secret` など）を黙って捨てていないか**。秘密を持つクライアントは、PKCE を併用しても認証する（RFC 6749 3.2.1）。
       MPAS は PKCE だけの引き換えを許すことがあるので、MPAS 同士の E2E では気付けない。単体テストで本文・ヘッダを確かめる（#758）

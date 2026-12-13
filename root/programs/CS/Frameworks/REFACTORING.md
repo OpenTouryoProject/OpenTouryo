@@ -121,7 +121,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | `SAML2Bindings.IdP.cs` | 533 | 11 | 0 |
 
 `OAuth2AndOIDCClient` の公開メソッドは **8 ファイルに 81**。同じ名前のオーバーロードが多い
-（`GetAccessTokenByCodeAsync`・`PushAuthorizationRequestAsync` が 8、`CibaAuthZRequestAsync` が 6、ほかの多くが 4）。
+（`GetAccessTokenByCodeAsync`・`PushAuthorizationRequestAsync` が 8、`CibaAuthZRequestAsync` が 4（#788 で `request_uri` の版の 2 つを消した）、ほかの多くが 4）。
 **#719 で「`HttpClient` を受ける版」を各形に足したので、形の数が倍になった。**
 
 ### 2.2 一覧（優先順）
@@ -155,7 +155,7 @@ Infrastructure の内訳（変更量の多い順。上位）:
 | `Grants.cs` | `GetAccessTokenByCodeCoreAsync` | Basic / post / PKCE / アサーション（4 分岐。PKCE は #758 で、秘密が在れば `SetClientAuthentication` を通すようにした） |
 | `Grants.cs` | `ClientCredentialsGrantAsync`・`ResourceOwnerPasswordCredentialsGrantAsync` | Basic のみ |
 | `ExtensionGrants.cs` | `GetAccessTokenByCibaAsync`（`client_assertion` を受けない版） | Basic / post |
-| `ExtensionGrants.cs` | `JwtBearerTokenFlowAsync`・`DeviceAuthZRequestAsync`・`GetAccessTokenByDeviceAuthZAsync`・`CibaAuthZRequestAsync`（`request_uri`） | 無し（POST の定型だけが重複） |
+| `ExtensionGrants.cs` | `JwtBearerTokenFlowAsync`・`DeviceAuthZRequestAsync`・`GetAccessTokenByDeviceAuthZAsync` | 無し（POST の定型だけが重複） |
 
 **寄せると、送る値が変わる**ので、振る舞いを変えない整理にはならない。
 
@@ -465,7 +465,7 @@ SPEC.md は、各 `ANALYSIS.md` の隣（`Infrastructure/Framework/SPEC.md`・`I
 |---|---:|---|---|---|
 | (a) 既定値の約束が無い | 7 | `GetHashTests`・`HashAlgorithmCmnFuncTests`（`Default` は SHA256）、`GetKeyedHashTests`（`Default` は HMACSHA1）、`ASymmetricCryptographyTests`（PKCS#1 v1.5）、列挙に無い値の扱い | 列挙の `Default`・省略時の既定・範囲外の値の扱い | **弱い既定（HMACSHA1・PKCS#1 v1.5）を約束にしてよいか**。約束にすると変えにくくなる。4.0 で変えるなら、約束にせず「4.0 で変える」と書く |
 | (b) 互換のための、仕様からの差 | 7 | `AuthenticationHeaderTests`（`:` の無い Basic）、`CmnClientParamsTests`（設定が無いと `aud` を見ない。#655）、`JwtTokenTests`（`exp` と同じ秒を通す・文字列の NumericDate・`CheckClaims` の字面）、`SAML2BindingsTests`（空の `RelayState=`） | 「仕様との差」の表（差・理由・Issue・4.0 の予定） | 4.0 で無くす予定のもの（#643 の Basic・#655 の `aud`）は、約束ではなく「移行中」と書く |
-| (c) 仕様が決めないことの決定 | 7 | `IdPSideTests`（Audience を 1 つに限る）、`JwtAssertionTests`（`sub` を照合しない）、`OAuth2AndOIDCClientRequestsTests`（CIBA の `request_uri`・RFC 9101 の登録の形）、`JwkSetTests`（同じ `kid` を足さない）、`PrivacyEnhancedMailTests`（範囲外のラベル）、`HashAlgorithmCmnFuncTests`（列挙に無い値で例外） | 「仕様が決めないことの、この実装の決め」の表 | 多くは `ANALYSIS.md` 8 節に既に書いてある。SPEC.md に移すか、`ANALYSIS.md` の記述を根拠（設計）として引くか |
+| (c) 仕様が決めないことの決定 | 7 | `IdPSideTests`（Audience を 1 つに限る）、`JwtAssertionTests`（`sub` を照合しない）、`OAuth2AndOIDCClientRequestsTests`（RFC 9101 の登録の形。CIBA の `request_uri` は #788 で版ごと消した）、`JwkSetTests`（同じ `kid` を足さない）、`PrivacyEnhancedMailTests`（範囲外のラベル）、`HashAlgorithmCmnFuncTests`（列挙に無い値で例外） | 「仕様が決めないことの、この実装の決め」の表 | 多くは `ANALYSIS.md` 8 節に既に書いてある。SPEC.md に移すか、`ANALYSIS.md` の記述を根拠（設計）として引くか |
 | (d) 実装の写し | 1 | `RemoteJwkSetStoreTests`（`_attempted` の掃除） | 書かない（観測のまま） | — |
 
 - **(b)・(c) は、`ANALYSIS.md` に既に書いてある約束が多い**（8.1・8.2・8.3）。`ANALYSIS.md` は「エージェントの作業の文脈」で、利用者への約束（仕様）とは役割が違う。

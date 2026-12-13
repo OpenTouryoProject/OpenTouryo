@@ -46,6 +46,8 @@
 //*  2026/10/30  玄人 幸道         VerifyByXPath の remarks の節番号を直した（4.1.4.2 は Core ではなく Profiles。#640）
 //*  2026/12/09  玄人 幸道         VerifyByXPath（Request）が NameIDPolicy を必須にしていたのを、任意にした（SAML 2.0 Core 3.4.1。#763）
 //*  2026/12/11  玄人 幸道         VerifyByXPath（Response）が Response の Issuer を必須にしていたのを、任意にした（SAML 2.0 Core 3.2.2・Profiles 4.1.4.2。#777）
+//*  2026/12/12  玄人 幸道         GetIdInAssertion が文書のルートの Assertion だけを読むことを remarks に書いた。
+//*                                使われていない書きかけの VerifyByXsd（private。引数が逆）を消した（#787）
 //**********************************************************************************
 
 using System;
@@ -113,7 +115,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>GetIdInAssertion</summary>
         /// <param name="xmlDoc">XmlDocument</param>
         /// <param name="samlNsMgr">XmlNamespaceManager</param>
-        /// <returns>Id</returns>
+        /// <returns>Id（文書のルートが Assertion でなければ空文字）</returns>
+        /// <remarks>
+        /// **文書のルートが Assertion のときだけ、その ID を読む。Response の中の Assertion は読まない**（#787）。
+        /// GetIdInRequest・GetIdInResponse と同じく、文書のルートの要素の ID を読む。
+        /// 値を読む Get*InAssertion（GetIssuerInAssertion など。SAML2Bindings.SP.cs）は、Response の中の Assertion を読むので、並びが違う。
+        /// Response の中の Assertion の ID が要るなら、Response を読んで Assertion の要素の ID 属性を読む。
+        /// </remarks>
         public static string GetIdInAssertion(
             XmlDocument xmlDoc, XmlNamespaceManager samlNsMgr)
         {
@@ -269,47 +277,6 @@ namespace Touryo.Infrastructure.Framework.Authentication
             return result;
         }
 
-        /// <summary>VerifyByXsd</summary>
-        /// <param name="saml">string</param>
-        /// <param name="schema">SAML2Enum.SamlSchema</param>
-        /// <returns>bool</returns>
-        /// <remarks>
-        /// SAMLのXSDが作成できていないため書きかけ。
-        /// - 現時点では、VerifyByXPath メソッドを使って XPath により検証しています。
-        /// - XSD検証の方が明らかに良い場合は移行を検討します。
-        /// </remarks>
-        private static bool VerifyByXsd(string saml, SAML2Enum.SamlSchema schema)
-        {
-            string embeddedXsdFileName = "";
-            string targetNamespace = "";
-
-            // どうも、OASISのXSDではダメで、
-            // - https://docs.oasis-open.org/security/saml/v2.0/saml-schema-protocol-2.0.xsd
-            // - https://docs.oasis-open.org/security/saml/v2.0/saml-schema-assertion-2.0.xsd
-            // 個別にXSDを作成しないとダメっぽい。
-
-            switch (schema)
-            {
-                case SAML2Enum.SamlSchema.Request:
-                    embeddedXsdFileName = "XXXX.xsd"; // RequestのSAML用のXSD
-                    targetNamespace = "urn:oasis:names:tc:SAML:2.0:...";
-                    break;
-
-                case SAML2Enum.SamlSchema.Response:
-                    embeddedXsdFileName = "XXXX.xsd"; // ResponseのSAML用のXSD
-                    targetNamespace = "urn:oasis:names:tc:SAML:2.0:...";
-                    break;
-
-                //case SAML2Enum.SamlSchema.Assertion:
-                    //    embeddedXsdFileName = "XXXX.xsd";
-                    //    targetNamespace = "urn:oasis:names:tc:SAML:2.0:...";
-                    //    break;
-            }
-
-            // 以下の関数は適切に動作するが、XSDに問題があるため動作しない。
-            return XmlLib.ValidateByEmbeddedXsd(
-                "OpenTouryo.Framework", saml, embeddedXsdFileName, targetNamespace);
-        }
 
         #endregion
     }

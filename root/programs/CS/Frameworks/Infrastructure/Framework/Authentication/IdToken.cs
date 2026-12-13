@@ -39,6 +39,8 @@
 //*  2026/12/01  玄人 幸道         Verifyで、at_hash・c_hash・s_hash を ID トークンの alg のハッシュで照合するようにした。
 //*                                alg を受ける CreateHash・VerifyHash を追加した（既存の版は SHA-256 のまま）（#730）
 //*  2026/12/12  玄人 幸道         設定を読む Verify で、期待する iss（SpRp_Issuer）が空なら false にした（iss の無いトークンを通していた。#779）
+//*  2026/12/13  玄人 幸道         jws・iss・aud を受ける Verify：jws が null なら鍵を設定から選ぶことを remarks に書き、
+//*                                aud がオブジェクトなどのとき、例外ではなく false にした（CmnJwtToken.ContainsAud で照合する。#786）
 //**********************************************************************************
 
 using System;
@@ -182,9 +184,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// 自由に利用できる。
         ///
-        /// 設定（CmnClientParams.Isser / OAuth2AndOIDCParams.ClientID / JwkSetFilePath）は見ない。
+        /// **iss・aud は、渡した値で確かめる**（設定の CmnClientParams.Isser / OAuth2AndOIDCParams.ClientID は見ない）。
+        /// **検証鍵は、jws を渡せば設定を見ない。jws が null なら、CmnJwtToken.Verify(jwtToken, out jwtPayload) と同じく設定から選ぶ**
+        /// （OAuth2AndOIDCParams.JwkSetFilePath・jwks_uri（JwkSetStore）・CmnClientParams の証明書。#786）。
         /// aud は、認可サーバを兼ねる配備でも必ず確認する（#601）。
         /// aud が array の場合は、期待する aud を含むことを確認する（OpenID Connect Core 1.0 3.1.3.7）。
+        /// **aud が文字列でも文字列の配列でもない（オブジェクト・数値、配列にオブジェクトを含むなど）なら false**（RFC 7519 4.1.3）。
+        /// 2026/12/13 まで、オブジェクトで例外（ArgumentException など）を投げていた（#786）。
         /// </remarks>
         public static bool Verify(string id_token,
             string access_token, string code, string state,
@@ -238,17 +244,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             return IdToken.VerifyCore(id_token, access_token, code, state, requiredHashes,
                 jws, iss,
-                audToken =>
-                {
-                    if (audToken is JArray)
-                    {
-                        return ((JArray)audToken).Any(x => (string)x == aud);
-                    }
-                    else
-                    {
-                        return (string)audToken == aud;
-                    }
-                },
+                // 文字列、または文字列の配列だけを受ける（RFC 7519 4.1.3）。オブジェクトなどは、例外にせず false（#786）
+                audToken => CmnJwtToken.ContainsAud(audToken, new string[] { aud }),
                 out sub, out nonce, out jobj);
         }
 

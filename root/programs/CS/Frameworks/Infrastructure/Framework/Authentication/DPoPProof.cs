@@ -33,6 +33,7 @@
 //*  2026/12/02  玄人 幸道         htu の読み方が UriOperator.TryCreateAbsoluteUri に寄った（#728）。符号化していない空白・非 ASCII などを含む htu は、
 //*                                Create では ArgumentException、Verify では false になったことを remarks に書いた（コードは変えていない）
 //*  2026/12/07  玄人 幸道         Verify で、jwk の RSA の鍵が 2048 ビットより短ければ断るようにした（RFC 7518 3.3・3.5。#749）
+//*  2026/12/13  玄人 幸道         jti を、綴りの違う CreateJitClaim ではなく CreateJtiClaim で作るようにした（#786）
 //**********************************************************************************
 
 using System;
@@ -149,7 +150,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             Dictionary<string, object> payload = new Dictionary<string, object>
             {
-                { OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJitClaim() },
+                { OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJtiClaim() },
                 { OAuth2AndOIDCConst.htm, htm },
                 { OAuth2AndOIDCConst.htu, htuWithoutQuery },
                 // NumericDate（数値）で入れる（CmnJwtToken.CreateIatClaim は文字列を返すので使わない）。

@@ -37,6 +37,8 @@
 //*  2026/12/11  玄人 幸道         LoadXmlWithoutDtd（外から受けた XML を、DTD を処理せずに読む）を追加した（#770）。
 //*  2026/12/11  玄人 幸道         GetXmlElementById（ID 属性で、入れ子も、ただ 1 つのときだけ）と GetXmlNodeByName（名前で）を追加し、
 //*                                GetXmlNodeById の remarks を実際の振る舞い（名前で探す。振る舞いは変えていない）に直した（#776）。
+//*  2026/12/12  玄人 幸道         ValidateByEmbeddedXsd：ルートの要素がスキーマに無い（検証されなかった）XML を false にした（#787）。
+//*                                スキーマの情報が無い要素は .NET が警告にとどめるので、無関係な XML でも true になっていた。
 //**********************************************************************************
 
 using System;
@@ -377,6 +379,12 @@ namespace Touryo.Infrastructure.Public.Xml
         /// <param name="embeddedXsdFileName">string</param>
         /// <param name="targetNamespace">string</param>
         /// <returns>bool</returns>
+        /// <remarks>
+        /// **ルートの要素がスキーマに無い（別の名前空間・名前空間が無い・宣言の無い名前）なら false**（#787）。
+        /// .NET の検証は、スキーマの情報が無い要素を警告にとどめ（ReportValidationWarnings を付けなければ報告もしない）、
+        /// 何も検証せずに読み終える。#787 の前は、そのため無関係な XML でも true を返していた。
+        /// ルートより下の、スキーマが xs:any（processContents="lax"）で許した要素は、今までどおり通す（警告をすべて失敗にはしない）。
+        /// </remarks>
         public static bool ValidateByEmbeddedXsd(string xml, string assemblyName, string embeddedXsdFileName, string targetNamespace)
         {
             #region samlSchemaSet
@@ -404,10 +412,18 @@ namespace Touryo.Infrastructure.Public.Xml
 
             #endregion
 
+            // ルートの要素が、スキーマで検証されたか（#787）
+            bool? rootValidated = null;
+
             try
             {
                 while (samlDocument.Read())
                 {
+                    if (rootValidated == null && samlDocument.NodeType == XmlNodeType.Element)
+                    {
+                        // スキーマの情報が無い要素は、SchemaElement が null（.NET は警告にとどめる）
+                        rootValidated = (samlDocument.SchemaInfo != null && samlDocument.SchemaInfo.SchemaElement != null);
+                    }
                 }
             }
             catch (Exception)
@@ -415,7 +431,7 @@ namespace Touryo.Infrastructure.Public.Xml
                 return false;
             }
 
-            return true;
+            return rootValidated == true;
         }
         #endregion
     }

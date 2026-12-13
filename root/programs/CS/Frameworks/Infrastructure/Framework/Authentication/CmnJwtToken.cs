@@ -58,6 +58,8 @@
 //*  2026/12/01  玄人 幸道         Verify：署名を確かめたペイロードを、us_ascii ではなく UTF-8 で読むようにした（RFC 7519 7.2。#732）
 //*  2026/12/01  玄人 幸道         署名を確かめた JWS の alg も返す internal の Verify を追加（IdToken の at_hash 等のハッシュの選択に使う。#730）
 //*  2026/12/07  玄人 幸道         kid で引いた RSA の JWK が 2048 ビットより短ければ、検証鍵にしない（RFC 7518 3.3・3.5。#754）
+//*  2026/12/13  玄人 幸道         Verify の summary・remarks に、確かめるのは署名だけで、クレーム（exp・iss・aud など）は見ないことを書いた。
+//*                                jti を作る CreateJtiClaim を足し、綴りの違う CreateJitClaim を Obsolete（警告）にした（#786）
 //**********************************************************************************
 
 using System;
@@ -86,13 +88,15 @@ namespace Touryo.Infrastructure.Framework.Authentication
     /// </summary>
     public class CmnJwtToken
     {
-        /// <summary>汎用認証サイトの発行したJWT形式のTokenを検証する。</summary>
+        /// <summary>汎用認証サイトの発行したJWT形式のTokenの、署名を検証する（クレームは見ない）。</summary>
         /// <param name="jwtToken">JWT形式のToken</param>
         /// <param name="jwtPayload">
         /// JWS, JWS + JEWの場合があるのでペイロードを返す。
         /// </param>
         /// <returns>検証結果</returns>
         /// <remarks>
+        /// **確かめるのは署名（JWE なら復号も）だけで、exp・iss・aud などのクレームは見ない**（呼び出し側が確かめる。#786）。
+        /// クレームまで確かめるなら、IdToken・AccessToken・ResponseObject の Verify を使う。
         /// 検証鍵は、kid の有無と OAuth2AndOIDCParams.JwkSetFilePath の有無で選ぶ。
         /// JwkSetFilePath が在る（＝認可サーバを兼ねる）と、自分の JWK Set で引くため、
         /// 相手（OP）の鍵で検証する場合は、jws を受けるオーバーロードを使う（#601）。
@@ -103,7 +107,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             return CmnJwtToken.Verify(jwtToken, null, out jwtPayload);
         }
 
-        /// <summary>JWT形式のTokenを、指定した検証鍵で検証する。</summary>
+        /// <summary>JWT形式のTokenの署名を、指定した検証鍵で検証する（クレームは見ない）。</summary>
         /// <param name="jwtToken">JWT形式のToken</param>
         /// <param name="jws">
         /// 署名の検証に使う、相手（署名者）の鍵（JWS_RS256_Param, JWS_RS256_X509 など）。
@@ -125,7 +129,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             return CmnJwtToken.Verify(jwtToken, jws, null, out jwtPayload);
         }
 
-        /// <summary>JWT形式のTokenを、指定した検証鍵（と復号の鍵）で検証する。</summary>
+        /// <summary>JWT形式のTokenの署名を、指定した検証鍵（と復号の鍵）で検証する（クレームは見ない）。</summary>
         /// <param name="jwtToken">JWT形式のToken（JWS か、JWS を入れた JWE（Nested JWT））</param>
         /// <param name="jws">
         /// 署名の検証に使う、相手（署名者）の鍵（JWS_RS256_Param, JWS_ES256_Param など）。
@@ -139,6 +143,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>検証結果</returns>
         /// <remarks>
         /// 自由に利用できる（#683）。
+        ///
+        /// **確かめるのは署名と復号だけで、exp・nbf・iss・aud などのクレームは見ない**（#786）。
+        /// 呼び出し側が、受け取った jwtPayload のクレームを確かめる（VerifyExpClaim など）。
         ///
         /// **受ける署名の alg**（JWE の中か素の JWS かでは決めない。OpenID Connect Core 1.0 §2：id_token は署名し、任意で暗号化する。
         /// §3.1.3.7 の 7：alg は既定の RS256 か、登録の id_token_signed_response_alg）
@@ -354,14 +361,27 @@ namespace Touryo.Infrastructure.Framework.Authentication
         }
 
         /// <summary>
-        /// OAuth2AndOIDCConst.jti
+        /// OAuth2AndOIDCConst.jti の値を作る（GUID の 32 桁の 16 進）
         /// </summary>
-        /// <returns>
-        /// JitClaim
-        /// </returns>
-        public static string CreateJitClaim()
+        /// <returns>jti の値</returns>
+        /// <remarks>自由に利用できる（#786。綴りの違う CreateJitClaim の代わり）。</remarks>
+        public static string CreateJtiClaim()
         {
             return Guid.NewGuid().ToString("N");
+        }
+
+        /// <summary>
+        /// OAuth2AndOIDCConst.jti の値を作る（名前の綴りが違う古い版。CreateJtiClaim を使う）
+        /// </summary>
+        /// <returns>jti の値</returns>
+        /// <remarks>
+        /// 振る舞いは CreateJtiClaim と同じ。**名前が jti ではなく Jit になっていたので、CreateJtiClaim を足し、この版は Obsolete にした**
+        /// （4.0 で消す。#786）。
+        /// </remarks>
+        [Obsolete("The name of this method is misspelled, please use CreateJtiClaim instead.")]
+        public static string CreateJitClaim()
+        {
+            return CmnJwtToken.CreateJtiClaim();
         }
 
         /// <summary>

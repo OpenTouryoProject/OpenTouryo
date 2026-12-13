@@ -51,6 +51,8 @@
 //*  2014/02/03  西野 大介         取り込み：リソースファイル名とスイッチ名の変更、#pragma warning disableの追加。
 //*  2018/04/09  西野 大介         .NET Standard対応で、通信制御機能のメッセージを追加
 //*  2026/10/22  玄人 幸道         設定値が無い・正しくない場合のメッセージ（ERROR_IN_WRITING_OF_CONFIG_VALUE）を追加（#634）
+//*  2026/12/12  玄人 幸道         ASP.NET WebAPIの応答が2xx以外・期待する形でない場合のメッセージ
+//*                                （TRANSMISSION_HTTP_STATUS_ERROR・TRANSMISSION_RESPONSE_FORMAT_ERROR）を追加（#791）
 //**********************************************************************************
 
 using System;
@@ -752,6 +754,44 @@ namespace Touryo.Infrastructure.Framework.Exceptions
 
                 // Returns the specified string resource with corrected value for the specified culture or current UI culture.
                 return temp;
+            }
+        }
+
+        #endregion
+
+        #region 通信制御（ASP.NET WebAPI の応答。#791）
+
+        /// <summary>ASP.NET WebAPI の呼び出しで、2xx 以外の HTTP の状態コードが返った（{0}：サービス名、{1}：状態コードと理由句、{2}：URL）</summary>
+        public static string[] TRANSMISSION_HTTP_STATUS_ERROR
+        {
+            get
+            {
+                string temp = "";
+                // Get current property name.
+                string key = StackFrameOperator.GetCurrentPropertyName();
+
+                // Stores the specified string resource for the specified culture or current UI culture.
+                temp = FrameworkExceptionMessage.CmnFunc(key);
+
+                // Returns the specified string resource for the specified culture or current UI culture.
+                return new string[] { "TransmissionHttpStatusError", temp };
+            }
+        }
+
+        /// <summary>ASP.NET WebAPI の呼び出しで、応答の本文が期待する形でない（{0}：サービス名、{1}：URL）</summary>
+        public static string[] TRANSMISSION_RESPONSE_FORMAT_ERROR
+        {
+            get
+            {
+                string temp = "";
+                // Get current property name.
+                string key = StackFrameOperator.GetCurrentPropertyName();
+
+                // Stores the specified string resource for the specified culture or current UI culture.
+                temp = FrameworkExceptionMessage.CmnFunc(key);
+
+                // Returns the specified string resource for the specified culture or current UI culture.
+                return new string[] { "TransmissionResponseFormatError", temp };
             }
         }
 

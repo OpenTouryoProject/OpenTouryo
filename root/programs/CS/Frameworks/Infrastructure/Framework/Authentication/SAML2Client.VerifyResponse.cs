@@ -31,6 +31,7 @@
 //*  2026/12/01  玄人 幸道         NotBefore を確かめるようにした（理由つきの版と同じ判定。#733）
 //*  2026/12/10  玄人 幸道         Response に署名が無ければ、Assertion の署名を確かめるようにした（理由つきの版と同じ判定。#769）
 //*  2026/12/11  玄人 幸道         応答の XML を、DTD を処理せずに読むようにした（DTD を含む応答は XmlException。#770）
+//*  2026/12/13  玄人 幸道         remarks に、Destination も照合しないことを書いた（#792）
 //**********************************************************************************
 
 using System;
@@ -127,6 +128,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// 検証できるのは「cerFilePath の証明書で署名されていること」までである。
         /// その証明書の持ち主と、out iss が一致することは、呼び出し側で照合すること（#600）。
+        /// **Destination も照合しない**（署名した応答の Destination を受けた場所と照合するのは VerifyResponseWithReason。#792）。
         ///
         /// 読めない応答では、例外を投げる（従来どおり。例外にしないのは VerifyResponseWithReason）。
         /// **DTD（&lt;!DOCTYPE ...&gt;）を含む応答も、読めない応答として XmlException**（DTD を処理しない。

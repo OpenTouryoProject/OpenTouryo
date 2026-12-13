@@ -47,6 +47,8 @@
 //*  2026/11/19  玄人 幸道         CreateByRsa に、署名の alg（RS* / PS*）を選べるオーバーロードを追加（FAPI の登録は PS256・ES256 に限る。#709）
 //*  2026/11/20  玄人 幸道         Verify（iss・aud を受ける版）：nbf の時計のずれを許容し（CmnJwtToken.ClockSkewSeconds。既定 10 秒）、未来の iat を断る（#689）
 //*  2026/12/07  玄人 幸道         VerifyByRsa（新旧とも。JWK を受ける Verify も通る）：RSA の鍵が 2048 ビットより短ければ false（RFC 7518 3.3。#754）
+//*  2026/12/13  玄人 幸道         forExp の XML ドキュメントの型（DateTimeOffset）を、実際の型（TimeSpan）に直した。
+//*                                jti を CreateJtiClaim で作るようにした（#786）
 //**********************************************************************************
 
 using System;
@@ -73,7 +75,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>Create</summary>
         /// <param name="iss">client_id</param>
         /// <param name="aud">Token2 EndPointのuri</param>
-        /// <param name="forExp">DateTimeOffset</param>
+        /// <param name="forExp">TimeSpan（いまから exp までの時間）</param>
         /// <param name="scopes">scopes</param>
         /// <param name="jwkPrivateKey">RS256用のJWK秘密鍵</param>
         /// <returns>JwtAssertion</returns>
@@ -104,7 +106,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>CreateByRsa</summary>
         /// <param name="iss">client_id</param>
         /// <param name="aud">Token2 EndPointのuri</param>
-        /// <param name="forExp">DateTimeOffset</param>
+        /// <param name="forExp">TimeSpan（いまから exp までの時間）</param>
         /// <param name="scopes">scopes</param>
         /// <param name="rsaPrivateKey">RS256用のRSAParameters秘密鍵</param>
         /// <returns>JwtAssertion</returns>
@@ -117,7 +119,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>CreateByRsa（署名の alg を選ぶ）</summary>
         /// <param name="iss">client_id</param>
         /// <param name="aud">Token2 EndPointのuri</param>
-        /// <param name="forExp">DateTimeOffset</param>
+        /// <param name="forExp">TimeSpan（いまから exp までの時間）</param>
         /// <param name="scopes">scopes</param>
         /// <param name="rsaPrivateKey">RSAParameters秘密鍵</param>
         /// <param name="alg">署名の alg（JwtConst の RS256・RS384・RS512・PS256・PS384・PS512）</param>
@@ -153,7 +155,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.exp, CmnJwtToken.CreateExpClaim(forExp));
             jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.iat, CmnJwtToken.CreateIatClaim());
 
-            jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJitClaim());
+            jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJtiClaim());
             jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.scope, scopes); // scopes
 
             json = JsonConvert.SerializeObject(jwtAssertionClaimSet);
@@ -170,7 +172,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>CreateByECDsa</summary>
         /// <param name="iss">client_id</param>
         /// <param name="aud">Token2 EndPointのuri</param>
-        /// <param name="forExp">DateTimeOffset</param>
+        /// <param name="forExp">TimeSpan（いまから exp までの時間）</param>
         /// <param name="scopes">scopes</param>
         /// <param name="eccPrivateKey">ES256用のECParameters秘密鍵</param>
         /// <returns>JwtAssertion</returns>
@@ -191,7 +193,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.exp, CmnJwtToken.CreateExpClaim(forExp));
             jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.iat, CmnJwtToken.CreateIatClaim());
 
-            jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJitClaim());
+            jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJtiClaim());
             jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.scope, scopes); // scopes
 
             json = JsonConvert.SerializeObject(jwtAssertionClaimSet);
@@ -209,7 +211,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>CreateByECDsa</summary>
         /// <param name="iss">client_id</param>
         /// <param name="aud">Token2 EndPointのuri</param>
-        /// <param name="forExp">DateTimeOffset</param>
+        /// <param name="forExp">TimeSpan（いまから exp までの時間）</param>
         /// <param name="scopes">scopes</param>
         /// <param name="ecdsaX509FilePath">ES256用の X.509秘密鍵 の File Path</param>
         /// <param name="ecdsaX509Password">ES256用の X.509秘密鍵 の Password</param>
@@ -234,7 +236,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.exp, CmnJwtToken.CreateExpClaim(forExp));
             jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.iat, CmnJwtToken.CreateIatClaim());
 
-            jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJitClaim());
+            jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJtiClaim());
             jwtAssertionClaimSet.Add(OAuth2AndOIDCConst.scope, scopes); // scopes
 
             json = JsonConvert.SerializeObject(jwtAssertionClaimSet);
