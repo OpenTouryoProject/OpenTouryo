@@ -119,11 +119,11 @@ namespace TestPublic.Security.Jwt
         /// <param name="headerJson">ヘッダ</param>
         /// <param name="plain">平文</param>
         /// <returns>JWE</returns>
-        private static string MakeA256Gcm(string headerJson, byte[] plain)
+        private static string MakeA256Gcm(string headerJson, byte[] plain, int ivLength = 12)
         {
             string header = B64(CustomEncode.StringToByte(headerJson, CustomEncode.UTF_8));
             byte[] cek = new byte[32];
-            byte[] iv = new byte[12];
+            byte[] iv = new byte[ivLength];
 
             using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
             {
@@ -320,6 +320,29 @@ namespace TestPublic.Security.Jwt
                 Assert.That(decrypter.Decrypt(jwe, out payload), Is.False);
                 Assert.That(payload, Is.Empty);
             }
+        }
+
+        #endregion
+
+        #region IV の長さ（RFC 7518 5.3）
+
+        /// <summary>
+        /// A256GCM の IV が 96 ビットでない JWE（64 ビット・128 ビット）も、復号する（断らない）。
+        /// RFC 7518 5.3 の「96 ビットの IV」（REQUIRED）は、作る側への要求と読み、受ける側では長さを確かめない（設計。#756 で施主が決めた）。
+        /// 作る側が 96 ビットで作ることは、Create_Shape が確かめる。
+        /// </summary>
+        /// <param name="ivLength">IV の長さ（オクテット）</param>
+        [TestCase(8)]
+        [TestCase(16)]
+        [Observation("A256GCM の IV の長さを、受ける側で確かめない（RFC 7518 5.3 は作る側への要求と読んだ。OTR-REQ-RFC7518-5.3-1・OTR-THR-RND-4。#756）")]
+        public void Gcm_NonStandardIvLength_Decrypts(int ivLength)
+        {
+            string payload;
+            JWE decrypter = new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, A1Key());
+
+            Assert.That(decrypter.Decrypt(MakeA256Gcm("{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\"}", new byte[] { 0x7b, 0x7d }), out payload), Is.True, "対照（96 ビット）");
+            Assert.That(decrypter.Decrypt(MakeA256Gcm("{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\"}", new byte[] { 0x7b, 0x7d }, ivLength), out payload), Is.True);
+            Assert.That(payload, Is.EqualTo("{}"));
         }
 
         #endregion

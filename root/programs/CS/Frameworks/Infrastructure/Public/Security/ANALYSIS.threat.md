@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Public.Security の JOSE と、JWT を確かめる部品）
 
-対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`）と、JWT を確かめる `Touryo.Infrastructure.Framework.Authentication` の部品（`CmnJwtToken` など） / 最終更新: 2026-12-14（#756 で作成。RFC 8725 の節）
+対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`）と、JWT を確かめる `Touryo.Infrastructure.Framework.Authentication` の部品（`CmnJwtToken` など） / 最終更新: 2026-12-14（#756 で作成。RFC 8725 と、定数時間の比べ方と乱数の節）
 
 上位: [`Public/Security/ANALYSIS.md`](ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)（JOSE）・[`Framework/Authentication/ANALYSIS.requirement.md`](../../Framework/Authentication/ANALYSIS.requirement.md)（JWT の検証・OAuth 2.0・OIDC・SAML 2.0）
@@ -58,4 +58,45 @@
 | RFC 8725 | 18 | 4 | 5 | 0 | 0 | 3 | 6 |
 
 - 不適合と一部の Issue は、#819（1 つの鍵を 1 つの alg に限らない）・#820（壊れた UTF-8 を読む）・#816（鍵の長さ）・#804（`aud`）・#805（`at+jwt`）・#811・#812（Discovery からの鍵）・#818（`zip`）
-- **次は** OAuth 2.0 Security BCP（RFC 9700）のクライアントの部品の所・OIDC Core §16・DPoP（RFC 9449 §11）・SAML 2.0（#753 を指す）・定数時間の比べ方と乱数（#735 を指す）
+- RFC 9700・OIDC Core §16・RFC 9449 §11・SAML 2.0 は、[`Framework/Authentication/ANALYSIS.threat.md`](../../Framework/Authentication/ANALYSIS.threat.md) の 1〜4 節
+
+---
+
+## 2. 定数時間の比べ方と乱数
+
+原典：RFC 7515 10.1（Key Entropy and Random Values）・10.9（Timing Attacks）、RFC 7518 3.2（HMAC の値は定数時間で比べる）、
+品質の羅針盤の観点（[`QUALITY.md`](../../../../../../../QUALITY.md) 4 節の「署名・暗号」：定数時間で比べる（#735）・乱数は暗号論的な生成元か・IV とノンスを使い回さない）。
+**どの仕様にも、秘密の値を比べる箇所と、乱数で作る値が散らばっている。** ここでは、部品の中の該当箇所を 1 行ずつ挙げる。
+Framework.Authentication の箇所（PKCE・`jti`・SAML の ID など）は、[`Framework/Authentication/ANALYSIS.threat.md`](../../Framework/Authentication/ANALYSIS.threat.md) の 5 節。
+
+### 2.1 定数時間の比べ方
+
+| ID | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|
+| OTR-THR-CT-1 | HMAC の JWS の署名の比べにかかる時間の差から、正しい署名を 1 バイトずつ当てる（RFC 7515 10.9） | 計算した HMAC と署名の値を、定数時間で比べる（RFC 7518 3.2 の MUST） | `JWS_HMACSHA.Verify`（`FixedTimeComparer.AreEqual`） | `FixedTimeComparerTests.AreEqual_Bytes_SameAsSequenceEqual`・`AreEqual_DifferentLength_False`・`JwsHmacTests.Rfc7515_A1` | 一部（`OTR-REQ-RFC7518-3.2-3` と同じ。時間はテストで測れないので、`FixedTimeComparer` で比べることはコードを読んで確かめた。#735） | `OTR-REQ-RFC7518-3.2-3`・`OTR-THR-OIDC-16.12-1` |
+| OTR-THR-CT-2 | 同上を、メッセージ認証コード（`MsgAuthCode`）で行う | 同上 | `MsgAuthCode.VerifyMAC`（`FixedTimeComparer.AreEqual`） | `MsgAuthCodeTests.VerifyMAC`・`VerifyMAC_TamperedOrNullMac_False` | 一部（同上。#735） | `OTR-THR-CT-1` |
+| OTR-THR-CT-3 | 同上を、JWE の `A*CBC-HS*` の認証タグで行う | 定数時間で比べる（QUALITY.md 4 節。#735。RFC 7518 5.2.2.2 は、合わなければ失敗とする手順だけを書き、比べ方は定めない） | `AeadAesCbc.Decrypt`（`FixedTimeComparer.AreEqual`） | `AeadAesCbcTests.Decrypt_TagTampered_Null`・`Decrypt_NullTag_Null` | 一部（同上。#735） | `OTR-REQ-RFC7518-5.2.2.2-1` |
+| OTR-THR-CT-4 | 同上を、JWE の `A*GCM` の認証タグで行う | 同上 | `AeadAesGcm.Decrypt`（BouncyCastle の `GcmBlockCipher` がタグを確かめる） | `JweRequirementTests.Tampered_Rejected` | 測らない（部品の外。タグを比べるのは暗号のライブラリ） | `OTR-THR-CT-3` |
+| OTR-THR-CT-5 | パスワードのハッシュの比べにかかる時間の差から、ハッシュの値を当てる | 定数時間で比べる（QUALITY.md 4 節） | `GetPasswordHashV1.EqualSaltedPassword`・`GetPasswordHashV2.EqualSaltedPassword`（`FixedTimeComparer.AreEqual`） | `FixedTimeComparerTests.AreEqual_String_SameAsOrdinalEquals` | 一部（同上。#735） | — |
+| OTR-THR-CT-6 | RSA・ECDSA の署名の検証、RSA の復号にかかる時間の差から、鍵の手がかりを得る（RFC 7515 10.9・RFC 7516 11.5） | 時間の差を作らない | `JWS_RS*`・`JWS_ES*`・`JWE_*`（.NET の `RSA`・`ECDsa`） | — | 測らない（部品の外。.NET の暗号の実装。RSA1_5 の鍵の誤りの区別は、1 節の `OTR-THR-RFC8725-3.2-1`） | `OTR-THR-RFC8725-3.2-1` |
+
+### 2.2 乱数
+
+| ID | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|
+| OTR-THR-RND-1 | 鍵・CEK・IV・ソルトを、予測できる擬似乱数で作り、再現される（RFC 7515 10.1） | 暗号論的な乱数の生成元を使う（must） | `GetPassword.RandomByte`（net10.0 は `RandomNumberGenerator.Fill`、net48 は `RNGCryptoServiceProvider`）・`GetPassword.Generate`・`RandomValueGenerator` | `GetPasswordTests.RandomByte`・`Base64Secrets`・`RandomValueGeneratorTests.GenerateRandomUint_Varies` | 一部（生成元が暗号論的であることは、コードを読んで確かめた（`Public/` に `System.Random` は無い）。テストは長さと、続けて作った値が違うことまで） | — |
+| OTR-THR-RND-2 | JWE の CEK・IV を使い回し、GCM の鍵ストリームが重なる（NIST SP 800-38D 8） | 暗号化のたびに、CEK と IV を乱数で作る | `JWE.Create`（`GetPassword.RandomByte`） | `JweRequirementTests.Create_FreshCekAndIv` | 測る | `OTR-REQ-RFC7516-11.1-1` |
+| OTR-THR-RND-3 | `Aead*` を直に使う側が、同じ鍵で IV を使い回す | 同じ鍵で IV を重ねない（NIST SP 800-38D 8） | `AeadA*Gcm`・`AeadA*CbcHS*`（CEK と IV を受ける） | — | 測らない（使う側。CEK と IV は呼ぶ側が渡す。JWE の中では `OTR-THR-RND-2`） | `OTR-THR-RND-2` |
+| OTR-THR-RND-4 | GCM の IV の長さが 96 ビットでなく、IV を重ねる確率の見積もりが崩れる | `A*GCM` の IV は 96 ビット（RFC 7518 5.3 の REQUIRED） | `JWE.Create`（96 ビットで作る）・`AeadAesGcm`（受ける） | `JweRequirementTests.Create_Shape`・`Gcm_NonStandardIvLength_Decrypts`（`[Observation]`） | 測らない（設計。`OTR-REQ-RFC7518-5.3-1` と同じ。作る側は 96 ビットで作る。受ける側は、ほかの長さでも復号する。IV を重ねる確率は、作る側が決める） | `OTR-REQ-RFC7518-5.3-1` |
+| OTR-THR-RND-8 | パスワードから鍵を導出する共通鍵暗号で、IV を使い回す・鍵の導出の反復が少ない | 暗号化のたびに予測できない IV を使う（NIST SP 800-38A 付録 C）。鍵の導出は、乱数のソルトと十分な反復で行う（NIST SP 800-132） | `SymmetricCryptography`（IV をパスワードとソルトから鍵と一緒に導出する。既定のソルトは固定、反復は 1 回。3 引数のコンストラクタで、ソルトと反復を渡せる） | — | **不適合（#TBD-SYM）**（既定のままでは、同じパスワードで鍵と IV を使い回す。安全な使い方が示されていない。方式は既存の暗号文のために変えられない：`ANALYSIS.md` 6 節） | `OTR-THR-RND-1` |
+
+### 2.3 集計（2026-12-14）
+
+| 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 定数時間の比べ方（2.1） | 6 | 0 | 4 | 0 | 0 | 0 | 2 |
+| 乱数（2.2） | 5 | 1 | 1 | 0 | 0 | 1 | 2 |
+
+- **定数時間の「一部」は、時間をテストで測れないため**である（`FixedTimeComparer` の値の結果は `FixedTimeComparerTests` で測り、各箇所がそれで比べることはコードを読んで確かめた。#735）
+- 不適合の Issue は、#TBD-SYM（`SymmetricCryptography` の IV と鍵の導出）
+- 鍵の長さ（RFC 7515 10.1 の「128 ビット以上のエントロピー」）は、乱数の生成元とは別の脅威として、1 節の `OTR-THR-RFC8725-2.2-1`（#816。HMAC・RSA の鍵の長さ）で受ける

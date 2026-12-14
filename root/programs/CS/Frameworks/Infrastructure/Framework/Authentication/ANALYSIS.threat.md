@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Framework.Authentication の OAuth 2.0・OIDC・SAML 2.0）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0 の節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md) / 対になる脅威の一覧: [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)（JOSE と JWT の確かめ。RFC 8725）
@@ -176,4 +176,25 @@
 | 公開された攻撃の型（4.2） | 5 | 5 | 0 | 0 | 0 | 0 | 0 |
 
 - 一部の Issue は、#798（読めない時刻）。複数の `AudienceRestriction` は、仕様より厳しく 1 つに限っている（#693）
-- **次は** 定数時間の比べ方と乱数（#735 を指す）
+
+---
+
+## 5. 定数時間の比べ方と乱数
+
+原典と書き方は、対になる一覧の 2 節（`OTR-THR-CT-…`・`OTR-THR-RND-…`）と同じ。ここでは Framework.Authentication の箇所を挙げる。
+MAC・署名・パスワードのハッシュの比べ方と、鍵・CEK・IV の乱数は、`Public.Security` の部品が受け持つ（対になる一覧の 2 節）。
+
+| ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| OTR-THR-CT-7 | AS・RS・クライアント | 照合にかかる時間の差から、照合する値を当てる | 秘密の値は定数時間で比べる（QUALITY.md 4 節） | `OAuth2AndOIDCSpec.VerifyPkce`（`code_challenge`）・`IdToken.Verify`（`at_hash`・`c_hash`）・`DPoPProof.VerifyForResource`（`ath`・`jkt`）・各 `Verify`（`iss`・`aud`）。どれも `string.Equals`（序数）か `==` で比べる | — | 測らない（設計。比べる片方が、相手も知っている値（`code_challenge`・トークンとそのハッシュ・鍵の指紋・発行者の識別子）で、時間の差から得る秘密が無い。PKCE の `code_verifier` は、ハッシュ（S256）にしてから比べる。秘密（`client_secret` など）を比べるのは使う側） | `OTR-THR-CT-1` |
+| OTR-THR-RND-5 | クライアント・AS | JWT の `jti`（DPoP の証明を含む）が重なり、再送の検知をすり抜ける・別の証明と取り違える | 重なる確率を無視できる値で作る（RFC 7519 4.1.7。RFC 9449 4.2 は 96 ビット以上の擬似乱数か UUID v4） | `CmnJwtToken.CreateJtiClaim`（`Guid.NewGuid`。UUID v4 で、乱数は 122 ビット） | `DPoPAndGrantsRequirementTests.DPoP_JtiIsUnique` | 測る | `OTR-REQ-RFC9449-4.2-3` |
+| OTR-THR-RND-6 | SP・IdP | SAML のメッセージの ID が重なる・予測される | 乱数で作るなら、偶然一致する確率を 2^-128 以下にする（MUST。SAML Core 1.3.4。2^-160 以下が SHOULD） | `SAML2Bindings.CreateRequest`・`CreateResponse`・`CreateAssertion`（`Guid.NewGuid`） | — | **不適合（#799）**（乱数は 122 ビット：`OTR-REQ-SAML-CORE-1.3.4-2`） | `OTR-REQ-SAML-CORE-1.3.4-2` |
+| OTR-THR-RND-7 | クライアント | `state`・`nonce`・`code_verifier` が予測され、CSRF・挿し込みの対策をすり抜ける（RFC 6749 10.10・10.12、RFC 7636 7.1） | 暗号論的な乱数で、推測できない値を作る | — | — | 測らない（使う側。部品はこれらを作らない：`OTR-REQ-RFC7636-4.1-1`。作るなら `GetPassword.Base64UrlSecret`（対になる一覧の `OTR-THR-RND-1`）が使える） | `OTR-REQ-RFC7636-4.1-1`・`OTR-THR-RND-1`・`OTR-THR-RFC9700-4.7-1` |
+
+### 5.1 集計（2026-12-14）
+
+| 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 定数時間の比べ方と乱数 | 4 | 1 | 0 | 0 | 0 | 1 | 2 |
+
+- 不適合の Issue は、#799（SAML の ID の乱数の長さ）
