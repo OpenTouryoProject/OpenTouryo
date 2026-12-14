@@ -2,7 +2,7 @@
 # PR のコミットに、トレーラーの無い期待値の変更が無いかを確かめる（段 3。OpenTouryoCodingAgentAssets#3）。
 #
 # ＜位置づけ＞
-#   段 1（Claude Code の PreToolUse フック）と段 2（commit-msg フック）は、手元の設定に頼る。
+#   段 2（commit-msg フック）は、手元の設定に頼る（段 1 の Claude Code のフックは使わない）。
 #   フックを有効にしていない、--no-verify で迂回した、別のエージェントを使った、を最終的に塞ぐのがここ。
 #   何を期待値の変更と数えるかの正は、本体（root/programs/CheckExpectationChange.ps1）と規則のファイルにある。ここには判定を書かない。
 #
