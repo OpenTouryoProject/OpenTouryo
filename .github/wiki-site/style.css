@@ -125,3 +125,4 @@ a { color: var(--link); }
 }
 
 .site-footer p { margin: 0; }
+.site-footer .sitemap-link { margin-top: 0.5rem; }
