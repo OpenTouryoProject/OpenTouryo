@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -487,4 +487,56 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | デバイス グラント：クライアントの役 | 9 | 3 | 0 | 0 | 0 | 3 | 3 |
 
 - 不適合は、#806（送り先の URL が `https` かを確かめない）・#807（DPoP の証明を共通鍵で作れる）・#808（DPoP のチャレンジのパラメタを読まない）・#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）
-- **次は動的登録・メタデータと `RemoteJwkSetStore`**（#756 の本文の表の残り）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
+- **次は動的登録・メタデータと `RemoteJwkSetStore`**（5 節）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
+
+---
+
+## 5. 動的登録・メタデータと、鍵の取得
+
+原典：IETF の RFC 7591（動的登録）<https://www.rfc-editor.org/rfc/rfc7591>・
+RFC 7592（登録の管理）<https://www.rfc-editor.org/rfc/rfc7592>・
+RFC 8414（認可サーバのメタデータ）<https://www.rfc-editor.org/rfc/rfc8414>・
+OpenID の OpenID Connect Discovery 1.0 <https://openid.net/specs/openid-connect-discovery-1_0.html>。
+ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
+
+**部品が持つもの**：登録の要求（`OAuth2AndOIDCClient.RegisterClientAsync`・`ReadClientRegistrationAsync`・`UpdateClientRegistrationAsync`・`DeleteClientRegistrationAsync`）、メタデータと JWK Set の取得（`OAuth2AndOIDCClient.GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`GetJwkSetAsync`）、相手の鍵の取得とキャッシュ（`RemoteJwkSetStore`）。
+**部品が持たないもの**：登録するメタデータの中身（部品は受けた JSON をそのまま送り、応答を文字列で返す）。登録の口とメタデータを公開する認可サーバの役は**使う側**（汎用認証サイト）である。署名したメタデータ（RFC 8414 2.1・RFC 7591 2.3 のソフトウェア ステートメントの検証）は扱わない。JWK・JWK Set の中身（RFC 7517）は、JOSE として `Public/Security/ANALYSIS.requirement.md` に書く。
+
+### 5.1 動的登録：クライアントの役（`OAuth2AndOIDCClient` の登録の版）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7591-3-1 | 登録の要求は、`application/json` の本文の POST で送る | `RegisterClientAsync` | `RemoteJwkSetStoreTests.DynamicClientRegistration` | 測る |
+| OTR-REQ-RFC7591-3-2 | 登録の口（RFC 7592 2 の設定の口も）は、TLS で守る | 登録の版 | — | **不適合（#806）**（`http` の URL にも、initial access token・registration access token を送る） |
+| OTR-REQ-RFC7591-5-1 | TLS では、クライアントがサーバの証明書を確かめる（RFC 7592 5・RFC 8414 6.1・OIDC Discovery 7.1 も同じ） | `HttpClient`（.NET） | — | 測らない（.NET の既定が確かめる。確かめない `HttpClient` を渡すのは使う側） |
+| OTR-REQ-RFC7591-2-1 | リダイレクトを使うクライアントは `redirect_uris` を登録する。`jwks_uri` と `jwks` を両方入れない。`grant_types` と `response_types` を合わせる（2.1） | `RegisterClientAsync` | — | 測らない（**使う側**。部品は受けた JSON をそのまま送る） |
+| OTR-REQ-RFC7591-2.3-1 | ソフトウェア ステートメントは JWS で署名し、`iss` を持つ | — | — | 測らない（**使う側**。受けた文字列を、メタデータに入れて送るだけ） |
+| OTR-REQ-RFC7592-2-1 | 設定の口へのすべての呼び出しで、registration access token を Bearer で使う | `ReadClientRegistrationAsync`・`UpdateClientRegistrationAsync`・`DeleteClientRegistrationAsync` | `MetadataAndRegistrationRequirementTests.Registration_BearerOnEveryCall`・`RemoteJwkSetStoreTests.DynamicClientRegistration` | 測る（読む GET・直す PUT・消す DELETE：2.1〜2.3） |
+| OTR-REQ-RFC7592-B-1 | 設定の口の URL（`registration_client_uri`）は、サーバが与えたものをそのまま使い、組み立てない | 設定の口の版 | `MetadataAndRegistrationRequirementTests.Registration_ClientUriUsedAsGiven` | 測る（部品は URL を組み立てず、受けた `Uri` をクエリも含めてそのまま送る。テストは、作り直したら落ちる回帰である。応答から URL を取り出すのは使う側） |
+| OTR-REQ-RFC7592-2.2-1 | 直す要求は、前に返ったメタデータをすべて含み、`registration_access_token`・`registration_client_uri`・`client_secret_expires_at`・`client_id_issued_at` を含めず、`client_id` を含む | `UpdateClientRegistrationAsync` | — | 測らない（**使う側**。部品は受けた JSON をそのまま PUT する） |
+| OTR-REQ-RFC7592-A.1-1 | 新しい client secret・registration access token が返ったら、古いものを捨てる。`client_id` は変わらない（2.2） | — | — | 測らない（**使う側**。部品は応答を文字列で返す） |
+| OTR-REQ-RFC7591-3-3 | 登録の口は、知らないメタデータを無視し、自己申告として扱い、要求の全体を見て判断する（認可サーバの役。RFC 7592 の設定の口の応答の決まりも同じ） | — | — | 測らない（部品は認可サーバの役を持たない。**使う側**） |
+
+### 5.2 メタデータと鍵の取得：クライアントの役（`OAuth2AndOIDCClient.GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`GetJwkSetAsync`、`RemoteJwkSetStore`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-OIDCDISC-4.1-1 | メタデータは HTTP の GET で取る（RFC 8414 3.1 も同じ） | `GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`RemoteJwkSetStore` | `MetadataAndRegistrationRequirementTests.Metadata_FetchedWithGet` | 測る |
+| OTR-REQ-OIDCDISC-4-1 | メタデータの URL は、Issuer の後ろに `/.well-known/openid-configuration` を付けて作る（パスを持つ Issuer は、末尾の `/` を除いてから付ける：4.1。RFC 8414 3.1 は、ホストとパスの間に `/.well-known/oauth-authorization-server` を入れる） | `RemoteJwkSetStore.DiscoveryUrlOf` | `RemoteJwkSetStoreTests.Urls`・`DiscoveryUrlOf_NotHttpAbsolute` | 一部（パスを持たない Issuer だけ。`DiscoveryUrlOf` は口の URL のホストから作るので、パスを持つ Issuer には使えない：remarks。RFC 8414 の形は作らない） |
+| OTR-REQ-OIDCDISC-4.3-1 | 返った `issuer` は、取得の URL の元にした Issuer と同じ。違えば、メタデータを使わない（RFC 8414 3.3・6.2 も同じ） | `RemoteJwkSetStore.GetJwkByDiscoveryAsync`・`ResolveJwksUriAsync` | `RemoteJwkSetStoreTests.GetJwkByDiscoveryAsync_ChecksIssuer`・`GetJwkByDiscoveryAsync_CachedKey_ChecksIssuer`・`ResolveJwksUriAsync_EmptyExpectedIssuer` | **不適合（#812）**（`issuer` は期待する Issuer と照合するが、取得の URL がその Issuer から作ったものかは見ない。discovery の URL と期待する Issuer を別々に受ける） |
+| OTR-REQ-OIDCDISC-4.3-2 | `registration_endpoint` を使う前に、同じ照合をする | `GetRegistrationEndpointAsync` | — | **不適合（#812）**（期待する Issuer を受ける版が無く、`issuer` を見ずに `registration_endpoint` を返す。`GetDiscoveryDocumentAsync` と違い、照合を呼び出し側に任せるとも remarks に書いていない） |
+| OTR-REQ-OIDCDISC-4.3-3 | `GetDiscoveryDocumentAsync` で取ったメタデータも、使う前に同じ照合をする | `GetDiscoveryDocumentAsync` | — | 測らない（**使う側**。部品は本文を返し、照合は呼び出し側がすると remarks に書いてある） |
+| OTR-REQ-OIDCDISC-5-1 | `issuer` などの文字列の比較は、Unicode の正規化をせず、符号位置ごとの一致で行う（RFC 8414 4 も同じ） | `RemoteJwkSetStore`（`issuer` の照合） | `MetadataAndRegistrationRequirementTests.Issuer_ComparedCodePointByCodePoint` | 測る（大文字小文字・NFC と NFD・末尾の `/` の違いは別の値） |
+| OTR-REQ-OIDCDISC-7.1-1 | メタデータと JWK Set は、TLS で取る（`jwks_uri` は https：3。RFC 8414 2・6.1 も同じ） | `GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`GetJwkSetAsync`・`RemoteJwkSetStore` | `RemoteJwkSetStoreTests.Urls`（`IsUsableKeySource` が `http` を断る） | **不適合（#811）**（取得の口は `http` の URL からも取る。`IsUsableKeySource` は、登録の検査など、URL を受け付ける所で使う判定で、取得は見ない） |
+| OTR-REQ-OIDCDISC-3-1 | JWK Set は、秘密鍵・共通鍵の値を含まない | — | — | 測らない（公開する OP の役。読む側の扱いは JOSE の節に書く） |
+| OTR-REQ-RFC8414-2.1-1 | 署名したメタデータは JWS で署名し `iss` を持ち、その値を優先する | — | — | 測らない（部品は署名したメタデータを扱わない） |
+
+### 5.3 集計（2026-12-14）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 動的登録：クライアントの役 | 10 | 3 | 0 | 0 | 0 | 1 | 6 |
+| メタデータと鍵の取得：クライアントの役 | 9 | 2 | 1 | 0 | 0 | 3 | 3 |
+
+- 不適合は、#806（送り先の URL が `https` かを確かめない）・#811（鍵・メタデータを `http` からも取る）・#812（メタデータの `issuer` の照合が、取得の URL の元の Issuer に届かない）
+- **OAuth 2.0・OIDC の部品の行は、ここまでで #756 の本文の表を一巡した。** 次は JOSE（`Public/Security/ANALYSIS.requirement.md`）
