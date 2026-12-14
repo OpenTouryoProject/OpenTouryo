@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Framework.Authentication の OAuth 2.0・OIDC・SAML 2.0）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。RFC 9700 の節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。RFC 9700・OIDC Core 16・RFC 9449 11 の節）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md) / 対になる脅威の一覧: [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)（JOSE と JWT の確かめ。RFC 8725）
@@ -52,4 +52,77 @@
 
 - 一部の Issue は、#734（`at_hash`）。`aud` の「一部」は、要求の一覧の `OTR-REQ-RFC9068-4-3` のとおり
 - **使う側の行が多い。** 部品は認可要求・認可応答・画面・トークンの発行を持たないため。それらは汎用認証サイトの脅威の一覧（`THR-RFC9700-…`）と、利用者のアプリが受け持つ
-- **次は** OIDC Core §16・DPoP（RFC 9449 §11）・SAML 2.0（#753 を指す）・定数時間の比べ方と乱数（#735 を指す）
+
+---
+
+## 2. OpenID Connect Core 1.0 §16
+
+原典：OpenID Connect Core 1.0 incorporating errata set 2（2023-12-15）<https://openid.net/specs/openid-connect-core-1_0.html> の 16 節（Security Considerations）。
+**16 節は、RFC 6749 10 節・RFC 6750 5 節・RFC 6819 を前提にして、OIDC で足す攻撃を並べる。** RFC 6819 の脅威は、1 節（RFC 9700。RFC 6819 を更新した BCP）で受ける。
+
+| ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| OTR-THR-OIDC-16.1-1 | クライアント | 認可要求の中身が、攻撃者や侵されたブラウザに見える（16.1・16.21） | `request`・`request_uri` に、暗号化した要求オブジェクトを使う（原典は手段を示すだけ） | — | — | 測らない（対応しない機能。部品は要求オブジェクトを暗号化しない：`OTR-REQ-RFC9101-4-2`・`OTR-REQ-RFC9101-6.1-1`） | `OTR-REQ-RFC9101-6.1-1`・`THR-OIDC-16.1-1` |
+| OTR-THR-OIDC-16.2-1 | クライアント | 偽の OP が、正しい OP を装う（16.2） | 署名した（または暗号化した）JWT で、OP を確かめる | `IdToken.Verify`（`jws` を受ける版） | `JwtTokenTests.IdToken_Verify`・`JwtRequirementTests.AlgNone_Rejected` | 測る（どの鍵が OP の鍵かは使う側：`OTR-REQ-OIDC-CORE-3.1.3.7-6`） | `OTR-REQ-OIDC-CORE-3.1.3.7-6`・`THR-OIDC-16.2-1` |
+| OTR-THR-OIDC-16.3-1 | クライアント | トークンを偽造・改ざんする（期限を延ばすなど。16.3） | RP は、OP の署名を確かめる（SHOULD） | `IdToken.Verify`・`AccessToken.Verify` | `JwtTokenTests.IdToken_Verify`・`AccessToken_Verify`・`JwtThreatTests.NestedJwt_InnerSignatureTampered_Rejected` | 測る | `OTR-REQ-OIDC-CORE-3.1.3.7-6`・`OTR-THR-RFC8725-2.3-1`・`THR-OIDC-16.3-1` |
+| OTR-THR-OIDC-16.4-1 | クライアント | アクセス トークンが、許されない相手に見える（16.4） | 見せない（MUST NOT） | `GetUserInfoAsync`（`Authorization` ヘッダで送る） | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 測らない（使う側。トークンをどこに置くかは使う側。部品が送るところは 1 節の `OTR-THR-RFC9700-4.3-1` で測る） | `OTR-THR-RFC9700-4.3-1`・`THR-OIDC-16.4-1` |
+| OTR-THR-OIDC-16.5-1 | クライアント | 応答（ID トークンなど）の中身が漏れる（16.5） | `code` の応答型を使う。ほかの応答型なら、署名した応答を暗号化する | `CmnJwtToken.Verify`（`jwe` を受ける版） | `JwtTokenTests.CmnJwtToken_Verify_NestedJwt` | 測らない（使う側。応答型を選ぶのは使う側。暗号化した ID トークンを復号することは、要求の一覧で測る：`OTR-REQ-OIDC-CORE-3.1.3.7-1`） | `OTR-REQ-OIDC-CORE-3.1.3.7-1`・`THR-OIDC-16.5-1` |
+| OTR-THR-OIDC-16.6-1 | クライアント | OP が、応答を出したことを否認する（16.6） | クライアントは、応答の署名を確かめる（SHOULD） | `IdToken.Verify`・`ResponseObject.Verify` | `JwtTokenTests.IdToken_Verify`・`ResponseObject_Verify` | 測る | `OTR-REQ-JARM-2.4-5`・`THR-OIDC-16.6-1` |
+| OTR-THR-OIDC-16.7-1 | AS | クライアントが、要求を出したことを否認する（16.7） | OP は、署名した要求を確かめる（SHOULD） | `RequestObject.Verify` | `RequestObjectTests.Oidc_Rsa`・`Jws_HeaderAlgMustMatch` | 測る（署名した要求を求めるかは使う側） | `OTR-REQ-RFC9101-6.2-1`・`OTR-REQ-RFC9101-6.2-2`・`THR-OIDC-16.7-1` |
+| OTR-THR-OIDC-16.8-1 | RS | ある資源のアクセス トークンで、別の資源に入る（16.8） | トークンの宛先と範囲を限る（SHOULD）。資源は `aud` に自分が在るかを確かめる | `AccessToken.Verify`（期待する `aud`） | `JwtTokenTests.AccessToken_Verify` | 一部（`OTR-THR-RFC9700-4.10-2` と同じ） | `OTR-REQ-RFC9068-4-3`・`OTR-THR-RFC9700-4.10-2`・`THR-OIDC-16.8-1` |
+| OTR-THR-OIDC-16.9-1 | クライアント・AS | 使い終えたトークン（`code` など）を、もう一度使う（16.9） | トークンに時刻と短い期限を持たせ、RP が確かめる（SHOULD）。または、使ったことを記録する（MAY） | `CmnJwtToken.VerifyExpClaim` | `JwtTokenTests.CmnJwtToken_VerifyExpNbfClaim`・`IdToken_Verify` | 一部（JWT の `exp` は測る：`OTR-REQ-RFC7519-4.1.4-1`。`code` を 1 回だけ使わせるのは使う側：`OTR-THR-RFC9700-4.2-2`） | `OTR-REQ-RFC7519-4.1.4-1`・`THR-OIDC-16.9-1` |
+| OTR-THR-OIDC-16.10-1 | クライアント | ブラウザの中で `code` を盗まれる（16.10） | クライアント認証を使う（または応答を暗号化する） | `GetAccessTokenByCodeAsync`（`client_secret_basic` など） | `OAuth2AndOIDCClientRequestsTests.Code_ClientSecretBasic`・`Code_PrivateKeyJwt` | 測る（認証の方法を選ぶのは使う側。公開クライアントは PKCE：`OTR-THR-RFC9700-4.5-1`） | `OTR-THR-RFC9700-4.5-1`・`THR-OIDC-16.10-1` |
+| OTR-THR-OIDC-16.11-1 | クライアント | トークンの差し替え（別のセッションの `code`・アクセス トークンを貼り付ける。16.11） | ID トークンの `c_hash`・`at_hash` で、`code`・アクセス トークンを確かめる | `IdToken.Verify`（`HashClaimType requiredHashes`） | `JwtTokenTests.IdToken_Verify_RequiredHashes`・`IdToken_Verify_HashByAlg` | 一部（`c_hash` は測る：`OTR-REQ-OIDC-CORE-3.3.2.11-1`。`at_hash` は `OTR-REQ-OIDC-CORE-3.2.2.10-1` の「一部」と同じ（#734）） | `OTR-REQ-OIDC-CORE-3.2.2.9-1`・`OTR-THR-RFC9700-4.6-1`・`THR-OIDC-16.11-1` |
+| OTR-THR-OIDC-16.12-1 | クライアント・AS・RS | 復号・署名の検証にかかる時間の差から、鍵の手がかりを得る（16.12） | 誤りを見つけた時点で止めず、すべてのオクテットを処理する（SHOULD） | `JWS_HMACSHA.Verify`（`FixedTimeComparer`） | `FixedTimeComparerTests` | 一部（`OTR-REQ-RFC7518-3.2-3` の「一部」と同じ（#735）） | `OTR-REQ-RFC7518-3.2-3`・`THR-OIDC-16.12-1` |
+| OTR-THR-OIDC-16.13-1 | — | そのほかの暗号の攻撃（16.13） | JWT とその参照する仕様のセキュリティの考察に従う | — | — | 測らない（この一覧の外。対になる一覧の 1 節（RFC 8725）が受け持つ） | `THR-OIDC-16.13-1` |
+| OTR-THR-OIDC-16.14-1 | クライアント | 暗号文に付けた署名は、否認を防がない（16.14） | 平文のクレームに署名し、暗号化するなら署名した JWS を入れ子で暗号化する | `CmnJwtToken.Verify`（`jwe` を受ける版。復号してから、中の署名を確かめる） | `JwtTokenTests.CmnJwtToken_Verify_NestedJwt`・`JwtThreatTests.NestedJwt_InnerSignatureTampered_Rejected` | 測る（入れ子の JWT を作るのは OP で、使う側） | `OTR-THR-RFC8725-2.3-1`・`THR-OIDC-16.14-1` |
+| OTR-THR-OIDC-16.15-1 | クライアント | 同じホストの別の Issuer（パスが違う）を、同じ Issuer と取り違える（16.15） | ディスカバリの `issuer` と ID トークンの `iss` を、完全に一致させる（MUST）。パスは Issuer Identifier の一部 | `IdToken.Verify`（期待する `iss`） | `OAuth2ThreatTests.IdToken_IssOtherPath_Rejected`・`JwtRequirementTests.IssAud_CaseSensitive` | 測る（期待する `iss` をディスカバリから採るのは使う側） | `OTR-REQ-OIDC-CORE-3.1.3.7-2`・`THR-OIDC-16.15-1` |
+| OTR-THR-OIDC-16.16-1 | クライアント | Implicit のアクセス トークンを、侵されたブラウザで盗む（16.16） | （原典は、ブラウザの外では守られることを述べるだけ） | — | — | 測らない（使う側。応答型を選ぶのは使う側。1 節の `OTR-THR-RFC9700-4.6-1`） | `OTR-THR-RFC9700-4.6-1`・`THR-OIDC-16.16-1` |
+| OTR-THR-OIDC-16.17-1 | クライアント・AS | TLS が無い・サーバの証明書を確かめないため、盗聴・改ざん・なりすましを受ける（16.17） | TLS を使い、サーバの証明書を RFC 6125 で確かめる（MUST） | `OAuth2AndOIDCClient`（`HttpClient`） | — | 測らない（配備で決まる。部品は、`HttpClient` の証明書の確かめを外さない：`Framework/Authentication`・`Public/Security` に `ServerCertificateCustomValidationCallback`・`ServerCertificateValidationCallback`・`DangerousAcceptAnyServerCertificate` が無いことを grep で確かめた） | `THR-OIDC-16.17-1` |
+| OTR-THR-OIDC-16.18-1 | AS | 取り消せない長いアクセス トークンを使われ続ける（16.18） | アクセス トークンの期限を短くし、リフレッシュ トークンで取り直す（SHOULD）。利用者が取り消せるようにする（SHOULD） | `UpdateAccessTokenByRefreshTokenAsync`・`RevokeTokenAsync` | `OAuth2AndOIDCClientRequestsTests.RefreshToken`・`RevokeAndIntrospect_ClientSecretBasic` | 測らない（使う側。期限を決め、取り消しを受けるのは AS。クライアントが取り直し・取り消しを送ることは測る） | `THR-OIDC-16.18-1`・`THR-OIDC-16.18-2` |
+| OTR-THR-OIDC-16.19-1 | クライアント・AS | `client_secret` から作る HMAC の鍵が短く、総当たりで破られる（16.19） | `client_secret` は、アルゴリズムの MAC の鍵の長さ以上（HS256 なら 32 オクテット以上。MUST） | `JWS_HS*`（`client_secret` を鍵にする） | — | **不適合（#816）**（`OTR-REQ-RFC7518-3.2-2` と同じ。短い鍵でも作り、検証する） | `OTR-REQ-RFC7518-3.2-2`・`OTR-THR-RFC8725-2.2-1`・`THR-OIDC-16.19-1` |
+| OTR-THR-OIDC-16.20-1 | クライアント | 認可要求のパラメタ（`max_age`・`acr_values` など）を、途中で書き換えられる（16.20） | 署名した要求（要求オブジェクト）を使う | `RequestObject.Create` | `RequestObjectTests.Oidc_Rsa` | 測る（署名した要求を使うかは使う側） | `OTR-REQ-RFC9101-4-1` |
+| OTR-THR-OIDC-16.22-1 | AS | 307 のリダイレクトで、OP への資格情報が RP へ転送される（16.22） | `redirect_uri` への転送に 307 を使わない（MUST NOT）。303 がよい | — | — | 測らない（使う側。1 節の `OTR-THR-RFC9700-4.12-1` と同じ） | `OTR-THR-RFC9700-4.12-1`・`THR-OIDC-16.22-1` |
+| OTR-THR-OIDC-16.23-1 | クライアント | iOS で、独自の URI スキームを別のアプリに横取りされる（16.23） | 主張した URI（claimed URI）を使う | — | — | 測らない（対象外。部品はネイティブ アプリの URI スキームを扱わない） | `THR-OIDC-16.23-1` |
+
+- 16.21（暗号化した要求）は、16.1 の行にまとめた（脅威も対策も同じ）
+
+### 2.1 集計（2026-12-14）
+
+| 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| OIDC Core §16 | 22 | 8 | 4 | 0 | 0 | 1 | 9 |
+
+- 不適合の Issue は、#816（HMAC の鍵の長さ。対になる一覧の `OTR-THR-RFC8725-2.2-1` と同じ Issue）
+
+---
+
+## 3. RFC 9449（DPoP）§11
+
+原典：RFC 9449 OAuth 2.0 Demonstrating Proof of Possession (DPoP)（2023-09）<https://www.rfc-editor.org/rfc/rfc9449> の 11 節。
+**部品は、証明を作る（クライアント）・確かめる（AS・RS を助ける `DPoPProof.Verify`・`VerifyForResource`）を持つ。** `jti` の台帳・nonce の発行と照合・`dpop_jkt` の照合は持たない（要求の一覧の 4 節）。
+汎用認証サイトの脅威の一覧には、まだ RFC 9449 の節が無い（関連の列は空）。
+
+| ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| OTR-THR-RFC9449-11.1-1 | AS・RS | 写した証明を、同じエンドポイントで再び送る（11.1） | 作成から限られた時間だけ受ける（MUST） | `DPoPProof.Verify`（`iat` の窓。既定は 5 分前から 1 分先まで） | `DPoPProofTests.Verify_Rejects`・`Verify_FractionalIat` | 測る | `OTR-REQ-RFC9449-4.3-11`・`OTR-THR-RFC9700-4.10-1` |
+| OTR-THR-RFC9449-11.1-2 | AS・RS | 同上を、窓の中で送る（11.1） | 窓の間、`jti` を覚えて、同じ値を断る（原典は手段を示すだけ）。大きすぎる `jti` を断るか、ハッシュだけを覚える（should） | — | — | 測らない（使う側。部品は `jti` の台帳を持たない） | `OTR-THR-RFC9700-4.10-1` |
+| OTR-THR-RFC9449-11.2-1 | AS・RS | 鍵を持つ者が、先の時刻の証明を作り溜めて、鍵の無い機械へ持ち出す（11.2） | サーバが nonce を出す。nonce を使わないなら、長いアクセス トークンを出さない（SHOULD NOT） | — | — | 測らない（使う側。nonce の発行と照合・トークンの期限は使う側：`OTR-REQ-RFC9449-4.3-10`） | `OTR-REQ-RFC9449-4.3-10` |
+| OTR-THR-RFC9449-11.3-1 | AS・RS | nonce を出したのに、`nonce` の無い証明を受ける（11.3） | 受けない（MUST NOT） | — | — | 測らない（使う側：`OTR-REQ-RFC9449-4.3-10`。`Verify` はペイロードを返し、`nonce` の照合は使う側） | `OTR-REQ-RFC9449-4.3-10` |
+| OTR-THR-RFC9449-11.4-1 | クライアント | クライアントの文脈で、信頼できないコード（XSS など）が動き、証明を作らせる・鍵を持ち出す（11.4） | 鍵を取り出せない形で持つ。信頼できないコードを動かさない | — | — | 測らない（使う側。鍵の置き場所と画面は使う側） | — |
+| OTR-THR-RFC9449-11.5-1 | AS・RS | ほかの用途の JWT を、証明として使う（11.5） | ヘッダの `typ` が `dpop+jwt` かを確かめる（MUST） | `DPoPProof.Verify` | `DPoPProofTests.Verify_Rejects` | 測る | `OTR-REQ-RFC9449-4.3-4`・`OTR-THR-RFC8725-2.8-1` |
+| OTR-THR-RFC9449-11.6-1 | AS・RS | 弱い・対称の・`none` のアルゴリズムで、証明を作る（11.6） | 安全な非対称の署名のアルゴリズムだけを受け、`none` を受けない（MUST） | `DPoPProof.Verify`（`algs` で絞れる） | `DPoPAndGrantsRequirementTests.DPoP_Verify_RejectsNoneAndMac`・`DPoPProofTests.Verify_Rejects`・`Verify_RejectsShortRsaKey` | 測る | `OTR-REQ-RFC9449-4.3-5`・`OTR-REQ-RFC9449-4.3-6` |
+| OTR-THR-RFC9449-11.7-1 | AS・RS | 証明が覆わない本文・ヘッダを書き換えて、再び送る（11.7） | （原典は範囲外とし、TLS で足りることが多いと述べる） | — | — | 測らない（原典の範囲外） | — |
+| OTR-THR-RFC9449-11.8-1 | RS | 別の鍵・別のトークンに、証明を付け替える（11.8） | トークンの `cnf.jkt`（鍵の SHA-256 の指紋）と証明の鍵、証明の `ath`（トークンの SHA-256）とトークンを照合する | `DPoPProof.VerifyForResource` | `DPoPProofTests.VerifyForResource` | 測る | `OTR-REQ-RFC9449-4.3-12` |
+| OTR-THR-RFC9449-11.9-1 | AS | 盗んだ `code` を、攻撃者の鍵の証明で引き換える（11.9） | 認可要求の `dpop_jkt` で、`code` をクライアントの鍵に縛る | — | — | 測らない（使う側。`dpop_jkt` の照合は使う側：`OTR-REQ-RFC9449-10-1`。`Verify` が `jkt` を返す） | `OTR-REQ-RFC9449-10-1`・`OTR-THR-RFC9700-4.5-2` |
+| OTR-THR-RFC9449-11.11-1 | AS | クライアント認証と証明が、暗号で結び付いていない（同じ TLS の中に写される。11.11） | （原典は範囲外とする） | — | — | 測らない（原典の範囲外） | — |
+
+- 11.10（ハッシュのアルゴリズムの切り替え）は脅威ではなく、SHA-256 だけを使う理由の説明なので、行にしない
+
+### 3.1 集計（2026-12-14）
+
+| 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| RFC 9449 §11 | 11 | 4 | 0 | 0 | 0 | 0 | 7 |
+
+- **次は** SAML 2.0（#753 を指す）・定数時間の比べ方と乱数（#735 を指す）

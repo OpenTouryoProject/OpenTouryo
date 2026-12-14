@@ -26,11 +26,17 @@
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //**********************************************************************************
 
+using System;
+
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
 using NUnit.Framework;
 
 using TestCommon;
 
 using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Public.Security.Jwt;
 
 namespace TestFramework.Authentication
 {
@@ -66,6 +72,35 @@ namespace TestFramework.Authentication
             Assert.That(OAuth2AndOIDCSpec.VerifyPkce("plain", "", verifier, allowPlain, out usedS256), Is.False, "method だけが残った（plain）");
             Assert.That(OAuth2AndOIDCSpec.VerifyPkce(null, null, verifier, allowPlain, out usedS256), Is.False);
             Assert.That(usedS256, Is.False);
+        }
+
+        /// <summary>
+        /// ID トークンの iss は、期待する Issuer Identifier と、パスまで含めて完全に一致しなければ断る。
+        /// 同じホストの別の Issuer（パスが違う）・末尾の / の有無も、別の Issuer として扱う。
+        /// </summary>
+        /// <param name="iss">ID トークンの iss</param>
+        [TestCase("https://op.example.com/sales")]
+        [TestCase("https://op.example.com")]
+        [TestCase("https://op.example.com/sales/")]
+        [Basis("OpenID Connect Core 1.0 16.15（ディスカバリの issuer は、ID トークンの iss と完全に一致しなければならない。パスは Issuer Identifier の一部）")]
+        [Basis("OTR-THR-OIDC-16.15-1")]
+        public void IdToken_IssOtherPath_Rejected(string iss)
+        {
+            const string expected = "https://op.example.com/";
+            JWS_RS256_Param op = new JWS_RS256_Param();
+            JWS opPublic = new JWS_RS256_Param(op.RsaPublicParameters);
+            Func<string, string> create = (string value) => op.Create(new JObject
+            {
+                { OAuth2AndOIDCConst.iss, value },
+                { OAuth2AndOIDCConst.aud, "client01" },
+                { OAuth2AndOIDCConst.sub, "user01" },
+                { OAuth2AndOIDCConst.exp, DateTimeOffset.Now.AddHours(1).ToUnixTimeSeconds() },
+            }.ToString(Formatting.None));
+
+            string sub, nonce;
+            JObject jobj;
+            Assert.That(IdToken.Verify(create(expected), null, null, null, opPublic, expected, "client01", out sub, out nonce, out jobj), Is.True, "対照");
+            Assert.That(IdToken.Verify(create(iss), null, null, null, opPublic, expected, "client01", out sub, out nonce, out jobj), Is.False);
         }
     }
 }
