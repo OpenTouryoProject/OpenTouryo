@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。SAML 2.0 の節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。SAML 2.0 の節・JWT の検証の節）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -188,4 +188,116 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 | 共通（ID） | 1 | 0 | 0 | 0 | 0 | 1 | 0 |
 
 - 不適合は、#798（bearer の確認・知らない条件）・#799（ID の乱数）・#800（`NotBefore` と `NotOnOrAfter`）・#801（メタデータの署名）・#802（メタデータの保持の期間）
-- **次は JWT の検証**（RFC 7519・RFC 7523・RFC 9101・RFC 9068、OIDC Core の ID トークン）、**OAuth 2.0・OIDC のクライアント**（#756 の本文の表）。JOSE（RFC 7515〜7518・RFC 7638）は `Public/Security/ANALYSIS.requirement.md` に書く（#756 の後の段で作る）
+
+---
+
+## 2. JWT の検証
+
+原典：IETF の RFC 7519（JWT）<https://www.rfc-editor.org/rfc/rfc7519>・
+RFC 7523（JWT のクライアント認証と認可グラント）<https://www.rfc-editor.org/rfc/rfc7523>・
+**RFC 10070**（2026-11。RFC 7523 3 の 3 を置き換えた）<https://www.rfc-editor.org/rfc/rfc10070>・
+RFC 9101（JAR）<https://www.rfc-editor.org/rfc/rfc9101>・
+RFC 9068（JWT のアクセス トークン）<https://www.rfc-editor.org/rfc/rfc9068>、
+OpenID Connect Core 1.0（errata set 2）<https://openid.net/specs/openid-connect-core-1_0.html>・
+JARM（2022-11-09）<https://openid.net/specs/oauth-v2-jarm-final.html>。
+ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`・`OIDC-CORE`・`JARM`。
+
+**部品が持つもの**：受けた JWT の検証（`IdToken`・`AccessToken`・`ResponseObject`・`JwtAssertion`・`RequestObject`、共通は `CmnJwtToken`）と、送る JWT の作成（`JwtAssertion.Create*`・`RequestObject.Create`）。
+**JOSE の層**（JWS・JWE・JWK・JWA。RFC 7515〜7518・RFC 7638。RFC 7519 7.2 の 1〜5 の手順）は `Public/Security/ANALYSIS.requirement.md` に書く（#756 の後の段）。
+**CIBA の要求オブジェクト**（`RequestObject.VerifyCiba`。CIBA Core 7.1.1）と DPoP の証明（`DPoPProof`。RFC 9449）は、OAuth 2.0・OIDC の節に書く。
+
+**下の「測る」は、期待値（`jws`・`iss`・`aud`・`auds`・`clientId`）を受ける版の振る舞いである。** 期待値を受けない古い版の多くは `[Obsolete]`（警告）で、`aud` などを照合しない（`Framework/ANALYSIS.md` 8.2 節）。
+
+### 2.1 受けた JWT に共通（RFC 7519。`IdToken`・`AccessToken`・`ResponseObject`・`JwtAssertion`・`RequestObject` の `Verify`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7519-2-1 | `exp`・`nbf`・`iat`（NumericDate）は JSON の数値（整数でない値も表せる） | `CmnJwtToken.TryReadNumericDate` | `JwtTokenTests.CmnJwtToken_NumericDate`・`Verify_ExpAsNumericDate`・`CmnJwtToken_TryReadNumericDate`・`JwtAssertionTests.Rsa_ExpAsNumericDate` | 測る（#647。数値の文字列も、互換のために読む：`CmnJwtToken_TryReadNumericDate_String`（`[Observation]`）） |
+| OTR-REQ-RFC7519-4-1 | クレームの名前が重なる JWT は、断るか、字面で最後の値を返す JSON の構文解析を使う | 各 `Verify`（Newtonsoft.Json の既定の読み方） | `JwtRequirementTests.DuplicateClaim_LastBadRejected`・`DuplicateClaim_LastWins`（`[Observation]`） | 測る（後ろの値が偽なら断る（どちらの読み方でも同じ）。今は後ろの値で読む） |
+| OTR-REQ-RFC7519-4-2 | 理解できないクレームは無視する | 各 `Verify` | `JwtRequirementTests.UnknownClaims_Ignored` | 測る |
+| OTR-REQ-RFC7519-4.1.3-1 | `aud` が在って、自分を示す値が無ければ、断る | 各 `Verify`（`CmnJwtToken.ContainsAud`・`VerifyAudByClientIDs`） | `JwtTokenTests.IdToken_Verify`・`AccessToken_Verify`・`ResponseObject_Verify`・`Verify_AudNotString`・`RequestObjectTests.Oidc_Aud`・`JwtAssertionTests.Rsa_ExpectedIssAud` | 一部（期待値を受ける版は断る。**`AccessToken.Verify` の設定を読む版は、`client_id` の設定が無ければ `aud` を見ない**（#655。4.0 で断る既定に変える予定）。`aud` を受けない古い `RequestObject.Verify`・`JwtAssertion.Verify` は `[Obsolete]`） |
+| OTR-REQ-RFC7519-4.1.4-1 | `exp` 以後の JWT は受けない | `CmnJwtToken.VerifyExpClaim` | `JwtTokenTests.CmnJwtToken_VerifyExpNbfClaim`・`IdToken_Verify`・`AccessToken_Verify`・`JwtAssertionTests.Rsa_Param`・`RequestObjectTests.Oidc_Claims` | 測る（`exp` と同じ秒は通す：`CmnJwtToken_VerifyExpNbfClaim_Compat`（`[Observation]`）。4.1.4 が許す小さな余裕（MAY）の 1 秒に当たる） |
+| OTR-REQ-RFC7519-4.1.5-1 | `nbf` より前の JWT は受けない | `CmnJwtToken.VerifyNbfClaimWithClockSkew` | `JwtAssertionTests.Rsa_ExpectedIssAud`・`Rsa_ClockSkew`・`RequestObjectTests.Oidc_Claims`・`ClockSkew` | **不適合（#803）**（`JwtAssertion`・`RequestObject` は確かめる。**`IdToken`・`AccessToken`・`ResponseObject` は `nbf` を見ない**） |
+| OTR-REQ-RFC7519-7.2-1 | 検証の手順のどれかに失敗した JWT は断る（6：JWS か JWE かを見分ける、7：JWS・JWE の検証、8：Nested JWT（`cty` が JWT なら 1 に戻る）、10：UTF-8 の JSON として読む） | `CmnJwtToken.Verify` | `JwtTokenTests.CmnJwtToken_Verify_Malformed`・`CmnJwtToken_Verify_NestedJwt`・`CmnJwtToken_Verify_Utf8Payload` | 測る（#683・#732。1〜5（JOSE のヘッダ）は JOSE の一覧。JWE の `cty` は見ない（remarks）） |
+| OTR-REQ-RFC7519-7.3-1 | 文字列は、正規化せず符号位置で比べる | 各 `Verify`（`iss`・`aud` の `==`） | `JwtRequirementTests.IssAud_CaseSensitive` | 測る |
+
+### 2.2 RP の役：ID トークン（OpenID Connect Core 1.0。`IdToken.Verify`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-OIDC-CORE-3.1.3.7-1 | ID トークンが暗号化されていれば、登録の鍵と alg で復号する（3.1.3.7 の 1） | `CmnJwtToken.Verify`（`jwe` を受ける版） | `JwtTokenTests.CmnJwtToken_Verify_NestedJwt`・`CmnJwtToken_Verify_PlainJwsWithJwe` | 測る（#683。暗号化を取り決めたのに素の JWS なら断る（SHOULD）） |
+| OTR-REQ-OIDC-CORE-3.1.3.7-2 | `iss` は、OP の Issuer Identifier と完全に一致する | `IdToken.Verify` | `JwtTokenTests.IdToken_Verify`・`JwtRequirementTests.IssAud_CaseSensitive` | 測る（期待する `iss` が空なら断る。#779） |
+| OTR-REQ-OIDC-CORE-3.1.3.7-3 | `aud` は自分の `client_id` を含む。含まない、または**信頼しない相手が並んでいれば、断る** | `IdToken.Verify` | `JwtTokenTests.IdToken_Verify`・`Verify_AudNotString` | **不適合（#804）**（含むことは確かめる。**ほかの値が並んでいても通す**） |
+| OTR-REQ-OIDC-CORE-3.1.3.7-6 | 署名を、ヘッダの `alg` で、OP の鍵で確かめる | `IdToken.Verify`・`CmnJwtToken.Verify` | `JwtTokenTests.IdToken_Verify`・`IdToken_Verify_PlainAsymmetricAlgs`・`CmnJwtToken_Verify_AlgMismatch`・`JwtRequirementTests.AlgNone_Rejected` | 測る（#683。**どの鍵が OP の鍵かは、使う側**が `jws` か設定で決める） |
+| OTR-REQ-OIDC-CORE-3.1.3.7-8 | `alg` が HS256・HS384・HS512 なら、`client_secret` の UTF-8 のバイト列を鍵にする | — | `JwtTokenTests.CmnJwtToken_Verify_UnexpectedAlg`（HS256 を断る） | 測らない（**部品は MAC の ID トークンを受けない**。`CmnJwtToken.Verify` の remarks。条件つきの要求で、受けないことは仕様に反しない） |
+| OTR-REQ-OIDC-CORE-3.1.3.7-9 | いまの時刻は、`exp` より前 | `IdToken.Verify`（`CmnJwtToken.VerifyExpClaim`） | `JwtTokenTests.IdToken_Verify` | 測る（OTR-REQ-RFC7519-4.1.4-1 と同じ 1 秒の余裕） |
+| OTR-REQ-OIDC-CORE-3.1.3.7-11 | 認証要求で `nonce` を送ったなら、`nonce` が在り、送った値と同じ | — | — | 測らない（**使う側**。部品は `nonce` を `out` で返すだけで、照合しない） |
+| OTR-REQ-OIDC-CORE-3.2.2.9-1 | `at_hash`・`c_hash`（3.3.2.10）は、ID トークンの `alg` に対応するハッシュの左半分で照合する | `IdToken.Verify`（`VerifyHash(input, hash, alg)`） | `JwtTokenTests.IdToken_Verify_HashByAlg`・`IdToken_Hash_Alg` | 測る（#730） |
+| OTR-REQ-OIDC-CORE-3.2.2.10-1 | Implicit で `access_token` も返すなら、ID トークンは `at_hash` を持つ。`nonce` は必須 | `IdToken.Verify`（`HashClaimType requiredHashes`） | `JwtTokenTests.IdToken_Verify_RequiredHashes` | 一部（#734。`at_hash` を必須にできる。`nonce` が在るかは**使う側**（OTR-REQ-OIDC-CORE-3.1.3.7-11）） |
+| OTR-REQ-OIDC-CORE-3.3.2.11-1 | Hybrid の `code id_token`・`code id_token token` なら、ID トークンは `c_hash` を持つ | `IdToken.Verify`（`requiredHashes`） | `JwtTokenTests.IdToken_Verify_RequiredHashes` | 測る（#734） |
+| OTR-REQ-OIDC-CORE-2-1 | ID トークンは `iss`・`sub`・`aud`・`exp`・`iat` を持つ | — | — | 測らない（**発行する OP の要求**。部品は ID トークンを発行しない。受ける側は、`sub`・`iat` の無い ID トークンも通す（#756 の作業で動かして確かめた。テストには入れていない）） |
+
+### 2.3 クライアントの役：JARM の応答（`ResponseObject.Verify`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-JARM-2.4-2 | `iss` が、期待する認可サーバ | `ResponseObject.Verify` | `JwtTokenTests.ResponseObject_Verify`・`JwtRequirementTests.IssAud_CaseSensitive` | 測る（#644。`error` の応答も確かめる） |
+| OTR-REQ-JARM-2.4-3 | `aud` が、認可要求で使った `client_id` と一致する | `ResponseObject.Verify` | `JwtTokenTests.ResponseObject_Verify`・`IdPSideTests.ResponseObject_Boundaries` | 測る（配列なら含むこと） |
+| OTR-REQ-JARM-2.4-4 | `exp` を確かめる | `ResponseObject.Verify` | `JwtTokenTests.ResponseObject_Verify` | 測る |
+| OTR-REQ-JARM-2.4-5 | 署名を確かめ、`alg` が `none` の応答を受けない | `ResponseObject.Verify` | `JwtTokenTests.ResponseObject_Verify`・`JwtRequirementTests.AlgNone_Rejected` | 測る |
+| OTR-REQ-JARM-2.4-6 | すべての確かめが通るまで、応答のパラメタを使わない（2.4 の番号付きの項目の後の文） | — | — | 測らない（**使う側**。`false` でも、署名が正しければ `jobj` を返す（検証されていない値。`Framework/ANALYSIS.md` 8.2 節）） |
+
+### 2.4 認可サーバの役：JWT のクライアント認証・認可グラント（RFC 7523・RFC 10070。`JwtAssertion.Verify`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7523-3-1 | `iss` を持ち、期待する値と一致する | `JwtAssertion.Verify`（`iss`・`auds` を受ける版） | `JwtAssertionTests.Rsa_ExpectedIssAud`・`Ecdsa_ExpectedIssAud` | 測る（#654） |
+| OTR-REQ-RFC7523-3-2 | `sub` を持つ。クライアント認証なら `client_id` | `JwtAssertion.Verify` | `JwtAssertionTests.Rsa_ExpectedIssAud`・`Rsa_SubDiffersFromIss`（`[Observation]`） | 一部（在ることは確かめる。**`client_id` との照合は使う側**（用途を知らない。remarks）） |
+| OTR-REQ-RFC10070-4-1 | クライアント認証の JWT は、`aud` が認可サーバの issuer だけでなければ断る（RFC 7523 3 の 3 を置き換えた。PAR も同じ：RFC 10070 5） | `JwtAssertion.Verify` | `JwtAssertionTests.Rsa_ExpectedIssAud` | 測る（#654・#697。**`aud` は唯一の値に限る**（認可グラントも）。`auds` に issuer だけを渡すのは使う側） |
+| OTR-REQ-RFC7523-3-4 | `exp` を持ち、過ぎた JWT を断る | `JwtAssertion.Verify` | `JwtAssertionTests.Rsa_Param`・`Rsa_ExpAsNumericDate` | 測る |
+| OTR-REQ-RFC7523-3-5 | `nbf` が在れば、それより前の JWT を断る | `JwtAssertion.Verify` | `JwtAssertionTests.Rsa_ExpectedIssAud`・`Rsa_ClockSkew` | 測る（#689。許容幅は `CmnJwtToken.ClockSkewSeconds`） |
+| OTR-REQ-RFC7523-3-9 | 署名（MAC）が正しくない JWT を断る | `JwtAssertion.Verify` | `JwtAssertionTests.Rsa_Param`・`Ecdsa`・`Jws_ExpectedIssAud`・`Rsa_RejectsShortKey` | 測る（#754。`alg` は渡した鍵の `alg` に限る：#664） |
+| OTR-REQ-RFC7523-2.1-1 | `assertion`（`client_assertion`）の値は、JWT を 1 つだけ持つ | — | — | 測らない（**使う側**がパラメタを読む） |
+| OTR-REQ-RFC7523-3.1-1 | 失敗の応答は `invalid_grant`（認可グラント）・`invalid_client`（クライアント認証）。要求に別の資格情報が在れば、それも確かめる | — | — | 測らない（**使う側**。部品は `bool` を返す。MPAS の行） |
+| OTR-REQ-RFC10070-4-2 | クライアント認証の JWT を作るなら、`aud` は認可サーバの issuer だけ（トークン エンドポイントの URL を使わない） | `JwtAssertion.Create*` | — | 測らない（**使う側**が `aud` を渡す） |
+
+### 2.5 要求オブジェクト（RFC 9101。認可サーバの役 `RequestObject.Verify`、クライアントの役 `RequestObject.Create`）
+
+| ID | 役 | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|---|
+| OTR-REQ-RFC9101-6.2-1 | 認可サーバ | 署名を、クライアントの鍵とヘッダの `alg` で確かめる | `RequestObject.Verify` | `RequestObjectTests.Oidc_Rsa`・`Oidc_Jws`・`Verify_RejectsShortRsaKey` | 測る（#754。**どの鍵がクライアントの鍵かは使う側**） |
+| OTR-REQ-RFC9101-6.2-2 | 認可サーバ | `alg` の確かめ（RFC 8725 3.1・3.2）をする | `RequestObject.Verify`（`jws` を受ける版） | `RequestObjectTests.Jws_HeaderAlgMustMatch` | 測る（#664） |
+| OTR-REQ-RFC9101-6.2-3 | 認可サーバ | `kid` が在れば、その鍵を使い、それはクライアントの鍵 | — | — | 測らない（**使う側**が鍵を選ぶ） |
+| OTR-REQ-RFC9101-6.3-1 | 認可サーバ | 認可要求の `client_id` と、要求オブジェクトの `client_id` が同じ | `RequestObject.Verify`（`clientId` を受ける版） | `RequestObjectTests.Oidc_ClientId` | 測る（#780） |
+| OTR-REQ-RFC9101-6.3-2 | 認可サーバ | 要求オブジェクトの中のパラメタだけを使う | — | — | 測らない（**使う側**） |
+| OTR-REQ-RFC9101-6.1-1 | 認可サーバ | 暗号化した要求オブジェクトは復号する。失敗なら `invalid_request_object` | — | — | 測らない（部品は暗号化した要求オブジェクトを扱わない） |
+| OTR-REQ-RFC9101-10.5-1 | 認可サーバ | `alg` が `none` の要求オブジェクトを断る（`require_signed_request_object` が true のとき） | `RequestObject.Verify` | `JwtRequirementTests.AlgNone_Rejected` | 測る（設定によらず断る） |
+| OTR-REQ-RFC9101-4-1 | クライアント | パラメタの名前と文字列は JSON の文字列、数値は JSON の数値で入れる | `RequestObject.Create` | `RequestObjectTests.Oidc_Claims`・`Oidc_Lifetime` | 測る（#660。`exp`・`nbf`・`iat` は数値） |
+| OTR-REQ-RFC9101-4-2 | クライアント | 署名と暗号化の両方をするなら、署名してから暗号化する | — | — | 測らない（部品は暗号化しない） |
+| OTR-REQ-RFC9101-4-3 | クライアント | 要求オブジェクトに `request`・`request_uri` を入れない | `RequestObject.Create` | — | 測らない（`Create` は決まったパラメタだけを入れ、`request`・`request_uri` を入れる口が無い） |
+
+### 2.6 リソース サーバの役：JWT のアクセス トークン（RFC 9068。`AccessToken.Verify`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC9068-4-1 | ヘッダの `typ` が `at+jwt`・`application/at+jwt` でなければ断る | `AccessToken.Verify` | — | **不適合（#805）**（`typ` を見ない。remarks に「RFC 9068 の形式には準拠していない」） |
+| OTR-REQ-RFC9068-4-2 | `iss` が、認可サーバの issuer と完全に一致する | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`JwtRequirementTests.IssAud_CaseSensitive` | 測る（期待する `iss` が空なら断る。#779） |
+| OTR-REQ-RFC9068-4-3 | `aud` が、リソース サーバ自身の識別子を含まなければ断る | `AccessToken.Verify`（`auds` を受ける版） | `JwtTokenTests.AccessToken_Verify` | 一部（OTR-REQ-RFC7519-4.1.3-1 と同じ。設定を読む版は、`client_id` の設定が無ければ見ない。#655） |
+| OTR-REQ-RFC9068-4-4 | 署名を、ヘッダの `alg` で確かめる。`alg` が `none` なら断る | `AccessToken.Verify`・`CmnJwtToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`AccessToken_Verify_PlainAsymmetricAlgs`・`JwtRequirementTests.AlgNone_Rejected` | 測る |
+| OTR-REQ-RFC9068-4-5 | 認可サーバが示した鍵を使う | — | — | 測らない（**使う側**が `jws` か設定で決める） |
+| OTR-REQ-RFC9068-4-6 | いまの時刻は、`exp` より前 | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify` | 測る（OTR-REQ-RFC7519-4.1.4-1 と同じ 1 秒の余裕） |
+| OTR-REQ-RFC9068-4-7 | 失敗なら、RFC 6750 3.1 の `invalid_token` で返す | — | — | 測らない（**使う側**。部品は `bool` を返す） |
+
+### 2.7 集計（2026-12-14）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 共通（RFC 7519） | 8 | 6 | 1 | 0 | 0 | 1 | 0 |
+| ID トークン（OIDC Core） | 11 | 6 | 1 | 0 | 0 | 1 | 3 |
+| JARM | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
+| クライアント認証・認可グラント（RFC 7523・RFC 10070） | 9 | 5 | 1 | 0 | 0 | 0 | 3 |
+| 要求オブジェクト（RFC 9101） | 10 | 5 | 0 | 0 | 0 | 0 | 5 |
+| アクセス トークン（RFC 9068） | 7 | 3 | 1 | 0 | 0 | 1 | 2 |
+
+- 不適合は、#803（`nbf`）・#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`）
+- **次は OAuth 2.0・OIDC のクライアント**（#756 の本文の表。CIBA の要求オブジェクト・DPoP の証明を含む）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
