@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Public.Security の JOSE）
 
-対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`） / 最終更新: 2026-12-14（#756 で作成。JWS と JWA の署名の節・JWK と JWK Thumbprint の節）
+対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`） / 最終更新: 2026-12-14（#756 で作成。JWS と JWA の署名の節・JWK と JWK Thumbprint の節・JWE と JWA の暗号の節）
 
 上位: [`Public/Security/ANALYSIS.md`](ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 対になる一覧: [`Framework/Authentication/ANALYSIS.requirement.md`](../../Framework/Authentication/ANALYSIS.requirement.md)（JWT の検証・OAuth 2.0・OIDC・SAML 2.0）
@@ -140,4 +140,55 @@ ID の `<仕様>` は `RFC7517`・`RFC7518`・`RFC7638`。
 | JWK Thumbprint | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
 
 - 不適合は、#817（`JWS_HS*` の `JWK` が JSON でない。`JwkSet.LoadJwkSet` が重なる `keys` を連ねる）
-- **次は JWE**（RFC 7516・RFC 7518 4・5 節）
+- JWE は 3 節
+
+---
+
+## 3. JWE と JWA の暗号
+
+原典：IETF の RFC 7516（JSON Web Encryption）<https://www.rfc-editor.org/rfc/rfc7516>・
+RFC 7518（JSON Web Algorithms）の 4 節（鍵の暗号化）・5 節（本文の暗号化） <https://www.rfc-editor.org/rfc/rfc7518>。
+別の実装の例は RFC 7516 の付録 A.1（RSA-OAEP と A256GCM）・A.2（RSA1_5 と A128CBC-HS256）。
+ID の `<仕様>` は `RFC7516`・`RFC7518`。
+
+**部品が持つもの**：Compact Serialization の JWE を作る口と復号する口（`JWE.Create`・`JWE.Decrypt`）。方式は 2 つ（`JWE_RsaOaepAesGcm_Param`・`_X509`：`RSA-OAEP` と `A256GCM`、`JWE_Rsa15A128CbcHS256_Param`・`_X509`：`RSA1_5` と `A128CBC-HS256`）。本文の暗号は `Aead`（`AeadA256Gcm`・`AeadA128CbcHS256` など）。
+**部品が持たないもの**：JSON Serialization（RFC 7516 7.2）と複数の受け手、鍵の暗号化のほかの方式（`dir`・`A*KW`・`ECDH-ES*`・`PBES2-*` など）、ヘッダの `jku`・`jwk`・`kid`・`x5u`・`x5c`・`x5t`・`x5t#S256`（作らず、読まない）。`typ` の照合は `JweTypTests` が受け持つ（RFC 7516 4.1.11。規則は 1 節の `typ` と同じ）。
+
+### 3.1 復号する役（`JWE.Decrypt`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7516-5.2-1 | Compact Serialization は、ちょうど 5 つの部分を `.` で連ねる。各部は、余分な文字の無い base64url（手順 1・2） | `JWE.Decrypt`（`Split('.')`・`CustomEncode.FromBase64UrlString`） | — | **不適合（#JWE1）**（6 つ目から後の部分を見ない。末尾に `=` の付いた部分も読む。JWS の #814 と同じ形） |
+| OTR-REQ-RFC7516-5.2-3 | ヘッダは、完全に有効な JSON のオブジェクトである | `JWE.Decrypt`（Newtonsoft.Json） | `JweRequirementTests.HeaderNotJsonObject_Rejected`・`JweTypTests.Decrypt_BrokenHeader_ReturnsFalse` | 測る |
+| OTR-REQ-RFC7516-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `JWE.Decrypt` | `JweRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと） |
+| OTR-REQ-RFC7516-4-2 | 分からないヘッダのパラメタは無視する（`crit` に挙がったものを除く。RFC 7515 4 と同じ） | `JWE.Decrypt` | `JweRequirementTests.UnknownHeader_Ignored` | 測る |
+| OTR-REQ-RFC7516-4.1.13-1 | `crit` に挙がった拡張を理解して処理できなければ、JWE を無効として断る | — | — | **不適合（#813）**（`crit` を見ない。#813 は JWS の現象で、JWE も同じと書いてある） |
+| OTR-REQ-RFC7516-4.1.3-1 | `zip` は理解して処理する（`DEF` なら、復号の後に DEFLATE を戻す）。保護されたヘッダにだけ置く | — | — | **不適合（#JWE1）**（`zip` を見ず、圧縮したままのバイト列を UTF-8 として返す。結果は `true`） |
+| OTR-REQ-RFC7516-5.2-5 | 実装が分かる `alg`・`enc` であることを確かめる。鍵を 1 つの方式に限り、`alg` を替える攻撃を防ぐ（11.4） | `JWE.Decrypt`（`alg`・`enc` を、復号器の方式と序数で比べる。#643） | `JweRequirementTests.AlgOrEncSwapped_Rejected`・`JoseCaseSensitiveTests.Jwe_LowerCaseAlgOrEnc_False` | 測る |
+| OTR-REQ-RFC7516-5.2-9 | 復号した CEK の長さは、`enc` が求める長さと等しい | `AeadAesGcm`・`AeadAesCbc` のコンストラクタ | — | **不適合（#JWE1）**（短い CEK は断るが、長い CEK は先頭だけを使って復号する） |
+| OTR-REQ-RFC7516-11.5-1 | 暗号化した鍵の形式・詰め物・長さの誤りを、区別しない（誤りは 1 つの誤りとして返す：11.4） | `JWE.Decrypt`（例外を受けて `false`） | `JweRequirementTests.EncryptedKeyErrors_SameResult` | 測る（どれも `false` と空の平文） |
+| OTR-REQ-RFC7516-5.2-16 | AAD は受けたヘッダの base64url の ASCII で（手順 14・15）、認証タグが正しくなければ、復号の結果を出さずに断る | `JWE.Decrypt`・`AeadAesGcm.Decrypt`・`AeadAesCbc.Decrypt`（`FixedTimeComparer`。#735） | `JweRequirementTests.Tampered_Rejected`（ヘッダ・IV・タグ・短いタグ）・`JweTypTests.Decrypt_TypMatch_ButCiphertextTampered`（暗号文）・`AeadAesCbcTests.Decrypt_TagTampered_Null` | 測る |
+| OTR-REQ-RFC7518-4.2-1 | `RSA1_5`・`RSA-OAEP` には 2048 ビット以上の鍵を使う（4.3 も同じ） | `JWE_Rsa15A128CbcHS256_*`・`JWE_RsaOaepAesGcm_*` | — | **不適合（#816）**（1024 ビットの鍵で作り、暗号化も復号も通る。#816 は JWS の現象で、JWE をここで加えた） |
+| OTR-REQ-RFC7518-4.2-2 | `RSA1_5` は RSAES-PKCS1-v1_5 | `JWE_Rsa15A128CbcHS256.DecryptKey` | `JweRequirementTests.Rfc7516_Decrypt`（付録 A.2） | 測る |
+| OTR-REQ-RFC7518-4.3-2 | `RSA-OAEP` は、SHA-1 と MGF1 の RSAES-OAEP | `JWE_RsaOaepAesGcm.DecryptKey` | `JweRequirementTests.Rfc7516_Decrypt`（付録 A.1） | 測る |
+| OTR-REQ-RFC7518-5.2.2.2-1 | `A128CBC-HS256` の復号：MAC を確かめてから復号する。合わなければ断る | `AeadAesCbc.Decrypt` | `JweRequirementTests.Rfc7516_Decrypt`（付録 A.2）・`AeadAesCbcTests.Decrypt_TagTampered_Null` | 測る |
+| OTR-REQ-RFC7518-5.3-1 | `A256GCM` の IV は 96 ビット（REQUIRED） | `AeadAesGcm` | — | 要確認（64 ビット・128 ビットの IV でも復号する。仕様は使う側に求め、受け手が断るかは書いていない） |
+
+### 3.2 暗号化する役（`JWE.Create`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7516-7.1-1 | Compact Serialization は、5 つの部分を `.` で連ねた base64url（末尾の `=` が無い） | `JWE.Create` | `JweRequirementTests.Create_Shape`・`JweX509Tests.EncryptByCer_DecryptByPfx` | 測る |
+| OTR-REQ-RFC7518-5.3-2 | `A256GCM` の CEK は 256 ビット、IV は 96 ビット、認証タグは 128 ビット | `JWE_RsaOaepAesGcm`・`AeadA256Gcm` | `JweRequirementTests.Create_Shape` | 測る |
+| OTR-REQ-RFC7518-5.2.2.1-1 | `A128CBC-HS256` の CEK は 32 オクテット（MAC の鍵と暗号の鍵）、IV は 128 ビットの乱数、認証タグは 16 オクテット（5.2.3） | `JWE_Rsa15A128CbcHS256`・`AeadA128CbcHS256` | `JweRequirementTests.Create_Shape` | 測る |
+| OTR-REQ-RFC7516-11.1-1 | CEK と IV は乱数で作る（RFC 7515 10.1）。GCM の IV は、同じ鍵で重ねない（NIST SP 800-38D 8） | `JWE.Create`（`GetPassword.RandomByte`） | `JweRequirementTests.Create_FreshCekAndIv` | 測る（JWE を作るたびに、CEK と IV が変わること） |
+| OTR-REQ-RFC7516-4.1.3-2 | `zip` は保護されたヘッダにだけ置く | — | — | 測らない（部品は圧縮しない） |
+
+### 3.3 集計（2026-12-14）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 復号する役 | 15 | 9 | 0 | 1 | 0 | 5 | 0 |
+| 暗号化する役 | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
+
+- 不適合は、#813（`crit`）、#816（RSA の鍵の長さ）、#JWE1（Compact Serialization の形・`zip`・CEK の長さ）
