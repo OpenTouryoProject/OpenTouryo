@@ -158,7 +158,7 @@
 
 ### 4.2 公開された攻撃の型（#753）
 
-原典の後に公開された、XML の署名と XML の読み方への攻撃の型。#753 で SP の役に当てた（6・7 は、#756 で ANALYSIS.md の注意書きから足した）（`SAML2AttackTests`・`SAML2XmlParsingTests`。E2E は `Samples4SpRp` の `ExternalLoginE2E.ps1 -Tamper`）。
+原典の後に公開された、XML の署名と XML の読み方への攻撃の型。1〜5 は #753 で SP の役に当てた（`SAML2AttackTests`・`SAML2XmlParsingTests`。E2E は `Samples4SpRp` の `ExternalLoginE2E.ps1 -Tamper`）。
 
 | ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
 |---|---|---|---|---|---|---|---|
@@ -168,7 +168,9 @@
 | OTR-THR-XMLATK-4 | SP・IdP | XXE：外部の実体・外部の DTD で、外へ取りに行かせる・手元のファイルを読ませる（CWE-611） | 外部の実体を解決しない（`XmlResolver = null`）、DTD を処理しない | `XmlLib.LoadXmlWithoutDtd`・`SAML2Metadata` | `SAML2XmlParsingTests.Xxe_Url_NotFetched`・`Xxe_LocalFile_NotRead`・`Xxe_Metadata_Null`・`Xxe_Listener_CountsFetch_Control` | 測る（#753・#770） | — |
 | OTR-THR-XMLATK-5 | SP | 値の途中にコメントを入れ、署名を保ったまま、読む値を切り詰めさせる（CERT/CC VU#475445） | 値を、コメントで切れた一部ではなく、全体で読む | `SAML2Client.VerifyResponseWithReason` | `SAML2XmlParsingTests.CommentInjection_ReadsWholeValue` | 測る（#753） | — |
 | OTR-THR-XMLATK-6 | SP・IdP | 呼び出し側の値（issuer・entityID・URL・証明書など）に記号を混ぜ、作る XML の構造を変えさせる（XML の挿し込み。CWE-91） | 呼び出し側の値を、テンプレートの置換でなく、DOM の API で値として入れる（エスケープされる） | `SAML2Bindings.CreateRequest`・`CreateMetadata`・`CreateResponse`・`CreateAssertion` | `SAML2BindingsTests.CreateRequest_IssuerIsEscaped`・`CreateMetadata_ValuesAreEscaped` | 測る（#700・#787。ANALYSIS.md の注意書きから足した） | — |
-| OTR-THR-XMLATK-7 | SP・IdP | 弱い署名の方式（SHA-1 など）の署名を受けさせる。署名の方式の名前を、鍵の方式と違うものに替える | 受ける署名の方式を許可リストで限り、鍵の方式と一致を確かめる | `SAML2Bindings.VerifyRedirect`（既定の許可リストは SHA-256・384・512。`SigAlg` が鍵と合わなければ失敗） | `SAML2BindingsTests.Redirect_SigAlgByHash`・`Redirect_SigAlgMismatch` | 一部（測るのは HTTP-Redirect の `SigAlg` だけ。HTTP-POST の XML 署名の方式は測っていない。#604・#643。ANALYSIS.md の注意書きから足した） | `OTR-REQ-SAML-BIND-3.4.4.1-4`・`OTR-THR-RFC8725-2.1-4` |
+| OTR-THR-XMLATK-7 | SP・IdP | 弱い署名の方式（SHA-1 など）の署名を受けさせる。署名の方式の名前を、鍵の方式と違うものに替える | 受ける署名の方式を許可リストで限り、鍵の方式と一致を確かめる | `SAML2Bindings.VerifyRedirect`（既定の許可リストは SHA-256・384・512。`SigAlg` が鍵と合わなければ失敗） | `SAML2BindingsTests.Redirect_SigAlgByHash`・`Redirect_SigAlgMismatch` | 一部（HTTP-Redirect の `SigAlg` は、既定で SHA-1 を受けない。HTTP-POST の XML 署名（`SignedXml2.Verify`）は、方式を限らず SHA-1 も受ける：#822。#604・#643） | `OTR-REQ-SAML-BIND-3.4.4.1-4`・`OTR-THR-RFC8725-2.1-4` |
+
+- 6・7 は、#756 で `Framework/ANALYSIS.md` の注意書きから足した
 
 ### 4.3 集計（2026-12-14）
 

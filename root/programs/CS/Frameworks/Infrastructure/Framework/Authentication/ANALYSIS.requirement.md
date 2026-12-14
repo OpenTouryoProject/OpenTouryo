@@ -237,7 +237,7 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | OTR-REQ-OIDC-CORE-3.3.2.11-1 | Hybrid の `code id_token`・`code id_token token` なら、ID トークンは `c_hash` を持つ | `IdToken.Verify`（`requiredHashes`） | `JwtTokenTests.IdToken_Verify_RequiredHashes` | 測る（#734） |
 | OTR-REQ-OIDC-CORE-2-1 | ID トークンは `iss`・`sub`・`aud`・`exp`・`iat` を持つ | — | — | 測らない（**発行する OP の要求**。部品は ID トークンを発行しない。受ける側は、`sub`・`iat` の無い ID トークンも通す（#756 の作業で動かして確かめた。テストには入れていない）） |
 
-### 2.3 クライアントの役：JARM の応答（`ResponseObject.Verify`）
+### 2.3 クライアントの役：JARM の応答（`ResponseObject.Verify`。作る側の `ResponseObject.Create` の 1 行を含む）
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
@@ -246,6 +246,7 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | OTR-REQ-JARM-2.4-4 | `exp` を確かめる | `ResponseObject.Verify` | `JwtTokenTests.ResponseObject_Verify` | 測る |
 | OTR-REQ-JARM-2.4-5 | 署名を確かめ、`alg` が `none` の応答を受けない | `ResponseObject.Verify` | `JwtTokenTests.ResponseObject_Verify`・`JwtRequirementTests.AlgNone_Rejected` | 測る |
 | OTR-REQ-JARM-2.4-6 | すべての確かめが通るまで、応答のパラメタを使わない（2.4 の番号付きの項目の後の文） | — | — | 測らない（**使う側**。`false` でも、署名が正しければ `jobj` を返す（検証されていない値。`Framework/ANALYSIS.md` 8.2 節）） |
+| OTR-REQ-JARM-2.1-1 | （**作る側**：認可サーバの役を助ける `ResponseObject.Create`）JWT に、応答の種類が定める認可応答のパラメタを入れる（エラーの応答でも） | `ResponseObject.Create` | `IdPSideTests.ResponseObject_RoundTrip` | 不適合（#797。`expires_in` などの数値を JSON の文字列で入れる。汎用認証サイトの `REQ-JARM-2.1-3` から足した） |
 
 ### 2.4 認可サーバの役：JWT のクライアント認証・認可グラント（RFC 7523・RFC 10070。`JwtAssertion.Verify`）
 
@@ -294,12 +295,12 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 共通（RFC 7519） | 8 | 6 | 1 | 0 | 0 | 1 | 0 |
 | ID トークン（OIDC Core） | 11 | 6 | 1 | 0 | 0 | 1 | 3 |
-| JARM | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
+| JARM | 6 | 4 | 0 | 0 | 0 | 1 | 1 |
 | クライアント認証・認可グラント（RFC 7523・RFC 10070） | 9 | 5 | 1 | 0 | 0 | 0 | 3 |
 | 要求オブジェクト（RFC 9101） | 10 | 5 | 0 | 0 | 0 | 0 | 5 |
 | アクセス トークン（RFC 9068） | 7 | 3 | 1 | 0 | 0 | 1 | 2 |
 
-- 不適合は、#803（`nbf`）・#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`）
+- 不適合は、#803（`nbf`）・#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`）・#797（JARM の応答の数値のパラメタ）
 - **次は OAuth 2.0・OIDC のクライアント**（3 節。CIBA の要求オブジェクト・DPoP の証明は、その後の段）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---
@@ -582,7 +583,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | 設定の版も `aud` を確かめる | #603 | `OTR-REQ-OIDC-CORE-3.1.3.7-3`・`OTR-REQ-JARM-2.4-3` | |
 | `at_hash`・`c_hash`・`s_hash` は在るときだけ照合し、`requiredHashes` で必須にできる | #734 | `OTR-REQ-OIDC-CORE-3.2.2.10-1`・`-3.3.2.11-1` | `s_hash` は FAPI（一覧の外） |
 | ハッシュは `alg` に合わせて選ぶ | #730 | `OTR-REQ-OIDC-CORE-3.2.2.9-1` | |
-| JARM の `error` の応答も `iss`・`aud`・`exp` を確かめる | #644 | `OTR-REQ-JARM-2.4-2`・`-2.4-3`・`-2.4-4`・`-2.4-6` | 作る側（認可サーバ）の役は、一覧の外 |
+| JARM の `error` の応答も `iss`・`aud`・`exp` を確かめる | #644 | `OTR-REQ-JARM-2.4-2`・`-2.4-3`・`-2.4-4`・`-2.4-6`・`-2.1-1` | 作る側の 2.1-1 は、汎用認証サイトとの突き合わせで足した |
 | `AccessToken.Verify` の設定の版は、`client_id` が在れば `aud` を確かめる。空白だけの設定は無いのと同じ | #655 | `OTR-REQ-RFC7519-4.1.3-1`・`OTR-REQ-RFC9068-4-3` | |
 | リソースごとの分離にはならない | — | `OTR-THR-RFC9700-4.10-2`・`OTR-THR-OIDC-16.8-1` | |
 | `AccessToken` は `typ` を見ない（ID トークンも通る） | — | `OTR-REQ-RFC9068-4-1`・`OTR-THR-RFC8725-2.8-1` | 不適合（#805） |

@@ -172,7 +172,7 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 | OTR-REQ-RFC7518-4.2-2 | `RSA1_5` は RSAES-PKCS1-v1_5 | `JWE_Rsa15A128CbcHS256.DecryptKey` | `JweRequirementTests.Rfc7516_Decrypt`（付録 A.2） | 測る |
 | OTR-REQ-RFC7518-4.3-2 | `RSA-OAEP` は、SHA-1 と MGF1 の RSAES-OAEP | `JWE_RsaOaepAesGcm.DecryptKey` | `JweRequirementTests.Rfc7516_Decrypt`（付録 A.1） | 測る |
 | OTR-REQ-RFC7518-5.2.2.2-1 | `A128CBC-HS256` の復号：MAC を確かめてから復号する。合わなければ断る | `AeadAesCbc.Decrypt` | `JweRequirementTests.Rfc7516_Decrypt`（付録 A.2）・`AeadAesCbcTests.Decrypt_TagTampered_Null` | 測る |
-| OTR-REQ-RFC7518-5.3-1 | `A256GCM` の IV は 96 ビット（REQUIRED） | `AeadAesGcm` | `JweRequirementTests.Gcm_NonStandardIvLength_Decrypts`（`[Observation]`） | 測らない（設計。REQUIRED は作る側への要求と読み、受ける側は IV の長さを確かめない。64 ビット・128 ビットの IV でも復号する（#756 で決めた）。作る側が 96 ビットで作ることは `OTR-REQ-RFC7518-5.3-2` で測る） |
+| OTR-REQ-RFC7518-5.3-1 | `A256GCM` の IV は 96 ビット（REQUIRED） | `AeadAesGcm` | `JweRequirementTests.Gcm_NonStandardIvLength_Decrypts`（`[Observation]`） | 測らない（REQUIRED は作る側への要求と読んだ（#756 で施主が決めた。部品の XML コメントには書かれていない）。受ける側は IV の長さを確かめず、64 ビット・128 ビットの IV でも復号する（テストは、それを写す `[Observation]`）。作る側が 96 ビットで作ることは `OTR-REQ-RFC7518-5.3-2` で測る） |
 
 ### 3.2 暗号化する役（`JWE.Create`）
 
