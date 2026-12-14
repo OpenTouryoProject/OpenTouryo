@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Public.Security の JOSE）
 
-対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`） / 最終更新: 2026-12-14（#756 で作成。JWS と JWA の署名の節）
+対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`） / 最終更新: 2026-12-14（#756 で作成。JWS と JWA の署名の節・JWK と JWK Thumbprint の節）
 
 上位: [`Public/Security/ANALYSIS.md`](ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 対になる一覧: [`Framework/Authentication/ANALYSIS.requirement.md`](../../Framework/Authentication/ANALYSIS.requirement.md)（JWT の検証・OAuth 2.0・OIDC・SAML 2.0）
@@ -24,7 +24,7 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 
 **部品が持つもの**：JWS の Compact Serialization の作成と検証（`JWS_HS*`・`JWS_RS*`・`JWS_PS*`・`JWS_ES*` の `Create`・`Verify`、`JWS.Verify(jwtString, typ)`）、alg から検証器を作る口（`JwsFactory`）、JWK Set から kid で鍵を引く口（`JwkSet.GetJwkObject`）。
 **部品が持たないもの**：JWS JSON Serialization（RFC 7515 7.2）、署名の無い JWS（alg が `none`）の作成と受け入れ、ヘッダの `jku`・`x5u`・`x5c`・`jwk` から鍵を取ること（鍵は呼び出し側が渡す。DPoP の証明のヘッダの `jwk` は、`Framework.Authentication` の `DPoPProof` が取り出す）、`cty` による入れ子の JWT。
-**後の段**：JWE（RFC 7516）・JWK（RFC 7517）・JWA の暗号（RFC 7518 4・5 節）・JWK Thumbprint（RFC 7638）。
+**後の段**：JWK・JWK Thumbprint（2 節）、JWE（RFC 7516）・JWA の暗号（RFC 7518 4・5 節）。
 
 ### 1.1 検証する役（`Verify`、`JwsFactory.CreateFromJwk`）
 
@@ -76,4 +76,68 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 
 - 不適合は、#814（Compact Serialization の区切りと base64url の決まりを確かめない）・#813（`crit` を処理しない）・#816（HMAC・RSA の鍵の長さを確かめない）
 - 読めない JWS（区切りが足りない・ヘッダが JSON でない）は、`false` ではなく例外で断る。仕様は断り方を決めていないので、不適合にはしない
-- **次は JWK・JWK Thumbprint**（RFC 7517・RFC 7638）と **JWE**（RFC 7516・RFC 7518 4・5 節）
+- **次は JWK・JWK Thumbprint**（RFC 7517・RFC 7638。2 節）と **JWE**（RFC 7516・RFC 7518 4・5 節）
+
+---
+
+## 2. JWK と JWK Thumbprint
+
+原典：IETF の RFC 7517（JSON Web Key）<https://www.rfc-editor.org/rfc/rfc7517>・
+RFC 7518（JSON Web Algorithms）の 6 節 <https://www.rfc-editor.org/rfc/rfc7518>・
+RFC 7638（JWK Thumbprint）<https://www.rfc-editor.org/rfc/rfc7638>。
+別の実装の例は RFC 7520（JOSE Cookbook）の 3 節。
+ID の `<仕様>` は `RFC7517`・`RFC7518`・`RFC7638`。
+
+**部品が持つもの**：JWK と鍵のパラメタの変換（`RsaPublicKeyConverter`・`RsaPrivateKeyConverter`・`EccPublicKeyConverter`・`EccPrivateKeyConverter` の `ParamToJwk`・`JwkToParam`、`JWS_HS*` の `JWK`・`Init(jwkString)`）、JWK から検証器を作る口（`JwsFactory.CreateFromJwk`）、JWK Set のファイル（`JwkSet`）、JWK の指紋と公開鍵だけの JWK（`JwkOperator`）。
+**部品が持たないもの**：`key_ops`、JWK の `x5u`・`x5c`・`x5t`・`x5t#S256`（作らず、読まない）、JWK・JWK Set の暗号化（RFC 7517 7・8）。`kid` の比べ方は 1 節（`OTR-REQ-RFC7515-4.1.4-1`）に書いた。相手の `jwks_uri` から取る JWK Set（`RemoteJwkSetStore`）は、対になる一覧の 5 節に書いた。
+
+### 2.1 鍵を読む役（`JwkToParam`・`JwsFactory.CreateFromJwk`・`JwkSet.LoadJwkSet`・`JWS_HS*` の `Init(jwkString)`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7517-4-1 | JWK のメンバの名前が重なれば、断るか、字句の上で最後の値を使う | `EccPublicKeyConverter.JwkToParam(string)`（Newtonsoft.Json） | `JwkRequirementTests.DuplicateMember_DoesNotUseFirst` | 測る（文字列から読む口で、前の値を使わないこと。`JObject` を受ける口は、読むのが呼び出し側） |
+| OTR-REQ-RFC7517-5-3 | JWK Set のメンバの名前が重なれば、断るか、字句の上で最後の値を使う | `JwkSet.LoadJwkSet` | — | **不適合（#817）**（`keys` が重なれば、両方の配列の JWK を連ねて読む。前の配列の JWK も引ける） |
+| OTR-REQ-RFC7517-4-2 | 分からないメンバは無視する（JWK Set も同じ：5） | 変換器・`JwsFactory.CreateFromJwk`・`JwkSet`・`JwkOperator.Thumbprint` | `JwkRequirementTests.UnknownMember_Ignored`・`JwkOperatorTests.Thumbprint_Rfc7638Example` | 測る |
+| OTR-REQ-RFC7517-4.1-1 | `kty` は在らなければならず、大文字小文字を区別する。鍵の種類で、使うメンバが決まる | `JwsFactory.IsSameKeyType`・変換器の `JwkToParam` | `JoseCaseSensitiveTests.Jwk_Rsa_LowerCaseKty_Throws`・`JwsFactoryTests.IsSameKeyType_RejectsAlgorithmConfusion` | 一部（`JwsFactory.CreateFromJwk` は `kty`・`crv` を確かめる。`EccPublicKeyConverter.JwkToParam` は `kty` を見ない。`RsaPublicKeyConverter.JwkToParam` は、`kty` が無いと `NullReferenceException`） |
+| OTR-REQ-RFC7517-4.2-1 | `use` の値（`sig`・`enc`）は大文字小文字を区別する | `JWS_HS*` の `Init(jwkString)` | `JoseCaseSensitiveTests.Jwk_Hmac_WrongCase_Throws` | 測る（HS の JWK だけ。RSA・EC の読み手は `use` を見ない） |
+| OTR-REQ-RFC7517-4.4-1 | JWK の `alg` は大文字小文字を区別する | `JWS_HS*` の `Init(jwkString)` | `JoseCaseSensitiveTests.Jwk_Hmac_WrongCase_Throws` | 測る（HS の JWK だけ。RSA・EC の読み手は JWK の `alg` と照合しない：`JwsFactory.IsSameKeyType` の remarks） |
+| OTR-REQ-RFC7517-4.3-1 | `key_ops` の値を重ねない。`use` と両方を使うなら、意味を合わせる | — | — | 測らない（部品は `key_ops` を作らず、読まない） |
+| OTR-REQ-RFC7517-4.6-1 | `x5u`・`x5c` の証明書の鍵は、JWK の鍵と合う。`x5u` は TLS で取る（4.7〜4.9 も同じ） | — | — | 測らない（部品は JWK の `x5*` を使わない） |
+| OTR-REQ-RFC7517-5-1 | JWK Set は `keys` のメンバ（JWK の配列）を持つ | `JwkSet.LoadJwkSet` | `JwkSetTests.Save_And_Load` | 一部（`keys` の無い JWK Set は、空の JWK Set として読む） |
+| OTR-REQ-RFC7518-6.2.1.1-1 | `crv` は `P-256`・`P-384`・`P-521` | `EccKeyConverter` | `EccKeyConverterTests.Public_RoundTrip` | 測る |
+| OTR-REQ-RFC7518-6.2.1.2-1 | EC の `x`・`y` の長さは、曲線の座標の大きさそのもの（先頭の 0 を省かない。6.2.1.3 も同じ） | `EccPublicKeyConverter`・`JwsFactory.CreateFromJwk` | `JwkRequirementTests.Ec_CoordinatesFullLength`（RFC 7520 3.1 の P-521）・`EccKeyConverterTests.GetCrvStringFromXCoordinate` | 測る（作る JWK は省かない。先頭の 0 を省いた `x` からは検証器を作らない：`JwkRequirementTests.Ec_ShortCoordinate_NotAccepted`。受ける側の扱いは仕様が決めないので、観測） |
+
+### 2.2 鍵を作る役（`ParamToJwk`・`JWS_HS*` の `JWK`・`JwkSet.SaveJwkSet`・`JwkOperator.ToPublic`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7517-4-3 | JWK は JSON（RFC 7159）のオブジェクト | `JWS_HS*` の `JWK`・変換器の `ParamToJwk` | `RsaKeyConverterTests.JwkRoundTrip_AndVerify` ほか（変換器） | **不適合（#817）**（`JWS_HS*` の `JWK` は、一重引用符で囲んだ文字列で、JSON でない。変換器の JWK は JSON） |
+| OTR-REQ-RFC7518-6.3.1-1 | RSA の `n`・`e` は Base64urlUInt（値を表す最小のオクテット：2） | `RsaPublicKeyConverter.ParamToJwk` | `JwkRequirementTests.PublicJwk_MinimalAndWithoutPrivate` | 一部（`RSAParameters` の値をそのまま出す。.NET が書き出す `Modulus`・`Exponent` は先頭に 0 を付けないので、最小になる。先頭に 0 の付いた値を渡せば、そのまま出す） |
+| OTR-REQ-RFC7518-6.3.2-1 | RSA の秘密鍵は `d` を持ち、ほかの秘密の項目を 1 つでも入れるなら、`oth` を除くすべてを入れる | `RsaPrivateKeyConverter.ParamToJwk` | `JwkRequirementTests.PrivateJwk_Members` | 測る |
+| OTR-REQ-RFC7518-6.2.2.1-1 | EC の `d` の長さは、曲線の位数の大きさそのもの | `EccPrivateKeyConverter.ParamToJwk` | `JwkRequirementTests.PrivateJwk_Members` | 測る（P-256。先頭が 0 の `d` も 32 オクテットのまま） |
+| OTR-REQ-RFC7518-6.4.1-1 | 共通鍵（`oct`）は、鍵の値を `k` に base64url で入れる | `JWS_HS*` の `JWK` | `JwsHmacTests.Jwk_RoundTrip` | 測る（根拠の無いテストを読んで判定した） |
+| OTR-REQ-RFC7517-9.2-1 | 秘密鍵・共通鍵は、意図しない相手に出さない | `RsaPublicKeyConverter`・`EccPublicKeyConverter` の `ParamToJwk`、`JwkOperator.ToPublic`・`IsPublicOnly` | `JwkRequirementTests.PublicJwk_MinimalAndWithoutPrivate`・`JwkOperatorTests.PublicOnly` | 測る（公開鍵の変換器は、秘密鍵のパラメタを渡されても、秘密の項目を出さない。どの JWK を出すかは使う側） |
+| OTR-REQ-RFC7517-5-2 | 作る JWK Set は `keys` の配列を持つ | `JwkSet.SaveJwkSet` | `JwkSetTests.Save_And_Load` | 測る |
+| OTR-REQ-RFC7517-7-1 | JWK を JWE で暗号化するなら、`cty` を `jwk+json` にする（JWK Set は `jwk-set+json`：8） | — | — | 測らない（部品は JWK を暗号化しない） |
+
+### 2.3 JWK Thumbprint（`JwkOperator.Thumbprint`、変換器が作る `kid`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7638-3-1 | 必須のメンバだけを、名前の辞書順に、空白も改行も入れずに並べた JSON の UTF-8 をハッシュする | `JwkOperator.Thumbprint`・`RsaPublicKeyConverter.ParamToJwk`（`kid`） | `JwkOperatorTests.Thumbprint_Rfc7638Example`（RFC 7638 3.1 の例）・`RsaKeyConverterTests.ParamToJwk_KidIsThumbprint` | 測る |
+| OTR-REQ-RFC7638-3.2-1 | EC で使うメンバは `crv`・`kty`・`x`・`y` | `JwkOperator.Thumbprint`・`EccPublicKeyConverter`（`kid`） | `JwkOperatorTests.Thumbprint_EcFixedValue`・`EccKeyConverterTests.Kid_IsThumbprint` | 測る |
+| OTR-REQ-RFC7638-3.2-2 | `oct` で使うメンバは `k`・`kty` | `JwkOperator.Thumbprint` | `JwkRequirementTests.Thumbprint_Oct` | 測る |
+| OTR-REQ-RFC7638-3.2.1-1 | 秘密鍵の JWK の指紋は、公開鍵のメンバだけで計算する（公開鍵の指紋と同じ） | `JwkOperator.Thumbprint` | `JwkOperatorTests.Thumbprint_Ec`・`PublicOnly` | 測る（根拠の無いテストを読んで判定した） |
+| OTR-REQ-RFC7638-3.3-1 | メンバの名前と値は、エスケープせずに表す（エスケープの要る値の指紋は、仕様が定めない） | `JwkOperator.Thumbprint` | — | 測らない（RSA・EC・`oct` のメンバの値は base64url で、エスケープの要る文字を含まない） |
+| OTR-REQ-RFC7638-3.3-2 | 整数のメンバは、小数部・指数部の無い JSON の数で表す | — | — | 測らない（RSA・EC・`oct` の必須のメンバは文字列だけ） |
+
+### 2.4 集計（2026-12-14）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 鍵を読む役 | 11 | 6 | 2 | 0 | 0 | 1 | 2 |
+| 鍵を作る役 | 8 | 5 | 1 | 0 | 0 | 1 | 1 |
+| JWK Thumbprint | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
+
+- 不適合は、#817（`JWS_HS*` の `JWK` が JSON でない。`JwkSet.LoadJwkSet` が重なる `keys` を連ねる）
+- **次は JWE**（RFC 7516・RFC 7518 4・5 節）
