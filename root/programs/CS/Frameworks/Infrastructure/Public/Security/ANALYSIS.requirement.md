@@ -1,0 +1,79 @@
+﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Public.Security の JOSE）
+
+対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`） / 最終更新: 2026-12-14（#756 で作成。JWS と JWA の署名の節）
+
+上位: [`Public/Security/ANALYSIS.md`](ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
+対になる一覧: [`Framework/Authentication/ANALYSIS.requirement.md`](../../Framework/Authentication/ANALYSIS.requirement.md)（JWT の検証・OAuth 2.0・OIDC・SAML 2.0）
+
+**仕様の MUST・MUST NOT・SHALL を 1 行 1 要求で抜き出し、部品のどのクラスとメソッドが受け持つか、どのテストで測るかを対応させる。**
+書き方（ID・判定・テストの根拠）は、対になる一覧の「書き方」と同じである。ここでは、違うところだけを書く。
+
+- **本書は公開ファイルである。** 未修正のセキュリティの弱点は書かない（[`AGENTS.md`](../../../../../../../AGENTS.md)「セキュリティの指摘は、公開される前に確認を取る」）
+- **要求の文面は、原典の要旨を日本語で書く。** 正は原典である（各節の冒頭に版と URL）
+- **テスト**の列のクラスは、`TestPublic/Security/Jwt/` の下（`JwsTypTests`・`FixedTimeComparerTests` は `TestPublic/Security/`）
+- **JWT のクレームの検証**（`iss`・`aud`・`exp` など。RFC 7519 4.1・7.2）は、受け持つ部品が `Framework.Authentication` にあるので、対になる一覧の 2 節に書いた
+
+---
+
+## 1. JWS と JWA の署名
+
+原典：IETF の RFC 7515（JSON Web Signature）<https://www.rfc-editor.org/rfc/rfc7515>・
+RFC 7518（JSON Web Algorithms）の 3 節 <https://www.rfc-editor.org/rfc/rfc7518>。
+別の実装の例は RFC 7520（JOSE Cookbook）の 4 節 <https://www.rfc-editor.org/rfc/rfc7520>。
+ID の `<仕様>` は `RFC7515`・`RFC7518`。
+
+**部品が持つもの**：JWS の Compact Serialization の作成と検証（`JWS_HS*`・`JWS_RS*`・`JWS_PS*`・`JWS_ES*` の `Create`・`Verify`、`JWS.Verify(jwtString, typ)`）、alg から検証器を作る口（`JwsFactory`）、JWK Set から kid で鍵を引く口（`JwkSet.GetJwkObject`）。
+**部品が持たないもの**：JWS JSON Serialization（RFC 7515 7.2）、署名の無い JWS（alg が `none`）の作成と受け入れ、ヘッダの `jku`・`x5u`・`x5c`・`jwk` から鍵を取ること（鍵は呼び出し側が渡す。DPoP の証明のヘッダの `jwk` は、`Framework.Authentication` の `DPoPProof` が取り出す）、`cty` による入れ子の JWT。
+**後の段**：JWE（RFC 7516）・JWK（RFC 7517）・JWA の暗号（RFC 7518 4・5 節）・JWK Thumbprint（RFC 7638）。
+
+### 1.1 検証する役（`Verify`、`JwsFactory.CreateFromJwk`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7515-5.2-1 | Compact Serialization は、3 つの部分をちょうど 2 つの `.` で区切る | `Verify` | — | **不適合（#814）**（4 つ以上の部分を受け、4 つ目から後を見ない。2 つ以下の部分は例外で断る） |
+| OTR-REQ-RFC7515-5.2-2 | ヘッダ・本文・署名の base64url は、改行・空白・ほかの文字を含まない（手順 2・6・7。RFC 7515 2 は末尾の `=` を除く） | `Verify`（`CustomEncode.FromBase64UrlString`） | — | **不適合（#814）**（署名の部分の `=`・`+`・`/` と、空白・改行を受ける。空白は、数によって例外になり、4 つなら通る。ヘッダと本文は署名の入力なので、変えれば署名が通らない） |
+| OTR-REQ-RFC7515-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである。JSON の後ろに余分な文字が続けば無効（RFC 7515 10.12 も同じ） | `Verify` | `JwsRequirementTests.HeaderNotJsonObject_Rejected` | 測る（HS256・RS256・ES256 の検証器。断り方は例外で、`false` を返さない。テストは例外の型を見ない） |
+| OTR-REQ-RFC7515-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `Verify`（Newtonsoft.Json） | `JwsRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと。断るか最後の値を使うかは、仕様がどちらも許すので確かめない） |
+| OTR-REQ-RFC7515-4-2 | この仕様に無いヘッダは、`crit` に挙げていなければ、分からなくても無視する | `Verify` | `JwsRequirementTests.UnknownHeader_Ignored` | 測る |
+| OTR-REQ-RFC7515-4.1.11-1 | `crit` は分かって処理しなければならず、挙げた拡張が分からなければ、JWS は無効（5.2 の手順 5） | `Verify` | — | **不適合（#813）**（`crit` を見ない。分からない拡張・`b64` を挙げても通る） |
+| OTR-REQ-RFC7515-4.1.1-1 | `alg` は大文字小文字を区別する | `Verify` | `JoseCaseSensitiveTests.Jws_LowerCaseAlg_False`・`Jws_LowerCaseAlg_Es256_False` | 測る（#643） |
+| OTR-REQ-RFC7515-5.2-8 | `alg` は在らなければならず、署名は `alg` が表す方式で検証する | `Verify` | `JwsRequirementTests.AlgNoneOrMissing_Rejected`・`JwsHmacTests.DifferentAlg_False`・`JwsEcdsaParamTests.DifferentAlg_False` | 測る（検証器は自分の alg だけを受ける） |
+| OTR-REQ-RFC7515-5.2-10 | 署名が検証できなければ、JWS は無効 | `Verify` | `JwsRequirementTests.Rfc7520_Verify`・`JwsEcdsaParamTests.Es256_Param` ほか | 測る |
+| OTR-REQ-RFC7515-10.6-1 | 署名の値に埋まったアルゴリズムの情報（RSASSA-PKCS1-v1_5 のハッシュ）が、`alg` と合うことを確かめる | `JWS_RS*` | `JwsRequirementTests.Rsa_HashInSignatureMustMatchAlg` | 測る |
+| OTR-REQ-RFC7515-10.13-1 | ヘッダの名前と `alg` は、エスケープを解いた後、そのままの文字で比べる | `Verify` | `JwsRequirementTests.EscapedAlg_ComparedAfterUnescape` | 測る |
+| OTR-REQ-RFC7515-4.1.4-1 | `kid` は大文字小文字を区別する（RFC 7517 4.5 も同じ） | `JwkSet.GetJwkObject` | `JwsRequirementTests.Kid_CaseSensitive` | 測る |
+| OTR-REQ-RFC7515-4.1.9-1 | `typ` はメディア タイプとして比べる（大文字小文字を区別しない。`application/` が無ければ付けたものとする） | `JWS.Verify(jwtString, typ)` | `JwsTypTests.Verify_AtJwt_Match`・`Verify_TokenWithApplicationPrefix_Match` | 測る（`Verify(jwtString)` は `typ` を照合しない：remarks。#611） |
+| OTR-REQ-RFC7515-4.1.2-1 | `jku` の JWK Set の取得は、TLS でサーバを確かめる（`x5u` も同じ：4.1.5。`x5c` は証明書の連なりを確かめる：4.1.6） | — | — | 測らない（部品はヘッダの `jku`・`x5u`・`x5c` から鍵を取らない） |
+| OTR-REQ-RFC7515-4.1.10-1 | `cty` が `JWT` なら、本文は入れ子の JWT | — | — | 測らない（部品は入れ子の JWT を扱わない。使う側） |
+| OTR-REQ-RFC7518-3.2-1 | HS256・HS384・HS512 は、SHA-256・384・512 の HMAC | `JWS_HS*` | `JwsHmacTests.Rfc7515_A1`（RFC 7515 付録 A.1 の HS256） | 一部（HS384・HS512 は、作った JWS を自分で検証するだけ：`JwsHmacTests.CreateAndVerify`） |
+| OTR-REQ-RFC7518-3.2-2 | HMAC の鍵は、ハッシュの出力の大きさ以上でなければならない（HS256 なら 256 ビット） | `JWS_HS*` | — | **不適合（#816）**（短い鍵でも作り、検証する） |
+| OTR-REQ-RFC7518-3.2-3 | HMAC の値と署名の値は、定数時間で比べる | `JWS_HMACSHA.Verify` | `FixedTimeComparerTests` | 一部（`FixedTimeComparer.AreEqual` で比べることは、コードを読んで確かめた。#735） |
+| OTR-REQ-RFC7518-3.3-1 | RS256・RS384・RS512 は、SHA-256・384・512 の RSASSA-PKCS1-v1_5 | `JWS_RS*` | `JwsRequirementTests.Rfc7520_Verify`（RFC 7520 4.1 の RS256）・`JwsRsaTests.SignAndVerify` | 測る（RS384・RS512 は自分で作った JWS だけ） |
+| OTR-REQ-RFC7518-3.3-2 | RSA の鍵は 2048 ビット以上でなければならない（RFC 7518 3.5 の PS* も同じ） | `JWS_RS*`・`JWS_PS*`、`JwsFactory.HasAcceptableKeyLength` | `JwsFactoryTests.HasAcceptableKeyLength`・`HasAcceptableKeyLength_RsaParameters` | **不適合（#816）**（`HasAcceptableKeyLength` は在るが、検証器と署名器は渡された鍵の長さを見ない。相手が選ぶ鍵は呼び出し側が確かめる：#749） |
+| OTR-REQ-RFC7518-3.4-1 | ES256・ES384・ES512 は、P-256・P-384・P-521 と SHA-256・384・512 の ECDSA | `JWS_ES*` | `JwsRequirementTests.Rfc7520_Verify`（RFC 7520 4.3 の ES512）・`JwsEcdsaParamTests.Es256_Param` ほか | 測る |
+| OTR-REQ-RFC7518-3.4-2 | ECDSA の署名の値は R と S を連ねた固定の長さ（ES256 なら 64 オクテット）。違えば検証は失敗する | `JWS_ES*` | `JwsRequirementTests.Es256_SignatureNot64Octets_Rejected` | 測る（長い・短い・DER の形を断る） |
+| OTR-REQ-RFC7518-3.4-3 | 鍵の曲線が alg に合わなければ使わない（ES256 は P-256） | `JwsFactory.IsSameKeyType`・`CreateFromJwk` | `JwsFactoryTests.IsSameKeyType_RejectsAlgorithmConfusion` | 測る |
+| OTR-REQ-RFC7518-3.5-1 | PS256・PS384・PS512 は、MGF1 に同じハッシュを使い、ソルトをハッシュの出力と同じ長さにした RSASSA-PSS | `JWS_PS*` | `JwsRequirementTests.Rfc7520_Verify`（RFC 7520 4.2 の PS384） | 測る（PS256・PS512 は自分で作った JWS だけ） |
+| OTR-REQ-RFC7518-3.6-1 | 既定で、署名の無い JWS（alg が `none`）を受けない | `Verify`・`JwsFactory` | `JwsRequirementTests.AlgNoneOrMissing_Rejected` | 測る（`none` を受ける検証器は無い） |
+| OTR-REQ-RFC7515-7.2-1 | JWS JSON Serialization の `payload`・`signatures` などの決まり | — | — | 測らない（部品は Compact Serialization だけ） |
+
+### 1.2 署名する役（`Create`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7515-7.1-1 | Compact Serialization は、ヘッダ・本文・署名の base64url（末尾の `=` が無い）を `.` で連ねる | `Create` | `JwsRequirementTests.Create_CompactSerialization` | 測る |
+| OTR-REQ-RFC7515-4.1.1-2 | ヘッダに `alg` を入れ、署名の方式を正しく表す | `Create` | `JwsEcdsaParamTests.Es256_Param` ほか（作った JWS の `alg`） | 測る |
+| OTR-REQ-RFC7518-3.4-4 | ECDSA の R と S は、先頭の 0 のオクテットを省かない（固定の長さ） | `JWS_ES*` | `JwsRequirementTests.Es256_SignatureNot64Octets_Rejected`（作った署名が 64 オクテット） | 測る |
+| OTR-REQ-RFC7515-4.1.11-2 | `crit` に、この仕様の名前・重なる名前・ヘッダに無い名前・空の配列を入れない | — | — | 測らない（部品は `crit` を作らない） |
+| OTR-REQ-RFC7518-3.6-2 | 署名の無い JWS の署名の値は空 | — | — | 測らない（部品は `none` の JWS を作らない） |
+
+### 1.3 集計（2026-12-14）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 検証する役 | 26 | 16 | 2 | 0 | 0 | 5 | 3 |
+| 署名する役 | 5 | 3 | 0 | 0 | 0 | 0 | 2 |
+
+- 不適合は、#814（Compact Serialization の区切りと base64url の決まりを確かめない）・#813（`crit` を処理しない）・#816（HMAC・RSA の鍵の長さを確かめない）
+- 読めない JWS（区切りが足りない・ヘッダが JSON でない）は、`false` ではなく例外で断る。仕様は断り方を決めていないので、不適合にはしない
+- **次は JWK・JWK Thumbprint**（RFC 7517・RFC 7638）と **JWE**（RFC 7516・RFC 7518 4・5 節）
