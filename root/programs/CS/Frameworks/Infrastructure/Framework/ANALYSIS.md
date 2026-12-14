@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — フレームワーク中核（Infrastructure/Framework）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-12-14
+対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-12-15
 
 上位: [`Infrastructure/ANALYSIS.md`](../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../ANALYSIS.md)（呼び出しフロー・例外モデルの俯瞰）
 
@@ -610,6 +610,19 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 - **IdP の側の部品（`CreateResponse`）は、必ず `Destination` に ACS URL を入れる。** `Destination` を入れない IdP の、Response を署名した応答は断るようになった（施主の判断。仕様の MUST に合わせた）
 - **`DestinationMismatch` を足したので、`Reasons` を `switch` で文言に写している利用側は、追随が要る**（`NotYetValid` と同じ）
 - **`[Obsolete]` の `VerifyResponse`（bool）は照合しない**（Issuer・Audience なども照合しない版なので、振る舞いを変えていない）
+
+**SP 側は、bearer の確認と、評価できない条件の付いた Assertion を断る**（#798）。
+
+| 確かめること | 根拠 | 落ちたときの理由 |
+|---|---|---|
+| 照合する `SubjectConfirmation`（`SubjectConfirmationData` を持つもの。構造の確かめで 1 つに限る）の `Method` が bearer | SAML Profiles 4.1.4.2・4.1.4.3 | `NotBearer` |
+| `Conditions` の子が、`AudienceRestriction`・`OneTimeUse`・`ProxyRestriction` だけ（`saml:Condition`・ほかの名前空間の要素・`xsi:type` で型を替えた条件は、評価できない）で、`Conditions` の属性が `NotBefore`・`NotOnOrAfter` だけ（名前空間の宣言を除く） | SAML Core 2.5.1.1 | `ConditionIndeterminate` |
+
+- POST（Response を署名・Assertion だけを署名）と Redirect の応答で、同じ判定である。`[Obsolete]` の `VerifyResponse`（bool）も、同じ判定で `false` にする
+- **`OneTimeUse`・`ProxyRestriction` は受ける。** 部品は Assertion を保持せず（2.5.1.5）、受けた Assertion をもとに別の Assertion を出さない（2.5.1.6）。保持・再発行する利用側は、自分で従う
+- **`SubjectConfirmationData` を持たない `SubjectConfirmation`（holder-of-key など）が並んでいても通す。** `SubjectConfirmationData` が無い・2 つ以上（bearer を 2 つ並べたもの、bearer と `SubjectConfirmationData` を持つ holder-of-key を並べたものなど）の Assertion は、従来どおり構造の確かめで断る（`SignatureInvalid`。後者は仕様より厳しい）
+- **2026/12/15 までは `Method` も知らない条件も見ず、holder-of-key だけの Assertion・独自の条件の付いた Assertion も通していた**（どちらも、信頼する IdP が正しく署名した Assertion に限る）
+- **`NotBearer`・`ConditionIndeterminate` を足したので、`Reasons` を `switch` で文言に写している利用側は、追随が要る**（`NotYetValid` と同じ）
 
 **`VerifyRedirect` は 2 つ在る**（#604）。
 

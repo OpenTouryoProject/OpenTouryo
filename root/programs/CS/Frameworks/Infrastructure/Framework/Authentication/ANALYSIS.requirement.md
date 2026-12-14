@@ -76,14 +76,14 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 | OTR-REQ-SAML-BIND-3.5.5.2-1 | 署名したメッセージ（HTTP-POST）は `Destination` を持ち、受け手は受けた場所と一致することを確かめる | `VerifyResponseWithReason` | `SAML2AttackTests.Destination_AbsentOrEmpty_ResponseSigned_Rejected`・`Destination_OtherSp_ResponseSigned_Rejected` | 測る（#792。無い・空も断る） |
 | OTR-REQ-SAML-BIND-3.4.5.2-1 | 署名したメッセージ（HTTP-Redirect）は `Destination` を持ち、受け手は受けた場所と一致することを確かめる | `VerifyResponseWithReason` | `SAML2ClientTests.Redirect_Destination` | 測る（#792） |
 | OTR-REQ-SAML-CORE-2.5.1.1-1 | 条件（`Conditions`）で Invalid になった Assertion は拒否する（`NotBefore`・`NotOnOrAfter` の外、`AudienceRestriction` に SP の識別子が無い） | `VerifyResponseWithReason`（`NotYetValid`・`Expired`・`AudienceMismatch`） | `SAML2ClientTests.NotBefore_Future_Rejected`・`NotOnOrAfter_Expired`・`IdPSideTests.Response_AudienceIsSpEntityId` | 測る（#733） |
-| OTR-REQ-SAML-CORE-2.5.1.1-2 | 条件を評価できない（Indeterminate）Assertion は拒否する（読めない時刻・知らない条件） | `VerifyResponseWithReason` | `SAML2ClientTests.NotBefore_Unreadable`・`NotBefore_SubjectConfirmationDataUnreadable`・`NotOnOrAfter_Unreadable` | **不適合（#798）**（読めない時刻は断る。**§2.5.1 に無い条件（`<saml:Condition xsi:type>` など）は、見ずに通す**） |
+| OTR-REQ-SAML-CORE-2.5.1.1-2 | 条件を評価できない（Indeterminate）Assertion は拒否する（読めない時刻・知らない条件） | `VerifyResponseWithReason` | `SAML2ClientTests.NotBefore_Unreadable`・`NotBefore_SubjectConfirmationDataUnreadable`・`NotOnOrAfter_Unreadable`・`UnknownCondition_Rejected`・`UnknownConditionsAttributeOrTypedCondition_Rejected`・`KnownCondition_Valid`・`NotBearerAndUnknownCondition_RedirectAndAssertionOnly_Rejected` | 測る（#798。§2.5.1 に無い条件・型を替えた条件・`NotBefore`・`NotOnOrAfter` のほかの属性は `ConditionIndeterminate`。`OneTimeUse`・`ProxyRestriction` は受ける） |
 | OTR-REQ-SAML-CORE-2.5.1.4-1 | `AudienceRestriction` が複数なら、それぞれを独立に評価する | `VerifyByXPath`（Audience がちょうど 1 つ） | `IdPSideTests.Response_MultipleAudiences`（`[Observation]`） | 一部（Audience を 1 つだけ受け、複数の Audience・複数の `AudienceRestriction` は断る。仕様より厳しい。#693。`[Basis]` に替える候補ではない（仕様からは決まらない）） |
 | OTR-REQ-SAML-PROF-4.1.4.2-1 | 応答の `Issuer` は（在れば）、各 Assertion の `Issuer` は、応答した IdP の識別子。すべての Assertion は同じ発行者 | `VerifyResponseWithReason`（`IssuerMismatch`・`Conflicted`） | `SAML2ClientTests.Issuer_Conflicted`・`SAML2AttackTests.ResponseIssuerOmitted_Accepted`・`ResponseIssuerOmitted_OtherIssuer_IssuerMismatch` | 測る（#777） |
 | OTR-REQ-SAML-PROF-4.1.4.3-1 | bearer の `SubjectConfirmationData` の `Recipient` が、応答を受けた ACS の URL と一致する | `VerifyResponseWithReason`（`RecipientMismatch`） | `SAML2ClientTests.RecipientMismatch` | 測る |
 | OTR-REQ-SAML-PROF-4.1.4.3-2 | bearer の `SubjectConfirmationData` の `NotOnOrAfter` が過ぎていない（時計のずれは許してよい） | `VerifyResponseWithReason`（`Expired`） | `SAML2ClientTests.NotOnOrAfter_Expired`・`NotOnOrAfter_PicksShorter` | 測る（`Conditions` の `NotOnOrAfter` と早い方で比べる。ずれは許さない（厳しい側）） |
 | OTR-REQ-SAML-PROF-4.1.4.3-3 | bearer の `SubjectConfirmationData` の `InResponseTo` が、送った要求の ID と一致する。求めていない応答なら、在ってはならない | `VerifyResponseWithReason`（`InResponseToMismatch`） | `SAML2ClientTests.InResponseTo_Conflicted` | 一部（送った要求の ID を渡せば照らす。**求めていない応答（§4.1.5）を受けるかは使う側**が決め、そのときの「在ってはならない」は部品では照らさない。MPAS は求めていない応答を受けない：REQ-SAML-PROF-4.1.4.3-4） |
 | OTR-REQ-SAML-PROF-4.1.4.3-4 | 頼る Assertion が、ほかの点でも妥当であることを確かめる。Assertion が複数なら、それぞれを独立に評価する | `VerifyByXPath`（Assertion がちょうど 1 つ）・`VerifyResponseWithReason` | `SAML2AttackTests.Wrapping_EvilAssertionInResponse_Rejected`（2 つ目の Assertion を足した応答を断る） | 測る（**Assertion を 1 つだけ受ける**。複数は断る（仕様より厳しい）） |
-| OTR-REQ-SAML-PROF-4.1.4.3-5 | 確かめるのは、bearer（`Method` が `urn:oasis:names:tc:SAML:2.0:cm:bearer`）の `SubjectConfirmation`。この profile で使う Assertion は、bearer の確認を持つ（§4.1.4.2） | `VerifyResponseWithReason` | — | **不適合（#798）**（`Method` を見ない） |
+| OTR-REQ-SAML-PROF-4.1.4.3-5 | 確かめるのは、bearer（`Method` が `urn:oasis:names:tc:SAML:2.0:cm:bearer`）の `SubjectConfirmation`。この profile で使う Assertion は、bearer の確認を持つ（§4.1.4.2） | `VerifyResponseWithReason` | `SAML2ClientTests.NotBearer_Rejected`・`Bearer_WithOtherConfirmationWithoutData_Valid`・`NotBearerAndUnknownCondition_RedirectAndAssertionOnly_Rejected` | 測る（#798。照合する `SubjectConfirmationData` の親が bearer でなければ `NotBearer`。**仕様より厳しい**：`SubjectConfirmationData` を持つ確認は 1 つに限るので、bearer と、`SubjectConfirmationData` を持つ holder-of-key が並ぶ Assertion も断る（`SignatureInvalid`）） |
 | OTR-REQ-SAML-PROF-4.1.4.5-1 | HTTP-POST で受けた応答の各 Assertion は、署名で守られている（Assertion か Response の署名） | `VerifyResponseWithReason` | `SAML2AttackTests.ResponseSigned_StripSignature_Rejected`・`AssertionOnlySigned_Legitimate_Accepted` | 測る（#769） |
 | OTR-REQ-SAML-PROF-4.1.4.5-2 | bearer の Assertion の送り直しを防ぐ（使った ID を控える） | — | — | 測らない（**使う側**。部品は状態を持たない。MPAS は REQ-SAML-PROF-4.1.4.5-2） |
 | OTR-REQ-SAML-BIND-3.4.4.1-1 | HTTP-Redirect の署名には、`SigAlg` を付ける | `VerifyResponseWithReason`（`NoSigAlg`） | `SAML2ClientTests.Redirect_NoSigAlg` | 測る |
@@ -176,18 +176,18 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 
 **作る側**（署名した要求・応答を作る）：`SAML2ClientTests.CreateRedirectRequest_Signed`・`CreatePostRequest_Signed`・`KeyOverloads_RejectNull`・`SAML2RequirementTests.IdP_SignatureShape`。
 
-### 1.8 集計（2026-12-14）
+### 1.8 集計（2026-12-15）
 
 | 役 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| SP（応答を受ける） | 26 | 21 | 2 | 0 | 0 | 2 | 1 |
+| SP（応答を受ける） | 26 | 23 | 2 | 0 | 0 | 0 | 1 |
 | SP（要求を送る） | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
 | IdP（要求を受ける） | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
 | IdP（応答を作る） | 15 | 11 | 0 | 0 | 0 | 1 | 3 |
 | メタデータ | 6 | 4 | 0 | 0 | 0 | 2 | 0 |
 | 共通（ID） | 1 | 0 | 0 | 0 | 0 | 1 | 0 |
 
-- 不適合は、#798（bearer の確認・知らない条件）・#799（ID の乱数）・#800（`NotBefore` と `NotOnOrAfter`）・#801（メタデータの署名）・#802（メタデータの保持の期間）
+- 不適合は、#799（ID の乱数）・#800（`NotBefore` と `NotOnOrAfter`）・#801（メタデータの署名）・#802（メタデータの保持の期間）
 
 ---
 
@@ -615,6 +615,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | Web SSO の応答は HTTP-POST で返す | — | `OTR-REQ-SAML-PROF-4.1.2-1` | |
 | IdP の側は要求の `Destination` を確かめない | — | `OTR-REQ-SAML-CORE-3.2.1-2` | |
 | `NotBefore`・`NotOnOrAfter` の両端を確かめる。未来の側は 10 秒まで許す。読めなければ断る | #733・#689 | `OTR-REQ-SAML-CORE-2.5.1.1-1`・`-2.5.1.1-2`・`OTR-REQ-SAML-PROF-4.1.4.3-2`・`OTR-THR-SAMLSEC-6.4.1-2` | IdP が `NotBefore` に発行の時刻を入れること、bearer の `NotBefore` を使うことは行にしない（MUST でない） |
+| bearer の確認と、評価できない条件の付いた Assertion を断る | #798 | `OTR-REQ-SAML-PROF-4.1.4.3-5`・`OTR-REQ-SAML-CORE-2.5.1.1-2`・`OTR-THR-SAMLSEC-6.4.1-2` | |
 | 署名した応答の `Destination` を照合する。IdP の部品は必ず入れる | #792・#769 | `OTR-REQ-SAML-CORE-3.2.2-3`・`OTR-REQ-SAML-BIND-3.5.5.2-1`・`-3.5.5.2-3`・`-3.4.5.2-1`・`OTR-THR-SAMLSEC-6.4.2-1` | |
 | `VerifyRedirect`：`SigAlg` が鍵と合わなければ失敗。既定の許可リストは SHA-1 を受けない | #604・#643 | `OTR-THR-XMLATK-7` | この注意書きから足した |
 | Redirect の署名の対象は 3 つのパラメタだけ。空の RelayState は除く | #649 | `OTR-REQ-SAML-BIND-3.4.4.1-2`・`-3.4.4.1-3`・`-3.4.4.1-4`・`-3.4.4.1-5` | |

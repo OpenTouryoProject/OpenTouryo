@@ -117,6 +117,9 @@
 ### SAML2・OAuth2 / OIDC のクライアント（`Framework.Authentication`）
 
 - [ ] SAML2：署名の対象と消費する要素の一致、`InResponseTo`・リプレイ、`Audience`、`NotBefore` / `NotOnOrAfter`、アルゴリズム
+- [ ] SAML2：**照合する `SubjectConfirmation` が bearer か**（holder-of-key の確認を、bearer として照合しない。SAML Profiles 4.1.4.2・4.1.4.3）、
+      **`Conditions` に評価できない条件（`saml:Condition`・ほかの名前空間の要素）が在れば断るか**（SAML Core 2.5.1.1）。
+      Open棟梁 の IdP の部品は bearer だけ・知らない条件を入れないので、部品どうし・MPAS の E2E では気付けない（#798）
 - [ ] SAML2：**Assertion だけを署名した応答（Response を署名しない。SAML 2.0 Profiles 4.1.4.5 が求める形）を受けるか**。
       受けるなら、**照合に使う値（`Issuer`・`InResponseTo` など）を、署名していない Response の側から採っていないか**。
       Response に署名が在るのに検証に失敗したとき、Assertion の署名に逃げていないか（#769）

@@ -142,7 +142,7 @@
 | OTR-THR-SAMLSEC-5.2.1-1 | IdP | 処理の重い要求を大量に送り、サービスを止める（5.2.1） | 下の層でのクライアント認証・署名した要求・口への接続の制限（原典は手段を示すだけ）。署名した要求を写して送り続けるのは、`ds:SignatureProperties` の時刻で署名の新しさを見て防ぐ（5.2.1.2） | `SAML2Client.VerifyRequest` | `IdPSideTests.VerifyRequest_Rejected` | 測らない（使う側。署名を求めるか・接続を限るかは使う側。部品は `ds:SignatureProperties` の時刻を見ない。署名が在れば確かめることは測る：`OTR-REQ-SAML-CORE-3.2.1-1`。XML 爆弾は 4.2 の `OTR-THR-XMLATK-3`） | `OTR-REQ-SAML-CORE-3.2.1-1`・`OTR-THR-XMLATK-3` |
 | OTR-THR-SAMLSEC-6.3.1-1 | SP・IdP | 悪意のリダイレクトで、ログアウトなどの副作用のある口を踏ませる（6.3.1） | 副作用のある口に、今のセッションに対応する一時の値を求める | — | — | 測らない（使う側。部品は Single Logout を持たず、口は使う側の画面） | — |
 | OTR-THR-SAMLSEC-6.4.1-1 | SP・IdP | 応答を盗み見て写し、利用者になりすます（6.4.1） | 応答がサイトとブラウザの間を通るときは、機密性を保つ（MUST） | — | — | 測らない（配備で決まる。TLS） | `OTR-THR-SAMLSEC-7.1.1-1` |
-| OTR-THR-SAMLSEC-6.4.1-2 | SP | 盗んだ Assertion を、期限の中で使う（6.4.1） | すべての Assertion の有効期間を確かめ、期限の切れたものを断る（MUST）。より厳しく `IssueInstant`・`AuthnInstant` を見てもよい（MAY） | `SAML2Client.VerifyResponseWithReason`（`NotYetValid`・`Expired`） | `SAML2ClientTests.NotBefore_Future_Rejected`・`NotOnOrAfter_Expired` | 一部（有効期間は測る：`OTR-REQ-SAML-CORE-2.5.1.1-1`・`OTR-REQ-SAML-PROF-4.1.4.3-2`。読めない時刻は不適合の #798：`OTR-REQ-SAML-CORE-2.5.1.1-2`。`IssueInstant` は見ない（MAY）） | `OTR-REQ-SAML-CORE-2.5.1.1-1`・`OTR-REQ-SAML-CORE-2.5.1.1-2` |
+| OTR-THR-SAMLSEC-6.4.1-2 | SP | 盗んだ Assertion を、期限の中で使う（6.4.1） | すべての Assertion の有効期間を確かめ、期限の切れたものを断る（MUST）。より厳しく `IssueInstant`・`AuthnInstant` を見てもよい（MAY） | `SAML2Client.VerifyResponseWithReason`（`NotYetValid`・`Expired`） | `SAML2ClientTests.NotBefore_Future_Rejected`・`NotOnOrAfter_Expired` | 測る（有効期間：`OTR-REQ-SAML-CORE-2.5.1.1-1`・`OTR-REQ-SAML-PROF-4.1.4.3-2`。読めない時刻と評価できない条件：`OTR-REQ-SAML-CORE-2.5.1.1-2`（#798）。`IssueInstant` は見ない（MAY）） | `OTR-REQ-SAML-CORE-2.5.1.1-1`・`OTR-REQ-SAML-CORE-2.5.1.1-2` |
 | OTR-THR-SAMLSEC-6.4.2-1 | SP | 悪意のサイトが、受けた応答を別の SP へ送り、利用者になりすます（6.4.2） | 応答の `Recipient` が、自分の ACS の URL と一致するかを確かめる（MUST） | `SAML2Client.VerifyResponseWithReason`（`RecipientMismatch`。署名した応答の `Destination`・`Audience` も照合する） | `SAML2ClientTests.RecipientMismatch`・`SAML2AttackTests.Destination_OtherSp_ResponseSigned_Rejected`・`CmnClientParamsTests.Saml2_ReadsSpEntityId` | 測る（ACS の URL を渡さない（空の）ときは照合しない。渡すのは使う側：`VerifyResponseWithReason` の remarks） | `OTR-REQ-SAML-PROF-4.1.4.3-1`・`OTR-REQ-SAML-CORE-3.2.2-3`・`OTR-REQ-SAML-BIND-3.5.5.2-1` |
 | OTR-THR-SAMLSEC-6.4.3-1 | SP | 利用者や悪意の者が、Assertion を偽造・改ざんする（6.4.3） | 署名を確かめ、発行者を確かめる（MUST） | `SAML2Client.VerifyResponseWithReason`・`SignedXml2.Verify` | `SAML2ClientTests.VerifyResponse_Rejected`・`Issuer_Conflicted`・`SAML2RequirementTests.Sp_Issuer_ExactMatch`・`SAML2AttackTests.ResponseSigned_StripSignature_Rejected` | 測る | `OTR-REQ-SAML-CORE-3.2.2-1`・`OTR-REQ-SAML-CORE-2.3.3-1`・`OTR-REQ-SAML-PROF-4.1.4.5-1`・`OTR-REQ-SAML-PROF-4.1.4.2-1` |
 | OTR-THR-SAMLSEC-6.4.4-1 | SP | ブラウザに残った Assertion を、後で使い回す（6.4.4・6.4.5 の送り直し） | 期間を短くし、SP は Assertion を使い回させない（1 回だけ使う。Profiles 4.1.4.5） | — | — | 測らない（使う側。部品は使った ID を覚えない：`OTR-REQ-SAML-PROF-4.1.4.5-2`） | `OTR-REQ-SAML-PROF-4.1.4.5-2` |
@@ -172,14 +172,14 @@
 
 - 6・7 は、#756 で `Framework/ANALYSIS.md` の注意書きから足した
 
-### 4.3 集計（2026-12-14）
+### 4.3 集計（2026-12-15）
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 原典の節（4.1） | 14 | 2 | 2 | 0 | 0 | 0 | 10 |
+| 原典の節（4.1） | 14 | 3 | 1 | 0 | 0 | 0 | 10 |
 | 公開された攻撃の型（4.2） | 7 | 6 | 1 | 0 | 0 | 0 | 0 |
 
-- 一部の Issue は、#798（読めない時刻）。複数の `AudienceRestriction` は、仕様より厳しく 1 つに限っている（#693）
+- 複数の `AudienceRestriction` は、仕様より厳しく 1 つに限っている（#693）
 
 ---
 

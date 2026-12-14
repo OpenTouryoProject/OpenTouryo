@@ -35,6 +35,7 @@
 //*                                正しくない UTF-8 の応答・要求を読めないものとすることのテストを足した（#736）
 //*  2026/12/12  玄人 幸道         CreatePostRequest2（鍵を受けない版）のテストを足した（#785）
 //*  2026/12/13  玄人 幸道         Redirect の応答の Destination の照合のテストを足した（#792）
+//*  2026/12/15  玄人 幸道         bearer の確認が無い Assertion・評価できない条件の付いた Assertion を断るテストを足した（#798）
 //**********************************************************************************
 
 using System;
@@ -635,6 +636,191 @@ namespace TestFramework.Authentication
                 SAML2BindingsTests.Issuer, "", "", "relay01", "relay01");
             Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.NoSigAlg));
         }
+        #endregion
+
+        #region bearer の確認と、評価できない条件（#798）
+
+        /// <summary>Assertion の SubjectConfirmation（応答の中）</summary>
+        private static XmlElement SubjectConfirmation(XmlDocument res, XmlNamespaceManager ns)
+        {
+            return (XmlElement)res.SelectSingleNode(SAML2Const.XPathSubjectConfirmationInAssertion, ns);
+        }
+
+        /// <summary>Assertion の Conditions に、要素を足す</summary>
+        private static void AppendCondition(XmlDocument res, XmlNamespaceManager ns, string prefix, string localName, string namespaceUri)
+        {
+            XmlElement conditions = (XmlElement)res.SelectSingleNode(SAML2Const.XPathConditionsInAssertion, ns);
+            conditions.AppendChild(res.CreateElement(prefix, localName, namespaceUri));
+        }
+
+        /// <summary>
+        /// 照合する SubjectConfirmation の Method が bearer でなければ、NotBearer で断る（bool 版は false）。
+        /// 対照として、書き換えない応答は通る。
+        /// </summary>
+        [Test]
+        [TestCase(SAML2Const.UrnMethodPoP)]
+        [TestCase("urn:oasis:names:tc:SAML:2.0:cm:sender-vouches")]
+        [TestCase("")]
+        [Basis("SAML 2.0 Profiles 4.1.4.2（Web SSO の Assertion は、bearer の SubjectConfirmation を持たなければならない）")]
+        [Basis("SAML 2.0 Profiles 4.1.4.3（SP は、bearer の SubjectConfirmationData の Recipient・NotOnOrAfter・InResponseTo を確かめる）")]
+        [Basis("OTR-REQ-SAML-PROF-4.1.4.3-5")]
+        [Basis("#798")]
+        public void NotBearer_Rejected(string method)
+        {
+            Assert.That(VerifyWithReason(SignedPostWith((res, ns) => { })).Reason,
+                Is.EqualTo(SAML2VerifyResult.Reasons.Valid), "対照");
+
+            string saml = SignedPostWith((res, ns) => SubjectConfirmation(res, ns).SetAttribute(SAML2Const.AttrMethod, method));
+
+            SAML2VerifyResult r = VerifyWithReason(saml);
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.NotBearer));
+            Assert.That(r.SignatureVerified, Is.False);
+
+            Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.False, "bool 版");
+        }
+
+        /// <summary>
+        /// bearer の SubjectConfirmation のほかに、SubjectConfirmationData を持たない SubjectConfirmation（holder-of-key）が並んでいても通る。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 2.4.1（Subject は SubjectConfirmation を複数持てる）")]
+        [Basis("SAML 2.0 Profiles 4.1.4.2（bearer の SubjectConfirmation を、少なくとも 1 つ持つ）")]
+        [Basis("#798")]
+        public void Bearer_WithOtherConfirmationWithoutData_Valid()
+        {
+            string saml = SignedPostWith((res, ns) =>
+            {
+                XmlElement bearer = SubjectConfirmation(res, ns);
+                XmlElement other = res.CreateElement("saml", "SubjectConfirmation", SAML2Const.UrnAssertion);
+                other.SetAttribute(SAML2Const.AttrMethod, SAML2Const.UrnMethodPoP);
+                bearer.ParentNode.InsertBefore(other, bearer);
+            });
+
+            Assert.That(VerifyWithReason(saml).Reason, Is.EqualTo(SAML2VerifyResult.Reasons.Valid));
+            Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.True, "bool 版");
+        }
+
+        /// <summary>
+        /// Conditions に、SAML Core 2.5.1 が定めない条件（saml:Condition・ほかの名前空間の要素）が在れば、ConditionIndeterminate で断る（bool 版は false）。
+        /// </summary>
+        [Test]
+        [TestCase("saml", "Condition", SAML2Const.UrnAssertion)]
+        [TestCase("x", "Unknown", "urn:example:x")]
+        [TestCase("x", "AudienceRestriction", "urn:example:x")]
+        [Basis("SAML 2.0 Core 2.5.1.1（評価できない条件は Indeterminate で、その Assertion は拒否しなければならない）")]
+        [Basis("OTR-REQ-SAML-CORE-2.5.1.1-2")]
+        [Basis("#798")]
+        public void UnknownCondition_Rejected(string prefix, string localName, string namespaceUri)
+        {
+            string saml = SignedPostWith((res, ns) => AppendCondition(res, ns, prefix, localName, namespaceUri));
+
+            SAML2VerifyResult r = VerifyWithReason(saml);
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.ConditionIndeterminate));
+
+            Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.False, "bool 版");
+        }
+
+        /// <summary>
+        /// Conditions の属性（NotBefore・NotOnOrAfter のほか）と、xsi:type で型を替えた AudienceRestriction も、評価できない条件として断る。
+        /// 対照として、名前空間の宣言を足しただけの Conditions は通る。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 2.5.1.1（Conditions の子の要素か属性を評価できなければ Indeterminate で、その Assertion は拒否しなければならない）")]
+        [Basis("OTR-REQ-SAML-CORE-2.5.1.1-2")]
+        [Basis("#798")]
+        public void UnknownConditionsAttributeOrTypedCondition_Rejected()
+        {
+            string withXmlns = SignedPostWith((res, ns) =>
+                ((XmlElement)res.SelectSingleNode(SAML2Const.XPathConditionsInAssertion, ns)).SetAttribute("xmlns:x", "urn:example:x"));
+            Assert.That(VerifyWithReason(withXmlns).Reason, Is.EqualTo(SAML2VerifyResult.Reasons.Valid), "対照：名前空間の宣言");
+
+            string attr = SignedPostWith((res, ns) =>
+                ((XmlElement)res.SelectSingleNode(SAML2Const.XPathConditionsInAssertion, ns)).SetAttribute("foo", "urn:example:x", "1"));
+            Assert.That(VerifyWithReason(attr).Reason, Is.EqualTo(SAML2VerifyResult.Reasons.ConditionIndeterminate), "ほかの名前空間の属性");
+            Assert.That(Verify(null, attr, TestCertificates.RsaCer).Ok, Is.False, "bool 版：属性");
+
+            string typed = SignedPostWith((res, ns) =>
+                ((XmlElement)res.SelectSingleNode(SAML2Const.XPathAudienceRestrictionInAssertion, ns))
+                    .SetAttribute("type", "http://www.w3.org/2001/XMLSchema-instance", "x:MyRestriction"));
+            Assert.That(VerifyWithReason(typed).Reason, Is.EqualTo(SAML2VerifyResult.Reasons.ConditionIndeterminate), "型を替えた AudienceRestriction");
+        }
+
+        /// <summary>
+        /// OneTimeUse・ProxyRestriction は、評価できる条件として通す（部品は Assertion を保持せず、別の Assertion を出さない）。
+        /// </summary>
+        [Test]
+        [TestCase("OneTimeUse")]
+        [TestCase("ProxyRestriction")]
+        [Basis("SAML 2.0 Core 2.5.1.5（OneTimeUse。義務は、Assertion を保持する側に掛かる）")]
+        [Basis("SAML 2.0 Core 2.5.1.6（ProxyRestriction。義務は、受けた Assertion をもとに別の Assertion を出す側に掛かる）")]
+        [Basis("設計：SAML2Client.HasOnlyKnownConditions の remarks")]
+        public void KnownCondition_Valid(string localName)
+        {
+            string saml = SignedPostWith((res, ns) => AppendCondition(res, ns, "saml", localName, SAML2Const.UrnAssertion));
+
+            Assert.That(VerifyWithReason(saml).Reason, Is.EqualTo(SAML2VerifyResult.Reasons.Valid));
+            Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.True, "bool 版");
+        }
+
+        /// <summary>
+        /// Redirect の応答と、Assertion だけを署名した POST の応答も、同じく断る。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Profiles 4.1.4.2（Web SSO の Assertion は、bearer の SubjectConfirmation を持たなければならない）")]
+        [Basis("SAML 2.0 Core 2.5.1.1（評価できない条件は Indeterminate で、その Assertion は拒否しなければならない）")]
+        [Basis("#798")]
+        public void NotBearerAndUnknownCondition_RedirectAndAssertionOnly_Rejected()
+        {
+            RSA[] keys = new RSA[] { TestCertificates.RsaPublicKey() };
+            DigitalSign ds = new DigitalSignParam(
+                TestCertificates.RsaPrivateKey().ExportParameters(true), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+            // Redirect
+            Action<XmlDocument, XmlNamespaceManager> notBearer = (res, ns) => SubjectConfirmation(res, ns).SetAttribute(SAML2Const.AttrMethod, SAML2Const.UrnMethodPoP);
+            Action<XmlDocument, XmlNamespaceManager> unknown = (res, ns) => AppendCondition(res, ns, "saml", "Condition", SAML2Const.UrnAssertion);
+            foreach (Tuple<Action<XmlDocument, XmlNamespaceManager>, SAML2VerifyResult.Reasons> c in new[] {
+                Tuple.Create(notBearer, SAML2VerifyResult.Reasons.NotBearer),
+                Tuple.Create(unknown, SAML2VerifyResult.Reasons.ConditionIndeterminate) })
+            {
+                XmlDocument res = SAML2BindingsTests.CreateResponse(SAML2Enum.StatusCode.Success, true);
+                c.Item1(res, SAML2Bindings.CreateNamespaceManager(res));
+                string query = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, res.OuterXml, "", ds);
+                Assert.That(SAML2Client.VerifyResponseWithReason(query, null, keys, SAML2BindingsTests.Issuer, "", "", null, null).Reason,
+                    Is.EqualTo(c.Item2), "Redirect：" + c.Item2);
+            }
+
+            // Assertion だけを署名した POST（#769）。対照・holder-of-key・知らない条件
+            foreach (SAML2VerifyResult.Reasons expected in new[] {
+                SAML2VerifyResult.Reasons.Valid, SAML2VerifyResult.Reasons.NotBearer, SAML2VerifyResult.Reasons.ConditionIndeterminate })
+            {
+                string responseId, assertionId;
+                XmlDocument response = SAML2Bindings.CreateResponse(SAML2BindingsTests.Issuer, SAML2BindingsTests.Recipient,
+                    SAML2BindingsTests.InResponseTo, SAML2Enum.StatusCode.Success, out responseId);
+                XmlDocument assertion = SAML2Bindings.CreateAssertion(
+                    SAML2BindingsTests.InResponseTo, SAML2BindingsTests.Issuer, SAML2BindingsTests.NameID,
+                    SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                    3600, SAML2BindingsTests.Recipient, out assertionId);
+                if (expected == SAML2VerifyResult.Reasons.NotBearer)
+                {
+                    ((XmlElement)assertion.GetElementsByTagName("SubjectConfirmation", SAML2Const.UrnAssertion)[0])
+                        .SetAttribute(SAML2Const.AttrMethod, SAML2Const.UrnMethodPoP);
+                }
+                if (expected == SAML2VerifyResult.Reasons.ConditionIndeterminate)
+                {
+                    assertion.GetElementsByTagName("Conditions", SAML2Const.UrnAssertion)[0]
+                        .AppendChild(assertion.CreateElement("saml", "Condition", SAML2Const.UrnAssertion));
+                }
+                assertion = new Touryo.Infrastructure.Public.Security.Xml.SignedXml2(TestCertificates.RsaPrivateKey()).Create(assertion, assertionId);
+                response.DocumentElement.AppendChild(response.ImportNode(assertion.DocumentElement, true));
+                string saml = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(response.OuterXml));
+
+                Assert.That(SAML2Client.VerifyResponseWithReason(null, saml, keys, SAML2BindingsTests.Issuer, "", "", null, null).Reason,
+                    Is.EqualTo(expected), "Assertion だけを署名：" + expected);
+            }
+        }
+
         #endregion
 
         #region 鍵を受ける版は設定へ倒さない
