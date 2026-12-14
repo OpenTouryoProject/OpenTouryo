@@ -47,8 +47,8 @@
 
 | 名前空間 | リスク | 正の根拠 | 検証の手段 | 人が必ず見る箇所 |
 |---|---|---|---|---|
-| `Public.Security`（`.Aead`・`.Jwt`・`.KeyExg`・`.Pwd`・`.Xml` を含む） | **高** | RFC（JWS・JWE・JWK）、XML 署名（W3C）、NIST の推奨 | NUnit、Golden（net48・net10.0・Linux）、CodeQL | 既定値（アルゴリズム・鍵長）の変更、暗号文の互換性、署名の検証の対象 |
-| `Framework.Authentication` | **高** | OAuth2 / OIDC・SAML2 の仕様 | NUnit、汎用認証サイトの E2E | 検証を省く分岐、後方互換性（パラメタ・既定） |
+| `Public.Security`（`.Aead`・`.Jwt`・`.KeyExg`・`.Pwd`・`.Xml` を含む） | **高** | RFC（JWS・JWE・JWK）、XML 署名（W3C）、NIST の推奨。JOSE は[要求の一覧](root/programs/CS/Frameworks/Infrastructure/Public/Security/ANALYSIS.requirement.md)・[脅威の一覧](root/programs/CS/Frameworks/Infrastructure/Public/Security/ANALYSIS.threat.md)（#756） | NUnit（一覧の行を受け持つ単体テスト）、Golden（net48・net10.0・Linux）、CodeQL | 既定値（アルゴリズム・鍵長）の変更、暗号文の互換性、署名の検証の対象 |
+| `Framework.Authentication` | **高** | OAuth2 / OIDC・SAML2 の仕様。[要求の一覧](root/programs/CS/Frameworks/Infrastructure/Framework/Authentication/ANALYSIS.requirement.md)・[脅威の一覧](root/programs/CS/Frameworks/Infrastructure/Framework/Authentication/ANALYSIS.threat.md)（#756） | NUnit（一覧の行を受け持つ単体テスト）、汎用認証サイトの E2E（相互運用。同じ部品を使うので、外部の基準としては弱い） | 検証を省く分岐、後方互換性（パラメタ・既定） |
 | `Public.Db` | **中〜高** | 各 DBMS の文法（リテラル・エスケープ） | NUnit、クロス DB（Oracle・MySQL・PostgreSQL） | リテラル・識別子の組み立て（SQL インジェクション） |
 | `Public.Str`（`CustomEncode`）・`Public.Util`（`RandomValueGenerator`） | **中〜高** | エンコードの仕様（HTML・URL・Base64）、乱数 | NUnit | エンコードする文字の範囲、乱数の生成元 |
 | `Framework.Business`・`.Dao`・`.Presentation`・`.Transmission`・`.Exceptions`、`ServiceInterface` | 中 | 方式の設計書・各 `ANALYSIS.md` | 疎通（Golden のサンプル） | 方式の変更（例外・トランザクション・ログ） |

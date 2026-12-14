@@ -1,8 +1,10 @@
 ﻿# ANALYSIS.md — 暗号・署名・JWT（Infrastructure/Public/Security）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-10-16
+対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-14
 
 上位: [`Public/ANALYSIS.md`](../ANALYSIS.md) / [`Infrastructure/ANALYSIS.md`](../../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../../ANALYSIS.md)
+
+JOSE（JWS・JWE・JWK・JWA）の**要求の一覧**（仕様の MUST と、受け持つテスト）は [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)、**脅威の一覧**（RFC 8725 と、定数時間の比べ方・乱数）は [`ANALYSIS.threat.md`](ANALYSIS.threat.md)（#756）。
 
 ---
 

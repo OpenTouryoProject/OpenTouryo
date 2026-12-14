@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — フレームワーク中核（Infrastructure/Framework）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-10-16
+対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-12-14
 
 上位: [`Infrastructure/ANALYSIS.md`](../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../ANALYSIS.md)（呼び出しフロー・例外モデルの俯瞰）
 
@@ -190,6 +190,9 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
 ## 8. 認証（`Authentication/`）
 
 比較的新しく、直近も更新されている領域（#600〜#606）。
+
+**要求の一覧**（OAuth 2.0・OIDC・SAML 2.0 などの仕様の MUST と、受け持つテスト）は [`Authentication/ANALYSIS.requirement.md`](Authentication/ANALYSIS.requirement.md)、
+**脅威の一覧**（RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0 と、定数時間の比べ方・乱数）は [`Authentication/ANALYSIS.threat.md`](Authentication/ANALYSIS.threat.md)（#756）。
 
 ### 8.1 OAuth2 / OIDC
 
@@ -452,8 +455,8 @@ DCR の口の認可、クライアント登録の持ち方。
   配列に文字列でない要素があれば、期待する値を含んでいても `false`（ph1 から同じ）
   **欠けている・読めない・期限の過ぎたものは `false`**（例外にしない）。受け入れる範囲が狭まるので、利用側は E2E で確かめる。
   **移行のときに当たりやすいのは次の 2 つ。** `Verify` で **`client_id` が新たに必須**になった（以前は見ていなかったので、
-  `client_id` を入れない要求オブジェクトは断られる。`Create` は入れる）。**時計のずれは許さない**（`exp`・`nbf` の許容幅は 0。
-  `IdToken` などと同じ）ので、CIBA ではクライアントの時計が進んでいると `nbf` で断られる。
+  `client_id` を入れない要求オブジェクトは断られる。`Create` は入れる）。**時計のずれは、未来の `nbf` だけ `CmnJwtToken.ClockSkewSeconds`（既定 10 秒）まで許す**（#689。`exp` は許さない）ので、
+  CIBA ではクライアントの時計が 10 秒より進んでいると `nbf` で断られる。
   **日付の形の文字列のクレーム**（`"2026-11-05T00:00:00Z"` など）は、日付に変えずに文字列として読む（`DateParseHandling.None`）
 - **クライアントの照合は、`clientId` を受ける版で行う**（#780）。`Verify(ro, aud, clientId, out iss, jws)` は**ペイロードの `client_id`**、
   `VerifyCiba(ro, aud, clientId, out iss, jws)` は **`iss`** を、`clientId` と完全一致（大文字・小文字を区別）で照合する。
@@ -469,7 +472,7 @@ DCR の口の認可、クライアント登録の持ち方。
   FAPI の認可サーバに断られる。** 受けない版は従来どおりどれも入れない（振る舞いは変えていない）。
   **有効期間の上限は見ない**（FAPI の 60 分は呼び出し側が守る）。1 秒未満は `ArgumentOutOfRangeException`。
   **`nbf` は今の時刻ちょうどで、時計のずれの余裕を取らない**ので、認可サーバの時計が遅れていて許容幅なしで確かめる相手には、
-  `nbf` で断られうる（この基盤の `Verify` も許容幅は 0）
+  `nbf` で断られうる（この基盤の `Verify` は、10 秒先までの `nbf` を受ける。#689）
 - **`JwtAssertion` は、期待する `iss`・`aud` を受ける版**（`Verify(jwt, iss, auds, out sub, out scopes, out jobj, key)`・
   `VerifyByRsa`・`VerifyByECDsa`）**を使う**（RFC 7523 3。#654）。`iss` の一致、`sub` が在ること、`aud`、`exp`、在れば `nbf` を確かめる。
   **`aud` は唯一の値**（文字列か、要素 1 つの配列）で、それが `auds` のいずれかと一致すること（完全一致で正規化しない）。

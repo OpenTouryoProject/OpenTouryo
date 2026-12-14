@@ -193,3 +193,31 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 
 - 不適合は、#813（`crit`）、#816（RSA の鍵の長さ）、#818（Compact Serialization の形・`zip`・CEK の長さ）
 - 一部は、#820（壊れた UTF-8 を読む。脅威の一覧の `OTR-THR-RFC8725-2.6-1` で見つけた。1 節の `OTR-REQ-RFC7515-5.2-3` も同じ）
+
+---
+
+## 4. ANALYSIS.md の注意書きとの対応（#756）
+
+[`ANALYSIS.md`](ANALYSIS.md) の 3・4・9 節の注意書きを、この一覧と[脅威の一覧](ANALYSIS.threat.md)の行に結び付けた。
+**注意書きを書き足したら、ここに行を足す。** 結び付く行が無ければ、一覧に行を足すか、行にしない理由を書く。
+クラスの構成・TFM・OS ごとの実装の振り分け（#729）・依存などの説明は、要求でも脅威でもないので載せない。
+`OTR-REQ-RFC9449-…`・`OTR-REQ-RFC9068-…`・`OTR-REQ-SAML-…` の行は、[`Framework/Authentication/ANALYSIS.requirement.md`](../../Framework/Authentication/ANALYSIS.requirement.md) に在る。
+
+| 注意書き（ANALYSIS.md の節） | Issue | 結び付く行 | 備考 |
+|---|---|---|---|
+| ES384・ES512 は、その alg のハッシュで確かめる（4.1） | #595 | `OTR-REQ-RFC7518-3.4-1` | |
+| `Verify(jwt)` は `typ` を見ない。照合の規則（4.1・9 節の 2） | #611 | `OTR-REQ-RFC7515-4.1.9-1`・`OTR-THR-RFC8725-2.8-1` | |
+| RFC 9068 の RS は `AT_JWT` で `typ` を照合する（4.1） | — | `OTR-REQ-RFC9068-4-1`・`OTR-THR-RFC8725-2.8-1` | 要求の一覧は Framework の側 |
+| `alg`・`enc`・`kty`・`use` は大文字小文字を区別し、`typ` は区別しない（4.1） | #643 | `OTR-REQ-RFC7515-4.1.1-1`・`OTR-REQ-RFC7516-5.2-5`・`OTR-REQ-RFC7517-4.1-1`・`-4.2-1`・`-4.4-1`・`OTR-REQ-RFC7515-4.1.9-1` | JWE の `alg`・`enc` は 5.2-5（序数で比べる。`JoseCaseSensitiveTests.Jwe_LowerCaseAlgOrEnc_False`） |
+| `Decrypt(jwt, out)` は `typ` を見ない（4.2） | — | `OTR-THR-RFC8725-2.8-1` | `JweTypTests` |
+| JwkOperator：指紋・`IsPublicOnly`・`ToPublic`（4.3） | #634 | `OTR-REQ-RFC7638-3-1`・`OTR-REQ-RFC7517-9.2-1` | |
+| 変換器の `kid` を、DPoP の `jkt` に流用しない（4.3） | — | `OTR-REQ-RFC9449-6.1-1` | `jkt` は SHA-256 の指紋。流用しないのは使う側の注意 |
+| `IsSameKeyType` で、alg と鍵（`crv`）を照合する（4.4） | #634 | `OTR-REQ-RFC7518-3.4-3`・`OTR-REQ-RFC7518-3.6-1`・`OTR-THR-RFC8725-2.1-1` | |
+| `HasAcceptableKeyLength`（RSA は 2048 ビット以上）（4.4） | #749・#754 | `OTR-REQ-RFC7518-3.3-2`・`OTR-THR-RFC8725-2.1-4` | |
+| 鍵を渡さずに作る RSA の鍵は 2048 ビット（4.4） | #755 | `OTR-REQ-RFC7518-3.3-2`・`OTR-REQ-RFC7518-4.2-1` | 既定で作る鍵の長さは、`RsaFactory` の側（JOSE の一覧の外） |
+| `JwtReader` で読んだ値を、検証の代わりにしない（4.4） | — | `OTR-THR-RFC8725-2.9-2` | 行にしない（使う側の注意。部品は、検証しない口を分け、読めなければ null を返す：`JwsFactoryTests.JwtReader_TryRead`） |
+| `JWS_Header.jwk`（DPoP 用）（4.4） | — | `OTR-REQ-RFC9449-4.2-1` | |
+| 鍵の導出を変えると、既存の暗号文が読めない（9 節の 4） | — | `OTR-THR-RND-8` | |
+| MAC・署名・パスワードのハッシュは `FixedTimeComparer` で比べる（9 節の 9） | #735 | `OTR-REQ-RFC7518-3.2-3`・`OTR-THR-CT-1`・`CT-2`・`CT-3`・`CT-5` | |
+| XML の要素は、名前空間と局所名で探す（9 節の 10） | #739 | — | 行にしない（相互運用。当たる MUST が無い。`SignedXml2Tests.PrefixedSignature_Keycloak_True`） |
+| `SignedXml2.Create` は `SignedInfo` も Exclusive C14N にする（9 節の 11） | #763 | `OTR-REQ-SAML-CORE-5.4.2-3`（Framework の側） | 行にしない（SAML Core 5.4.3 は SHOULD。`SignedXml2Tests.Create_SignedInfoIsExclusiveC14N`） |
