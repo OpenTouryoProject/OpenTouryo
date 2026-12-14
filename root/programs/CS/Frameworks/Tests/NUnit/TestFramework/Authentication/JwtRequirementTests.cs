@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
+//*  2026/12/15  玄人 幸道         nbf を確かめるテスト（ID トークン・アクセス トークン・JARM の応答）を足した（#803）
 //**********************************************************************************
 
 using System;
@@ -197,6 +198,85 @@ namespace TestFramework.Authentication
                 Assert.That(JwtRequirementTests.VerifyAccessToken(upper, this._opPublic), Is.False, "AccessToken：" + claim);
                 Assert.That(JwtRequirementTests.VerifyResponseObject(upper, this._opPublic), Is.False, "ResponseObject：" + claim);
             }
+        }
+
+        /// <summary>
+        /// nbf が在れば確かめる。ID トークン・アクセス トークン・JARM の応答の、それぞれで確かめる。
+        /// 先の時刻（1 時間後）・読めない値（文字列・JSON の null）は断る。過去・いま・許容幅（CmnJwtToken.ClockSkewSeconds。既定 10 秒）の中は通す。
+        /// 無ければ従来どおり通す（nbf は任意のクレーム）。許容幅を 0 にすると、3 秒後の nbf も断る。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7519 4.1.5（nbf より前の JWT は、受けてはならない。いまが nbf 以後であることを確かめる。時計のずれに小さな余裕を見てよい）")]
+        [Basis("OTR-REQ-RFC7519-4.1.5-1")]
+        [Basis("#803")]
+        public void Nbf_Verified()
+        {
+            int original = CmnJwtToken.ClockSkewSeconds;
+            try
+            {
+                CmnJwtToken.ClockSkewSeconds = CmnJwtToken.DefaultClockSkewSeconds;
+                this.AssertNbfCases();
+
+                // 許容幅を 0 にすると、3 秒後の nbf も断る（許容幅を、この 3 つの Verify も見ている。境界の値は JwtTokenTests.ClockSkew_NbfAndIat）
+                CmnJwtToken.ClockSkewSeconds = 0;
+                JObject p = JwtRequirementTests.Payload();
+                p[OAuth2AndOIDCConst.nbf] = DateTimeOffset.Now.ToUnixTimeSeconds() + 3;
+                string jwt = this._op.Create(p.ToString(Formatting.None));
+                Assert.That(JwtRequirementTests.VerifyIdToken(jwt, this._opPublic), Is.False, "IdToken：許容幅 0 で 3 秒後");
+                Assert.That(JwtRequirementTests.VerifyAccessToken(jwt, this._opPublic), Is.False, "AccessToken：許容幅 0 で 3 秒後");
+                Assert.That(JwtRequirementTests.VerifyResponseObject(jwt, this._opPublic), Is.False, "ResponseObject：許容幅 0 で 3 秒後");
+            }
+            finally
+            {
+                CmnJwtToken.ClockSkewSeconds = original;
+            }
+        }
+
+        /// <summary>Nbf_Verified の、許容幅が既定（10 秒）のときの場合分け</summary>
+        private void AssertNbfCases()
+        {
+            long now = DateTimeOffset.Now.ToUnixTimeSeconds();
+
+            Tuple<string, JToken, bool>[] cases = new[]
+            {
+                Tuple.Create("無い", (JToken)null, true),
+                Tuple.Create("過去", (JToken)(now - 3600), true),
+                Tuple.Create("いま", (JToken)now, true),
+                Tuple.Create("許容幅の中（3 秒後）", (JToken)(now + 3), true),
+                Tuple.Create("先の時刻（1 時間後）", (JToken)(now + 3600), false),
+                Tuple.Create("読めない（文字列）", (JToken)"soon", false),
+                Tuple.Create("読めない（JSON の null）", (JToken)JValue.CreateNull(), false),
+            };
+
+            foreach (Tuple<string, JToken, bool> c in cases)
+            {
+                JObject p = JwtRequirementTests.Payload();
+                if (c.Item2 != null)
+                {
+                    p[OAuth2AndOIDCConst.nbf] = c.Item2;
+                }
+                string jwt = this._op.Create(p.ToString(Formatting.None));
+
+                Assert.That(JwtRequirementTests.VerifyIdToken(jwt, this._opPublic), Is.EqualTo(c.Item3), "IdToken：" + c.Item1);
+                Assert.That(JwtRequirementTests.VerifyAccessToken(jwt, this._opPublic), Is.EqualTo(c.Item3), "AccessToken：" + c.Item1);
+                Assert.That(JwtRequirementTests.VerifyResponseObject(jwt, this._opPublic), Is.EqualTo(c.Item3), "ResponseObject：" + c.Item1);
+            }
+        }
+
+        /// <summary>JARM の error の応答も、先の時刻の nbf なら断る（成功の応答と同じ経路。#644）。</summary>
+        [Test]
+        [Basis("RFC 7519 4.1.5（nbf より前の JWT は、受けてはならない）")]
+        [Basis("#644（error の応答も、iss・aud・exp を確かめる経路を通る）")]
+        [Basis("#803")]
+        public void Nbf_JarmError_Rejected()
+        {
+            JObject p = JwtRequirementTests.Payload();
+            p.Remove(OAuth2AndOIDCConst.sub);
+            p["error"] = "access_denied";
+            Assert.That(JwtRequirementTests.VerifyResponseObject(this._op.Create(p.ToString(Formatting.None)), this._opPublic), Is.True, "対照");
+
+            p[OAuth2AndOIDCConst.nbf] = DateTimeOffset.Now.AddHours(1).ToUnixTimeSeconds();
+            Assert.That(JwtRequirementTests.VerifyResponseObject(this._op.Create(p.ToString(Formatting.None)), this._opPublic), Is.False);
         }
 
         #endregion

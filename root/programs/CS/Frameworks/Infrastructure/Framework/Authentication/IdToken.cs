@@ -41,6 +41,7 @@
 //*  2026/12/12  玄人 幸道         設定を読む Verify で、期待する iss（SpRp_Issuer）が空なら false にした（iss の無いトークンを通していた。#779）
 //*  2026/12/13  玄人 幸道         jws・iss・aud を受ける Verify：jws が null なら鍵を設定から選ぶことを remarks に書き、
 //*                                aud がオブジェクトなどのとき、例外ではなく false にした（CmnJwtToken.ContainsAud で照合する。#786）
+//*  2026/12/15  玄人 幸道         nbf が在れば確かめるようにした（RFC 7519 4.1.5。#803）
 //**********************************************************************************
 
 using System;
@@ -263,6 +264,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="jobj">out JObject</param>
         /// <returns>検証結果</returns>
         /// <remarks>
+        /// nbf が在れば、CmnJwtToken.VerifyNbfClaimWithClockSkew で確かめる（未来すぎる・読めない値は false。無ければ見ない。RFC 7519 4.1.5。#803）。
+        /// 2026/12/15 まで nbf を読まず、先の時刻の nbf も通していた。
+        ///
         /// ハッシュ・クレームが必須になる応答の形（呼び出し側が requiredHashes を決める目安）：
         /// - at_hash：response_type が id_token token（OpenID Connect Core 1.0 3.2.2.10）・code id_token token（3.3.2.11）。
         ///   Code Flow（トークン エンドポイントから受ける）では任意（3.1.3.6）
@@ -347,7 +351,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 // 期待する iss が空なら、照合できないので断る（設定を読む版で、SpRp_Issuer が無いとき。#779）。
                 //   2026/12/12 まで、null どうしが一致し、iss の無い ID トークンを通していた
                 if (!string.IsNullOrEmpty(expectedIss) && iss == expectedIss &&
-                    CmnJwtToken.VerifyExpClaim(jobj[OAuth2AndOIDCConst.exp], unixTimeSeconds))
+                    CmnJwtToken.VerifyExpClaim(jobj[OAuth2AndOIDCConst.exp], unixTimeSeconds) &&
+                    // nbf は、在れば時計のずれの許容幅（ClockSkewSeconds）を見て確かめる。読めない値は断る（RFC 7519 4.1.5。#803）。
+                    //   2026/12/15 まで nbf を読まず、先の時刻の nbf も通していた
+                    (jobj[OAuth2AndOIDCConst.nbf] == null ||
+                        CmnJwtToken.VerifyNbfClaimWithClockSkew(jobj[OAuth2AndOIDCConst.nbf], unixTimeSeconds)))
                 {
                     if (verifyAud(aud))
                     {

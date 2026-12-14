@@ -36,6 +36,7 @@
 //*  2026/11/14  玄人 幸道         SpRp_Saml2SpEntityId の読み方（在れば Audience に照合する）のテストと、キーの対応を足した（#693）
 //*  2026/12/07  玄人 幸道         JWK Set から kid で引いた 2048 ビットより短い RSA の鍵を、CmnJwtToken.Verify が使わないことのテストを足した（#754）
 //*  2026/12/12  玄人 幸道         設定を読む Verify（IdToken・ResponseObject・AccessToken）が、期待する iss が空なら断ることのテストを足した（#779）
+//*  2026/12/15  玄人 幸道         設定を読む Verify（IdToken・ResponseObject・AccessToken）も、nbf が在れば確かめることのテストを足した（#803）
 //**********************************************************************************
 
 using System;
@@ -798,6 +799,55 @@ namespace TestFramework.Authentication
                     bool actual = true;
                     Assert.DoesNotThrow(() => actual = v.Value(new JObject { ["x"] = "client01" }), v.Key + "：オブジェクトの aud で例外にしない");
                     Assert.That(actual, Is.False, v.Key + "：オブジェクトの aud");
+                }
+            });
+        }
+
+        /// <summary>
+        /// IdToken.Verify・ResponseObject.Verify・AccessToken.Verify（設定を読む版）も、nbf が在れば確かめる（#803）。
+        /// 先の時刻（1 時間後）は断り、いまは通す。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7519 4.1.5（nbf より前の JWT は、受けてはならない）")]
+        [Basis("OTR-REQ-RFC7519-4.1.5-1")]
+        [Basis("#803")]
+        public void SettingsVerify_FutureNbf_Rejects()
+        {
+            const string iss = "https://as.example.com";
+
+            Dictionary<string, Func<string, bool>> verifiers = new Dictionary<string, Func<string, bool>>
+            {
+                { "IdToken", jwt => { string sub, nonce; JObject jobj; return IdToken.Verify(jwt, "", "", "", out sub, out nonce, out jobj); } },
+                { "ResponseObject", jwt => { JObject jobj; return ResponseObject.Verify(jwt, out jobj); } },
+                { "AccessToken", jwt => { string sub; List<string> roles; List<string> scopes; JObject jobj; return AccessToken.Verify(jwt, out sub, out roles, out scopes, out jobj); } },
+            };
+
+            Func<long, string> withNbf = nbf =>
+            {
+                JObject p = new JObject
+                {
+                    [OAuth2AndOIDCConst.iss] = iss,
+                    [OAuth2AndOIDCConst.aud] = "client01",
+                    [OAuth2AndOIDCConst.sub] = "user01",
+                    [OAuth2AndOIDCConst.exp] = DateTimeOffset.Now.ToUnixTimeSeconds() + 7200,
+                    [OAuth2AndOIDCConst.nbf] = nbf,
+                };
+                return new JWS_RS256_Param(TestCertificates.RsaPrivateKey().ExportParameters(true))
+                    .Create(p.ToString(Newtonsoft.Json.Formatting.None));
+            };
+
+            WithConfig(new Dictionary<string, string>
+            {
+                { "SpRp_Issuer", iss },
+                { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                { "OAuth2AndOidcClientID", "client01" },
+            }, () =>
+            {
+                long now = DateTimeOffset.Now.ToUnixTimeSeconds();
+                foreach (KeyValuePair<string, Func<string, bool>> v in verifiers)
+                {
+                    Assert.That(v.Value(withNbf(now)), Is.True, v.Key + "：nbf がいま（対照）");
+                    Assert.That(v.Value(withNbf(now + 3600)), Is.False, v.Key + "：nbf が 1 時間後");
                 }
             });
         }

@@ -39,6 +39,7 @@
 //*  2026/12/12  玄人 幸道         設定を読む Verify で、期待する iss（SpRp_Issuer）が空なら false にした（iss の無い応答を通していた。#779）
 //*  2026/12/13  玄人 幸道         jws・iss・aud を受ける Verify：jws が null なら鍵を設定から選ぶことを remarks に書き、
 //*                                aud がオブジェクトなどのとき、例外ではなく false にした（CmnJwtToken.ContainsAud で照合する。#786）
+//*  2026/12/15  玄人 幸道         nbf が在れば確かめるようにした（error の応答も。RFC 7519 4.1.5。#803）
 //**********************************************************************************
 
 using System;
@@ -167,7 +168,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// **error の応答も、iss・aud・exp を確かめる**（JARM 2.1・2.4）。通れば true で、エラーの内容は jobj で受け取る。
         /// 2026/10/30 まで、error の応答は署名だけを確かめ、iss・aud・exp を見ずに true を返していた（#644）。
-        /// exp が無い・読めない応答は false（例外にしない）。
+        /// exp が無い・読めない応答は false（例外にしない）。nbf は、在れば確かめる（#803）。
         /// 署名が正しければ、false のときも jobj を返す。**その値は検証されていない**（iss・aud・exp のどれかが合わない）。
         /// </remarks>
         public static bool Verify(string response, out JObject jobj)
@@ -228,6 +229,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="verifyAud">aud の確認</param>
         /// <param name="jobj">out JObject</param>
         /// <returns>検証結果</returns>
+        /// <remarks>
+        /// nbf が在れば、CmnJwtToken.VerifyNbfClaimWithClockSkew で確かめる（未来すぎる・読めない値は false。無ければ見ない。RFC 7519 4.1.5。#803）。
+        /// 2026/12/15 まで nbf を読まず、先の時刻の nbf も通していた。 error の応答も同じ。
+        /// </remarks>
         private static bool VerifyCore(string response,
             JWS jws, string expectedIss, Func<JToken, bool> verifyAud,
             out JObject jobj)
@@ -256,7 +261,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 // 期待する iss が空なら、照合できないので断る（設定を読む版で、SpRp_Issuer が無いとき。#779）。
                 //   2026/12/12 まで、null どうしが一致し、iss の無い応答を通していた
                 if (!string.IsNullOrEmpty(expectedIss) && iss == expectedIss &&
-                    CmnJwtToken.VerifyExpClaim(jobj[OAuth2AndOIDCConst.exp], unixTimeSeconds))
+                    CmnJwtToken.VerifyExpClaim(jobj[OAuth2AndOIDCConst.exp], unixTimeSeconds) &&
+                    // nbf は、在れば時計のずれの許容幅（ClockSkewSeconds）を見て確かめる。読めない値は断る（RFC 7519 4.1.5。#803）。
+                    //   2026/12/15 まで nbf を読まず、先の時刻の nbf も通していた
+                    (jobj[OAuth2AndOIDCConst.nbf] == null ||
+                        CmnJwtToken.VerifyNbfClaimWithClockSkew(jobj[OAuth2AndOIDCConst.nbf], unixTimeSeconds)))
                 {
                     if (verifyAud(aud))
                     {

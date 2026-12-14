@@ -414,6 +414,10 @@ DCR の口の認可、クライアント登録の持ち方。
   - `typ` を見ないので、同じ発行者が出した ID トークン（`aud` が並べた `client_id`）も通る（下の `typ` の項）
   **`aud` を別の値で確かめるなら `jws` / `iss` / `auds`（期待する `aud` の集合）を受ける版を使う。**
   `aud` に `client_id` が入る形式では、受け付けるクライアントの `client_id` の一覧を渡す
+- **`IdToken`・`AccessToken`・`ResponseObject` の `Verify` は、`nbf` が在れば確かめる**（RFC 7519 4.1.5。#803）。
+  `JwtAssertion`・`RequestObject` と同じく `CmnJwtToken.VerifyNbfClaimWithClockSkew` で、未来の側を `ClockSkewSeconds`（既定 10 秒）まで許す。
+  読めない値（文字列・JSON の `null`）は断り、無ければ見ない。どの版（設定を読む版・`jws` を受ける版）も、JARM の error の応答も同じ。
+  **2026/12/15 までは `nbf` を読まず、先の時刻の `nbf` も通していた。** 時計が許容幅を越えて進んでいる OP・認可サーバのトークンは、断られるようになった
 - **`exp`・`nbf`・`iat`（NumericDate）は、小数・指数表記でも読む**（RFC 7519 2。#647）。
   読み方は `CmnJwtToken.TryReadNumericDate` の 1 か所（`decimal`・`CultureInfo.InvariantCulture`）。
   **小数はそのまま、いまの時刻（整数の秒）と比べる**ので、切り捨て・切り上げてから比べるのと同じ結果になり、有効期間は広がらない。

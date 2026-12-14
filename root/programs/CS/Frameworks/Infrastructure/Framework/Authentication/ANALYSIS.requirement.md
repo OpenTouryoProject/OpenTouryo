@@ -217,7 +217,7 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | OTR-REQ-RFC7519-4-2 | 理解できないクレームは無視する | 各 `Verify` | `JwtRequirementTests.UnknownClaims_Ignored` | 測る |
 | OTR-REQ-RFC7519-4.1.3-1 | `aud` が在って、自分を示す値が無ければ、断る | 各 `Verify`（`CmnJwtToken.ContainsAud`・`VerifyAudByClientIDs`） | `JwtTokenTests.IdToken_Verify`・`AccessToken_Verify`・`ResponseObject_Verify`・`Verify_AudNotString`・`RequestObjectTests.Oidc_Aud`・`JwtAssertionTests.Rsa_ExpectedIssAud` | 一部（期待値を受ける版は断る。**`AccessToken.Verify` の設定を読む版は、`client_id` の設定が無ければ `aud` を見ない**（#655。4.0 で断る既定に変える予定）。`aud` を受けない古い `RequestObject.Verify`・`JwtAssertion.Verify` は `[Obsolete]`） |
 | OTR-REQ-RFC7519-4.1.4-1 | `exp` 以後の JWT は受けない | `CmnJwtToken.VerifyExpClaim` | `JwtTokenTests.CmnJwtToken_VerifyExpNbfClaim`・`IdToken_Verify`・`AccessToken_Verify`・`JwtAssertionTests.Rsa_Param`・`RequestObjectTests.Oidc_Claims` | 測る（`exp` と同じ秒は通す：`CmnJwtToken_VerifyExpNbfClaim_Compat`（`[Observation]`）。4.1.4 が許す小さな余裕（MAY）の 1 秒に当たる） |
-| OTR-REQ-RFC7519-4.1.5-1 | `nbf` より前の JWT は受けない | `CmnJwtToken.VerifyNbfClaimWithClockSkew` | `JwtAssertionTests.Rsa_ExpectedIssAud`・`Rsa_ClockSkew`・`RequestObjectTests.Oidc_Claims`・`ClockSkew` | **不適合（#803）**（`JwtAssertion`・`RequestObject` は確かめる。**`IdToken`・`AccessToken`・`ResponseObject` は `nbf` を見ない**） |
+| OTR-REQ-RFC7519-4.1.5-1 | `nbf` より前の JWT は受けない | `CmnJwtToken.VerifyNbfClaimWithClockSkew` | `JwtAssertionTests.Rsa_ExpectedIssAud`・`Rsa_ClockSkew`・`RequestObjectTests.Oidc_Claims`・`ClockSkew`・`JwtRequirementTests.Nbf_Verified`・`Nbf_JarmError_Rejected`・`CmnClientParamsTests.SettingsVerify_FutureNbf_Rejects` | 一部（#803。`IdToken`・`AccessToken`・`ResponseObject`・`JwtAssertion`・`RequestObject` の `Verify` は、在れば許容幅（`ClockSkewSeconds`）を見て確かめる。読めない値は断る。**`iss`・`aud` を受けない古い `JwtAssertion.Verify`（`[Obsolete]`）は `exp` だけを見る**） |
 | OTR-REQ-RFC7519-7.2-1 | 検証の手順のどれかに失敗した JWT は断る（6：JWS か JWE かを見分ける、7：JWS・JWE の検証、8：Nested JWT（`cty` が JWT なら 1 に戻る）、10：UTF-8 の JSON として読む） | `CmnJwtToken.Verify` | `JwtTokenTests.CmnJwtToken_Verify_Malformed`・`CmnJwtToken_Verify_NestedJwt`・`CmnJwtToken_Verify_Utf8Payload` | 測る（#683・#732。1〜5（JOSE のヘッダ）は JOSE の一覧。JWE の `cty` は見ない（remarks）） |
 | OTR-REQ-RFC7519-7.3-1 | 文字列は、正規化せず符号位置で比べる | 各 `Verify`（`iss`・`aud` の `==`） | `JwtRequirementTests.IssAud_CaseSensitive` | 測る |
 
@@ -289,18 +289,18 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | OTR-REQ-RFC9068-4-6 | いまの時刻は、`exp` より前 | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify` | 測る（OTR-REQ-RFC7519-4.1.4-1 と同じ 1 秒の余裕） |
 | OTR-REQ-RFC9068-4-7 | 失敗なら、RFC 6750 3.1 の `invalid_token` で返す | — | — | 測らない（**使う側**。部品は `bool` を返す） |
 
-### 2.7 集計（2026-12-14）
+### 2.7 集計（2026-12-15）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 共通（RFC 7519） | 8 | 6 | 1 | 0 | 0 | 1 | 0 |
+| 共通（RFC 7519） | 8 | 6 | 2 | 0 | 0 | 0 | 0 |
 | ID トークン（OIDC Core） | 11 | 6 | 1 | 0 | 0 | 1 | 3 |
 | JARM | 6 | 4 | 0 | 0 | 0 | 1 | 1 |
 | クライアント認証・認可グラント（RFC 7523・RFC 10070） | 9 | 5 | 1 | 0 | 0 | 0 | 3 |
 | 要求オブジェクト（RFC 9101） | 10 | 5 | 0 | 0 | 0 | 0 | 5 |
 | アクセス トークン（RFC 9068） | 7 | 3 | 1 | 0 | 0 | 1 | 2 |
 
-- 不適合は、#803（`nbf`）・#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`）・#797（JARM の応答の数値のパラメタ）
+- 不適合は、#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`）・#797（JARM の応答の数値のパラメタ）
 - **次は OAuth 2.0・OIDC のクライアント**（3 節。CIBA の要求オブジェクト・DPoP の証明は、その後の段）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---
@@ -591,6 +591,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | JWT のペイロードと Basic は UTF-8 で読む | #732 | `OTR-REQ-RFC7519-7.2-1`・`OTR-REQ-RFC7617-2.1-1` | |
 | 外から来たクレームは `TryGetStringClaim` で取る | #662 | — | 行にしない（`invalid_request` を返すのは使う側（CIBA Core 13）。部品は値を取り出すだけ：`JwtTokenTests`） |
 | RequestObject の必須のクレーム・ヒントは 1 つ・`aud` の照合・`nbf` の許容幅 | #653・#689 | `OTR-REQ-CIBA-7.2-1`・`-7.1.1-4`・`OTR-REQ-RFC7519-4.1.3-1`・`-4.1.4-1`・`-4.1.5-1` | |
+| `IdToken`・`AccessToken`・`ResponseObject` の `Verify` は、在れば `nbf` を確かめる | #803 | `OTR-REQ-RFC7519-4.1.5-1` | |
 | `clientId` を受ける版の照合 | #780 | `OTR-REQ-RFC9101-6.3-1`・`OTR-REQ-CIBA-7.1.1-5` | |
 | `Create` に有効期間を渡すと、`exp`・`nbf` を数値で入れる | #660 | `OTR-REQ-RFC9101-4-1`・`OTR-REQ-CIBA-7.1.1-2` | FAPI の `exp`・`nbf` は一覧の外 |
 | JwtAssertion：`iss`・`sub`・唯一の `aud`・`exp`・`nbf`。`sub` の照合は呼び出し側 | #654・#697 | `OTR-REQ-RFC7523-3-1`・`-3-2`・`-3-4`・`-3-5`・`OTR-REQ-RFC10070-4-1`・`-4-2`・`OTR-THR-RFC8725-2.7-2` | `Create` が `sub` を入れることは `JwtAssertionTests.Create_HasSub` |
