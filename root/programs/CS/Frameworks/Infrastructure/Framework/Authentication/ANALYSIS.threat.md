@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Framework.Authentication の OAuth 2.0・OIDC・SAML 2.0）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。RFC 9700・OIDC Core 16・RFC 9449 11 の節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0 の節）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md) / 対になる脅威の一覧: [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)（JOSE と JWT の確かめ。RFC 8725）
@@ -125,4 +125,55 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | RFC 9449 §11 | 11 | 4 | 0 | 0 | 0 | 0 | 7 |
 
-- **次は** SAML 2.0（#753 を指す）・定数時間の比べ方と乱数（#735 を指す）
+---
+
+## 4. SAML 2.0
+
+原典：Security and Privacy Considerations for the OASIS Security Assertion Markup Language (SAML) V2.0（saml-sec-consider-2.0-os。2005-03-15）<https://docs.oasis-open.org/security/saml/v2.0/saml-sec-consider-2.0-os.pdf>。
+**この原典は規範ではない（Abstract に non-normative とある）が、中の MUST は、Core・Bindings・Profiles の要求を写したものである。** 照らす要求は、要求の一覧の 1 節（SAML 2.0）の行に書く。
+**部品は、SP の役（応答を受ける・要求を送る）と、IdP の役を助ける関数（要求を受ける・応答を作る）を持つ。** SOAP・Artifact・ECP・Single Logout・名前識別子の管理は持たない（その節の脅威は、まとめて「対応しない機能」の 1 行にした）。
+汎用認証サイトの脅威の一覧には、SAML の節が無い（汎用認証サイトの IdP の役は MultiPurposeAuthSite#484、SP の役は MultiPurposeAuthSite#485 が受け持つ）。
+
+### 4.1 原典の節
+
+| ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| OTR-THR-SAMLSEC-5.1-1 | SP | 1 回だけ使うはずの Assertion（`OneTimeUse`）を、取っておいて使い回す（5.1） | `OneTimeUse` に従う（保持する実装は MUST。Core 2.5.1.5） | — | — | 測らない（使う側。部品は Assertion を保持しない） | `OTR-REQ-SAML-PROF-4.1.4.5-2` |
+| OTR-THR-SAMLSEC-5.2.1-1 | IdP | 処理の重い要求を大量に送り、サービスを止める（5.2.1） | 下の層でのクライアント認証・署名した要求・口への接続の制限（原典は手段を示すだけ）。署名した要求を写して送り続けるのは、`ds:SignatureProperties` の時刻で署名の新しさを見て防ぐ（5.2.1.2） | `SAML2Client.VerifyRequest` | `IdPSideTests.VerifyRequest_Rejected` | 測らない（使う側。署名を求めるか・接続を限るかは使う側。部品は `ds:SignatureProperties` の時刻を見ない。署名が在れば確かめることは測る：`OTR-REQ-SAML-CORE-3.2.1-1`。XML 爆弾は 4.2 の `OTR-THR-XMLATK-3`） | `OTR-REQ-SAML-CORE-3.2.1-1`・`OTR-THR-XMLATK-3` |
+| OTR-THR-SAMLSEC-6.3.1-1 | SP・IdP | 悪意のリダイレクトで、ログアウトなどの副作用のある口を踏ませる（6.3.1） | 副作用のある口に、今のセッションに対応する一時の値を求める | — | — | 測らない（使う側。部品は Single Logout を持たず、口は使う側の画面） | — |
+| OTR-THR-SAMLSEC-6.4.1-1 | SP・IdP | 応答を盗み見て写し、利用者になりすます（6.4.1） | 応答がサイトとブラウザの間を通るときは、機密性を保つ（MUST） | — | — | 測らない（配備で決まる。TLS） | `OTR-THR-SAMLSEC-7.1.1-1` |
+| OTR-THR-SAMLSEC-6.4.1-2 | SP | 盗んだ Assertion を、期限の中で使う（6.4.1） | すべての Assertion の有効期間を確かめ、期限の切れたものを断る（MUST）。より厳しく `IssueInstant`・`AuthnInstant` を見てもよい（MAY） | `SAML2Client.VerifyResponseWithReason`（`NotYetValid`・`Expired`） | `SAML2ClientTests.NotBefore_Future_Rejected`・`NotOnOrAfter_Expired` | 一部（有効期間は測る：`OTR-REQ-SAML-CORE-2.5.1.1-1`・`OTR-REQ-SAML-PROF-4.1.4.3-2`。読めない時刻は不適合の #798：`OTR-REQ-SAML-CORE-2.5.1.1-2`。`IssueInstant` は見ない（MAY）） | `OTR-REQ-SAML-CORE-2.5.1.1-1`・`OTR-REQ-SAML-CORE-2.5.1.1-2` |
+| OTR-THR-SAMLSEC-6.4.2-1 | SP | 悪意のサイトが、受けた応答を別の SP へ送り、利用者になりすます（6.4.2） | 応答の `Recipient` が、自分の ACS の URL と一致するかを確かめる（MUST） | `SAML2Client.VerifyResponseWithReason`（`RecipientMismatch`。署名した応答の `Destination`・`Audience` も照合する） | `SAML2ClientTests.RecipientMismatch`・`SAML2AttackTests.Destination_OtherSp_ResponseSigned_Rejected`・`CmnClientParamsTests.Saml2_ReadsSpEntityId` | 測る（ACS の URL を渡さない（空の）ときは照合しない。渡すのは使う側：`VerifyResponseWithReason` の remarks） | `OTR-REQ-SAML-PROF-4.1.4.3-1`・`OTR-REQ-SAML-CORE-3.2.2-3`・`OTR-REQ-SAML-BIND-3.5.5.2-1` |
+| OTR-THR-SAMLSEC-6.4.3-1 | SP | 利用者や悪意の者が、Assertion を偽造・改ざんする（6.4.3） | 署名を確かめ、発行者を確かめる（MUST） | `SAML2Client.VerifyResponseWithReason`・`SignedXml2.Verify` | `SAML2ClientTests.VerifyResponse_Rejected`・`Issuer_Conflicted`・`SAML2RequirementTests.Sp_Issuer_ExactMatch`・`SAML2AttackTests.ResponseSigned_StripSignature_Rejected` | 測る | `OTR-REQ-SAML-CORE-3.2.2-1`・`OTR-REQ-SAML-CORE-2.3.3-1`・`OTR-REQ-SAML-PROF-4.1.4.5-1`・`OTR-REQ-SAML-PROF-4.1.4.2-1` |
+| OTR-THR-SAMLSEC-6.4.4-1 | SP | ブラウザに残った Assertion を、後で使い回す（6.4.4・6.4.5 の送り直し） | 期間を短くし、SP は Assertion を使い回させない（1 回だけ使う。Profiles 4.1.4.5） | — | — | 測らない（使う側。部品は使った ID を覚えない：`OTR-REQ-SAML-PROF-4.1.4.5-2`） | `OTR-REQ-SAML-PROF-4.1.4.5-2` |
+| OTR-THR-SAMLSEC-6.4.6-1 | SP | `RelayState` を書き換え・作り、望まない副作用を起こす。中身が IdP や盗み見る者に見える（6.4.6） | `RelayState` の完全性と機密性を守る（推奨） | `SAML2Bindings`（HTTP-Redirect の署名は `RelayState` を含む） | `SAML2BindingsTests.Redirect_SignAndVerify`・`Redirect_Request_SignedPartOnly` | 測らない（使う側。`RelayState` の中身を作り、戻りで確かめるのは使う側。部品は、Redirect の署名に `RelayState` を含めることまで：`OTR-REQ-SAML-BIND-3.4.4.1-4`） | `OTR-REQ-SAML-BIND-3.4.4.1-4` |
+| OTR-THR-SAMLSEC-7.1.1-1 | SP・IdP | 盗み見・資格情報の盗み・メッセージの削除と改ざん・中間者（7.1.1.1・7.1.1.2・7.1.1.6〜7.1.1.8） | TLS で、機密性・完全性・相手の認証を得る | — | — | 測らない（配備で決まる） | `OTR-THR-SAMLSEC-6.4.1-1`・`OTR-THR-OIDC-16.17-1` |
+| OTR-THR-SAMLSEC-7.1.1.3-1 | SP | 盗んだ bearer の Assertion で、利用者になりすます（7.1.1.3） | Assertion の `AudienceRestriction` に自分が在るかを確かめる（原典は手段の 1 つとして挙げる） | `SAML2Client.VerifyResponseWithReason`（`AudienceMismatch`） | `CmnClientParamsTests.Saml2_ReadsSpEntityId`・`IdPSideTests.Response_MultipleAudiences` | 一部（自分の entityID・ACS の URL との照合は測る：`OTR-REQ-SAML-CORE-2.5.1.1-1`。複数の `AudienceRestriction` は 1 つに限る：`OTR-REQ-SAML-CORE-2.5.1.4-1` の「一部」） | `OTR-REQ-SAML-CORE-2.5.1.1-1`・`OTR-REQ-SAML-CORE-2.5.1.4-1` |
+| OTR-THR-SAMLSEC-7.1.1.9-1 | IdP | ログイン中の利用者を、再び認証させずに装う（7.1.1.9） | IdP は有効なセッションを持ち、要求とセッションの対応を確かめてから応答する（この脅威を気にする実装では MUST） | — | — | 測らない（使う側。セッションは IdP の側が持つ） | — |
+| OTR-THR-SAMLSEC-7.1.4-1 | SP・IdP | Single Logout の要求から名前識別子を集める。署名の無いログアウトの要求を挿し込む（7.1.4） | TLS を使い、`LogoutRequest` に署名する | — | — | 測らない（対応しない機能。部品は Single Logout を持たない：`OTR-REQ-SAML-PROF-4.1.4.2-7`） | `OTR-REQ-SAML-PROF-4.1.4.2-7` |
+| OTR-THR-SAMLSEC-OTHER-1 | — | SOAP・Artifact・URI の Binding、ECP・IdP の発見・名前識別子の管理の各プロファイルの脅威（6.1・6.2・6.5・6.6・7.1.2・7.1.3・7.2） | （各節） | — | — | 測らない（対応しない機能。部品は HTTP-Redirect と HTTP-POST の Binding と、Web Browser SSO のプロファイルだけを持つ） | — |
+
+- 7.1.1.4（送り直し）・7.1.1.5（メッセージの挿し込み）は、Binding の節（6.4.4・6.4.5、4.2）に委ねられているので、行にしない
+- 原典の 4 節（認証・機密性・完全性・鍵の管理・TLS）は、手段の一般論なので行にしない。鍵の長さは、対になる一覧の `OTR-THR-RFC8725-2.2-1` で受ける
+
+### 4.2 公開された攻撃の型（#753）
+
+原典の後に公開された、XML の署名と XML の読み方への攻撃の型。#753 で SP の役に当てた（`SAML2AttackTests`・`SAML2XmlParsingTests`。E2E は `Samples4SpRp` の `ExternalLoginE2E.ps1 -Tamper`）。
+
+| ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| OTR-THR-XMLATK-1 | SP・IdP | 署名の付け替え（XML Signature Wrapping）：署名した要素を残したまま、署名していない別の要素を読ませる | 署名の参照が根の ID を指し、その ID の要素がちょうど 1 つで、読むのが署名した要素であること | `SignedXml2.Verify`・`SAML2Client.VerifyResponseWithReason`・`VerifyRequest` | `SAML2AttackTests.Wrapping_EvilAssertionInResponse_Rejected`・`Wrapping_MoveSignedAssertionToExtensions_Rejected`・`Wrapping_EvilAssertionInSignatureObject_SignedValues`・`DuplicateId_OtherNamespace_Rejected`・`SignedXml2Tests.SignatureWrapping_WrongReference_False`・`SAML2RequirementTests.IdP_PostRequest_SignatureWrapping_False` | 測る（#753・#769） | `OTR-REQ-SAML-CORE-5.4.2-1`・`OTR-REQ-SAML-CORE-1.3.4-1`・`OTR-REQ-SAML-PROF-4.1.4.3-4`・`OTR-REQ-SAML-CORE-5.4.2-2` |
+| OTR-THR-XMLATK-2 | SP・IdP | 署名の変換（XPath など）で、メッセージの中身を署名の対象から外す | 署名の対象から中身を外す変換を受けない | `SignedXml2.Verify` | `SAML2RequirementTests.Sp_SignatureWithExcludingTransform_Rejected` | 測る | `OTR-REQ-SAML-CORE-5.4.4-1` |
+| OTR-THR-XMLATK-3 | SP・IdP | XML 爆弾（実体の展開を重ねる）で、署名を確かめる前に資源を使い果たさせる（CWE-776） | DTD を処理せずに読む | `XmlLib.LoadXmlWithoutDtd`（`SignedXml2.Verify`・`SAML2Client`）・`SAML2Metadata` | `SAML2XmlParsingTests.Bomb_WithReason_Unreadable`・`Bomb_BoolThrows_VerifyPostFalse`・`Bomb_Metadata_Null`・`Doctype_SignedResponse_Rejected` | 測る（#770） | `OTR-THR-SAMLSEC-5.2.1-1` |
+| OTR-THR-XMLATK-4 | SP・IdP | XXE：外部の実体・外部の DTD で、外へ取りに行かせる・手元のファイルを読ませる（CWE-611） | 外部の実体を解決しない（`XmlResolver = null`）、DTD を処理しない | `XmlLib.LoadXmlWithoutDtd`・`SAML2Metadata` | `SAML2XmlParsingTests.Xxe_Url_NotFetched`・`Xxe_LocalFile_NotRead`・`Xxe_Metadata_Null`・`Xxe_Listener_CountsFetch_Control` | 測る（#753・#770） | — |
+| OTR-THR-XMLATK-5 | SP | 値の途中にコメントを入れ、署名を保ったまま、読む値を切り詰めさせる（CERT/CC VU#475445） | 値を、コメントで切れた一部ではなく、全体で読む | `SAML2Client.VerifyResponseWithReason` | `SAML2XmlParsingTests.CommentInjection_ReadsWholeValue` | 測る（#753） | — |
+
+### 4.3 集計（2026-12-14）
+
+| 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 原典の節（4.1） | 14 | 2 | 2 | 0 | 0 | 0 | 10 |
+| 公開された攻撃の型（4.2） | 5 | 5 | 0 | 0 | 0 | 0 | 0 |
+
+- 一部の Issue は、#798（読めない時刻）。複数の `AudienceRestriction` は、仕様より厳しく 1 つに限っている（#693）
+- **次は** 定数時間の比べ方と乱数（#735 を指す）
