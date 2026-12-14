@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。SAML 2.0 の節・JWT の検証の節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -300,4 +300,74 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | アクセス トークン（RFC 9068） | 7 | 3 | 1 | 0 | 0 | 1 | 2 |
 
 - 不適合は、#803（`nbf`）・#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`）
-- **次は OAuth 2.0・OIDC のクライアント**（#756 の本文の表。CIBA の要求オブジェクト・DPoP の証明を含む）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
+- **次は OAuth 2.0・OIDC のクライアント**（3 節。CIBA の要求オブジェクト・DPoP の証明は、その後の段）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
+
+---
+
+## 3. OAuth 2.0 のクライアント（中心の仕様）
+
+原典：IETF の RFC 6749（OAuth 2.0）<https://www.rfc-editor.org/rfc/rfc6749>・
+RFC 6750（Bearer トークン）<https://www.rfc-editor.org/rfc/rfc6750>・
+RFC 7617（Basic 認証）<https://www.rfc-editor.org/rfc/rfc7617>・
+RFC 7636（PKCE）<https://www.rfc-editor.org/rfc/rfc7636>・
+RFC 7009（取り消し）<https://www.rfc-editor.org/rfc/rfc7009>・
+RFC 7662（イントロスペクション）<https://www.rfc-editor.org/rfc/rfc7662>・
+RFC 9126（PAR）<https://www.rfc-editor.org/rfc/rfc9126>・
+RFC 9207（認可応答の `iss`）<https://www.rfc-editor.org/rfc/rfc9207>。
+ID の `<仕様>` は `RFC6749`・`RFC6750`・`RFC7617`・`RFC7636`・`RFC7009`・`RFC7662`・`RFC9126`・`RFC9207`。
+
+**部品が持つもの**：クライアントが送る要求（`OAuth2AndOIDCClient` のトークン要求・取り消し・イントロスペクション・PAR・UserInfo）と、Authorization ヘッダの組み立て・読み取り（`AuthenticationHeader`）。認可サーバ・リソース サーバの役を助ける関数（`OAuth2AndOIDCSpec`。汎用認証サイトが使う）も、この節に書く。
+**部品が持たないもの**：認可要求の URL の組み立てと、認可応答（`code`・`state`・`iss`）の受け取りは、**使う側**（画面）が受け持つ。部品は応答の JSON を文字列のまま返すので、応答の中身（`token_type`・知らない値の無視・リフレッシュ トークンの差し替え）も使う側である。TLS のサーバ証明書の確かめは `HttpClient`（.NET）が受け持つ。
+**後の段**：DPoP（RFC 9449）・CIBA・デバイス グラント（RFC 8628）・動的登録（RFC 7591・RFC 7592）・メタデータ（RFC 8414・OIDC Discovery）と、`RemoteJwkSetStore`。
+
+### 3.1 クライアントの役：送る要求（`OAuth2AndOIDCClient`・`AuthenticationHeader.Create*`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC6749-2.3-1 | 1 つの要求で、2 つ以上のクライアント認証の方式を使わない | `OAuth2AndOIDCClient.SetClientAuthentication` | `OAuth2AndOIDCClientTests.AnyAuth_PrivateKeyJwt`・`AnyAuth_TlsClientAuth`・`AnyAuth_ClientSecret` | 測る（秘密とアサーションの両方を渡しても、方式の 1 つだけを載せる） |
+| OTR-REQ-RFC6749-2.3.1-1 | Basic では、`client_id`・`client_secret` を application/x-www-form-urlencoded で符号化してから連結する | `AuthenticationHeader.CreateBasicAuthenticationHeaderValue` | `AuthenticationHeaderTests.Basic_UrlEncoded` | 測る（#592） |
+| OTR-REQ-RFC7617-2-1 | user-id と password は制御文字を含まない。user-id は `:` を含まない（送る側） | `AuthenticationHeader.CreateBasicAuthenticationHeaderValue` | `OAuth2RequirementTests.Basic_ControlCharsAndColonEncoded` | 測る（RFC 6749 2.3.1 の URL エンコードで、送る値は `%01`・`%3A` になる。受ける側が復号すれば元の値に戻る） |
+| OTR-REQ-RFC6749-3.2-1 | アクセス トークンの要求は POST で送る（取り消し・イントロスペクション・PAR も POST：RFC 7009 2・RFC 7662 2.1・RFC 9126 2.1） | 各要求 | `OAuth2RequirementTests.Requests_UsePost` | 測る |
+| OTR-REQ-RFC6749-3.2.1-1 | 秘密を持つクライアントは、トークン エンドポイントで認証する（PKCE を併用しても） | 各トークン要求 | `OAuth2AndOIDCClientRequestsTests.Code_Pkce`・`Code_Pkce_ClientSecretBasic`・`ConfidentialClient_RefreshAndRevoke_Authenticated` | 測る（#758） |
+| OTR-REQ-RFC6749-3.2.1-2 | 認証しないクライアントは、認可コードの引き換えで `client_id` を送る | `GetAccessTokenByCodeAsync`（`code_verifier` を受ける版） | `OAuth2AndOIDCClientRequestsTests.Code_Pkce_PublicClient`・`PublicClient_RefreshAndRevoke_ClientIdOnly`・`PublicClient_EmptyClientId_NotSent` | 測る（#768・#784。`client_id` が空なら送らずに例外） |
+| OTR-REQ-RFC6749-4.1.3-1 | トークン要求の `redirect_uri` は、認可要求の値と同じ | `GetAccessTokenByCodeAsync` | `OAuth2AndOIDCClientRequestsTests.Code_RedirectUriAsIs` | 測る（#677。受けた値をそのまま送る。認可要求と同じ値を渡すのは使う側） |
+| OTR-REQ-RFC6749-4.1.2-1 | 認可応答の `state` を確かめ、知らない応答パラメタを無視し、認可コードを 2 度使わない | — | — | 測らない（**使う側**。部品は認可応答を受けない） |
+| OTR-REQ-RFC6749-10.12-1 | リダイレクト URI に CSRF の対策をする（推測できない値を、利用者のエージェントの状態に結び付ける） | — | — | 測らない（**使う側**。`state` を作るのは画面。`QUALITY.md` 4 節の外部ログインの観点） |
+| OTR-REQ-RFC6749-5.1-1 | 応答の知らない値は無視する。分からない種類のアクセス トークンは使わない（7.1） | — | — | 測らない（**使う側**。部品は応答の JSON を文字列で返す） |
+| OTR-REQ-RFC6749-6-1 | 新しいリフレッシュ トークンが返れば、古いものを捨てて差し替える | — | — | 測らない（**使う側**） |
+| OTR-REQ-RFC6749-10.9-1 | 認可サーバの TLS のサーバ証明書を確かめる（RFC 6750 5.3・RFC 7662 4 も同じ） | `HttpClient`（.NET） | — | 測らない（.NET の既定が確かめる。確かめない `HttpClient` を渡すのは使う側） |
+| OTR-REQ-RFC7009-2-1 | 取り消しのエンドポイントの URL が HTTPS であることを、クライアントが確かめる | `RevokeTokenAsync` | — | **不適合（#806）**（`http` の URL にも送る） |
+| OTR-REQ-RFC6750-5.3-1 | Bearer トークンを送る要求は、常に TLS（https）を使う（RFC 6749 10.3・10.8 も同じ） | 各要求 | — | **不適合（#806）**（`http` の URL にも、トークン・資格情報を送る） |
+| OTR-REQ-RFC6750-2-1 | 1 つの要求で、トークンを 2 つ以上の方法で送らない | `GetUserInfoAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 測る（Authorization ヘッダだけ。GET で本文が無い） |
+| OTR-REQ-RFC7636-4.2-1 | S256 を使えるクライアントは、S256 を使う | `OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod` | `IdPSideTests.VerifyPkce`（RFC 7636 付録 B の値） | 測る（部品は S256 だけを作る） |
+| OTR-REQ-RFC7636-7.2-1 | S256 を試した後で、plain に落とさない | — | — | 測らない（部品は plain の `code_challenge` を作らない。どちらを送るかは使う側） |
+| OTR-REQ-RFC7636-4.1-1 | `code_verifier` は、暗号論的な乱数で作った 43〜128 文字 | — | — | 測らない（**使う側**が作る。部品は受けた値を変換するだけ） |
+| OTR-REQ-RFC7009-2.1-1 | 取り消し・イントロスペクションの要求は `token` を持つ（RFC 7662 2.1 も同じ） | `RevokeTokenAsync`・`IntrospectTokenAsync` | `OAuth2AndOIDCClientRequestsTests.RevokeAndIntrospect_ClientSecretBasic`・`RevokeAndIntrospect_ClientSecretPost`・`OAuth2AndOIDCClientTests.AnyAuth_Body` | 測る |
+| OTR-REQ-RFC9126-2.1-1 | PAR の要求は `client_id` を持ち、クライアント認証はトークン エンドポイントと同じ | `PushAuthorizationRequestAsync` | `OAuth2AndOIDCClientRequestsTests.PushAuthorizationRequest`・`OAuth2AndOIDCClientTests.ExistingAuth_ParRequiresClientId` | 測る |
+| OTR-REQ-RFC9126-2.1-2 | PAR の要求に `request_uri` を入れない | — | — | 測らない（**使う側**。パラメタの `Dictionary` はそのまま送る） |
+| OTR-REQ-RFC9126-4-1 | 受けた `request_uri` は 1 度だけ使う | — | — | 測らない（**使う側**） |
+| OTR-REQ-RFC9207-2.4-1 | 認可応答に `iss` が在れば、要求を送った認可サーバの issuer と単純な文字列比較で照合し、違えば断る | — | — | 測らない（**使う側**。部品は認可応答を受けない。JARM の応答の `iss` は `ResponseObject.Verify` が確かめる：OTR-REQ-JARM-2.4-2） |
+
+### 3.2 認可サーバ・リソース サーバの役を助ける関数（`OAuth2AndOIDCSpec`・`AuthenticationHeader.GetCredentials`・`CreateChallengeParameter`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC7636-4.6-1 | `code_verifier` を `code_challenge_method` で変換し、`code_challenge` と比べる。違えば断る | `OAuth2AndOIDCSpec.VerifyPkce` | `IdPSideTests.VerifyPkce` | 測る（#643。方式の名前は大文字小文字を区別する。plain は `allowPlain` のときだけ） |
+| OTR-REQ-RFC7636-4.4.1-1 | 対応しない変換方式なら、`invalid_request` で返す | `OAuth2AndOIDCSpec.VerifyPkce` | `IdPSideTests.VerifyPkce` | 測らない（**使う側**。部品は `false` を返し、エラー コードは決めない） |
+| OTR-REQ-RFC6749-2.3.1-2 | Basic の `client_id`・`client_secret` は、復号してから照合する | `AuthenticationHeader.GetCredentials`（復号する版・`verifier` を受ける版） | `AuthenticationHeaderTests.Basic_WithVerifier`・`Basic_WithVerifier_UsedRawValue` | 測る（符号化しないクライアントのために、復号前の値とも照合する。4.0 で既定をやめる予定：#643） |
+| OTR-REQ-RFC7617-2-2 | user-id は最初の `:` まで。password は `:` を含みうる | `AuthenticationHeader.GetCredentials` | `AuthenticationHeaderTests.Basic_ColonInSecret` | 測る（#643） |
+| OTR-REQ-RFC7617-2.1-1 | 受ける側は、user-id は UsernameCasePreserved、password は OpaqueString のプロファイル（RFC 7613）のすべての文字に対応する（`charset` に許される値は UTF-8 だけ） | `AuthenticationHeader.GetCredentials` | `AuthenticationHeaderTests.Basic_Utf8Credentials`・`Basic_InvalidUtf8_NoCredentials` | 測る（#732。UTF-8 で読むので、プロファイルの文字はどれも読める。正しくない UTF-8 は資格情報が無いものとする） |
+| OTR-REQ-RFC6749-5.2-1 | クライアント認証の失敗（`invalid_client`）は 401（Authorization ヘッダで認証を試みたなら MUST）。ほかのエラーは 400 | `OAuth2AndOIDCSpec.GetErrorStatusCode` | `OAuth2AndOIDCSpecTests.ErrorStatusCode` | 測る（`WWW-Authenticate` を付けるのは使う側） |
+| OTR-REQ-RFC6750-3-1 | チャレンジのスキームは `Bearer`。トークンの無い要求には、エラーの情報を付けない（SHOULD NOT） | `AuthenticationHeader.CreateChallengeParameter`・`GetChallengeScheme` | `AuthenticationHeaderTests.CreateChallengeParameter`・`DPoP_HeaderAndChallengeScheme` | 測る |
+| OTR-REQ-RFC6749-3.1.2-1 | リダイレクト URI のクエリは、パラメタを足すときに残す | `OAuth2AndOIDCSpec.BuildRedirectUrl` | `OAuth2AndOIDCSpecTests.BuildRedirectUrl` | 測る（値は URL エンコードする） |
+| OTR-REQ-RFC9207-2-1 | 認可応答（エラーの応答も）に `iss` を入れる | `OAuth2AndOIDCSpec.BuildRedirectUrl` | `OAuth2AndOIDCSpecTests.BuildRedirectUrl` | 測る（JARM の `response` のときは入れない。JWT の中に在る） |
+
+### 3.3 集計（2026-12-14）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| クライアントの役 | 23 | 11 | 0 | 0 | 0 | 2 | 10 |
+| 認可サーバ・リソース サーバの役を助ける関数 | 9 | 8 | 0 | 0 | 0 | 0 | 1 |
+
+- 不適合は、#806（送り先の URL が `https` かを確かめない）
+- **次は DPoP・CIBA・デバイス グラント・動的登録・メタデータと `RemoteJwkSetStore`**（#756 の本文の表の残り）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
