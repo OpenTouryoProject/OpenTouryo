@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -204,7 +204,7 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 
 **部品が持つもの**：受けた JWT の検証（`IdToken`・`AccessToken`・`ResponseObject`・`JwtAssertion`・`RequestObject`、共通は `CmnJwtToken`）と、送る JWT の作成（`JwtAssertion.Create*`・`RequestObject.Create`）。
 **JOSE の層**（JWS・JWE・JWK・JWA。RFC 7515〜7518・RFC 7638。RFC 7519 7.2 の 1〜5 の手順）は `Public/Security/ANALYSIS.requirement.md` に書く（#756 の後の段）。
-**CIBA の要求オブジェクト**（`RequestObject.VerifyCiba`。CIBA Core 7.1.1）と DPoP の証明（`DPoPProof`。RFC 9449）は、OAuth 2.0・OIDC の節に書く。
+**CIBA の要求オブジェクト**（`RequestObject.VerifyCiba`。CIBA Core 7.1.1）と DPoP の証明（`DPoPProof`。RFC 9449）は、4 節に書く。
 
 **下の「測る」は、期待値（`jws`・`iss`・`aud`・`auds`・`clientId`）を受ける版の振る舞いである。** 期待値を受けない古い版の多くは `[Obsolete]`（警告）で、`aud` などを照合しない（`Framework/ANALYSIS.md` 8.2 節）。
 
@@ -370,4 +370,121 @@ ID の `<仕様>` は `RFC6749`・`RFC6750`・`RFC7617`・`RFC7636`・`RFC7009`�
 | 認可サーバ・リソース サーバの役を助ける関数 | 9 | 8 | 0 | 0 | 0 | 0 | 1 |
 
 - 不適合は、#806（送り先の URL が `https` かを確かめない）
-- **次は DPoP・CIBA・デバイス グラント・動的登録・メタデータと `RemoteJwkSetStore`**（#756 の本文の表の残り）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
+- **次は DPoP・CIBA・デバイス グラント**（4 節）。動的登録・メタデータと `RemoteJwkSetStore` は、その後の段
+
+---
+
+## 4. DPoP・CIBA・デバイス グラント
+
+原典：IETF の RFC 9449（DPoP）<https://www.rfc-editor.org/rfc/rfc9449>・
+OpenID の CIBA Core 1.0 <https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html>・
+IETF の RFC 8628（デバイス グラント）<https://www.rfc-editor.org/rfc/rfc8628>。
+ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
+
+**部品が持つもの**：DPoP の証明の作成と検証（`DPoPProof`）と、証明を付けて送る要求（`OAuth2AndOIDCClient` の DPoP の版）。CIBA の認証要求・トークン要求（`OAuth2AndOIDCClient`）と、署名した認証要求の作成・検証（`RequestObject.CreateCiba`・`VerifyCiba`）。デバイスの認可要求・トークン要求（`OAuth2AndOIDCClient`）。
+**部品が持たないもの**：jti の使い回しを拒む台帳、nonce の作り方と照合、`dpop_jkt` の照合（`DPoPProof` の remarks のとおり、配備の決めとして**使う側**が持つ）。CIBA の通知の口（Ping・Push）と、ポーリングの間隔。デバイス グラントのポーリングと、利用者への表示。認可サーバの役の応答（`token_type`・`auth_req_id`・`device_code` などを作ること）は**使う側**（汎用認証サイト）である。
+**後の段**：動的登録（RFC 7591・RFC 7592）・メタデータ（RFC 8414・OIDC Discovery）と、`RemoteJwkSetStore`。
+
+### 4.1 DPoP：クライアントの役（`DPoPProof.Create`、`OAuth2AndOIDCClient.SendWithDPoPAsync`・`TokenRequestWithDPoPAsync`・`GetUserInfoAsync`（DPoP の版））
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC9449-2-1 | DPoP は安全な転送の代わりではない。常に HTTPS と一緒に使う | 各 DPoP の版 | — | **不適合（#806）**（`http` の URL にも、証明とトークンを送る） |
+| OTR-REQ-RFC9449-4.2-1 | 証明のヘッダは、`typ`（`dpop+jwt`）・`alg`・`jwk`（秘密鍵を含めない）を持つ | `DPoPProof.Create` | `DPoPProofTests.CreateAndVerify`・`Create_RejectsBadArguments` | 測る（秘密鍵の `jwk` は `ArgumentException`） |
+| OTR-REQ-RFC9449-4.2-2 | `alg` は非対称の署名のアルゴリズムで、`none`・MAC ではない | `DPoPProof.Create` | — | **不適合（#807）**（共通鍵の署名器（`JWS_HS256` など）を渡すと、`alg` が `HS256` の証明を作る） |
+| OTR-REQ-RFC9449-4.2-3 | `jti` は、同じ文脈のほかの証明と同じ値になる確率が無視できる値（96 ビット以上の擬似乱数か UUID v4） | `DPoPProof.Create`（`CmnJwtToken.CreateJtiClaim`） | `DPoPAndGrantsRequirementTests.DPoP_JtiIsUnique` | 測る（UUID v4。122 ビットの乱数） |
+| OTR-REQ-RFC9449-4.2-4 | ペイロードは `jti`・`htm`・`htu`（クエリと素片を除く）・`iat` を持つ | `DPoPProof.Create` | `DPoPProofTests.CreateAndVerify`・`Htu_UnencodedCharacters` | 測る |
+| OTR-REQ-RFC9449-4.2-5 | リソースへの要求の証明は `ath`（アクセス トークンの ASCII の SHA-256 を base64url にした値）を持つ（7 も同じ） | `DPoPProof.Create`・`CreateAth`、`SendWithDPoPAsync` | `DPoPProofTests.VerifyForResource`（RFC 9449 7.1 の例の値）・`SendWithDPoP_NonceRetry` | 測る |
+| OTR-REQ-RFC9449-4.2-6 | サーバが `DPoP-Nonce` を渡したら、証明に `nonce` を入れる | `SendWithDPoPAsync` | `DPoPProofTests.SendWithDPoP_NonceRetry`・`TokenRequestWithDPoP_RemembersNonce` | 測る（nonce はオリジンごとに覚える） |
+| OTR-REQ-RFC9449-5-1 | トークン要求（グラントの種類を問わない）に、`DPoP` ヘッダで証明を付ける | `TokenRequestWithDPoPAsync` | `DPoPProofTests.TokenRequestWithDPoP_ClientAuthentication`・`TokenRequestWithDPoP_RemembersNonce` | 測る（本文はそのまま送る） |
+| OTR-REQ-RFC9449-5-2 | 応答の `token_type` が `DPoP` でなければ、保護が要るアプリは応答を捨てる | — | — | 測らない（**使う側**。部品は応答の JSON を文字列で返す） |
+| OTR-REQ-RFC9449-5-3 | パブリック クライアントは、リフレッシュ トークンを使うたびに、それを得たときと同じ鍵の証明を出す | `TokenRequestWithDPoPAsync` | — | 測らない（**使う側**が同じ鍵を渡す） |
+| OTR-REQ-RFC9449-7-1 | DPoP で守られたリソースへの要求は、証明とアクセス トークン（`Authorization: DPoP`）の両方を送る | `SendWithDPoPAsync`・`GetUserInfoAsync`（DPoP の版） | `DPoPProofTests.SendWithDPoP_NonceRetry` | 測る |
+| OTR-REQ-RFC9449-7.1-1 | チャレンジ（`WWW-Authenticate`）の知らない認証パラメタは無視する | `SendWithDPoPAsync` | `DPoPAndGrantsRequirementTests.DPoP_Challenge_WithOtherParameters` | **不適合（#808）**（パラメタを読まずに `use_dpop_nonce` の文字を探すので、知らないパラメタや `error_description` の値に在っても送り直す。テストは、ほかのパラメタが並んでも `error` を読めることだけを見る） |
+| OTR-REQ-RFC9449-7.1-2 | DPoP の方式は、`Proxy-Authenticate`・`Proxy-Authorization` で使わない | — | — | 測らない（部品は `Proxy-*` のヘッダを作らない・読まない） |
+| OTR-REQ-RFC9449-8.2-1 | 200 の応答の `DPoP-Nonce` で新しい nonce を渡されたら、次のトークン要求から、その値を使う | `SendWithDPoPAsync` | `DPoPAndGrantsRequirementTests.DPoP_NonceFromSuccessResponse` | 測る（送り直さずに覚える） |
+| OTR-REQ-RFC9449-10.1-1 | PAR で `dpop_jkt` を使うなら、PAR の本文に入れる | `PushAuthorizationRequestAsync` | — | 測らない（**使う側**。PAR のパラメタは、受けた `Dictionary` をそのまま送る） |
+
+### 4.2 DPoP：認可サーバ・リソース サーバの役（`DPoPProof.Verify`・`VerifyForResource`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC9449-4.3-1 | `DPoP` ヘッダが 2 つ以上無い | — | — | 測らない（**使う側**。`Verify` はヘッダの値を 1 つ受ける） |
+| OTR-REQ-RFC9449-4.3-2 | ヘッダの値は、1 つの整った JWT | `DPoPProof.Verify` | `DPoPProofTests.Verify_Rejects` | 測る（空・JWS でない値は `false`） |
+| OTR-REQ-RFC9449-4.3-3 | 4.2 の必須のクレームが在る | `DPoPProof.Verify` | `DPoPProofTests.Verify_Rejects` | 測る（`jti` が無い・`iat` が文字列なら `false`。`htm`・`htu` は照合で断る） |
+| OTR-REQ-RFC9449-4.3-4 | `typ` は `dpop+jwt`（11.5 も同じ） | `DPoPProof.Verify` | `DPoPProofTests.Verify_Rejects` | 測る |
+| OTR-REQ-RFC9449-4.3-5 | `alg` は登録された非対称の署名のアルゴリズムで、`none` でなく、受けると決めたもの（11.6 も同じ） | `DPoPProof.Verify`（`JwsFactory.IsSupported`・`algs`） | `DPoPAndGrantsRequirementTests.DPoP_Verify_RejectsNoneAndMac`・`DPoPProofTests.Verify_Rejects` | 測る（`none`・`HS256` を断る。`algs` で絞れる） |
+| OTR-REQ-RFC9449-4.3-6 | 署名を、`jwk` の公開鍵で確かめる | `DPoPProof.Verify` | `DPoPProofTests.Verify_Rejects`・`Verify_RejectsShortRsaKey` | 測る（`alg` と鍵の種類の一致、RSA は 2048 ビット以上も見る：#749） |
+| OTR-REQ-RFC9449-4.3-7 | `jwk` に秘密鍵が無い | `DPoPProof.Verify` | `DPoPProofTests.Verify_Rejects` | 測る |
+| OTR-REQ-RFC9449-4.3-8 | `htm` が要求の HTTP メソッドと同じ | `DPoPProof.Verify` | `DPoPProofTests.Verify_Rejects` | 測る |
+| OTR-REQ-RFC9449-4.3-9 | `htu` が要求の URI と同じ（クエリと素片を除く） | `DPoPProof.Verify` | `DPoPProofTests.Verify_Htu_Same`・`Verify_Htu_Different` | 測る（#642。RFC 3986 の正規化の後に比べる） |
+| OTR-REQ-RFC9449-4.3-10 | nonce を渡したなら、`nonce` がその値と同じ（8 の「違えば断る」、11.3 の「`nonce` の無い証明を受けない」も同じ） | — | — | 測らない（**使う側**。`Verify` はペイロードを返す） |
+| OTR-REQ-RFC9449-4.3-11 | 作成の時刻が、受けると決めた窓の中（11.1 の「作成から限られた時間だけ受ける」も同じ） | `DPoPProof.Verify` | `DPoPProofTests.Verify_Rejects`・`Verify_FractionalIat` | 測る（既定は 5 分前から 1 分先まで） |
+| OTR-REQ-RFC9449-4.3-12 | リソースでは、`ath` が提示されたアクセス トークンの指紋と同じで、トークンに縛った鍵が証明の鍵と同じ（6・7.1 も同じ） | `DPoPProof.VerifyForResource` | `DPoPProofTests.VerifyForResource` | 測る |
+| OTR-REQ-RFC9449-5-4 | 正しくない証明には、`invalid_dpop_proof` の誤りを返す | — | — | 測らない（**使う側**。部品は断る理由の英文を返し、`error` の値は決めない） |
+| OTR-REQ-RFC9449-5-5 | 鍵に縛ったトークンの応答には、`token_type` に `DPoP` を入れる（6.2 のイントロスペクションの応答も同じ） | — | — | 測らない（**使う側**） |
+| OTR-REQ-RFC9449-5-6 | パブリック クライアントに出すリフレッシュ トークンを証明の鍵に縛り、使われたときに確かめる | — | — | 測らない（**使う側**） |
+| OTR-REQ-RFC9449-5.2-1 | `dpop_bound_access_tokens` が true のクライアントの、`DPoP` ヘッダの無いトークン要求を断る | — | — | 測らない（**使う側**） |
+| OTR-REQ-RFC9449-6.1-1 | `cnf.jkt` は、証明の公開鍵の RFC 7638 の SHA-256 の指紋を base64url にした値 | `DPoPProof.Verify`（返す `jkt`。`JwkOperator.Thumbprint`） | `DPoPAndGrantsRequirementTests.DPoP_Jkt_Rfc9449Example`・`DPoPProofTests.CreateAndVerify` | 測る（RFC 9449 の例の値） |
+| OTR-REQ-RFC9449-7.1-3 | リソースは、すべての確かめに通るまで、アクセスを許さない | `DPoPProof.VerifyForResource` | `DPoPProofTests.VerifyForResource` | 測る（証明が無い・`ath` が無い・別の鍵・別のトークンは `false`） |
+| OTR-REQ-RFC9449-7.2-1 | Bearer と DPoP の両方を受けるリソースは、DPoP で縛ったトークンを Bearer で受けたら断る | `AuthenticationHeader.GetAccessToken`（スキームを返す） | — | 測らない（**使う側**が断る。部品はスキームを返す：`AuthenticationHeaderTests.GetAccessToken`） |
+| OTR-REQ-RFC9449-8-1 | nonce は予測できない値。`DPoP-Nonce` のヘッダは 1 つだけ | — | — | 測らない（**使う側**） |
+| OTR-REQ-RFC9449-10-1 | 認可要求の `dpop_jkt` と、トークン要求の証明の鍵の指紋が違えば断る（10.1 の PAR の `DPoP` ヘッダも同じ） | — | — | 測らない（**使う側**。`Verify` が `jkt` を返す） |
+
+### 4.3 CIBA：クライアントの役（`OAuth2AndOIDCClient.CibaAuthZRequestAsync`・`GetAccessTokenByCibaAsync`、`RequestObject.CreateCiba`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-CIBA-7-1 | バックチャネル認証エンドポイントとの通信は TLS を使う | `CibaAuthZRequestAsync` | — | **不適合（#806）**（`http` の URL にも送る） |
+| OTR-REQ-CIBA-7.1-1 | 認証要求は HTTP POST で送る | `CibaAuthZRequestAsync` | `DPoPAndGrantsRequirementTests.Grants_UsePost` | 測る |
+| OTR-REQ-CIBA-7.1-2 | バックチャネル認証エンドポイントで、登録した方式でクライアント認証する | `CibaAuthZRequestAsync`（`SetClientAuthentication`） | `OAuth2AndOIDCClientRequestsTests.CibaAuthZRequest_RequestObject` | 測る（どの方式で登録したかは使う側が渡す） |
+| OTR-REQ-CIBA-7.1-3 | `scope` に `openid` を入れる | `RequestObject.CreateCiba`（`scopes` を受ける） | — | 測らない（**使う側**が `scopes` に入れる） |
+| OTR-REQ-CIBA-7.1-4 | `client_notification_token` は 1024 文字以下で、RFC 6750 2.1 の形 | — | — | 測らない（**使う側**が作る） |
+| OTR-REQ-CIBA-7.1-5 | ヒント（`login_hint_token`・`id_token_hint`・`login_hint`）をちょうど 1 つ入れる | `RequestObject.CreateCiba` | — | 測らない（**使う側**。`CreateCiba` は `login_hint` を受け、ほかのヒントは `requestContextAndIntent` で足す） |
+| OTR-REQ-CIBA-7.1.1-1 | 署名した認証要求の JWT に、認証要求のパラメタをすべて入れ、非対称の署名をする | `RequestObject.CreateCiba` | `RequestObjectTests.Ciba` | 測る（ES256。証明書の鍵で署名する） |
+| OTR-REQ-CIBA-7.1.1-2 | JWT は、RFC 7519 の登録クレームとして `aud`・`iss`・`exp`・`iat`・`nbf`・`jti` を持つ | `RequestObject.CreateCiba` | `RequestObjectTests.Ciba` | **不適合（#809）**（`exp`・`iat`・`nbf` を文字列で入れる。RFC 7519 4.1.4〜4.1.6 は数値） |
+| OTR-REQ-CIBA-7.1.1-3 | 認証要求のパラメタを JWT の外に置かない。クライアント認証の方式が求めるパラメタは本文に置く | `CibaAuthZRequestAsync` | `OAuth2AndOIDCClientRequestsTests.CibaAuthZRequest_RequestObject` | 測る（本文は `request` と認証のパラメタだけ） |
+| OTR-REQ-CIBA-7.1.2-1 | user code を保存しない | — | — | 測らない（**使う側**） |
+| OTR-REQ-CIBA-7.4-1 | 200 の応答で、必須のパラメタを確かめ、知らないパラメタを無視し（7.3）、`auth_req_id` を保つ | — | — | 測らない（**使う側**。部品は応答の JSON を文字列で返す） |
+| OTR-REQ-CIBA-10.1-1 | トークン要求は、`grant_type`（`urn:openid:params:grant-type:ciba`）と `auth_req_id` を持ち、クライアント認証をする | `GetAccessTokenByCibaAsync` | `OAuth2AndOIDCClientRequestsTests.CibaToken_ClientSecretPost`・`OAuth2AndOIDCClientTests.Ciba_PrivateKeyJwt`・`Ciba_TlsClientAuth`・`Ciba_ClientSecretBasic` | 測る |
+| OTR-REQ-CIBA-10.1-2 | `interval` より頻繁にポーリングせず、同じ `auth_req_id` の要求を重ねない。`slow_down` なら間隔を 5 秒以上延ばす（11） | — | — | 測らない（**使う側**。部品は 1 回送る） |
+| OTR-REQ-CIBA-10.2-1 | 通知（Ping・Push）の `client_notification_token` を確かめ、3xx を返さない。Push では ID トークンと、`auth_req_id`・`at_hash`・`rt_hash` を確かめる（10.3.1） | — | — | 測らない（**使う側**。部品は通知の口を持たない） |
+
+### 4.4 CIBA：OP の役（`RequestObject.VerifyCiba`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-CIBA-7.1.1-4 | `aud` は OP の Issuer Identifier | `RequestObject.VerifyCiba`（`aud` を受ける版） | `RequestObjectTests.Ciba_Aud` | 測る（#653） |
+| OTR-REQ-CIBA-7.1.1-5 | `iss` はクライアントの `client_id` | `RequestObject.VerifyCiba`（`clientId` を受ける版） | `RequestObjectTests.Ciba_ClientId` | 測る（#780） |
+| OTR-REQ-CIBA-7.2-1 | 必須のパラメタが在り、使い方が仕様どおりか確かめる。ヒントが 2 つ以上なら断る | `RequestObject.VerifyCiba` | `RequestObjectTests.Ciba_Claims` | 測る（#653。`scope`・ヒントはちょうど 1 つ・登録クレーム。`invalid_request` を返すのは使う側） |
+| OTR-REQ-CIBA-7.2-2 | 知らないパラメタは無視する | `RequestObject.VerifyCiba` | `RequestObjectTests.Ciba` | 測る（知らないクレーム（`intent`）が在っても通る） |
+| OTR-REQ-CIBA-7.3-1 | `auth_req_id` は 128 ビット以上の推測できない値 | — | — | 測らない（**使う側**が作る） |
+| OTR-REQ-CIBA-10.1-3 | `auth_req_id` が、このクライアントに出したものか確かめる。違えば `invalid_grant`（11） | — | — | 測らない（**使う側**） |
+| OTR-REQ-CIBA-10-1 | 登録した方式だけで結果を届ける。通知エンドポイントは HTTPS（9） | — | — | 測らない（**使う側**） |
+
+### 4.5 デバイス グラント：クライアントの役（`OAuth2AndOIDCClient.DeviceAuthZRequestAsync`・`GetAccessTokenByDeviceAuthZAsync`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC8628-3.1-1 | デバイスの認可要求は POST で送る（トークン要求は RFC 6749 3.2） | 両方 | `DPoPAndGrantsRequirementTests.Grants_UsePost` | 測る |
+| OTR-REQ-RFC8628-3.1-2 | デバイスからの要求は、すべて TLS を使う | 両方 | — | **不適合（#806）**（`http` の URL にも送る） |
+| OTR-REQ-RFC8628-3.1-3 | 認証しないクライアントは、認可要求で `client_id` を送る | `DeviceAuthZRequestAsync` | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ`・`OldOverloads_EmptyClientId_NotSent` | 測る（#784。空なら送らずに例外） |
+| OTR-REQ-RFC8628-3.1-4 | 認可要求にも、RFC 6749 3.2.1 のクライアント認証の要求が掛かる（秘密を持つクライアントは認証する） | `DeviceAuthZRequestAsync` | — | **不適合（#810）**（クライアント認証の情報を受ける版が無い） |
+| OTR-REQ-RFC8628-3.4-1 | トークン要求は、`grant_type`（`urn:ietf:params:oauth:grant-type:device_code`）・`device_code` と、認証しないなら `client_id` を持つ | `GetAccessTokenByDeviceAuthZAsync` | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ` | 測る |
+| OTR-REQ-RFC8628-3.4-2 | 資格情報を持つクライアントは、トークン要求で認証する | `GetAccessTokenByDeviceAuthZAsync` | — | **不適合（#810）**（クライアント認証の情報を受ける版が無い） |
+| OTR-REQ-RFC8628-3.3-1 | `user_code` を利用者に表示する | — | — | 測らない（**使う側**） |
+| OTR-REQ-RFC8628-3.5-1 | `interval`（無ければ 5 秒）だけ待ってポーリングし、`slow_down` なら 5 秒延ばし、ほかの誤りなら止め、接続のタイムアウトでは頻度を下げる（3.2 も同じ） | — | — | 測らない（**使う側**。部品は 1 回送る） |
+| OTR-REQ-RFC8628-3.1-5 | 値の無いパラメタは無いものとし、知らないパラメタは無視する。認可サーバは、`verification_uri` から始まる利用者とのやり取りを持つ（3.3） | — | — | 測らない（部品は認可サーバの役を持たない。**使う側**） |
+
+### 4.6 集計（2026-12-14）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| DPoP：クライアントの役 | 15 | 8 | 0 | 0 | 0 | 3 | 4 |
+| DPoP：認可サーバ・リソース サーバの役 | 21 | 12 | 0 | 0 | 0 | 0 | 9 |
+| CIBA：クライアントの役 | 14 | 5 | 0 | 0 | 0 | 2 | 7 |
+| CIBA：OP の役 | 7 | 4 | 0 | 0 | 0 | 0 | 3 |
+| デバイス グラント：クライアントの役 | 9 | 3 | 0 | 0 | 0 | 3 | 3 |
+
+- 不適合は、#806（送り先の URL が `https` かを確かめない）・#807（DPoP の証明を共通鍵で作れる）・#808（DPoP のチャレンジのパラメタを読まない）・#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）
+- **次は動的登録・メタデータと `RemoteJwkSetStore`**（#756 の本文の表の残り）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
