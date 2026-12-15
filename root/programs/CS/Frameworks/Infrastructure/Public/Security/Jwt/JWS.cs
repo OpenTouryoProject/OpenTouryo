@@ -143,12 +143,12 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         /// <summary>JWS・JWE の文字列が、Compact Serialization の形か</summary>
         /// <param name="compact">JWS・JWE の文字列表現</param>
-        /// <param name="parts">部分の数（JWS は 3。JWE は 5：JWE.Decrypt からは #818 で使う。今は JWS の検証だけが呼ぶ）</param>
+        /// <param name="parts">部分の数（JWS は 3：JWS の検証から。JWE は 5：JWE.Decrypt から。#818）</param>
         /// <returns>形が正しければ true</returns>
         /// <remarks>
         /// RFC 7515 5.2 の手順 1（区切りはちょうど 2 つ）・手順 2・6・7（base64url は、改行・空白・ほかの文字を含まない）、
         /// RFC 7515 2（base64url は末尾の = を除く）。JWE の Compact Serialization は RFC 7516 7.1（5 つの部分）。
-        /// 次のどれかに当たれば false（#814）。
+        /// 次のどれかに当たれば false（#814。JWE は #818）。
         /// - null・空
         /// - 部分の数（区切りの数 + 1）が parts でない
         /// - 部分に、A-Z・a-z・0-9・-・_ 以外の文字がある（=・+・/・空白・改行を含む）

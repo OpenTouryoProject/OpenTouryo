@@ -19,6 +19,8 @@
 #endregion
 
 //*  2026/12/15  玄人 幸道         Decrypt で、ヘッダに crit が在れば false にした（RFC 7516 4.1.13。#813）
+//*  2026/12/15  玄人 幸道         Decrypt で、Compact Serialization の形でない・ヘッダに zip が在れば false にし、
+//*                                CEK の長さが違えば乱数の CEK に差し替えるようにした（RFC 7516 5.2・4.1.3・11.5。#818）
 //**********************************************************************************
 //* クラス名        ：JWE
 //* クラス日本語名  ：JWE抽象クラス
@@ -36,6 +38,7 @@
 //**********************************************************************************
 
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Security.Pwd;
@@ -123,11 +126,24 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// typ の照合は実際には効いていなかった。その振る舞いをそのまま保つ。
         /// typ を照合したいときは Decrypt(jwtString, typ, out payloadJson) を使う。
         /// **ヘッダに crit が在れば false**（部品が理解する拡張は無い。RFC 7516 4.1.13。#813。2026/12/15 までは crit を見ずに復号していた）。
+        /// **Compact Serialization の形でなければ false**（区切りがちょうど 4 つでない、各部分が base64url の文字だけでない（末尾の = も）など。
+        /// RFC 7516 5.2 の手順 1・2、7.1。#818。2026/12/15 までは、6 つ目から後の部分や、= の付いた部分を受けていた）。
+        /// **ヘッダに zip が在れば false**（部品は圧縮を戻さない。RFC 7516 4.1.3。#818。2026/12/15 までは zip を見ず、圧縮したままのバイト列を平文として返していた）。
+        /// **復号した CEK の長さが enc の求める長さでなければ、同じ長さの乱数の CEK に差し替えて進め、認証タグで false にする**
+        /// （RFC 7516 5.2 の手順 9、11.5 節の勧め。結果は、ほかの誤りと同じ false と空の平文。#818。2026/12/15 までは、長い CEK の先頭だけを使って復号していた）。
+        /// DecryptKey が例外を投げる誤り（RSA1_5 の詰め物の誤りなど）は、差し替えずにその場で false になる（結果は同じだが、かかる時間は区別しうる。#819）。
         /// </remarks>
         public bool Decrypt(string jwtString, out string payloadJson)
         {
             try
             {
+                // Compact Serialization の形を確かめる（RFC 7516 5.2 の手順 1・2。#818）
+                if (!JWS.IsCompactSerialization(jwtString, JWE.CompactSerializationParts))
+                {
+                    payloadJson = "";
+                    return false;
+                }
+
                 string[] temp = jwtString.Split('.');
 
                 // 検証
@@ -136,6 +152,13 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
                 // crit に挙がった拡張を処理できなければ断る（RFC 7516 4.1.13。#813）
                 if (!JWS.HasUnderstoodCritOrNone(headerJson))
+                {
+                    payloadJson = "";
+                    return false;
+                }
+
+                // zip は戻さないので、在れば断る（RFC 7516 4.1.3。#818）
+                if (!JWE.HasNoZip(headerJson))
                 {
                     payloadJson = "";
                     return false;
@@ -151,6 +174,15 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                     // コンテンツ暗号化キー（CEK）
                     byte[] encryptedCekBytes = CustomEncode.FromBase64UrlString(temp[1]);
                     byte[] cekBytes = this.DecryptKey(encryptedCekBytes); // 派生を呼ぶ
+
+                    // CEK の長さが enc の求める長さでなければ、乱数の CEK に差し替えて進める。
+                    // 認証タグが合わずに false になる（RFC 7516 5.2 の手順 9、11.5 節。#818）。
+                    // その場で断ると、長さの誤りだけが、認証タグの誤りより早く失敗する。
+                    // DecryptKey が例外を投げる誤り（RSA1_5 の詰め物の誤りなど）は、ここを通らず catch で false になる（#819）。
+                    if (cekBytes == null || cekBytes.Length != this.CekByteLength)
+                    {
+                        cekBytes = GetPassword.RandomByte(this.CekByteLength);
+                    }
 
                     // 初期化ベクトル
                     byte[] ivBytes = CustomEncode.FromBase64UrlString(temp[2]);
@@ -202,6 +234,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// - "/" を含まない値は "application/" を前に付けて比べる
         /// - **ヘッダに typ が無ければ不一致**（期待値を指定したときだけ）
         /// **ヘッダに crit が在れば false**（Decrypt(jwtString, out payloadJson) と同じ。RFC 7516 4.1.13。#813）。
+        /// Compact Serialization の形・zip・CEK の長さの扱いも、Decrypt(jwtString, out payloadJson) と同じ（#818）。
         /// </remarks>
         public bool Decrypt(string jwtString, string typ, out string payloadJson)
         {
@@ -226,6 +259,23 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             }
 
             return this.Decrypt(jwtString, out payloadJson);
+        }
+
+        /// <summary>JWE の Compact Serialization の部分の数（ヘッダ・暗号化した CEK・IV・暗号文・認証タグ。RFC 7516 7.1）</summary>
+        internal const int CompactSerializationParts = 5;
+
+        /// <summary>ヘッダに zip が無いか</summary>
+        /// <param name="headerJson">ヘッダ（JOSE Header）の JSON</param>
+        /// <returns>zip が無ければ true。在れば false</returns>
+        /// <remarks>
+        /// RFC 7516 4.1.3：zip は、理解して処理する（MUST）。DEF なら、復号の後に DEFLATE を戻す（5.2 の手順 17）。
+        /// 部品は圧縮を戻さない（JWE.Create も圧縮しない。RFC 8725 3.6 は、圧縮してから暗号化しないよう勧める）ので、
+        /// **zip が在れば、値に関わらず false**（#818）。名前の比較は大文字・小文字を区別する。
+        /// Compact Serialization のヘッダはすべて保護されたヘッダなので、zip の置き場所（保護されたヘッダだけ）は確かめなくてよい。
+        /// </remarks>
+        internal static bool HasNoZip(string headerJson)
+        {
+            return JObject.Parse(headerJson).Property("zip") == null;
         }
 
         #endregion

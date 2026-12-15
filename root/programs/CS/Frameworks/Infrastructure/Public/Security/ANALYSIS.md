@@ -133,6 +133,10 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
 - **JWS の検証（`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` の `Verify`、`Verify(jwt, typ)`）は、Compact Serialization の形でなければ、例外でなく `false`**（RFC 7515 5.2 の手順 1・2・6・7。#814）。
   区切りがちょうど 2 つでない、部分に base64url でない文字（末尾の `=`・`+`・`/`・空白・改行）がある、などを `JWS.IsCompactSerialization` で断る。
   `CustomEncode.FromBase64UrlString` は寛容に読む（変えていない。JWK の読みなどでも使う）ので、その前に確かめる。**2026/12/15 までは、4 つ目から後の部分や `=` の付いた署名を受け、形によっては例外を投げていた**
+- **JWE の復号（`JWE.Decrypt`、`Decrypt(jwt, typ, …)`）は、Compact Serialization の形でない・ヘッダに `zip` が在れば `false`。CEK の長さが違えば、乱数の CEK に差し替えて認証タグで `false`**（RFC 7516 5.2 の手順 1・2・9、4.1.3、11.5。#818）。
+  形は JWS と同じ `JWS.IsCompactSerialization`（部分は 5 つ）で確かめる。部品は圧縮を戻さない（`JWE.Create` も圧縮しない）。
+  CEK の長さはその場で断らず、ほかの誤りと同じく認証タグで失敗させる（RFC 7516 11.5 の勧め。RSA1_5 の詰め物の誤りは今もその場で `false`：#819）。`AeadAesGcm`・`AeadAesCbc` は変えていない（長い鍵の先頭を使う）。
+  **2026/12/15 までは、6 つ目から後の部分や `=` の付いた部分を受け、`zip` を見ずに圧縮したままのバイト列を返し、長い CEK の先頭で復号していた**
 - **JWS の検証（`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` の `Verify`）と JWE の復号（`JWE.Decrypt`）は、ヘッダに `crit` が在れば `false`**（RFC 7515 4.1.11・RFC 7516 4.1.13。#813）。
   部品が理解する拡張は無い（`JWS.HasUnderstoodCritOrNone` の一覧は空）。`b64`（RFC 7797）などを実装するなら、処理と一緒に一覧へ足す。
   **2026/12/15 までは、`crit` を見ずに通していた**。`crit` の無い JWS・JWE は変わらない

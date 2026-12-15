@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
+//*  2026/12/15  玄人 幸道         Compact Serialization の形・zip・CEK の長さのテストを足した（#818）
 //**********************************************************************************
 
 using System;
@@ -118,11 +119,17 @@ namespace TestPublic.Security.Jwt
         /// <summary>任意のヘッダ（JSON の文字列そのまま）で、RSA-OAEP・A256GCM の JWE を作る（部品の JWE.Create はヘッダを選べないため）</summary>
         /// <param name="headerJson">ヘッダ</param>
         /// <param name="plain">平文</param>
+        /// <param name="ivLength">IV の長さ（オクテット）</param>
+        /// <param name="cekLength">
+        /// 暗号化して入れる CEK の長さ（オクテット。A256GCM が求めるのは 32）。
+        /// 32 より長ければ、本文は先頭の 32 オクテットで暗号化する（2026/12/15 までの部品は、そうして復号できた。#818）。
+        /// 32 より短ければ、本文は別の 32 オクテットの鍵で暗号化する
+        /// </param>
         /// <returns>JWE</returns>
-        private static string MakeA256Gcm(string headerJson, byte[] plain, int ivLength = 12)
+        private static string MakeA256Gcm(string headerJson, byte[] plain, int ivLength = 12, int cekLength = 32)
         {
             string header = B64(CustomEncode.StringToByte(headerJson, CustomEncode.UTF_8));
-            byte[] cek = new byte[32];
+            byte[] cek = new byte[Math.Max(32, cekLength)];
             byte[] iv = new byte[ivLength];
 
             using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
@@ -131,14 +138,18 @@ namespace TestPublic.Security.Jwt
                 rng.GetBytes(iv);
             }
 
+            byte[] wrapped = new byte[cekLength];
+            Array.Copy(cek, wrapped, cekLength);
+
             byte[] encryptedKey;
             using (RSA rsa = RSA.Create())
             {
                 rsa.ImportParameters(A1Key());
-                encryptedKey = rsa.Encrypt(cek, RSAEncryptionPadding.OaepSHA1);
+                encryptedKey = rsa.Encrypt(wrapped, RSAEncryptionPadding.OaepSHA1);
             }
 
-            // 本文の暗号化は部品の AeadA256Gcm を使う（その正しさは Rfc7516_Decrypt が別の実装の例で確かめる）
+            // 本文の暗号化は部品の AeadA256Gcm を使う（その正しさは Rfc7516_Decrypt が別の実装の例で確かめる）。
+            // AeadA256Gcm は、32 オクテットより長い鍵の先頭を使う
             AeadA256Gcm aead = new AeadA256Gcm(cek, iv, CustomEncode.StringToByte(header, CustomEncode.us_ascii));
             aead.Encrypt(plain);
             AeadResult result = aead.Result;
@@ -146,6 +157,59 @@ namespace TestPublic.Security.Jwt
             byte[] tag = result.Tag;
 
             return header + "." + B64(encryptedKey) + "." + B64(iv) + "." + B64(ciphertext) + "." + B64(tag);
+        }
+
+        /// <summary>任意のヘッダで、RSA1_5・A128CBC-HS256 の JWE を作る（MakeA256Gcm と同じ。鍵は RFC 7516 付録 A.2）</summary>
+        /// <param name="headerJson">ヘッダ</param>
+        /// <param name="plain">平文</param>
+        /// <param name="cekLength">
+        /// 暗号化して入れる CEK の長さ（オクテット。A128CBC-HS256 が求めるのは 32）。
+        /// 32 より長ければ、本文は先頭の 32 オクテットで暗号化する（AeadAesCbc は長い鍵の先頭を使う）。
+        /// 32 より短ければ、本文は別の 32 オクテットの鍵で暗号化する
+        /// </param>
+        /// <returns>JWE</returns>
+        private static string MakeA128CbcHs256(string headerJson, byte[] plain, int cekLength = 32)
+        {
+            string header = B64(CustomEncode.StringToByte(headerJson, CustomEncode.UTF_8));
+            byte[] cek = new byte[Math.Max(32, cekLength)];
+            byte[] iv = new byte[16];
+
+            using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(cek);
+                rng.GetBytes(iv);
+            }
+
+            byte[] wrapped = new byte[cekLength];
+            Array.Copy(cek, wrapped, cekLength);
+
+            byte[] encryptedKey;
+            using (RSA rsa = RSA.Create())
+            {
+                rsa.ImportParameters(new RsaPrivateKeyConverter().JwkToParam(A2Jwk));
+                encryptedKey = rsa.Encrypt(wrapped, RSAEncryptionPadding.Pkcs1);
+            }
+
+            AeadA128CbcHS256 aead = new AeadA128CbcHS256(cek, iv, CustomEncode.StringToByte(header, CustomEncode.us_ascii));
+            aead.Encrypt(plain);
+            AeadResult result = aead.Result;
+
+            return header + "." + B64(encryptedKey) + "." + B64(iv) + "." + B64(result.Ciphert) + "." + B64(result.Tag);
+        }
+
+        /// <summary>方式ごとに、任意のヘッダ・CEK の長さの JWE を作る</summary>
+        private static string MakeJwe(string name, string zip, int cekLength)
+        {
+            bool gcm = name == "RSA-OAEP_A256GCM";
+            string header = gcm
+                ? "{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\""
+                : "{\"alg\":\"RSA1_5\",\"enc\":\"A128CBC-HS256\"";
+            // zip は JSON の値として書く（"\"DEF\""・"null" など）。null なら zip を置かない
+            header += (zip == null ? "" : ",\"zip\":" + zip) + "}";
+
+            return gcm
+                ? MakeA256Gcm(header, new byte[] { 0x7b, 0x7d }, cekLength: cekLength)
+                : MakeA128CbcHs256(header, new byte[] { 0x7b, 0x7d }, cekLength);
         }
 
         #region 別の実装の例（RFC 7516 付録 A）
@@ -283,6 +347,190 @@ namespace TestPublic.Security.Jwt
 
             string payload = "x";
             Assert.That(new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, A1Key()).Decrypt(string.Join(".", parts), out payload), Is.False);
+            Assert.That(payload, Is.Empty);
+        }
+
+        #endregion
+
+        #region Compact Serialization の形（RFC 7516 5.2 の手順 1・2、7.1。#818）
+
+        /// <summary>形の壊れた JWE を作る（もとの JWE の部分を変える）</summary>
+        /// <param name="jwe">正しい JWE</param>
+        /// <returns>形の壊れた JWE と、その説明</returns>
+        private static Tuple<string, string>[] Malformed(string jwe)
+        {
+            string[] p = jwe.Split('.');
+            Func<int, string, string> with = (i, v) =>
+            {
+                string[] q = (string[])p.Clone();
+                q[i] = v;
+                return string.Join(".", q);
+            };
+
+            // 部分の長さを 4 で割って 1 余るようにする（base64url として在りえない長さ）
+            Func<string, string> mod1 = (v) => v + new string('A', (5 - v.Length % 4) % 4);
+
+            return new[]
+            {
+                Tuple.Create(jwe + ".x", "区切りが 5 つ（6 つ目の部分）"),
+                Tuple.Create(jwe + ".", "末尾に区切り"),
+                Tuple.Create(string.Join(".", p, 0, 4), "区切りが 3 つ（認証タグが無い）"),
+                Tuple.Create(p[0], "区切りが無い"),
+                Tuple.Create(with(4, p[4] + "=="), "認証タグの末尾に =="),
+                Tuple.Create(with(4, p[4] + "="), "認証タグの末尾に ="),
+                Tuple.Create(with(3, "+" + p[3].Substring(1)), "暗号文の先頭を +"),
+                Tuple.Create(with(3, "/" + p[3].Substring(1)), "暗号文の先頭を /"),
+                Tuple.Create(with(1, p[1].Substring(0, 8) + " " + p[1].Substring(8)), "暗号化した CEK の中に空白"),
+                Tuple.Create(with(2, p[2] + "\r\n"), "IV の末尾に改行"),
+                Tuple.Create(with(0, " " + p[0]), "ヘッダの先頭に空白"),
+                Tuple.Create(with(0, ""), "ヘッダが空"),
+                Tuple.Create(with(0, p[0] + "="), "ヘッダの末尾に ="),
+                Tuple.Create(with(3, mod1(p[3])), "暗号文の長さを 4 で割って 1 余る"),
+                Tuple.Create(jwe + "\n", "末尾に改行"),
+            };
+        }
+
+        /// <summary>方式ごとの、正しい JWE（RFC 7516 付録 A）と復号器</summary>
+        private static System.Collections.Generic.IEnumerable<TestCaseData> MalformedCases()
+        {
+            yield return new TestCaseData("RSA-OAEP_A256GCM").SetName("Malformed_Rejected_RSA-OAEP_A256GCM");
+            yield return new TestCaseData("RSA1_5_A128CBC-HS256").SetName("Malformed_Rejected_RSA1_5_A128CBC-HS256");
+        }
+
+        /// <summary>方式の名前から、正しい JWE と復号器を得る</summary>
+        private static Tuple<string, JWE> ValidAndDecrypter(string name)
+        {
+            return name == "RSA-OAEP_A256GCM"
+                ? Tuple.Create(A1Jwe, (JWE)new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, A1Key()))
+                : Tuple.Create(A2Jwe, (JWE)new JWE_Rsa15A128CbcHS256_Param(EnumASymmetricAlgorithm.RsaCng,
+                    new RsaPrivateKeyConverter().JwkToParam(A2Jwk)));
+        }
+
+        /// <summary>
+        /// Compact Serialization の形でない JWE（区切りがちょうど 4 つでない、部分に base64url でない文字がある、
+        /// 部分の長さが在りえない、ヘッダが空）は、例外にせず false と空の平文で断る。typ の照合付きの口も同じ（typ が null でも JWT でも）。
+        /// もとの正しい JWE は復号できる（断りすぎない）。
+        /// </summary>
+        /// <param name="name">方式</param>
+        [TestCaseSource(nameof(MalformedCases))]
+        [Basis("RFC 7516 5.2 の手順 1（区切りで部分に分ける。Compact Serialization は 5 つの部分）・手順 2（各部は、改行・空白・ほかの文字を含まない base64url）")]
+        [Basis("RFC 7516 7.1（Compact Serialization は 5 つの部分を \".\" で連ねる）")]
+        [Basis("RFC 7515 2（base64url は末尾の = を除く）")]
+        [Basis("OTR-REQ-RFC7516-5.2-1")]
+        [Basis("#818")]
+        public void Malformed_Rejected(string name)
+        {
+            Tuple<string, JWE> v = ValidAndDecrypter(name);
+            string payload;
+
+            Assert.That(v.Item2.Decrypt(v.Item1, out payload), Is.True, "対照（もとの JWE）");
+
+            foreach (Tuple<string, string> m in Malformed(v.Item1))
+            {
+                bool result = true;
+                payload = "x";
+                Assert.DoesNotThrow(() => result = v.Item2.Decrypt(m.Item1, out payload), m.Item2);
+                Assert.That(result, Is.False, m.Item2);
+                Assert.That(payload, Is.Empty, m.Item2);
+
+                result = true;
+                Assert.DoesNotThrow(() => result = v.Item2.Decrypt(m.Item1, null, out payload), m.Item2 + "（typ の照合付きの口。typ は null）");
+                Assert.That(result, Is.False, m.Item2 + "（typ の照合付きの口。typ は null）");
+
+                result = true;
+                Assert.DoesNotThrow(() => result = v.Item2.Decrypt(m.Item1, "JWT", out payload), m.Item2 + "（typ の照合付きの口。typ は JWT）");
+                Assert.That(result, Is.False, m.Item2 + "（typ の照合付きの口。typ は JWT）");
+            }
+        }
+
+        /// <summary>null・空の JWE は、例外にせず false と空の平文で断る。</summary>
+        [Test]
+        [Basis("RFC 7516 5.2 の手順 1（Compact Serialization は 5 つの部分）")]
+        [Basis("OTR-REQ-RFC7516-5.2-1")]
+        [Basis("#818")]
+        public void NullOrEmpty_Rejected()
+        {
+            JWE decrypter = new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, A1Key());
+
+            foreach (string jwe in new string[] { null, "" })
+            {
+                bool result = true;
+                string payload = "x";
+                Assert.DoesNotThrow(() => result = decrypter.Decrypt(jwe, out payload));
+                Assert.That(result, Is.False);
+                Assert.That(payload, Is.Empty);
+            }
+        }
+
+        #endregion
+
+        #region zip（RFC 7516 4.1.3。#818）
+
+        /// <summary>
+        /// ヘッダに zip のある JWE は、値に関わらず断る（部品は圧縮を戻さない）。
+        /// zip の無い同じ形の JWE は復号できる（UnknownHeader_Ignored・DuplicateHeader_DoesNotUseFirst の対照と同じ）。
+        /// </summary>
+        /// <param name="zip">zip の値（JSON の値として書く。空文字・null も、在れば断る）</param>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM", "\"DEF\"")]
+        [TestCase("RSA-OAEP_A256GCM", "\"XYZ\"")]
+        [TestCase("RSA-OAEP_A256GCM", "\"\"")]
+        [TestCase("RSA-OAEP_A256GCM", "null")]
+        [TestCase("RSA1_5_A128CBC-HS256", "\"DEF\"")]
+        [TestCase("RSA1_5_A128CBC-HS256", "\"XYZ\"")]
+        [TestCase("RSA1_5_A128CBC-HS256", "\"\"")]
+        [TestCase("RSA1_5_A128CBC-HS256", "null")]
+        [Basis("RFC 7516 4.1.3（zip は、理解して処理する。DEF なら、復号の後に DEFLATE を戻す）")]
+        [Basis("RFC 7516 5.2 の手順 17（zip があれば、復号した平文の圧縮を戻す）")]
+        [Basis("OTR-REQ-RFC7516-4.1.3-1")]
+        [Basis("#818")]
+        public void Zip_Rejected(string name, string zip)
+        {
+            JWE decrypter = ValidAndDecrypter(name).Item2;
+            string payload;
+
+            Assert.That(decrypter.Decrypt(MakeJwe(name, null, 32), out payload), Is.True, "対照（zip が無い）");
+            Assert.That(payload, Is.EqualTo("{}"));
+
+            // 本文は圧縮していない（どの値でも、在れば断ることを確かめる）
+            string jwe = MakeJwe(name, zip, 32);
+            payload = "x";
+            Assert.That(decrypter.Decrypt(jwe, out payload), Is.False);
+            Assert.That(payload, Is.Empty);
+        }
+
+        #endregion
+
+        #region CEK の長さ（RFC 7516 5.2 の手順 9。#818）
+
+        /// <summary>
+        /// 復号した CEK の長さが enc（A256GCM・A128CBC-HS256）の求める 32 オクテットでなければ、断る（false と空の平文）。
+        /// 長い CEK（48 オクテット）は、2026/12/15 までは先頭の 32 オクテットで復号できた。
+        /// 断り方（乱数の CEK に差し替えて認証タグで失敗させる。RFC 7516 11.5）は、結果からは見分けられないので、結果だけを確かめる。
+        /// </summary>
+        /// <param name="cekLength">暗号化して入れる CEK の長さ（オクテット）</param>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM", 48)]
+        [TestCase("RSA-OAEP_A256GCM", 33)]
+        [TestCase("RSA-OAEP_A256GCM", 16)]
+        [TestCase("RSA1_5_A128CBC-HS256", 48)]
+        [TestCase("RSA1_5_A128CBC-HS256", 33)]
+        [TestCase("RSA1_5_A128CBC-HS256", 16)]
+        [Basis("RFC 7516 5.2 の手順 9（CEK は、enc が求める長さと等しい）")]
+        [Basis("RFC 7518 5.3（A256GCM の CEK は 256 ビット）・5.2.3（A128CBC-HS256 の CEK は 32 オクテット）")]
+        [Basis("OTR-REQ-RFC7516-5.2-9")]
+        [Basis("#818")]
+        public void CekLength_Rejected(string name, int cekLength)
+        {
+            JWE decrypter = ValidAndDecrypter(name).Item2;
+            string payload;
+
+            Assert.That(decrypter.Decrypt(MakeJwe(name, null, 32), out payload), Is.True, "対照（32 オクテット）");
+            Assert.That(payload, Is.EqualTo("{}"));
+
+            payload = "x";
+            string jwe = MakeJwe(name, null, cekLength);
+            Assert.That(decrypter.Decrypt(jwe, out payload), Is.False);
             Assert.That(payload, Is.Empty);
         }
 

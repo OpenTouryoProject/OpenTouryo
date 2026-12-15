@@ -158,14 +158,14 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-RFC7516-5.2-1 | Compact Serialization は、ちょうど 5 つの部分を `.` で連ねる。各部は、余分な文字の無い base64url（手順 1・2） | `JWE.Decrypt`（`Split('.')`・`CustomEncode.FromBase64UrlString`） | — | **不適合（#818）**（6 つ目から後の部分を見ない。末尾に `=` の付いた部分も読む。JWS の #814 と同じ形） |
+| OTR-REQ-RFC7516-5.2-1 | Compact Serialization は、ちょうど 5 つの部分を `.` で連ねる。各部は、余分な文字の無い base64url（手順 1・2） | `JWE.Decrypt`（`JWS.IsCompactSerialization`） | `JweRequirementTests.Malformed_Rejected`・`NullOrEmpty_Rejected` | 測る（#818。区切りがちょうど 4 つでない、部分に base64url でない文字（`=`・`+`・`/`・空白・改行）がある、4 で割って 1 余る長さ、ヘッダが空を、例外でなく `false`。JWS の #814 と同じ関数） |
 | OTR-REQ-RFC7516-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである | `JWE.Decrypt`（Newtonsoft.Json） | `JweRequirementTests.HeaderNotJsonObject_Rejected`・`JweTypTests.Decrypt_BrokenHeader_ReturnsFalse` | 一部（#820。壊れた UTF-8 は、置き換え文字にして読む（JWS と同じ `CustomEncode.ByteToString`。コードを読んで確かめた）。JSON でないものは断る） |
 | OTR-REQ-RFC7516-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `JWE.Decrypt` | `JweRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと） |
 | OTR-REQ-RFC7516-4-2 | 分からないヘッダのパラメタは無視する（`crit` に挙がったものを除く。RFC 7515 4 と同じ） | `JWE.Decrypt` | `JweRequirementTests.UnknownHeader_Ignored` | 測る |
 | OTR-REQ-RFC7516-4.1.13-1 | `crit` に挙がった拡張を理解して処理できなければ、JWE を無効として断る | `JWE.Decrypt`（`JWS.HasUnderstoodCritOrNone`） | `JoseCritTests.Jwe_Crit_Rejected` | 測る（#813。`crit` が在れば、復号せずに `false`） |
-| OTR-REQ-RFC7516-4.1.3-1 | `zip` は理解して処理する（`DEF` なら、復号の後に DEFLATE を戻す）。保護されたヘッダにだけ置く | — | — | **不適合（#818）**（`zip` を見ず、圧縮したままのバイト列を UTF-8 として返す。結果は `true`） |
+| OTR-REQ-RFC7516-4.1.3-1 | `zip` は理解して処理する（`DEF` なら、復号の後に DEFLATE を戻す）。保護されたヘッダにだけ置く | `JWE.Decrypt`（`JWE.HasNoZip`） | `JweRequirementTests.Zip_Rejected`（両方の方式） | 測る（#818。部品は圧縮を戻さないので、`zip` が在れば、値に関わらず `false`（施主の判断）。Compact Serialization のヘッダはすべて保護されたヘッダなので、置き場所は確かめるまでもない。2026/12/15 までは、圧縮したままのバイト列を平文として返していた） |
 | OTR-REQ-RFC7516-5.2-5 | 実装が分かる `alg`・`enc` であることを確かめる。鍵を 1 つの方式に限り、`alg` を替える攻撃を防ぐ（11.4） | `JWE.Decrypt`（`alg`・`enc` を、復号器の方式と序数で比べる。#643） | `JweRequirementTests.AlgOrEncSwapped_Rejected`・`JoseCaseSensitiveTests.Jwe_LowerCaseAlgOrEnc_False` | 測る |
-| OTR-REQ-RFC7516-5.2-9 | 復号した CEK の長さは、`enc` が求める長さと等しい | `AeadAesGcm`・`AeadAesCbc` のコンストラクタ | — | **不適合（#818）**（短い CEK は断るが、長い CEK は先頭だけを使って復号する） |
+| OTR-REQ-RFC7516-5.2-9 | 復号した CEK の長さは、`enc` が求める長さと等しい | `JWE.Decrypt`（`CekByteLength` と比べる） | `JweRequirementTests.CekLength_Rejected` | 測る（#818。RSA-OAEP・A256GCM と RSA1_5・A128CBC-HS256 で。長さが違えば、同じ長さの乱数の CEK に差し替えて進め、認証タグで `false`（11.5 の勧め。結果はほかの誤りと同じ。詰め物の誤りは今もその場で `false` なので、時間の差までは無くしていない：#819）。`AeadAesGcm`・`AeadAesCbc` は、今も長い鍵の先頭を使う（直接使う利用者のため変えていない）） |
 | OTR-REQ-RFC7516-11.5-1 | 暗号化した鍵の形式・詰め物・長さの誤りを、区別しない（誤りは 1 つの誤りとして返す：11.4） | `JWE.Decrypt`（例外を受けて `false`） | `JweRequirementTests.EncryptedKeyErrors_SameResult` | 測る（どれも `false` と空の平文） |
 | OTR-REQ-RFC7516-5.2-16 | AAD は受けたヘッダの base64url の ASCII で（手順 14・15）、認証タグが正しくなければ、復号の結果を出さずに断る | `JWE.Decrypt`・`AeadAesGcm.Decrypt`・`AeadAesCbc.Decrypt`（`FixedTimeComparer`。#735） | `JweRequirementTests.Tampered_Rejected`（ヘッダ・IV・タグ・短いタグ）・`JweTypTests.Decrypt_TypMatch_ButCiphertextTampered`（暗号文）・`AeadAesCbcTests.Decrypt_TagTampered_Null` | 測る |
 | OTR-REQ-RFC7518-4.2-1 | `RSA1_5`・`RSA-OAEP` には 2048 ビット以上の鍵を使う（4.3 も同じ） | `JWE_Rsa15A128CbcHS256_*`・`JWE_RsaOaepAesGcm_*` | `JoseKeyLengthTests.Rsa_Param_ShortKey_Throws`・`Rsa_X509_ShortKey_Throws` | 測る（#816。鍵が 2048 ビットより短ければ、作るときに `ArgumentException`） |
@@ -188,10 +188,10 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 復号する役 | 15 | 10 | 1 | 0 | 0 | 3 | 1 |
+| 復号する役 | 15 | 13 | 1 | 0 | 0 | 0 | 1 |
 | 暗号化する役 | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
 
-- 不適合は、#818（Compact Serialization の形・`zip`・CEK の長さ）
+- 不適合は無い（#818 で直した：Compact Serialization の形・`zip`・CEK の長さ）
 - 一部は、#820（壊れた UTF-8 を読む。脅威の一覧の `OTR-THR-RFC8725-2.6-1` で見つけた。1 節の `OTR-REQ-RFC7515-5.2-3` も同じ）
 
 ---
