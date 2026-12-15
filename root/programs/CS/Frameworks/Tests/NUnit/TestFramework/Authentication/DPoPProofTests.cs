@@ -33,6 +33,7 @@
 //*  2026/11/08  玄人 幸道         クライアント認証ありの版で、空の値を送らないことのテストを足した（#678）
 //*  2026/12/02  玄人 幸道         符号化していない非 ASCII・空白を含む htu を、Create は ArgumentException、Verify は false にすることのテストを足した（#728）
 //*  2026/12/07  玄人 幸道         jwk の RSA の鍵が 2048 ビットより短い・n が読めない証明を断ることのテストを足した（#749）
+//*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //**********************************************************************************
 
 using System;
@@ -240,8 +241,15 @@ namespace TestFramework.Authentication
         [Basis("#749")]
         public void Verify_RejectsShortRsaKey(string alg)
         {
-            Key shortKey = CreateKey(alg, 1024);
-            string proof = DPoPProof.Create(shortKey.Signer, shortKey.Public, "POST", TokenEndpoint);
+            // 署名器は短い鍵を断るので、2048 ビットの鍵で作ってから、ヘッダの jwk を短い鍵に替えて署名し直す（#816）
+            string proof;
+            using (RSA shortRsa = RSA.Create(1024))
+            {
+                JObject shortJwk = JwkOperator.ToPublic(JObject.Parse(new RsaPrivateKeyConverter().ParamToJwk(shortRsa.ExportParameters(true))));
+                Key carrier = CreateKey(alg);
+                proof = ShortRsaKeyJws.ReSign(DPoPProof.Create(carrier.Signer, carrier.Public, "POST", TokenEndpoint),
+                    shortRsa, alg, h => h[JwtConst.jwk] = shortJwk);
+            }
 
             string jkt, err;
             JObject payload;

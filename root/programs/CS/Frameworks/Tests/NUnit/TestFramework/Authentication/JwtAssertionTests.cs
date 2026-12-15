@@ -35,6 +35,7 @@
 //*  2026/11/19  玄人 幸道         署名の alg（RS* / PS*）を選べる CreateByRsa のテストを追加（#709）
 //*  2026/11/20  玄人 幸道         nbf・iat の時計のずれ（Rsa_ClockSkew）のテストを追加（#689）
 //*  2026/12/07  玄人 幸道         2048 ビットより短い RSA の鍵を断ることのテストを足し、Rsa_ExpAsNumericDate の鍵を 2048 ビットにした（#754）
+//*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //**********************************************************************************
 
 using System;
@@ -103,8 +104,11 @@ namespace TestFramework.Authentication
         public void Rsa_RejectsShortKey()
         {
             using (RSA rsa = RSA.Create(1024))
+            using (RSA carrier = RSA.Create(2048))
             {
-                string jwt = JwtAssertion.CreateByRsa(Iss, Aud, TimeSpan.FromMinutes(5), Scopes, rsa.ExportParameters(true));
+                // CreateByRsa は短い鍵を断るので、2048 ビットの鍵で作ってから、短い鍵で署名し直す（#816）
+                string jwt = ShortRsaKeyJws.ReSign(
+                    JwtAssertion.CreateByRsa(Iss, Aud, TimeSpan.FromMinutes(5), Scopes, carrier.ExportParameters(true)), rsa, JwtConst.RS256);
                 RSAParameters pub = rsa.ExportParameters(false);
                 string jwk = new RsaPublicKeyConverter().ParamToJwk(pub);
 

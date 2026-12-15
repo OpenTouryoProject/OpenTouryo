@@ -46,10 +46,10 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 | OTR-REQ-RFC7515-4.1.2-1 | `jku` の JWK Set の取得は、TLS でサーバを確かめる（`x5u` も同じ：4.1.5。`x5c` は証明書の連なりを確かめる：4.1.6） | — | — | 測らない（部品はヘッダの `jku`・`x5u`・`x5c` から鍵を取らない） |
 | OTR-REQ-RFC7515-4.1.10-1 | `cty` が `JWT` なら、本文は入れ子の JWT | — | — | 測らない（部品は入れ子の JWT を扱わない。使う側） |
 | OTR-REQ-RFC7518-3.2-1 | HS256・HS384・HS512 は、SHA-256・384・512 の HMAC | `JWS_HS*` | `JwsHmacTests.Rfc7515_A1`（RFC 7515 付録 A.1 の HS256） | 一部（HS384・HS512 は、作った JWS を自分で検証するだけ：`JwsHmacTests.CreateAndVerify`） |
-| OTR-REQ-RFC7518-3.2-2 | HMAC の鍵は、ハッシュの出力の大きさ以上でなければならない（HS256 なら 256 ビット） | `JWS_HS*` | — | **不適合（#816）**（短い鍵でも作り、検証する） |
+| OTR-REQ-RFC7518-3.2-2 | HMAC の鍵は、ハッシュの出力の大きさ以上でなければならない（HS256 なら 256 ビット） | `JWS_HS*`（`JwsFactory.GetMinHmacKeyBytes`） | `JoseKeyLengthTests.Hmac_ShortKey_Throws` | 測る（#816。短い鍵は、鍵から作る版・JWK から作る版とも、作るときに `ArgumentException`） |
 | OTR-REQ-RFC7518-3.2-3 | HMAC の値と署名の値は、定数時間で比べる | `JWS_HMACSHA.Verify` | `FixedTimeComparerTests` | 一部（`FixedTimeComparer.AreEqual` で比べることは、コードを読んで確かめた。#735） |
 | OTR-REQ-RFC7518-3.3-1 | RS256・RS384・RS512 は、SHA-256・384・512 の RSASSA-PKCS1-v1_5 | `JWS_RS*` | `JwsRequirementTests.Rfc7520_Verify`（RFC 7520 4.1 の RS256）・`JwsRsaTests.SignAndVerify` | 測る（RS384・RS512 は自分で作った JWS だけ） |
-| OTR-REQ-RFC7518-3.3-2 | RSA の鍵は 2048 ビット以上でなければならない（RFC 7518 3.5 の PS* も同じ） | `JWS_RS*`・`JWS_PS*`、`JwsFactory.HasAcceptableKeyLength` | `JwsFactoryTests.HasAcceptableKeyLength`・`HasAcceptableKeyLength_RsaParameters` | **不適合（#816）**（`HasAcceptableKeyLength` は在るが、検証器と署名器は渡された鍵の長さを見ない。相手が選ぶ鍵は呼び出し側が確かめる：#749） |
+| OTR-REQ-RFC7518-3.3-2 | RSA の鍵は 2048 ビット以上でなければならない（RFC 7518 3.5 の PS* も同じ） | `JWS_RS*`・`JWS_PS*`、`JwsFactory.HasAcceptableKeyLength` | `JwsFactoryTests.HasAcceptableKeyLength`・`HasAcceptableKeyLength_RsaParameters`・`JoseKeyLengthTests.Rsa_Param_ShortKey_Throws`・`Rsa_Xml_ShortKey_Throws`・`Rsa_X509_ShortKey_Throws` | 測る（#816。署名器・検証器は、鍵（`RSAParameters`・XML・証明書）が 2048 ビットより短ければ、作るときに `ArgumentException`。相手が選ぶ JWK は `HasAcceptableKeyLength` で `false`：#749） |
 | OTR-REQ-RFC7518-3.4-1 | ES256・ES384・ES512 は、P-256・P-384・P-521 と SHA-256・384・512 の ECDSA | `JWS_ES*` | `JwsRequirementTests.Rfc7520_Verify`（RFC 7520 4.3 の ES512）・`JwsEcdsaParamTests.Es256_Param` ほか | 測る |
 | OTR-REQ-RFC7518-3.4-2 | ECDSA の署名の値は R と S を連ねた固定の長さ（ES256 なら 64 オクテット）。違えば検証は失敗する | `JWS_ES*` | `JwsRequirementTests.Es256_SignatureNot64Octets_Rejected` | 測る（長い・短い・DER の形を断る） |
 | OTR-REQ-RFC7518-3.4-3 | 鍵の曲線が alg に合わなければ使わない（ES256 は P-256） | `JwsFactory.IsSameKeyType`・`CreateFromJwk` | `JwsFactoryTests.IsSameKeyType_RejectsAlgorithmConfusion` | 測る |
@@ -67,14 +67,14 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 | OTR-REQ-RFC7515-4.1.11-2 | `crit` に、この仕様の名前・重なる名前・ヘッダに無い名前・空の配列を入れない | — | — | 測らない（部品は `crit` を作らない） |
 | OTR-REQ-RFC7518-3.6-2 | 署名の無い JWS の署名の値は空 | — | — | 測らない（部品は `none` の JWS を作らない） |
 
-### 1.3 集計（2026-12-14）
+### 1.3 集計（2026-12-15）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 検証する役 | 26 | 15 | 3 | 0 | 0 | 5 | 3 |
+| 検証する役 | 26 | 17 | 3 | 0 | 0 | 3 | 3 |
 | 署名する役 | 5 | 3 | 0 | 0 | 0 | 0 | 2 |
 
-- 不適合は、#814（Compact Serialization の区切りと base64url の決まりを確かめない）・#813（`crit` を処理しない）・#816（HMAC・RSA の鍵の長さを確かめない）
+- 不適合は、#814（Compact Serialization の区切りと base64url の決まりを確かめない）・#813（`crit` を処理しない）
 - 読めない JWS（区切りが足りない・ヘッダが JSON でない）は、`false` ではなく例外で断る。仕様は断り方を決めていないので、不適合にはしない
 - **次は JWK・JWK Thumbprint**（RFC 7517・RFC 7638。2 節）と **JWE**（RFC 7516・RFC 7518 4・5 節）
 
@@ -168,7 +168,7 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 | OTR-REQ-RFC7516-5.2-9 | 復号した CEK の長さは、`enc` が求める長さと等しい | `AeadAesGcm`・`AeadAesCbc` のコンストラクタ | — | **不適合（#818）**（短い CEK は断るが、長い CEK は先頭だけを使って復号する） |
 | OTR-REQ-RFC7516-11.5-1 | 暗号化した鍵の形式・詰め物・長さの誤りを、区別しない（誤りは 1 つの誤りとして返す：11.4） | `JWE.Decrypt`（例外を受けて `false`） | `JweRequirementTests.EncryptedKeyErrors_SameResult` | 測る（どれも `false` と空の平文） |
 | OTR-REQ-RFC7516-5.2-16 | AAD は受けたヘッダの base64url の ASCII で（手順 14・15）、認証タグが正しくなければ、復号の結果を出さずに断る | `JWE.Decrypt`・`AeadAesGcm.Decrypt`・`AeadAesCbc.Decrypt`（`FixedTimeComparer`。#735） | `JweRequirementTests.Tampered_Rejected`（ヘッダ・IV・タグ・短いタグ）・`JweTypTests.Decrypt_TypMatch_ButCiphertextTampered`（暗号文）・`AeadAesCbcTests.Decrypt_TagTampered_Null` | 測る |
-| OTR-REQ-RFC7518-4.2-1 | `RSA1_5`・`RSA-OAEP` には 2048 ビット以上の鍵を使う（4.3 も同じ） | `JWE_Rsa15A128CbcHS256_*`・`JWE_RsaOaepAesGcm_*` | — | **不適合（#816）**（1024 ビットの鍵で作り、暗号化も復号も通る。#816 は JWS の現象で、JWE をここで加えた） |
+| OTR-REQ-RFC7518-4.2-1 | `RSA1_5`・`RSA-OAEP` には 2048 ビット以上の鍵を使う（4.3 も同じ） | `JWE_Rsa15A128CbcHS256_*`・`JWE_RsaOaepAesGcm_*` | `JoseKeyLengthTests.Rsa_Param_ShortKey_Throws`・`Rsa_X509_ShortKey_Throws` | 測る（#816。鍵が 2048 ビットより短ければ、作るときに `ArgumentException`） |
 | OTR-REQ-RFC7518-4.2-2 | `RSA1_5` は RSAES-PKCS1-v1_5 | `JWE_Rsa15A128CbcHS256.DecryptKey` | `JweRequirementTests.Rfc7516_Decrypt`（付録 A.2） | 測る |
 | OTR-REQ-RFC7518-4.3-2 | `RSA-OAEP` は、SHA-1 と MGF1 の RSAES-OAEP | `JWE_RsaOaepAesGcm.DecryptKey` | `JweRequirementTests.Rfc7516_Decrypt`（付録 A.1） | 測る |
 | OTR-REQ-RFC7518-5.2.2.2-1 | `A128CBC-HS256` の復号：MAC を確かめてから復号する。合わなければ断る | `AeadAesCbc.Decrypt` | `JweRequirementTests.Rfc7516_Decrypt`（付録 A.2）・`AeadAesCbcTests.Decrypt_TagTampered_Null` | 測る |
@@ -184,14 +184,14 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 | OTR-REQ-RFC7516-11.1-1 | CEK と IV は乱数で作る（RFC 7515 10.1）。GCM の IV は、同じ鍵で重ねない（NIST SP 800-38D 8） | `JWE.Create`（`GetPassword.RandomByte`） | `JweRequirementTests.Create_FreshCekAndIv` | 測る（JWE を作るたびに、CEK と IV が変わること） |
 | OTR-REQ-RFC7516-4.1.3-2 | `zip` は保護されたヘッダにだけ置く | — | — | 測らない（部品は圧縮しない） |
 
-### 3.3 集計（2026-12-14）
+### 3.3 集計（2026-12-15）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 復号する役 | 15 | 8 | 1 | 0 | 0 | 5 | 1 |
+| 復号する役 | 15 | 9 | 1 | 0 | 0 | 4 | 1 |
 | 暗号化する役 | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
 
-- 不適合は、#813（`crit`）、#816（RSA の鍵の長さ）、#818（Compact Serialization の形・`zip`・CEK の長さ）
+- 不適合は、#813（`crit`）、#818（Compact Serialization の形・`zip`・CEK の長さ）
 - 一部は、#820（壊れた UTF-8 を読む。脅威の一覧の `OTR-THR-RFC8725-2.6-1` で見つけた。1 節の `OTR-REQ-RFC7515-5.2-3` も同じ）
 
 ---

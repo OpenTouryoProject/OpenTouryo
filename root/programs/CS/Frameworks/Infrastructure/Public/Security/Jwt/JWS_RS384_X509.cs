@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/06/25  西野 大介         新規作成（分割
+//*  2026/12/15  玄人 幸道         鍵が 2048 ビットより短ければ、コンストラクタで ArgumentException にした（RFC 7518 3.3。#816）
 //**********************************************************************************
 
 using System.Security.Cryptography.X509Certificates;
@@ -52,12 +53,16 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <param name="certificateFilePath">DigitalSignX509に渡すcertificateFilePathパラメタ</param>
         /// <param name="password">DigitalSignX509に渡すpasswordパラメタ</param>
         /// <param name="flag">X509KeyStorageFlags</param>
+        /// <exception cref="System.ArgumentException">RSA の鍵が 2048 ビットより短い（RFC 7518 3.3。#816）</exception>
         public JWS_RS384_X509(string certificateFilePath, string password,
             X509KeyStorageFlags flag = X509KeyStorageFlags.Exportable | X509KeyStorageFlags.MachineKeySet)
         {
             this.CertificateFilePath = certificateFilePath;
             this.CertificatePassword = password;
             this.DigitalSignX509 = new DigitalSignX509(certificateFilePath, password, HashNameConst.SHA384, flag);
+
+            // 鍵の長さ（2048 ビット以上）を確かめる（RFC 7518 3.3。#816）
+            JwsFactory.RequireAcceptableKeyLength(this.DigitalSignX509.AsymmetricAlgorithm, nameof(certificateFilePath));
         }
 
         #endregion

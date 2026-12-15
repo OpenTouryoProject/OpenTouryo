@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/03  玄人 幸道         新規作成（#596）
+//*  2026/12/15  玄人 幸道         鍵が 2048 ビットより短ければ、コンストラクタで ArgumentException にした（RFC 7518 3.5。#816）
 //**********************************************************************************
 
 using System.Security.Cryptography;
@@ -65,10 +66,14 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         /// <summary>Constructor</summary>
         /// <param name="param">RSAParameters</param>
+        /// <exception cref="System.ArgumentException">RSA の鍵が 2048 ビットより短い（RFC 7518 3.5。#816）</exception>
         public JWS_PS256_Param(RSAParameters param)
         {
             this.DigitalSignParam = new DigitalSignParam(
                 param, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+
+            // 鍵の長さ（2048 ビット以上）を確かめる（RFC 7518 3.5。#816）
+            JwsFactory.RequireAcceptableKeyLength(this.DigitalSignParam.AsymmetricAlgorithm, nameof(param));
         }
 
         #endregion

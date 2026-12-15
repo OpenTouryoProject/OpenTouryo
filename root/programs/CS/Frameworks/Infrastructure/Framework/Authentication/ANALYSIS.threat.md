@@ -80,20 +80,20 @@
 | OTR-THR-OIDC-16.16-1 | クライアント | Implicit のアクセス トークンを、侵されたブラウザで盗む（16.16） | （原典は、ブラウザの外では守られることを述べるだけ） | — | — | 測らない（使う側。応答型を選ぶのは使う側。1 節の `OTR-THR-RFC9700-4.6-1`） | `OTR-THR-RFC9700-4.6-1`・`THR-OIDC-16.16-1` |
 | OTR-THR-OIDC-16.17-1 | クライアント・AS | TLS が無い・サーバの証明書を確かめないため、盗聴・改ざん・なりすましを受ける（16.17） | TLS を使い、サーバの証明書を RFC 6125 で確かめる（MUST） | `OAuth2AndOIDCClient`（`HttpClient`） | — | 測らない（配備で決まる。部品は、`HttpClient` の証明書の確かめを外さない：`Framework/Authentication`・`Public/Security` に `ServerCertificateCustomValidationCallback`・`ServerCertificateValidationCallback`・`DangerousAcceptAnyServerCertificate` が無いことを grep で確かめた） | `THR-OIDC-16.17-1` |
 | OTR-THR-OIDC-16.18-1 | AS | 取り消せない長いアクセス トークンを使われ続ける（16.18） | アクセス トークンの期限を短くし、リフレッシュ トークンで取り直す（SHOULD）。利用者が取り消せるようにする（SHOULD） | `UpdateAccessTokenByRefreshTokenAsync`・`RevokeTokenAsync` | `OAuth2AndOIDCClientRequestsTests.RefreshToken`・`RevokeAndIntrospect_ClientSecretBasic` | 測らない（使う側。期限を決め、取り消しを受けるのは AS。クライアントが取り直し・取り消しを送ることは測る） | `THR-OIDC-16.18-1`・`THR-OIDC-16.18-2` |
-| OTR-THR-OIDC-16.19-1 | クライアント・AS | `client_secret` から作る HMAC の鍵が短く、総当たりで破られる（16.19） | `client_secret` は、アルゴリズムの MAC の鍵の長さ以上（HS256 なら 32 オクテット以上。MUST） | `JWS_HS*`（`client_secret` を鍵にする） | — | **不適合（#816）**（`OTR-REQ-RFC7518-3.2-2` と同じ。短い鍵でも作り、検証する） | `OTR-REQ-RFC7518-3.2-2`・`OTR-THR-RFC8725-2.2-1`・`THR-OIDC-16.19-1` |
+| OTR-THR-OIDC-16.19-1 | クライアント・AS | `client_secret` から作る HMAC の鍵が短く、総当たりで破られる（16.19） | `client_secret` は、アルゴリズムの MAC の鍵の長さ以上（HS256 なら 32 オクテット以上。MUST） | `JWS_HS*`（`client_secret` を鍵にする） | `JoseKeyLengthTests.Hmac_ShortKey_Throws` | 測る（#816。`OTR-REQ-RFC7518-3.2-2` と同じ。短い鍵は、作るときに `ArgumentException`） | `OTR-REQ-RFC7518-3.2-2`・`OTR-THR-RFC8725-2.2-1`・`THR-OIDC-16.19-1` |
 | OTR-THR-OIDC-16.20-1 | クライアント | 認可要求のパラメタ（`max_age`・`acr_values` など）を、途中で書き換えられる（16.20） | 署名した要求（要求オブジェクト）を使う | `RequestObject.Create` | `RequestObjectTests.Oidc_Rsa` | 測る（署名した要求を使うかは使う側） | `OTR-REQ-RFC9101-4-1` |
 | OTR-THR-OIDC-16.22-1 | AS | 307 のリダイレクトで、OP への資格情報が RP へ転送される（16.22） | `redirect_uri` への転送に 307 を使わない（MUST NOT）。303 がよい | — | — | 測らない（使う側。1 節の `OTR-THR-RFC9700-4.12-1` と同じ） | `OTR-THR-RFC9700-4.12-1`・`THR-OIDC-16.22-1` |
 | OTR-THR-OIDC-16.23-1 | クライアント | iOS で、独自の URI スキームを別のアプリに横取りされる（16.23） | 主張した URI（claimed URI）を使う | — | — | 測らない（対象外。部品はネイティブ アプリの URI スキームを扱わない） | `THR-OIDC-16.23-1` |
 
 - 16.21（暗号化した要求）は、16.1 の行にまとめた（脅威も対策も同じ）
 
-### 2.1 集計（2026-12-14）
+### 2.1 集計（2026-12-15）
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| OIDC Core §16 | 22 | 8 | 4 | 0 | 0 | 1 | 9 |
+| OIDC Core §16 | 22 | 9 | 4 | 0 | 0 | 0 | 9 |
 
-- 不適合の Issue は、#816（HMAC の鍵の長さ。対になる一覧の `OTR-THR-RFC8725-2.2-1` と同じ Issue）
+- 不適合は無い（#816 で、HMAC の鍵の長さを測るようにした）
 
 ---
 

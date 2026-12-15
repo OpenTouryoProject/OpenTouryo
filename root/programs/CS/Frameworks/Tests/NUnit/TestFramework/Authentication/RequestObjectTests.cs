@@ -39,6 +39,7 @@
 //*  2026/11/20  玄人 幸道         nbf・iat の時計のずれ（ClockSkew）のテストを追加（#689）
 //*  2026/12/07  玄人 幸道         2048 ビットより短い RSA の鍵を断ることのテストを足した（#754）
 //*  2026/12/12  玄人 幸道         期待する client_id を受ける Verify・VerifyCiba のテストを追加（#780）
+//*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //**********************************************************************************
 
 using System;
@@ -136,10 +137,12 @@ namespace TestFramework.Authentication
         public void Verify_RejectsShortRsaKey()
         {
             using (RSA rsa = RSA.Create(1024))
+            using (RSA carrier = RSA.Create(2048))
             {
-                string ro = RequestObject.Create("client01", "https://op.example.com",
+                // Create は短い鍵を断るので、2048 ビットの鍵で作ってから、短い鍵で署名し直す（#816）
+                string ro = ShortRsaKeyJws.ReSign(RequestObject.Create("client01", "https://op.example.com",
                     "code", "", "https://rp.example.com/cb", "openid", "state01", "nonce01",
-                    "", "", "", new ClaimsInRO(null, null, null), rsa.ExportParameters(true));
+                    "", "", "", new ClaimsInRO(null, null, null), carrier.ExportParameters(true)), rsa, JwtConst.RS256);
                 RSAParameters pub = rsa.ExportParameters(false);
                 string jwk = new RsaPublicKeyConverter().ParamToJwk(pub);
 

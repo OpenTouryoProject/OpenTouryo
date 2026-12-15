@@ -18,6 +18,7 @@
 //
 #endregion
 
+//*  2026/12/15  玄人 幸道         Verify の XML コメントに、設定の証明書の鍵が短いと ArgumentException になることを書いた（#816）
 //**********************************************************************************
 //* クラス名        ：CmnJwtToken
 //* クラス日本語名  ：CmnJwtTokenクラス
@@ -167,6 +168,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - **ヘッダの alg が、検証鍵（jws）の alg と違うもの**（RFC 8725 §3.1。TryVerifySignature。#664）
         /// - 形の壊れた JWS（TryVerifySignature）
         /// 設定の誤り（jwe を渡さず、CmnClientParams.RsaPfxFilePath の鍵を読めない、など）は、従来どおり例外になる。
+        /// **設定の証明書（RsaCerFilePath・RsaPfxFilePath）の RSA の鍵が 2048 ビットより短いのも、設定の誤りとして ArgumentException**（RFC 7518 3.3・4.2・4.3。#816。2026/12/15 までは、短い鍵でも検証・復号した）。
         ///
         /// **JWE のヘッダの cty は見ない。** RFC 7519 §7.2 の 8 は、cty が JWT なら Nested JWT とする。
         /// この実装は、復号した中が JWS（3 つに分かれる）なら、cty に依らず検証する（以前から同じ）。

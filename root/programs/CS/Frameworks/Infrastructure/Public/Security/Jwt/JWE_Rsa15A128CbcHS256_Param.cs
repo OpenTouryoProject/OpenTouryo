@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/02/01  西野 大介         新規作成
+//*  2026/12/15  玄人 幸道         鍵が 2048 ビットより短ければ、コンストラクタで ArgumentException にした（RFC 7518 4.2。#816）
 //**********************************************************************************
 
 using System.Security.Cryptography;
@@ -49,10 +50,14 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <summary>Constructor</summary>
         /// <param name="algorithm">EnumASymmetricAlgorithm</param>
         /// <param name="param">RSAParameters</param>
+        /// <exception cref="System.ArgumentException">RSA の鍵が 2048 ビットより短い（RFC 7518 4.2。#816）</exception>
         public JWE_Rsa15A128CbcHS256_Param(EnumASymmetricAlgorithm algorithm, RSAParameters param)
         {
             this.ASymmetricCryptography = new ASymmetricCryptography(algorithm);
             ((RSA)ASymmetricCryptography.AsymmetricAlgorithm).ImportParameters(param);
+
+            // 鍵の長さ（2048 ビット以上）を確かめる（RFC 7518 4.2。#816）
+            JwsFactory.RequireAcceptableKeyLength(this.ASymmetricCryptography.AsymmetricAlgorithm, nameof(param));
         }
 
         #endregion

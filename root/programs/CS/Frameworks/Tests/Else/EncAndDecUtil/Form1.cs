@@ -37,6 +37,7 @@
 //*  2018/11/07  西野 大介         メンテナンス、テスト・コードの追加（DSA、ECDSA証明書, etc.
 //*  2018/11/09  西野 大介         インスタンス・メソッド化対応
 //*  2018/11/09  西野 大介         RSAOpenSsl、DSAOpenSsl、HashAlgorithmName対応
+//*  2026/12/15  玄人 幸道         HS256 の鍵を 32 文字にした（20 文字では、ハッシュの出力より短く例外になる。RFC 7518 3.2。#816）
 //**********************************************************************************
 
 using System;
@@ -1383,7 +1384,8 @@ namespace EncAndDecUtil
             if (rbnJWSHS256.Checked)
             {
                 // HS256
-                string password = GetPassword.Generate(20, 10);
+                // 鍵はハッシュの出力（HS256 は 32 バイト）以上にする（RFC 7518 3.2。短い鍵は例外になる。#816）
+                string password = GetPassword.Generate(32, 10);
                 JWS_HS256 jwsHS256 = new JWS_HS256(CustomEncode.StringToByte(password, CustomEncode.UTF_8));
 
                 // 生成

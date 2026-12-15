@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — 暗号・署名・JWT（Infrastructure/Public/Security）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-14
+対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-15
 
 上位: [`Public/ANALYSIS.md`](../ANALYSIS.md) / [`Infrastructure/ANALYSIS.md`](../../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../../ANALYSIS.md)
 
@@ -117,7 +117,19 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
 - `JwsFactory` … **alg の文字列から JWS を作る**（JWK・パラメタ・証明書・秘密鍵の JWK）。扱うのは `RS*` / `PS*` / `ES*` の 9 つで、`HS*` と `none` は扱わない。
   **`IsSameKeyType` で alg と鍵の種類（EC は `crv` まで）を照合してから作る**（アルゴリズムの取り違えの防止）。読めない JWK は `null`
 - `JwsFactory.HasAcceptableKeyLength` … **RSA の鍵の法（`n`。`RSAParameters` なら `Modulus`）が `MinRsaKeyBits`（2048）ビット以上か**（RFC 7518 3.3・3.5。#749・#754）。EC の鍵は見ない（`true`）。
-  **`CreateFromJwk` は長さを見ない**（汎用の部品なので）。Framework の検証の口（`DPoPProof.Verify`・`CmnJwtToken` の kid で引く鍵・`JwtAssertion.VerifyByRsa`・`RequestObject.Verify`）が、検証の前に呼ぶ（#754）
+  Framework の検証の口（`DPoPProof.Verify`・`CmnJwtToken` の kid で引く鍵・`JwtAssertion.VerifyByRsa`・`RequestObject.Verify`）が、検証の前に呼ぶ（#754）。
+  相手が選んだ鍵を、例外ではなく `false`（検証の失敗）で断るための口である
+- **JWS・JWE は、仕様より短い鍵を、作るときに `ArgumentException` で断る**（#816。`JwsFactory.RequireAcceptableKeyLength`）。
+
+  | 種類 | 求める長さ | 当たるクラス |
+  |---|---|---|
+  | HMAC（RFC 7518 3.2） | ハッシュの出力以上（HS256 は 32・HS384 は 48・HS512 は 64 バイト。`JwsFactory.GetMinHmacKeyBytes`） | `JWS_HS*`（鍵から作る版・JWK から作る版） |
+  | RSA（3.3・3.5・4.2・4.3） | 2048 ビット以上（`MinRsaKeyBits`） | `JWS_RS*_Param`・`_X509`・`_XML`、`JWS_PS*_Param`・`_X509`、`JWE_Rsa15A128CbcHS256_*`・`JWE_RsaOaepAesGcm_*`（鍵を受け取る版。引数の無い版は 2048 ビットで作る） |
+
+  `JwsFactory` の `CreateFromRsaParameters`・`CreateFromCertificate`・`CreateFromPrivateJwk`・`CreateFromPfx` も例外になる。**`CreateFromJwk` は `null`**（外から来る値なので、例外にしない）。
+  EC は見ない（曲線が長さを決め、`IsSameKeyType` が alg と `crv` の対応を見る）。
+  **2026/12/15 までは、短い鍵でも作り、署名・検証・暗号化・復号ができた。** 鍵は利用者のアプリが持つもの（設定の共通鍵・自分の鍵の組）なので、誤った設定に、作った時点で気付けるようにした。
+  **短い鍵を使っている利用者は、版を上げると例外になる**（施主の判断。仕様の MUST に合わせた）
 - **鍵を渡さずに作る RSA の鍵は 2048 ビット**（`AsymmetricAlgorithmCmnFunc.DefaultRsaKeySize`。RFC 7518 3.3・4.2・4.3。#755）。
   引数の無い `JWS_RS*_Param()`・`DigitalSignParam(Rsa_*)`（`CreateDigitalSignSP`）、`ASymmetricCryptography` の `RsaCsp`（`CreateCryptographySP`）、`RsaFactory()` が当たる。
   **2026/12/07 までは、署名の 3 つが 1024 ビット（`RSACryptoServiceProvider` の既定）、暗号化と `RsaFactory()` は net48 だけ 1024 ビット（net48 の `RSA.Create()` の既定）だった**。

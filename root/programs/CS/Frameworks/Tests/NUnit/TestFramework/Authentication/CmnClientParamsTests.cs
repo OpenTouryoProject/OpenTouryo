@@ -37,6 +37,7 @@
 //*  2026/12/07  玄人 幸道         JWK Set から kid で引いた 2048 ビットより短い RSA の鍵を、CmnJwtToken.Verify が使わないことのテストを足した（#754）
 //*  2026/12/12  玄人 幸道         設定を読む Verify（IdToken・ResponseObject・AccessToken）が、期待する iss が空なら断ることのテストを足した（#779）
 //*  2026/12/15  玄人 幸道         設定を読む Verify（IdToken・ResponseObject・AccessToken）も、nbf が在れば確かめることのテストを足した（#803）
+//*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //**********************************************************************************
 
 using System;
@@ -478,9 +479,11 @@ namespace TestFramework.Authentication
 
                 Func<RSA, string, string> sign = (rsa, kid) =>
                 {
-                    JWS_RS256_Param signer = new JWS_RS256_Param(rsa.ExportParameters(true));
+                    // 署名器（JWS_RS256_Param）は短い鍵を断るので、2048 ビットの鍵で作ってから、渡した鍵で署名し直す（#816）
+                    JWS_RS256_Param signer = new JWS_RS256_Param(okKey.ExportParameters(true));
                     signer.JWSHeader.kid = kid;
-                    return signer.Create(new JObject { ["sub"] = "user01" }.ToString(Newtonsoft.Json.Formatting.None));
+                    return ShortRsaKeyJws.ReSign(
+                        signer.Create(new JObject { ["sub"] = "user01" }.ToString(Newtonsoft.Json.Formatting.None)), rsa, JwtConst.RS256);
                 };
 
                 try

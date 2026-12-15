@@ -26,6 +26,7 @@
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634 の D / G-8）
 //*  2026/12/07  玄人 幸道         RSA の鍵の長さ（2048 ビット以上）を見る HasAcceptableKeyLength・MinRsaKeyBits を追加（RFC 7518 3.3・3.5。#749）
 //*  2026/12/07  玄人 幸道         RSAParameters を受ける HasAcceptableKeyLength を追加（#754）
+//*  2026/12/15  玄人 幸道         HMAC の鍵の最小の長さ GetMinHmacKeyBytes と、JWS・JWE が鍵を受け取ったときに長さを確かめる RequireAcceptableKeyLength を追加（RFC 7518 3.2・3.3・3.5・4.2・4.3。#816）
 //**********************************************************************************
 
 using System;
@@ -195,6 +196,63 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             return JwsFactory.GetBitLength(modulus) >= JwsFactory.MinRsaKeyBits;
         }
 
+        /// <summary>HMAC の鍵に求める最小のバイト数</summary>
+        /// <param name="alg">alg（HS256・HS384・HS512）</param>
+        /// <returns>ハッシュの出力の長さ（HS256 は 32・HS384 は 48・HS512 は 64）。HMAC でない alg は 0</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// **HMAC でない alg（RS256 など）は 0 を返す。** 鍵の長さの確かめに使うなら、alg が HS* であることを先に確かめる。
+        /// RFC 7518 3.2：「A key of the same size as the hash output (for instance, 256 bits for "HS256") or larger MUST be used with this algorithm.」
+        /// </remarks>
+        public static int GetMinHmacKeyBytes(string alg)
+        {
+            switch (alg)
+            {
+                case JwtConst.HS256: return 32;
+                case JwtConst.HS384: return 48;
+                case JwtConst.HS512: return 64;
+                default: return 0;
+            }
+        }
+
+        /// <summary>HMAC の鍵が、alg に求められる長さを満たすことを確かめる（満たさなければ例外）</summary>
+        /// <param name="alg">alg（HS256・HS384・HS512）</param>
+        /// <param name="key">鍵</param>
+        /// <param name="paramName">例外に書く引数名</param>
+        /// <remarks>
+        /// JWS_HMACSHA が、鍵を受け取ったときに使う（#816。RFC 7518 3.2）。
+        /// 鍵は利用者のアプリが持つもの（設定の共通鍵など）なので、誤った設定に、作った時点で気付けるよう例外にする。
+        /// </remarks>
+        internal static void RequireAcceptableKeyLength(string alg, byte[] key, string paramName)
+        {
+            int min = JwsFactory.GetMinHmacKeyBytes(alg);
+
+            if (key == null || key.Length < min)
+            {
+                throw new ArgumentException(
+                    "The key of " + alg + " must be " + min + " bytes or longer (RFC 7518 3.2).", paramName);
+            }
+        }
+
+        /// <summary>RSA の鍵が、求められる長さ（MinRsaKeyBits）を満たすことを確かめる（満たさなければ例外）</summary>
+        /// <param name="aa">AsymmetricAlgorithm（RSA でなければ見ない）</param>
+        /// <param name="paramName">例外に書く引数名</param>
+        /// <remarks>
+        /// RSA の JWS（RS*・PS*）・JWE（RSA1_5・RSA-OAEP）が、鍵を受け取ったときに使う（#816。RFC 7518 3.3・3.5・4.2・4.3）。
+        /// 数え方は HasAcceptableKeyLength(RSAParameters) と同じ（法のビット数。先頭の 0 のバイトは数えない）。
+        /// RSA でない鍵（EC・DSA）は見ない（EC は、曲線が alg に合うことを IsSameKeyType が確かめる）。
+        /// </remarks>
+        internal static void RequireAcceptableKeyLength(AsymmetricAlgorithm aa, string paramName)
+        {
+            RSA rsa = aa as RSA;
+
+            if (rsa != null && !JwsFactory.HasAcceptableKeyLength(rsa.ExportParameters(false)))
+            {
+                throw new ArgumentException(
+                    "The RSA key must be " + JwsFactory.MinRsaKeyBits + " bits or longer (RFC 7518 3.3, 3.5, 4.2, 4.3).", paramName);
+            }
+        }
+
         /// <summary>RSA の鍵のパラメタが、求められる長さを満たすか</summary>
         /// <param name="param">RSAParameters（公開鍵でも秘密鍵でもよい）</param>
         /// <returns>法（Modulus）が MinRsaKeyBits（2048）ビット以上なら true（Modulus が無ければ false）</returns>
@@ -221,6 +279,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// jwks_uri から kid で引いた鍵や、DPoP の証明のヘッダの jwk を検証に使う経路である。
         /// IsSameKeyType で鍵と alg の対応を確かめてから作る。
         /// 外から来る値を扱うため、読めなければ例外にせず null を返す。
+        /// **RSA の鍵が 2048 ビットより短くても null**（検証器が、作るときに断るため。RFC 7518 3.3・3.5。#816）。
+        /// 2026/12/15 までは、短い鍵でも検証器を返していた（Framework の検証の口は、先に HasAcceptableKeyLength で断っていた）。
         /// </remarks>
         public static JWS CreateFromJwk(string alg, JObject jwk)
         {
@@ -254,7 +314,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <param name="alg">alg（RS* / PS*）</param>
         /// <param name="param">RSAParameters（秘密鍵を含めれば署名もできる）</param>
         /// <returns>JWS（alg が RSA でなければ null）</returns>
-        /// <remarks>自由に利用できる。</remarks>
+        /// <remarks>自由に利用できる。鍵が 2048 ビットより短ければ ArgumentException（RFC 7518 3.3・3.5。#816）。</remarks>
         public static JWS CreateFromRsaParameters(string alg, RSAParameters param)
         {
             if (alg == JwtConst.RS256) { return new JWS_RS256_Param(param); }
@@ -289,6 +349,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <remarks>
         /// 自由に利用できる。
         /// 読めないパスでは例外になる（設定の誤りを、黙って「検証できない」にしないため）。
+        /// RSA の鍵が 2048 ビットより短い証明書も ArgumentException（RFC 7518 3.3・3.5。#816）。
         /// </remarks>
         public static JWS CreateFromCertificate(string alg, string cerFilePath)
         {
@@ -306,7 +367,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <remarks>
         /// 自由に利用できる。
         /// DPoP の証明や private_key_jwt のアサーションを、クライアントが自分の鍵で作るときに使う。
-        /// 自分の鍵なので、読めなければ例外にする。
+        /// 自分の鍵なので、読めなければ例外にする。RSA の鍵が 2048 ビットより短くても ArgumentException（RFC 7518 3.3・3.5。#816）。
         /// </remarks>
         public static JWS CreateFromPrivateJwk(string alg, JObject jwk)
         {
@@ -345,7 +406,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <param name="pfxFilePath">*.pfx のパス</param>
         /// <param name="password">*.pfx のパスワード</param>
         /// <returns>JWS（扱わない alg なら null）</returns>
-        /// <remarks>自由に利用できる。</remarks>
+        /// <remarks>自由に利用できる。RSA の鍵が 2048 ビットより短い証明書は ArgumentException（RFC 7518 3.3・3.5。#816）。</remarks>
         public static JWS CreateFromPfx(string alg, string pfxFilePath, string password)
         {
             return JwsFactory.CreateFromX509(alg, pfxFilePath, password);

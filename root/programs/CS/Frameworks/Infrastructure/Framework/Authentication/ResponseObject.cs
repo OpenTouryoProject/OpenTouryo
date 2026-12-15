@@ -19,6 +19,7 @@
 //
 #endregion
 
+//*  2026/12/15  玄人 幸道         Create（設定を読む版）の XML コメントに、設定の鍵が短いと ArgumentException になることを書いた（#816）
 //**********************************************************************************
 //* クラス名        ：ResponseObject
 //* クラス日本語名  ：ResponseObject
@@ -72,6 +73,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 自由に利用できる。iss は CmnServerParams.IssuerId、
         /// 鍵は CmnServerParams.RsaPfxFilePath / RsaPfxPassword（RS256。kid は、その鍵の JWK の kid）。
         /// IssuerId / RsaPfxFilePath が無ければ FrameworkException。
+        /// RsaPfxFilePath の RSA の鍵が 2048 ビットより短ければ ArgumentException（RFC 7518 3.3。#816）。
         /// 鍵を替えるなら、jws を受ける版を使う。
         /// </remarks>
         public static string Create(Dictionary<string, string> responseParams, string aud, DateTimeOffset expires)

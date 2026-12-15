@@ -37,6 +37,7 @@
 //*  2026/10/16  玄人 幸道         JWSHeader を基底（JWS）へ移し、Init で作るようにした（#615）
 //*  2026/10/30  玄人 幸道         Verify・JWK を受けるコンストラクタで、alg・kty・use の大文字小文字を区別するようにした（RFC 7515 4.1.1・RFC 7517 4.1・4.2・4.4。#643）
 //*  2026/11/30  玄人 幸道         Verify の署名の比較を、定数時間（FixedTimeComparer）にした（#735）
+//*  2026/12/15  玄人 幸道         鍵がハッシュの出力（HS256 は 32 バイト・HS384 は 48・HS512 は 64）より短ければ、Init で ArgumentException にした（RFC 7518 3.2。#816）
 //**********************************************************************************
 
 using System;
@@ -71,6 +72,9 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         {
             // alg は派生のコンストラクタで決まるので、ここで作る（#615）。
             this.JWSHeader = new JWS_Header() { alg = this.JwtConstHSnnn };
+
+            // 鍵の長さ（ハッシュの出力以上）を確かめる（RFC 7518 3.2。#816）
+            JwsFactory.RequireAcceptableKeyLength(this.JwtConstHSnnn, key, nameof(key));
             this.Key = key;
 
             // mkjwk - JSON Web Key Generator
@@ -105,8 +109,12 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 && !string.IsNullOrEmpty(jwk[JwtConst.k]))
                 {
                     // 正しい値
+                    byte[] key = CustomEncode.FromBase64UrlString(jwk[JwtConst.k]);
+
+                    // 鍵の長さ（ハッシュの出力以上）を確かめる（RFC 7518 3.2。#816）
+                    JwsFactory.RequireAcceptableKeyLength(this.JwtConstHSnnn, key, nameof(jwkString));
                     this.JWK = jwkString;
-                    this.Key = CustomEncode.FromBase64UrlString(jwk[JwtConst.k]);
+                    this.Key = key;
                     return; // 正常終了
                 }
                 else { }

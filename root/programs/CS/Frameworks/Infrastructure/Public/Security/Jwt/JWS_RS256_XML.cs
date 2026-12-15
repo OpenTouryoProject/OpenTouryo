@@ -31,6 +31,7 @@
 //*  2018/08/15  西野 大介         jwks_uri & kid 対応
 //*  2018/11/09  西野 大介         RSAOpenSsl、DSAOpenSsl、HashAlgorithmName対応
 //*  2019/01/29  西野 大介         リファクタリング（プロバイダ処理を末端に）
+//*  2026/12/15  玄人 幸道         鍵が 2048 ビットより短ければ、コンストラクタで ArgumentException にした（RFC 7518 3.3。#816）
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Public.Security.Jwt
@@ -60,11 +61,15 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         /// <summary>Constructor</summary>
         /// <param name="xmlKey">string</param>
+        /// <exception cref="System.ArgumentException">RSA の鍵が 2048 ビットより短い（RFC 7518 3.3。#816）</exception>
         public JWS_RS256_XML(string xmlKey)
         {
             this.DigitalSignXML = new DigitalSignXML(xmlKey, JWS_RS256.DigitalSignAlgorithm);
             this.XMLPrivateKey = this.DigitalSignXML.PrivateKey;
             this.XMLPublicKey = this.DigitalSignXML.PublicKey;
+
+            // 鍵の長さ（2048 ビット以上）を確かめる（RFC 7518 3.3。#816）
+            JwsFactory.RequireAcceptableKeyLength(this.DigitalSignXML.AsymmetricAlgorithm, nameof(xmlKey));
         }
 
         #endregion
