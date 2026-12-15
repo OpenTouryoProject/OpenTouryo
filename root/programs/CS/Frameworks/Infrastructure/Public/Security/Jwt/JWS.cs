@@ -19,6 +19,7 @@
 #endregion
 
 //*  2026/12/15  玄人 幸道         ヘッダの crit を確かめる HasUnderstoodCritOrNone を足した（RFC 7515 4.1.11・RFC 7516 4.1.13。#813）
+//*  2026/12/15  玄人 幸道         Compact Serialization の形を確かめる IsCompactSerialization を足し、Verify(jwtString, typ) で使うようにした（RFC 7515 5.2 の手順 1・2・6・7。#814）
 //**********************************************************************************
 //* クラス名        ：JWS
 //* クラス日本語名  ：JWS抽象クラス
@@ -69,6 +70,9 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// typ を照合したいときは Verify(jwtString, typ) を使う。
         /// **ヘッダに crit が在れば false**（部品が理解する拡張は無い。RFC 7515 4.1.11。#813。2026/12/15 までは crit を見ずに通していた）。
         /// 派生（JWS_RSA・JWS_ECDSA・JWS_HMACSHA）は、HasUnderstoodCritOrNone で確かめる。
+        /// **Compact Serialization の形でなければ false**（区切りがちょうど 2 つでない、各部分が base64url の文字だけでない（末尾の = も）など。
+        /// RFC 7515 5.2 の手順 1・2・6・7。#814。2026/12/15 までは、4 つ目から後の部分や、= の付いた署名を受け、形によっては例外を投げていた）。
+        /// 派生は、IsCompactSerialization で確かめる。
         /// </remarks>
         public abstract bool Verify(string jwtString);
 
@@ -91,9 +95,16 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// - **ヘッダに typ が無ければ不一致**（期待値を指定したときだけ）
         /// RFC 9068 のリソース サーバは、access_token を JwtConst.AT_JWT で検証する。
         /// **ヘッダに crit が在れば false**（Verify(jwtString) と同じ。RFC 7515 4.1.11。#813）。
+        /// **Compact Serialization の形でなければ、typ を読む前に false**（Verify(jwtString) と同じ。RFC 7515 5.2。#814）。
         /// </remarks>
         public bool Verify(string jwtString, string typ)
         {
+            // 形の壊れた JWS は、ヘッダを読む前に断る（RFC 7515 5.2 の手順 1・2。#814）
+            if (!JWS.IsCompactSerialization(jwtString, JWS.CompactSerializationParts))
+            {
+                return false;
+            }
+
             if (string.IsNullOrEmpty(typ))
             {
                 return this.Verify(jwtString);
@@ -125,6 +136,57 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
             JToken typ = headerObject["typ"];
             return (typ != null && typ.Type == JTokenType.String) ? (string)typ : null;
+        }
+
+        /// <summary>JWS の Compact Serialization の部分の数（ヘッダ・本文・署名）</summary>
+        internal const int CompactSerializationParts = 3;
+
+        /// <summary>JWS・JWE の文字列が、Compact Serialization の形か</summary>
+        /// <param name="compact">JWS・JWE の文字列表現</param>
+        /// <param name="parts">部分の数（JWS は 3。JWE は 5：JWE.Decrypt からは #818 で使う。今は JWS の検証だけが呼ぶ）</param>
+        /// <returns>形が正しければ true</returns>
+        /// <remarks>
+        /// RFC 7515 5.2 の手順 1（区切りはちょうど 2 つ）・手順 2・6・7（base64url は、改行・空白・ほかの文字を含まない）、
+        /// RFC 7515 2（base64url は末尾の = を除く）。JWE の Compact Serialization は RFC 7516 7.1（5 つの部分）。
+        /// 次のどれかに当たれば false（#814）。
+        /// - null・空
+        /// - 部分の数（区切りの数 + 1）が parts でない
+        /// - 部分に、A-Z・a-z・0-9・-・_ 以外の文字がある（=・+・/・空白・改行を含む）
+        /// - 部分の長さを 4 で割って 1 余る（base64url として在りえない長さ）
+        /// - 先頭（ヘッダ）の部分が空（ヘッダは JSON のオブジェクトなので空にならない）
+        /// ほかの部分の空（本文が空の JWS など）は、形としては受け、署名の検証などで断る。
+        /// CustomEncode.FromBase64UrlString は寛容に読む（=・空白などを受ける）ので、その前に確かめる。
+        /// </remarks>
+        internal static bool IsCompactSerialization(string compact, int parts)
+        {
+            if (string.IsNullOrEmpty(compact))
+            {
+                return false;
+            }
+
+            string[] segments = compact.Split('.');
+            if (segments.Length != parts || segments[0].Length == 0)
+            {
+                return false;
+            }
+
+            foreach (string segment in segments)
+            {
+                if (segment.Length % 4 == 1)
+                {
+                    return false;
+                }
+
+                foreach (char c in segment)
+                {
+                    if (!(('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '-' || c == '_'))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
         }
 
         /// <summary>

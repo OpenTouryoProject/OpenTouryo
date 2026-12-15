@@ -30,8 +30,8 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-RFC7515-5.2-1 | Compact Serialization は、3 つの部分をちょうど 2 つの `.` で区切る | `Verify` | — | **不適合（#814）**（4 つ以上の部分を受け、4 つ目から後を見ない。2 つ以下の部分は例外で断る） |
-| OTR-REQ-RFC7515-5.2-2 | ヘッダ・本文・署名の base64url は、改行・空白・ほかの文字を含まない（手順 2・6・7。RFC 7515 2 は末尾の `=` を除く） | `Verify`（`CustomEncode.FromBase64UrlString`） | — | **不適合（#814）**（署名の部分の `=`・`+`・`/` と、空白・改行を受ける。空白は、数によって例外になり、4 つなら通る。ヘッダと本文は署名の入力なので、変えれば署名が通らない） |
+| OTR-REQ-RFC7515-5.2-1 | Compact Serialization は、3 つの部分をちょうど 2 つの `.` で区切る | `Verify`（`JWS.IsCompactSerialization`） | `JwsCompactSerializationTests.Jws_Malformed_False`・`Jws_NullOrEmpty_False`・`Jws_EmptyPayload_True`（空の本文は受ける） | 測る（#814。区切りがちょうど 2 つでなければ、例外でなく `false`） |
+| OTR-REQ-RFC7515-5.2-2 | ヘッダ・本文・署名の base64url は、改行・空白・ほかの文字を含まない（手順 2・6・7。RFC 7515 2 は末尾の `=` を除く） | `Verify`（`JWS.IsCompactSerialization`。`CustomEncode.FromBase64UrlString` は寛容なので、その前に確かめる） | `JwsCompactSerializationTests.Jws_Malformed_False` | 測る（#814。`A-Z`・`a-z`・`0-9`・`-`・`_` 以外の文字（`=`・`+`・`/`・空白・改行）と、4 で割って 1 余る長さを、例外でなく `false`） |
 | OTR-REQ-RFC7515-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである。JSON の後ろに余分な文字が続けば無効（RFC 7515 10.12 も同じ） | `Verify` | `JwsRequirementTests.HeaderNotJsonObject_Rejected`・`JoseThreatTests.Jws_NonUtf8Header_Rejected` | 一部（#820。壊れた UTF-8 は、置き換え文字（U+FFFD）にして読む。JSON でないもの・UTF-16・UTF-32 は断る（HS256・RS256・ES256 の検証器）。断り方は例外で、`false` を返さない。テストは例外の型を見ない） |
 | OTR-REQ-RFC7515-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `Verify`（Newtonsoft.Json） | `JwsRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと。断るか最後の値を使うかは、仕様がどちらも許すので確かめない） |
 | OTR-REQ-RFC7515-4-2 | この仕様に無いヘッダは、`crit` に挙げていなければ、分からなくても無視する | `Verify` | `JwsRequirementTests.UnknownHeader_Ignored` | 測る |
@@ -71,11 +71,11 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 検証する役 | 26 | 18 | 3 | 0 | 0 | 2 | 3 |
+| 検証する役 | 26 | 20 | 3 | 0 | 0 | 0 | 3 |
 | 署名する役 | 5 | 3 | 0 | 0 | 0 | 0 | 2 |
 
-- 不適合は、#814（Compact Serialization の区切りと base64url の決まりを確かめない）
-- 読めない JWS（区切りが足りない・ヘッダが JSON でない）は、`false` ではなく例外で断る。仕様は断り方を決めていないので、不適合にはしない
+- 不適合は無い（#814・#813 で直した）
+- 形の壊れた JWS（区切りの数・base64url の文字が違う）は、`false` で断る（#814）。ヘッダが JSON のオブジェクトでない JWS は、今も例外で断る。仕様は断り方を決めていないので、不適合にはしない
 - **次は JWK・JWK Thumbprint**（RFC 7517・RFC 7638。2 節）と **JWE**（RFC 7516・RFC 7518 4・5 節）
 
 ---

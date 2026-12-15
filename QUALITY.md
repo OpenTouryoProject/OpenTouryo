@@ -113,7 +113,7 @@
 - [ ] XML の要素（`Signature` など）を、**名前空間と局所名で探しているか**（名前だけでは、接頭辞の付いた `<dsig:Signature>` を見つけられない。#739）
 - [ ] **相手が選んだ鍵**（DPoP の証明のヘッダの `jwk` など）で検証するとき、**RSA の鍵の長さ（2048 ビット以上）を確かめているか**（`JwsFactory.HasAcceptableKeyLength`。RFC 7518 3.3・3.5。#749）
 - [ ] **署名器・検証器・JWE を、鍵を受け取って作る口を足したなら、その口でも鍵の長さを確かめているか**（`JwsFactory.RequireAcceptableKeyLength`。HMAC はハッシュの出力以上、RSA は 2048 ビット以上。RFC 7518 3.2・3.3・3.5・4.2・4.3。#816）
-- [ ] **JWS・JWE の検証・復号の口を足したなら、ヘッダの `crit` を確かめているか**（`JWS.HasUnderstoodCritOrNone`。理解できない拡張を挙げたものは無効。RFC 7515 4.1.11・RFC 7516 4.1.13。#813）
+- [ ] **JWS・JWE の検証・復号の口を足したなら、ヘッダの `crit` と、Compact Serialization の形を確かめているか**（`JWS.HasUnderstoodCritOrNone`・`JWS.IsCompactSerialization`。理解できない拡張を挙げたもの・区切りの数や base64url の文字が違うものは無効。RFC 7515 4.1.11・5.2・RFC 7516 4.1.13。#813・#814。JWE の形は #818 で直す）
 - [ ] 既存の暗号文・署名を、変更後も読めるか（互換性）
 
 ### SAML2・OAuth2 / OIDC のクライアント（`Framework.Authentication`）

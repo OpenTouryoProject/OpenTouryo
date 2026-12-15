@@ -19,6 +19,7 @@
 #endregion
 
 //*  2026/12/15  玄人 幸道         Verify で、ヘッダに crit が在れば false にした（RFC 7515 4.1.11。#813）
+//*  2026/12/15  玄人 幸道         Verify で、Compact Serialization の形でなければ false にした（RFC 7515 5.2 の手順 1・2・6・7。#814）
 //**********************************************************************************
 //* クラス名        ：JWS_HMACSHA
 //* クラス日本語名  ：RSnnn JWS生成クラス
@@ -171,6 +172,12 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <returns>署名の検証結果</returns>
         public override bool Verify(string jwtString)
         {
+            // 形の壊れた JWS は、読む前に断る（RFC 7515 5.2 の手順 1・2・6・7。#814）
+            if (!JWS.IsCompactSerialization(jwtString, JWS.CompactSerializationParts))
+            {
+                return false;
+            }
+
             string[] temp = jwtString.Split('.');
 
             // 検証
