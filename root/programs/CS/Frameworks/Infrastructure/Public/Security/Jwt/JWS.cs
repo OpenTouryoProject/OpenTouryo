@@ -18,6 +18,7 @@
 //
 #endregion
 
+//*  2026/12/15  玄人 幸道         ヘッダの crit を確かめる HasUnderstoodCritOrNone を足した（RFC 7515 4.1.11・RFC 7516 4.1.13。#813）
 //**********************************************************************************
 //* クラス名        ：JWS
 //* クラス日本語名  ：JWS抽象クラス
@@ -66,6 +67,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 以前は JWS_Header.typ が readonly で、ヘッダの typ が読み込まれず常に "JWT" に見えたため、
         /// typ の照合は実際には効いていなかった。その振る舞いをそのまま保つ。
         /// typ を照合したいときは Verify(jwtString, typ) を使う。
+        /// **ヘッダに crit が在れば false**（部品が理解する拡張は無い。RFC 7515 4.1.11。#813。2026/12/15 までは crit を見ずに通していた）。
+        /// 派生（JWS_RSA・JWS_ECDSA・JWS_HMACSHA）は、HasUnderstoodCritOrNone で確かめる。
         /// </remarks>
         public abstract bool Verify(string jwtString);
 
@@ -87,6 +90,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// - （"at+jwt" と "application/at+jwt" は同じ）
         /// - **ヘッダに typ が無ければ不一致**（期待値を指定したときだけ）
         /// RFC 9068 のリソース サーバは、access_token を JwtConst.AT_JWT で検証する。
+        /// **ヘッダに crit が在れば false**（Verify(jwtString) と同じ。RFC 7515 4.1.11。#813）。
         /// </remarks>
         public bool Verify(string jwtString, string typ)
         {
@@ -121,6 +125,70 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
             JToken typ = headerObject["typ"];
             return (typ != null && typ.Type == JTokenType.String) ? (string)typ : null;
+        }
+
+        /// <summary>
+        /// 部品が理解して処理する、crit の拡張の名前（今は無い）
+        /// </summary>
+        /// <remarks>
+        /// b64（RFC 7797）などを実装するときに足す。名前を足すだけでは処理にならないので、処理と一緒に足すこと（#813）。
+        /// </remarks>
+        private static readonly string[] UnderstoodCritical = new string[0];
+
+        /// <summary>RFC 7515・7516・7518 が定義するヘッダのパラメタ（crit に挙げてはならない）</summary>
+        private static readonly string[] DefinedHeaderParameters = new string[]
+        {
+            "alg", "jku", "jwk", "kid", "x5u", "x5c", "x5t", "x5t#S256", "typ", "cty", "crit",
+            "enc", "zip", "epk", "apu", "apv", "iv", "tag", "p2s", "p2c"
+        };
+
+        /// <summary>ヘッダの crit が無いか、部品が理解する拡張だけを正しく挙げているか</summary>
+        /// <param name="headerJson">ヘッダ（JOSE Header）の JSON</param>
+        /// <returns>crit が無い、または受けてよい crit なら true。断るべきなら false</returns>
+        /// <remarks>
+        /// RFC 7515 4.1.11（JWE は RFC 7516 4.1.13）：受け手は、crit に挙がった拡張を理解して処理できなければ、
+        /// JWS・JWE を無効として断る（MUST）。crit は空でない文字列の配列で、この仕様が定義する名前を挙げず、
+        /// 挙げた名前はヘッダに在る（MUST）。
+        /// 部品が理解する拡張は今は無いので、**crit が在れば、値の形に関わらず false**（#813）。
+        /// 定義済みの名前・ヘッダに無い名前の確かめは、UnderstoodCritical に名前を足したときに初めて効く（今は、その前に false になる）。
+        /// 名前を足すときは、それらの分岐を通るテストも足すこと。
+        /// 名前の比較は大文字・小文字を区別する。
+        /// </remarks>
+        internal static bool HasUnderstoodCritOrNone(string headerJson)
+        {
+            JObject header = JObject.Parse(headerJson);
+            JProperty crit = header.Property("crit");
+
+            if (crit == null)
+            {
+                return true;
+            }
+
+            JArray names = crit.Value as JArray;
+
+            if (names == null || names.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (JToken name in names)
+            {
+                if (name.Type != JTokenType.String)
+                {
+                    return false;
+                }
+
+                string n = (string)name;
+
+                if (System.Array.IndexOf(JWS.DefinedHeaderParameters, n) >= 0
+                    || System.Array.IndexOf(JWS.UnderstoodCritical, n) < 0
+                    || header.Property(n) == null)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>typ を比較用に正規化する（RFC 7515 4.1.9）</summary>

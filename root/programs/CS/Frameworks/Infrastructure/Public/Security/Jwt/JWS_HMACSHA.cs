@@ -18,6 +18,7 @@
 //
 #endregion
 
+//*  2026/12/15  玄人 幸道         Verify で、ヘッダに crit が在れば false にした（RFC 7515 4.1.11。#813）
 //**********************************************************************************
 //* クラス名        ：JWS_HMACSHA
 //* クラス日本語名  ：RSnnn JWS生成クラス
@@ -173,8 +174,14 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             string[] temp = jwtString.Split('.');
 
             // 検証
-            JWS_Header headerObject = (JWS_Header)JsonConvert.DeserializeObject(
-                CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(temp[0]), CustomEncode.UTF_8), typeof(JWS_Header));
+            string headerJson = CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(temp[0]), CustomEncode.UTF_8);
+            JWS_Header headerObject = (JWS_Header)JsonConvert.DeserializeObject(headerJson, typeof(JWS_Header));
+
+            // crit に挙がった拡張を処理できなければ断る（RFC 7515 4.1.11。#813）
+            if (!JWS.HasUnderstoodCritOrNone(headerJson))
+            {
+                return false;
+            }
 
             // **typ は照合しない。**（#611）
             //   以前も JWS_Header.typ が readonly で読み込まれず、照合は常に真だった。

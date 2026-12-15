@@ -35,7 +35,7 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 | OTR-REQ-RFC7515-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである。JSON の後ろに余分な文字が続けば無効（RFC 7515 10.12 も同じ） | `Verify` | `JwsRequirementTests.HeaderNotJsonObject_Rejected`・`JoseThreatTests.Jws_NonUtf8Header_Rejected` | 一部（#820。壊れた UTF-8 は、置き換え文字（U+FFFD）にして読む。JSON でないもの・UTF-16・UTF-32 は断る（HS256・RS256・ES256 の検証器）。断り方は例外で、`false` を返さない。テストは例外の型を見ない） |
 | OTR-REQ-RFC7515-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `Verify`（Newtonsoft.Json） | `JwsRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと。断るか最後の値を使うかは、仕様がどちらも許すので確かめない） |
 | OTR-REQ-RFC7515-4-2 | この仕様に無いヘッダは、`crit` に挙げていなければ、分からなくても無視する | `Verify` | `JwsRequirementTests.UnknownHeader_Ignored` | 測る |
-| OTR-REQ-RFC7515-4.1.11-1 | `crit` は分かって処理しなければならず、挙げた拡張が分からなければ、JWS は無効（5.2 の手順 5） | `Verify` | — | **不適合（#813）**（`crit` を見ない。分からない拡張・`b64` を挙げても通る） |
+| OTR-REQ-RFC7515-4.1.11-1 | `crit` は分かって処理しなければならず、挙げた拡張が分からなければ、JWS は無効（5.2 の手順 5） | `Verify`（`JWS.HasUnderstoodCritOrNone`） | `JoseCritTests.Jws_Crit_Rejected`・`JwtAssertionTests.Rsa_RejectsCrit` | 測る（#813。部品が理解する拡張は無いので、`crit` が在れば、値の形に関わらず `false`） |
 | OTR-REQ-RFC7515-4.1.1-1 | `alg` は大文字小文字を区別する | `Verify` | `JoseCaseSensitiveTests.Jws_LowerCaseAlg_False`・`Jws_LowerCaseAlg_Es256_False` | 測る（#643） |
 | OTR-REQ-RFC7515-5.2-8 | `alg` は在らなければならず、署名は `alg` が表す方式で検証する | `Verify` | `JwsRequirementTests.AlgNoneOrMissing_Rejected`・`JwsHmacTests.DifferentAlg_False`・`JwsEcdsaParamTests.DifferentAlg_False` | 測る（検証器は自分の alg だけを受ける） |
 | OTR-REQ-RFC7515-5.2-10 | 署名が検証できなければ、JWS は無効 | `Verify` | `JwsRequirementTests.Rfc7520_Verify`・`JwsEcdsaParamTests.Es256_Param` ほか | 測る |
@@ -71,10 +71,10 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 検証する役 | 26 | 17 | 3 | 0 | 0 | 3 | 3 |
+| 検証する役 | 26 | 18 | 3 | 0 | 0 | 2 | 3 |
 | 署名する役 | 5 | 3 | 0 | 0 | 0 | 0 | 2 |
 
-- 不適合は、#814（Compact Serialization の区切りと base64url の決まりを確かめない）・#813（`crit` を処理しない）
+- 不適合は、#814（Compact Serialization の区切りと base64url の決まりを確かめない）
 - 読めない JWS（区切りが足りない・ヘッダが JSON でない）は、`false` ではなく例外で断る。仕様は断り方を決めていないので、不適合にはしない
 - **次は JWK・JWK Thumbprint**（RFC 7517・RFC 7638。2 節）と **JWE**（RFC 7516・RFC 7518 4・5 節）
 
@@ -162,7 +162,7 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 | OTR-REQ-RFC7516-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである | `JWE.Decrypt`（Newtonsoft.Json） | `JweRequirementTests.HeaderNotJsonObject_Rejected`・`JweTypTests.Decrypt_BrokenHeader_ReturnsFalse` | 一部（#820。壊れた UTF-8 は、置き換え文字にして読む（JWS と同じ `CustomEncode.ByteToString`。コードを読んで確かめた）。JSON でないものは断る） |
 | OTR-REQ-RFC7516-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `JWE.Decrypt` | `JweRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと） |
 | OTR-REQ-RFC7516-4-2 | 分からないヘッダのパラメタは無視する（`crit` に挙がったものを除く。RFC 7515 4 と同じ） | `JWE.Decrypt` | `JweRequirementTests.UnknownHeader_Ignored` | 測る |
-| OTR-REQ-RFC7516-4.1.13-1 | `crit` に挙がった拡張を理解して処理できなければ、JWE を無効として断る | — | — | **不適合（#813）**（`crit` を見ない。#813 は JWS の現象で、JWE も同じと書いてある） |
+| OTR-REQ-RFC7516-4.1.13-1 | `crit` に挙がった拡張を理解して処理できなければ、JWE を無効として断る | `JWE.Decrypt`（`JWS.HasUnderstoodCritOrNone`） | `JoseCritTests.Jwe_Crit_Rejected` | 測る（#813。`crit` が在れば、復号せずに `false`） |
 | OTR-REQ-RFC7516-4.1.3-1 | `zip` は理解して処理する（`DEF` なら、復号の後に DEFLATE を戻す）。保護されたヘッダにだけ置く | — | — | **不適合（#818）**（`zip` を見ず、圧縮したままのバイト列を UTF-8 として返す。結果は `true`） |
 | OTR-REQ-RFC7516-5.2-5 | 実装が分かる `alg`・`enc` であることを確かめる。鍵を 1 つの方式に限り、`alg` を替える攻撃を防ぐ（11.4） | `JWE.Decrypt`（`alg`・`enc` を、復号器の方式と序数で比べる。#643） | `JweRequirementTests.AlgOrEncSwapped_Rejected`・`JoseCaseSensitiveTests.Jwe_LowerCaseAlgOrEnc_False` | 測る |
 | OTR-REQ-RFC7516-5.2-9 | 復号した CEK の長さは、`enc` が求める長さと等しい | `AeadAesGcm`・`AeadAesCbc` のコンストラクタ | — | **不適合（#818）**（短い CEK は断るが、長い CEK は先頭だけを使って復号する） |
@@ -188,10 +188,10 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 復号する役 | 15 | 9 | 1 | 0 | 0 | 4 | 1 |
+| 復号する役 | 15 | 10 | 1 | 0 | 0 | 3 | 1 |
 | 暗号化する役 | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
 
-- 不適合は、#813（`crit`）、#818（Compact Serialization の形・`zip`・CEK の長さ）
+- 不適合は、#818（Compact Serialization の形・`zip`・CEK の長さ）
 - 一部は、#820（壊れた UTF-8 を読む。脅威の一覧の `OTR-THR-RFC8725-2.6-1` で見つけた。1 節の `OTR-REQ-RFC7515-5.2-3` も同じ）
 
 ---

@@ -130,6 +130,9 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
   EC は見ない（曲線が長さを決め、`IsSameKeyType` が alg と `crv` の対応を見る）。
   **2026/12/15 までは、短い鍵でも作り、署名・検証・暗号化・復号ができた。** 鍵は利用者のアプリが持つもの（設定の共通鍵・自分の鍵の組）なので、誤った設定に、作った時点で気付けるようにした。
   **短い鍵を使っている利用者は、版を上げると例外になる**（施主の判断。仕様の MUST に合わせた）
+- **JWS の検証（`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` の `Verify`）と JWE の復号（`JWE.Decrypt`）は、ヘッダに `crit` が在れば `false`**（RFC 7515 4.1.11・RFC 7516 4.1.13。#813）。
+  部品が理解する拡張は無い（`JWS.HasUnderstoodCritOrNone` の一覧は空）。`b64`（RFC 7797）などを実装するなら、処理と一緒に一覧へ足す。
+  **2026/12/15 までは、`crit` を見ずに通していた**。`crit` の無い JWS・JWE は変わらない
 - **鍵を渡さずに作る RSA の鍵は 2048 ビット**（`AsymmetricAlgorithmCmnFunc.DefaultRsaKeySize`。RFC 7518 3.3・4.2・4.3。#755）。
   引数の無い `JWS_RS*_Param()`・`DigitalSignParam(Rsa_*)`（`CreateDigitalSignSP`）、`ASymmetricCryptography` の `RsaCsp`（`CreateCryptographySP`）、`RsaFactory()` が当たる。
   **2026/12/07 までは、署名の 3 つが 1024 ビット（`RSACryptoServiceProvider` の既定）、暗号化と `RsaFactory()` は net48 だけ 1024 ビット（net48 の `RSA.Create()` の既定）だった**。

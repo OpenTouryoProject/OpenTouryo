@@ -18,6 +18,7 @@
 //
 #endregion
 
+//*  2026/12/15  玄人 幸道         Decrypt で、ヘッダに crit が在れば false にした（RFC 7516 4.1.13。#813）
 //**********************************************************************************
 //* クラス名        ：JWE
 //* クラス日本語名  ：JWE抽象クラス
@@ -121,6 +122,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 以前は JWE_Header.typ が readonly で、ヘッダの typ が読み込まれず常に "JWT" に見えたため、
         /// typ の照合は実際には効いていなかった。その振る舞いをそのまま保つ。
         /// typ を照合したいときは Decrypt(jwtString, typ, out payloadJson) を使う。
+        /// **ヘッダに crit が在れば false**（部品が理解する拡張は無い。RFC 7516 4.1.13。#813。2026/12/15 までは crit を見ずに復号していた）。
         /// </remarks>
         public bool Decrypt(string jwtString, out string payloadJson)
         {
@@ -129,8 +131,15 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 string[] temp = jwtString.Split('.');
 
                 // 検証
-                JWE_Header headerObject = (JWE_Header)JsonConvert.DeserializeObject(
-                    CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(temp[0]), CustomEncode.UTF_8), typeof(JWE_Header));
+                string headerJson = CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(temp[0]), CustomEncode.UTF_8);
+                JWE_Header headerObject = (JWE_Header)JsonConvert.DeserializeObject(headerJson, typeof(JWE_Header));
+
+                // crit に挙がった拡張を処理できなければ断る（RFC 7516 4.1.13。#813）
+                if (!JWS.HasUnderstoodCritOrNone(headerJson))
+                {
+                    payloadJson = "";
+                    return false;
+                }
 
                 // **typ は照合しない。**（#615）
                 //   以前も JWE_Header.typ が readonly で読み込まれず、照合は常に真だった。
@@ -192,6 +201,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// - 大文字・小文字を区別しない
         /// - "/" を含まない値は "application/" を前に付けて比べる
         /// - **ヘッダに typ が無ければ不一致**（期待値を指定したときだけ）
+        /// **ヘッダに crit が在れば false**（Decrypt(jwtString, out payloadJson) と同じ。RFC 7516 4.1.13。#813）。
         /// </remarks>
         public bool Decrypt(string jwtString, string typ, out string payloadJson)
         {
