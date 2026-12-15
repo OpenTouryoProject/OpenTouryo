@@ -82,7 +82,7 @@
 
 | やりたいこと | コマンド | 節 |
 |---|---|---|
-| エージェント用のスキルを取ってくる | `..\files\tools\PowerShell\Dev\GetAgentSkills.ps1` | [`AGENTS.md`](../../AGENTS.md) |
+| エージェント用のスキルを入れる（OpenTouryoCodingAgentAssets の側から流す） | `<アセット>\install\install.ps1 -Product claude -SkillsOnly -TargetRoot <このリポジトリ> -ExcludeSkill ...`（除外の一覧は AGENTS.md） | [`AGENTS.md`](../../AGENTS.md) |
 | 期待値の変更の commit-msg フックを有効にする（手元で 1 回） | `git config core.hooksPath .githooks` | [`QUALITY.common.md`](../../QUALITY.common.md) 3 節 |
 | コミットに、トレーラーの無い期待値の変更が無いかを見る | `.\CheckExpectationChange.ps1 -Commit <コミット>` | [`QUALITY.common.md`](../../QUALITY.common.md) 3 節 |
 | コミットの前に、ステージした変更を見る（commit-msg フックと同じ判定） | `.\CheckExpectationChange.ps1 -Staged -MessageFile <メッセージのファイル>` | [`QUALITY.common.md`](../../QUALITY.common.md) 3 節 |
