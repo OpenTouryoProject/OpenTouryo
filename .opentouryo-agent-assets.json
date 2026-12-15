@@ -94,7 +94,7 @@
     ".claude/skills/opentouryo-webforms-dialog/SKILL.md": { "revision": "35a57d52efdb", "source": "src/skills/opentouryo-webforms-dialog/SKILL.md", "sha256": "2969abbcabb9f998af376542abb576ba8057bae14a15610f0b49a9e86dd5cd42" },
     ".claude/skills/opentouryo-winforms-crud-screens/references/snippets.md": { "revision": "35a57d52efdb", "source": "src/skills/opentouryo-winforms-crud-screens/references/snippets.md", "sha256": "bed6d4585e4c9fafb0075f693a75fa027d82a0b640fd9f543d52733b1b290992" },
     ".claude/skills/opentouryo-winforms-crud-screens/SKILL.md": { "revision": "35a57d52efdb", "source": "src/skills/opentouryo-winforms-crud-screens/SKILL.md", "sha256": "2eb72ca42dd6cd992704932c7bb6bc1d14bdc385efd086346dfa2e71b4cc6a78" },
-    "QUALITY.common.md": { "revision": "9941bab62c41+dirty", "source": "src/compass/QUALITY.common.md", "sha256": "54865c298ece32ad24cf8c62cdf21ec32569015f60538c03b86d4e97465e6eb7" }
+    "QUALITY.common.md": { "revision": "35a57d52efdb", "source": "src/compass/QUALITY.common.md", "sha256": "3b9603126e660a046d79736c4ee5e9eeaa940d97ec465133059cfa88b89faca2" }
   },
   "gitignore": []
 }
