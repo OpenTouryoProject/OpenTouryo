@@ -18,8 +18,6 @@
 //
 #endregion
 
-//*  2026/12/15  玄人 幸道         ヘッダの crit を確かめる HasUnderstoodCritOrNone を足した（RFC 7515 4.1.11・RFC 7516 4.1.13。#813）
-//*  2026/12/15  玄人 幸道         Compact Serialization の形を確かめる IsCompactSerialization を足し、Verify(jwtString, typ) で使うようにした（RFC 7515 5.2 の手順 1・2・6・7。#814）
 //**********************************************************************************
 //* クラス名        ：JWS
 //* クラス日本語名  ：JWS抽象クラス
@@ -36,8 +34,12 @@
 //*  2026/10/15  玄人 幸道         typ を照合する Verify(jwtString, typ) を追加（#611）
 //*  2026/10/15  玄人 幸道         typ の読み取りと正規化を JWE からも使えるよう internal にした（#615）
 //*  2026/10/16  玄人 幸道         JWSHeader を派生（JWS_RSA / JWS_ECDSA / JWS_HMACSHA）から移した（#615）
+//*  2026/12/15  玄人 幸道         ヘッダの crit を確かめる HasUnderstoodCritOrNone を足した（RFC 7515 4.1.11・RFC 7516 4.1.13。#813）
+//*  2026/12/15  玄人 幸道         Compact Serialization の形を確かめる IsCompactSerialization を足し、Verify(jwtString, typ) で使うようにした（RFC 7515 5.2 の手順 1・2・6・7。#814）
+//*  2026/12/15  玄人 幸道         UTF-8 として正しいときだけ読む TryDecodeUtf8 を足し、GetHeaderTyp で使うようにした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 //**********************************************************************************
 
+using System.Text;
 using Newtonsoft.Json.Linq;
 
 using Touryo.Infrastructure.Public.Str;
@@ -127,15 +129,54 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// JWS_Header に読み込むと、typ が無いときも初期値（"JWT"）に見えてしまうため、
         /// 「無い」を見分けるには JSON を直接読む必要がある。
         /// JWE.Decrypt(jwtString, typ, out payloadJson) からも使う（#615）。
+        /// ヘッダが UTF-8 として正しくなければ null（照合は不一致になる。RFC 7515 5.2 の手順 3。#820）。
         /// </remarks>
         internal static string GetHeaderTyp(string jwtString)
         {
             string header = jwtString.Split('.')[0];
-            JObject headerObject = JObject.Parse(
-                CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(header), CustomEncode.UTF_8));
+            string headerJson;
+            if (!JWS.TryDecodeUtf8(CustomEncode.FromBase64UrlString(header), out headerJson))
+            {
+                return null;
+            }
+
+            JObject headerObject = JObject.Parse(headerJson);
 
             JToken typ = headerObject["typ"];
             return (typ != null && typ.Type == JTokenType.String) ? (string)typ : null;
+        }
+
+        /// <summary>壊れたバイト列で例外を投げる UTF-8（置き換え文字にしない）</summary>
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
+        /// <summary>バイト列を、UTF-8 として正しいときだけ文字列にする</summary>
+        /// <param name="bytes">base64url を戻したバイト列（ヘッダ・本文・JWE の平文）</param>
+        /// <param name="text">文字列（正しくなければ null）</param>
+        /// <returns>UTF-8 として正しければ true</returns>
+        /// <remarks>
+        /// RFC 7515 5.2 の手順 3・RFC 7516 5.2 の手順 3（ヘッダは UTF-8 の JSON）、
+        /// RFC 8725 3.7（UTF-8 だけを使い、ほかの符号化を認めない）。
+        /// CustomEncode.ByteToString（Encoding.UTF8）は、正しくないバイト列を置き換え文字（U+FFFD）にして読むので、
+        /// JOSE のヘッダ・本文には使わない（#820。ByteToString はほかの用途にも使うので変えない）。
+        /// null は false。空のバイト列は空の文字列で true。
+        /// </remarks>
+        internal static bool TryDecodeUtf8(byte[] bytes, out string text)
+        {
+            text = null;
+            if (bytes == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                text = JWS.StrictUtf8.GetString(bytes);
+                return true;
+            }
+            catch (DecoderFallbackException)
+            {
+                return false;
+            }
         }
 
         /// <summary>JWS の Compact Serialization の部分の数（ヘッダ・本文・署名）</summary>

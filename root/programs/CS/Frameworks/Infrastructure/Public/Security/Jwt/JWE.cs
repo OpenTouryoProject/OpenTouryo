@@ -18,9 +18,6 @@
 //
 #endregion
 
-//*  2026/12/15  玄人 幸道         Decrypt で、ヘッダに crit が在れば false にした（RFC 7516 4.1.13。#813）
-//*  2026/12/15  玄人 幸道         Decrypt で、Compact Serialization の形でない・ヘッダに zip が在れば false にし、
-//*                                CEK の長さが違えば乱数の CEK に差し替えるようにした（RFC 7516 5.2・4.1.3・11.5。#818）
 //**********************************************************************************
 //* クラス名        ：JWE
 //* クラス日本語名  ：JWE抽象クラス
@@ -35,6 +32,10 @@
 //*                                typ を照合する Decrypt(jwtString, typ, out payloadJson) を追加し、
 //*                                既存の Decrypt では typ を照合しないことを明示（#615）
 //*  2026/10/30  玄人 幸道         Decrypt で、alg・enc の大文字小文字を区別するようにした（RFC 7516 4.1.1・4.1.2。#643）
+//*  2026/12/15  玄人 幸道         Decrypt で、ヘッダに crit が在れば false にした（RFC 7516 4.1.13。#813）
+//*  2026/12/15  玄人 幸道         Decrypt で、Compact Serialization の形でない・ヘッダに zip が在れば false にし、
+//*                                CEK の長さが違えば乱数の CEK に差し替えるようにした（RFC 7516 5.2・4.1.3・11.5。#818）
+//*  2026/12/15  玄人 幸道         Decrypt で、ヘッダ・復号した平文が UTF-8 として正しくなければ false にした（RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820）
 //**********************************************************************************
 
 using Newtonsoft.Json;
@@ -132,6 +133,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// **復号した CEK の長さが enc の求める長さでなければ、同じ長さの乱数の CEK に差し替えて進め、認証タグで false にする**
         /// （RFC 7516 5.2 の手順 9、11.5 節の勧め。結果は、ほかの誤りと同じ false と空の平文。#818。2026/12/15 までは、長い CEK の先頭だけを使って復号していた）。
         /// DecryptKey が例外を投げる誤り（RSA1_5 の詰め物の誤りなど）は、差し替えずにその場で false になる（結果は同じだが、かかる時間は区別しうる。#819）。
+        /// **ヘッダ・復号した平文が UTF-8 として正しくなければ false**（RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820。
+        /// 2026/12/15 までは、正しくないバイト列を置き換え文字（U+FFFD）にして読み、平文もそのまま true で返していた）。
         /// </remarks>
         public bool Decrypt(string jwtString, out string payloadJson)
         {
@@ -147,7 +150,14 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 string[] temp = jwtString.Split('.');
 
                 // 検証
-                string headerJson = CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(temp[0]), CustomEncode.UTF_8);
+                // ヘッダは、UTF-8 として正しくなければ断る（RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820）
+                string headerJson;
+                if (!JWS.TryDecodeUtf8(CustomEncode.FromBase64UrlString(temp[0]), out headerJson))
+                {
+                    payloadJson = "";
+                    return false;
+                }
+
                 JWE_Header headerObject = (JWE_Header)JsonConvert.DeserializeObject(headerJson, typeof(JWE_Header));
 
                 // crit に挙がった拡張を処理できなければ断る（RFC 7516 4.1.13。#813）
@@ -204,7 +214,15 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                             Tag = macBytes
                         });
 
-                    payloadJson = CustomEncode.ByteToString(payloadBytes, CustomEncode.UTF_8);
+                    // 平文は文字列で返すので、UTF-8 として正しくなければ断る（置き換え文字にしない。RFC 8725 3.7。#820）
+                    string plain;
+                    if (!JWS.TryDecodeUtf8(payloadBytes, out plain))
+                    {
+                        payloadJson = "";
+                        return false;
+                    }
+
+                    payloadJson = plain;
                     return true;
                 }
                 else
@@ -235,6 +253,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// - **ヘッダに typ が無ければ不一致**（期待値を指定したときだけ）
         /// **ヘッダに crit が在れば false**（Decrypt(jwtString, out payloadJson) と同じ。RFC 7516 4.1.13。#813）。
         /// Compact Serialization の形・zip・CEK の長さの扱いも、Decrypt(jwtString, out payloadJson) と同じ（#818）。
+        /// ヘッダ・平文が UTF-8 として正しくなければ false になるのも同じ（#820）。
         /// </remarks>
         public bool Decrypt(string jwtString, string typ, out string payloadJson)
         {

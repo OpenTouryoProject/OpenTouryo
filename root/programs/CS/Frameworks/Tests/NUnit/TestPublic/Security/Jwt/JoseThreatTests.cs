@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
+//*  2026/12/15  玄人 幸道         ヘッダ・ペイロードが UTF-8 として正しくない JWS・JwtReader のテストを足した（#820）
 //**********************************************************************************
 
 using System;
@@ -89,6 +90,149 @@ namespace TestPublic.Security.Jwt
 
             Assert.That(verifier.Verify(SignHs256(Encoding.UTF8.GetBytes(headerJson), key)), Is.True, "UTF-8 のヘッダは通る");
             Assert.That(IsRejected(() => verifier.Verify(SignHs256(Encoding.GetEncoding(codePage).GetBytes(headerJson), key))), Is.True);
+        }
+
+        /// <summary>UTF-8 の é（0xC3 0xA9）と、その先頭のバイトを 0xC0 に替えた、UTF-8 として正しくないバイト列</summary>
+        /// <param name="valid">正しい UTF-8 なら true</param>
+        private static byte[] Accent(bool valid)
+        {
+            return valid ? new byte[] { 0xC3, 0xA9 } : new byte[] { 0xC0, 0xA9 };
+        }
+
+        /// <summary>前・真ん中のバイト列・後ろを連ねる</summary>
+        private static byte[] Concat(string before, byte[] middle, string after)
+        {
+            byte[] b = Encoding.UTF8.GetBytes(before);
+            byte[] a = Encoding.UTF8.GetBytes(after);
+            byte[] all = new byte[b.Length + middle.Length + a.Length];
+            Buffer.BlockCopy(b, 0, all, 0, b.Length);
+            Buffer.BlockCopy(middle, 0, all, b.Length, middle.Length);
+            Buffer.BlockCopy(a, 0, all, b.Length + middle.Length, a.Length);
+            return all;
+        }
+
+        /// <summary>ヘッダ・本文のバイト列を、alg（HS256・RS256・ES256）で署名した JWS と、その検証器を作る</summary>
+        /// <param name="alg">alg</param>
+        /// <param name="headerBytes">ヘッダのバイト列</param>
+        /// <param name="payloadBytes">本文のバイト列</param>
+        /// <param name="verifier">検証器</param>
+        /// <returns>JWS</returns>
+        private static string SignBytes(string alg, byte[] headerBytes, byte[] payloadBytes, out JWS verifier)
+        {
+            string signingInput = CustomEncode.ToBase64UrlString(headerBytes) + "." + CustomEncode.ToBase64UrlString(payloadBytes);
+            byte[] data = Encoding.ASCII.GetBytes(signingInput);
+            byte[] signature;
+
+            switch (alg)
+            {
+                case "HS256":
+                    byte[] key = new byte[32];
+                    using (HMACSHA256 hmac = new HMACSHA256(key))
+                    {
+                        signature = hmac.ComputeHash(data);
+                    }
+                    verifier = new JWS_HS256(key);
+                    break;
+
+                case "RS256":
+                    using (RSA rsa = RSA.Create(2048))
+                    {
+                        signature = rsa.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                        verifier = new JWS_RS256_Param(rsa.ExportParameters(false));
+                    }
+                    break;
+
+                default: // ES256（IEEE P1363 の形の署名。RFC 7518 3.4）
+                    using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+                    {
+                        signature = ecdsa.SignData(data, HashAlgorithmName.SHA256);
+                        verifier = new JWS_ES256_Param(ecdsa.ExportParameters(false), false);
+                    }
+                    break;
+            }
+
+            return signingInput + "." + CustomEncode.ToBase64UrlString(signature);
+        }
+
+        /// <summary>
+        /// ヘッダが UTF-8 として正しくない（kid の値の é の先頭のバイトを 0xC0 に替えた）JWS は、署名が正しくても、
+        /// 例外にせず false で断る（置き換え文字にして読まない）。typ を照合する口も同じ。
+        /// 同じヘッダを正しい UTF-8 で書けば通る（対照）。
+        /// </summary>
+        /// <param name="alg">alg（JWS_HMACSHA・JWS_RSA の Verify）</param>
+        [TestCase("HS256")]
+        [TestCase("RS256")]
+        [Basis("RFC 7515 5.2 の手順 3（ヘッダは、UTF-8 で表した、完全に有効な JSON のオブジェクトであることを確かめる）")]
+        [Basis("RFC 8725 3.7（ヘッダは UTF-8 で読み、ほかの符号化を認めない）")]
+        [Basis("OTR-REQ-RFC7515-5.2-3")]
+        [Basis("OTR-THR-RFC8725-2.6-1")]
+        [Basis("#820")]
+        public void Jws_InvalidUtf8Header_Rejected(string alg)
+        {
+            JwsInvalidUtf8Header(alg);
+        }
+
+        /// <summary>Jws_InvalidUtf8Header_Rejected の ES256 版（JWS_ECDSA の Verify。ECDSA の部品は Windows で回す）</summary>
+        [Test]
+        [Platform("Win")]
+        [Basis("RFC 7515 5.2 の手順 3（ヘッダは、UTF-8 で表した、完全に有効な JSON のオブジェクトであることを確かめる）")]
+        [Basis("RFC 8725 3.7（ヘッダは UTF-8 で読み、ほかの符号化を認めない）")]
+        [Basis("OTR-REQ-RFC7515-5.2-3")]
+        [Basis("#820")]
+        public void Jws_InvalidUtf8Header_Rejected_Es256()
+        {
+            JwsInvalidUtf8Header("ES256");
+        }
+
+        /// <summary>Jws_InvalidUtf8Header_Rejected の本体</summary>
+        private static void JwsInvalidUtf8Header(string alg)
+        {
+            string before = "{\"alg\":\"" + alg + "\",\"typ\":\"JWT\",\"kid\":\"a";
+            byte[] payload = Encoding.UTF8.GetBytes("{\"a\":1}");
+            JWS verifier;
+
+            string valid = SignBytes(alg, Concat(before, Accent(true), "\"}"), payload, out verifier);
+            Assert.That(verifier.Verify(valid), Is.True, "対照（正しい UTF-8 の é）");
+            Assert.That(verifier.Verify(valid, "JWT"), Is.True, "対照（typ を照合する口）");
+
+            string jws = SignBytes(alg, Concat(before, Accent(false), "\"}"), payload, out verifier);
+            bool result = true;
+            Assert.DoesNotThrow(() => result = verifier.Verify(jws));
+            Assert.That(result, Is.False);
+
+            result = true;
+            Assert.DoesNotThrow(() => result = verifier.Verify(jws, "JWT"), "typ を照合する口");
+            Assert.That(result, Is.False, "typ を照合する口");
+        }
+
+        /// <summary>
+        /// JwtReader は、UTF-8 として正しくないヘッダ・ペイロードを、読めないもの（null）として返す（例外にしない）。
+        /// 正しい UTF-8（é）なら読める（対照）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 8725 3.7（ヘッダと JWT のクレームは UTF-8 で読み、ほかの符号化を認めない）")]
+        [Basis("OTR-THR-RFC8725-2.6-1")]
+        [Basis("#820")]
+        public void JwtReader_InvalidUtf8_Null()
+        {
+            byte[] validHeader = Concat("{\"alg\":\"HS256\",\"kid\":\"a", Accent(true), "\"}");
+            byte[] invalidHeader = Concat("{\"alg\":\"HS256\",\"kid\":\"a", Accent(false), "\"}");
+            byte[] validPayload = Concat("{\"sub\":\"a", Accent(true), "\"}");
+            byte[] invalidPayload = Concat("{\"sub\":\"a", Accent(false), "\"}");
+            JWS verifier;
+
+            string valid = SignBytes("HS256", validHeader, validPayload, out verifier);
+            Assert.That(JwtReader.TryReadKid(valid), Is.EqualTo("a\u00e9"), "対照（ヘッダ）");
+            Assert.That((string)JwtReader.TryReadPayload(valid)["sub"], Is.EqualTo("a\u00e9"), "対照（ペイロード）");
+
+            string badHeader = SignBytes("HS256", invalidHeader, validPayload, out verifier);
+            Assert.That(JwtReader.TryReadHeader(badHeader), Is.Null, "ヘッダ");
+            Assert.That(JwtReader.TryReadKid(badHeader), Is.Null, "ヘッダの kid");
+            Assert.That(JwtReader.TryReadAlg(badHeader), Is.Null, "ヘッダの alg");
+
+            string badPayload = SignBytes("HS256", validHeader, invalidPayload, out verifier);
+            Assert.That(JwtReader.TryReadPayload(badPayload), Is.Null, "ペイロード");
+            Assert.That(JwtReader.TryReadKid(badPayload), Is.EqualTo("a\u00e9"), "ヘッダは読める");
         }
 
         /// <summary>ヘッダのバイト列と本文（{"a":1}）を、HS256 で署名する</summary>

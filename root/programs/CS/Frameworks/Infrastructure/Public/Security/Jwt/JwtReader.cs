@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634 の E-1 / G-7）
+//*  2026/12/15  玄人 幸道         ヘッダ・ペイロードが UTF-8 として正しくなければ null を返すようにした（RFC 8725 3.7。#820）
 //**********************************************************************************
 
 using System;
@@ -38,6 +39,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
     /// <remarks>
     /// kid や alg を見てから検証鍵を選ぶので、**検証の前に**ヘッダやペイロードを読む必要がある。
     /// 外から来た値を扱うため、**読めなければ null を返し、例外にしない。**
+    /// UTF-8 として正しくないヘッダ・ペイロードも、読めないものとして null を返す（RFC 8725 3.7。#820）。
     ///
     /// **ここで読んだ値を、検証の代わりにしてはならない。**
     /// 鍵を選ぶ・理由を返すなど、検証の前の判断にだけ使う。
@@ -134,8 +136,14 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
             try
             {
-                return JToken.Parse(CustomEncode.ByteToString(
-                    CustomEncode.FromBase64UrlString(segment), CustomEncode.UTF_8)) as JObject;
+                // UTF-8 として正しくなければ読めない（置き換え文字にしない。RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
+                string json;
+                if (!JWS.TryDecodeUtf8(CustomEncode.FromBase64UrlString(segment), out json))
+                {
+                    return null;
+                }
+
+                return JToken.Parse(json) as JObject;
             }
             catch (Exception)
             {

@@ -25,10 +25,12 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/15  玄人 幸道         Compact Serialization の形・zip・CEK の長さのテストを足した（#818）
+//*  2026/12/15  玄人 幸道         ヘッダ・平文が UTF-8 として正しくない JWE を断ることのテストを足した（#820）
 //**********************************************************************************
 
 using System;
 using System.Security.Cryptography;
+using System.Text;
 
 using NUnit.Framework;
 
@@ -128,7 +130,18 @@ namespace TestPublic.Security.Jwt
         /// <returns>JWE</returns>
         private static string MakeA256Gcm(string headerJson, byte[] plain, int ivLength = 12, int cekLength = 32)
         {
-            string header = B64(CustomEncode.StringToByte(headerJson, CustomEncode.UTF_8));
+            return MakeA256Gcm(CustomEncode.StringToByte(headerJson, CustomEncode.UTF_8), plain, ivLength, cekLength);
+        }
+
+        /// <summary>MakeA256Gcm の、ヘッダをバイト列で渡す版（UTF-8 として正しくないヘッダを作るため。#820）</summary>
+        /// <param name="headerBytes">ヘッダのバイト列</param>
+        /// <param name="plain">平文</param>
+        /// <param name="ivLength">IV の長さ（オクテット）</param>
+        /// <param name="cekLength">暗号化して入れる CEK の長さ（オクテット）</param>
+        /// <returns>JWE</returns>
+        private static string MakeA256Gcm(byte[] headerBytes, byte[] plain, int ivLength, int cekLength)
+        {
+            string header = B64(headerBytes);
             byte[] cek = new byte[Math.Max(32, cekLength)];
             byte[] iv = new byte[ivLength];
 
@@ -170,7 +183,17 @@ namespace TestPublic.Security.Jwt
         /// <returns>JWE</returns>
         private static string MakeA128CbcHs256(string headerJson, byte[] plain, int cekLength = 32)
         {
-            string header = B64(CustomEncode.StringToByte(headerJson, CustomEncode.UTF_8));
+            return MakeA128CbcHs256(CustomEncode.StringToByte(headerJson, CustomEncode.UTF_8), plain, cekLength);
+        }
+
+        /// <summary>MakeA128CbcHs256 の、ヘッダをバイト列で渡す版（UTF-8 として正しくないヘッダを作るため。#820）</summary>
+        /// <param name="headerBytes">ヘッダのバイト列</param>
+        /// <param name="plain">平文</param>
+        /// <param name="cekLength">暗号化して入れる CEK の長さ（オクテット）</param>
+        /// <returns>JWE</returns>
+        private static string MakeA128CbcHs256(byte[] headerBytes, byte[] plain, int cekLength)
+        {
+            string header = B64(headerBytes);
             byte[] cek = new byte[Math.Max(32, cekLength)];
             byte[] iv = new byte[16];
 
@@ -496,6 +519,104 @@ namespace TestPublic.Security.Jwt
             string jwe = MakeJwe(name, zip, 32);
             payload = "x";
             Assert.That(decrypter.Decrypt(jwe, out payload), Is.False);
+            Assert.That(payload, Is.Empty);
+        }
+
+        #endregion
+
+        #region UTF-8（RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820）
+
+        /// <summary>UTF-8 の é（0xC3 0xA9）と、その先頭のバイトを 0xC0 に替えた、UTF-8 として正しくないバイト列</summary>
+        /// <param name="valid">正しい UTF-8 なら true</param>
+        private static byte[] Accent(bool valid)
+        {
+            return valid ? new byte[] { 0xC3, 0xA9 } : new byte[] { 0xC0, 0xA9 };
+        }
+
+        /// <summary>前・真ん中のバイト列・後ろを連ねる</summary>
+        private static byte[] Concat(string before, byte[] middle, string after)
+        {
+            byte[] b = Encoding.UTF8.GetBytes(before);
+            byte[] a = Encoding.UTF8.GetBytes(after);
+            byte[] all = new byte[b.Length + middle.Length + a.Length];
+            Buffer.BlockCopy(b, 0, all, 0, b.Length);
+            Buffer.BlockCopy(middle, 0, all, b.Length, middle.Length);
+            Buffer.BlockCopy(a, 0, all, b.Length + middle.Length, a.Length);
+            return all;
+        }
+
+        /// <summary>方式ごとに、ヘッダ・平文をバイト列で渡して JWE を作る</summary>
+        private static string MakeJweBytes(string name, byte[] headerBytes, byte[] plain)
+        {
+            return name == "RSA-OAEP_A256GCM"
+                ? MakeA256Gcm(headerBytes, plain, 12, 32)
+                : MakeA128CbcHs256(headerBytes, plain, 32);
+        }
+
+        /// <summary>方式ごとのヘッダの前半（kid の値の前まで）</summary>
+        private static string HeaderPrefix(string name)
+        {
+            return name == "RSA-OAEP_A256GCM"
+                ? "{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\",\"kid\":\"a"
+                : "{\"alg\":\"RSA1_5\",\"enc\":\"A128CBC-HS256\",\"kid\":\"a";
+        }
+
+        /// <summary>
+        /// ヘッダが UTF-8 として正しくない JWE は、例外にせず false と空の平文で断る（置き換え文字にして読まない）。
+        /// typ の照合付きの口も同じ。同じヘッダを正しい UTF-8（é）で書けば復号できる（対照）。
+        /// </summary>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM")]
+        [TestCase("RSA1_5_A128CBC-HS256")]
+        [Basis("RFC 7516 5.2 の手順 3（ヘッダは、UTF-8 で表した、完全に有効な JSON のオブジェクトであることを確かめる）")]
+        [Basis("RFC 8725 3.7（ヘッダは UTF-8 で読み、ほかの符号化を認めない）")]
+        [Basis("OTR-REQ-RFC7516-5.2-3")]
+        [Basis("#820")]
+        public void InvalidUtf8Header_Rejected(string name)
+        {
+            JWE decrypter = ValidAndDecrypter(name).Item2;
+            byte[] plain = new byte[] { 0x7b, 0x7d };
+            string payload;
+
+            Assert.That(decrypter.Decrypt(MakeJweBytes(name, Concat(HeaderPrefix(name), Accent(true), "\"}"), plain), out payload), Is.True, "対照（正しい UTF-8 の é）");
+            Assert.That(payload, Is.EqualTo("{}"));
+
+            string jwe = MakeJweBytes(name, Concat(HeaderPrefix(name), Accent(false), "\"}"), plain);
+            bool result = true;
+            payload = "x";
+            Assert.DoesNotThrow(() => result = decrypter.Decrypt(jwe, out payload));
+            Assert.That(result, Is.False);
+            Assert.That(payload, Is.Empty);
+
+            result = true;
+            Assert.DoesNotThrow(() => result = decrypter.Decrypt(jwe, "JWT", out payload), "typ の照合付きの口");
+            Assert.That(result, Is.False, "typ の照合付きの口");
+        }
+
+        /// <summary>
+        /// 復号した平文が UTF-8 として正しくなければ、false と空の平文で断る（置き換え文字にして true で返さない）。
+        /// 正しい UTF-8（é）の平文は、そのまま返す（対照）。
+        /// </summary>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM")]
+        [TestCase("RSA1_5_A128CBC-HS256")]
+        [Basis("RFC 8725 3.7（JWT のクレームは UTF-8 で読み、ほかの符号化を認めない）")]
+        [Basis("OTR-THR-RFC8725-2.6-1")]
+        [Basis("#820")]
+        public void InvalidUtf8Plaintext_Rejected(string name)
+        {
+            JWE decrypter = ValidAndDecrypter(name).Item2;
+            string header = HeaderPrefix(name) + "\"}";
+            string payload;
+
+            Assert.That(decrypter.Decrypt(MakeJweBytes(name, Encoding.UTF8.GetBytes(header), Concat("{\"a\":\"", Accent(true), "\"}")), out payload), Is.True, "対照（正しい UTF-8 の é）");
+            Assert.That(payload, Is.EqualTo("{\"a\":\"\u00e9\"}"));
+
+            string jwe = MakeJweBytes(name, Encoding.UTF8.GetBytes(header), Concat("{\"a\":\"", Accent(false), "\"}"));
+            bool result = true;
+            payload = "x";
+            Assert.DoesNotThrow(() => result = decrypter.Decrypt(jwe, out payload));
+            Assert.That(result, Is.False);
             Assert.That(payload, Is.Empty);
         }
 

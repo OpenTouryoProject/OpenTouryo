@@ -218,7 +218,7 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | OTR-REQ-RFC7519-4.1.3-1 | `aud` が在って、自分を示す値が無ければ、断る | 各 `Verify`（`CmnJwtToken.ContainsAud`・`VerifyAudByClientIDs`） | `JwtTokenTests.IdToken_Verify`・`AccessToken_Verify`・`ResponseObject_Verify`・`Verify_AudNotString`・`RequestObjectTests.Oidc_Aud`・`JwtAssertionTests.Rsa_ExpectedIssAud` | 一部（期待値を受ける版は断る。**`AccessToken.Verify` の設定を読む版は、`client_id` の設定が無ければ `aud` を見ない**（#655。4.0 で断る既定に変える予定）。`aud` を受けない古い `RequestObject.Verify`・`JwtAssertion.Verify` は `[Obsolete]`） |
 | OTR-REQ-RFC7519-4.1.4-1 | `exp` 以後の JWT は受けない | `CmnJwtToken.VerifyExpClaim` | `JwtTokenTests.CmnJwtToken_VerifyExpNbfClaim`・`IdToken_Verify`・`AccessToken_Verify`・`JwtAssertionTests.Rsa_Param`・`RequestObjectTests.Oidc_Claims` | 測る（`exp` と同じ秒は通す：`CmnJwtToken_VerifyExpNbfClaim_Compat`（`[Observation]`）。4.1.4 が許す小さな余裕（MAY）の 1 秒に当たる） |
 | OTR-REQ-RFC7519-4.1.5-1 | `nbf` より前の JWT は受けない | `CmnJwtToken.VerifyNbfClaimWithClockSkew` | `JwtAssertionTests.Rsa_ExpectedIssAud`・`Rsa_ClockSkew`・`RequestObjectTests.Oidc_Claims`・`ClockSkew`・`JwtRequirementTests.Nbf_Verified`・`Nbf_JarmError_Rejected`・`CmnClientParamsTests.SettingsVerify_FutureNbf_Rejects` | 一部（#803。`IdToken`・`AccessToken`・`ResponseObject`・`JwtAssertion`・`RequestObject` の `Verify` は、在れば許容幅（`ClockSkewSeconds`）を見て確かめる。読めない値は断る。**`iss`・`aud` を受けない古い `JwtAssertion.Verify`（`[Obsolete]`）は `exp` だけを見る**） |
-| OTR-REQ-RFC7519-7.2-1 | 検証の手順のどれかに失敗した JWT は断る（6：JWS か JWE かを見分ける、7：JWS・JWE の検証、8：Nested JWT（`cty` が JWT なら 1 に戻る）、10：UTF-8 の JSON として読む） | `CmnJwtToken.Verify` | `JwtTokenTests.CmnJwtToken_Verify_Malformed`・`CmnJwtToken_Verify_NestedJwt`・`CmnJwtToken_Verify_Utf8Payload` | 測る（#683・#732。1〜5（JOSE のヘッダ）は JOSE の一覧。JWE の `cty` は見ない（remarks）） |
+| OTR-REQ-RFC7519-7.2-1 | 検証の手順のどれかに失敗した JWT は断る（6：JWS か JWE かを見分ける、7：JWS・JWE の検証、8：Nested JWT（`cty` が JWT なら 1 に戻る）、10：UTF-8 の JSON として読む） | `CmnJwtToken.Verify` | `JwtTokenTests.CmnJwtToken_Verify_Malformed`・`CmnJwtToken_Verify_NestedJwt`・`CmnJwtToken_Verify_Utf8Payload`・`JwtThreatTests.CmnJwtToken_Verify_InvalidUtf8Payload_Rejected` | 測る（#683・#732・#820。1〜5（JOSE のヘッダ）は JOSE の一覧。JWE の `cty` は見ない（remarks）。UTF-8 として正しくないペイロードは、置き換え文字にせず `false`） |
 | OTR-REQ-RFC7519-7.3-1 | 文字列は、正規化せず符号位置で比べる | 各 `Verify`（`iss`・`aud` の `==`） | `JwtRequirementTests.IssAud_CaseSensitive` | 測る |
 
 ### 2.2 RP の役：ID トークン（OpenID Connect Core 1.0。`IdToken.Verify`）
@@ -588,7 +588,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | リソースごとの分離にはならない | — | `OTR-THR-RFC9700-4.10-2`・`OTR-THR-OIDC-16.8-1` | |
 | `AccessToken` は `typ` を見ない（ID トークンも通る） | — | `OTR-REQ-RFC9068-4-1`・`OTR-THR-RFC8725-2.8-1` | 不適合（#805） |
 | NumericDate は小数・指数表記も読む。`exp` と同じ秒は通す | #647・#661 | `OTR-REQ-RFC7519-2-1`・`-4.1.4-1` | |
-| JWT のペイロードと Basic は UTF-8 で読む | #732 | `OTR-REQ-RFC7519-7.2-1`・`OTR-REQ-RFC7617-2.1-1` | |
+| JWT のペイロードと Basic は UTF-8 で読む（正しくない UTF-8 は断る） | #732・#820 | `OTR-REQ-RFC7519-7.2-1`・`OTR-REQ-RFC7617-2.1-1` | |
 | 外から来たクレームは `TryGetStringClaim` で取る | #662 | — | 行にしない（`invalid_request` を返すのは使う側（CIBA Core 13）。部品は値を取り出すだけ：`JwtTokenTests`） |
 | RequestObject の必須のクレーム・ヒントは 1 つ・`aud` の照合・`nbf` の許容幅 | #653・#689 | `OTR-REQ-CIBA-7.2-1`・`-7.1.1-4`・`OTR-REQ-RFC7519-4.1.3-1`・`-4.1.4-1`・`-4.1.5-1` | |
 | `IdToken`・`AccessToken`・`ResponseObject` の `Verify` は、在れば `nbf` を確かめる | #803 | `OTR-REQ-RFC7519-4.1.5-1` | |

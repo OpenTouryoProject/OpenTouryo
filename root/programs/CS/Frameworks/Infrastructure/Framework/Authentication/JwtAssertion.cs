@@ -18,7 +18,6 @@
 //
 #endregion
 
-//*  2026/12/15  玄人 幸道         Verify（jws を受ける版）の XML コメントに、短い client_secret では JWS_HS* が ArgumentException になることを書いた（#816）
 //**********************************************************************************
 //* クラス名        ：JwtAssertion
 //* クラス日本語名  ：JwtAssertion
@@ -50,6 +49,8 @@
 //*  2026/12/07  玄人 幸道         VerifyByRsa（新旧とも。JWK を受ける Verify も通る）：RSA の鍵が 2048 ビットより短ければ false（RFC 7518 3.3。#754）
 //*  2026/12/13  玄人 幸道         forExp の XML ドキュメントの型（DateTimeOffset）を、実際の型（TimeSpan）に直した。
 //*                                jti を CreateJtiClaim で作るようにした（#786）
+//*  2026/12/15  玄人 幸道         Verify（jws を受ける版）の XML コメントに、短い client_secret では JWS_HS* が ArgumentException になることを書いた（#816）
+//*  2026/12/15  玄人 幸道         VerifyByRsa・VerifyByECDsa（iss・aud を返す版）：ペイロードが UTF-8 として正しくなければ false（RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
 //**********************************************************************************
 
 using System;
@@ -323,8 +324,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             if (jwtRS256.Verify(jwtAssertion))
             {
-                string jwtPayload = CustomEncode.ByteToString(
-                    CustomEncode.FromBase64UrlString(jwtAssertion.Split('.')[1]), CustomEncode.UTF_8);
+                // UTF-8 として正しくなければ断る（RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
+                string jwtPayload;
+                if (!CmnJwtToken.TryReadPayloadString(jwtAssertion, out jwtPayload))
+                {
+                    return false;
+                }
 
                 jobj = ((JObject)JsonConvert.DeserializeObject(jwtPayload));
 
@@ -375,8 +380,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             if (jwtES256.Verify(jwtAssertion))
             {
-                string jwtPayload = CustomEncode.ByteToString(
-                    CustomEncode.FromBase64UrlString(jwtAssertion.Split('.')[1]), CustomEncode.UTF_8);
+                // UTF-8 として正しくなければ断る（RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
+                string jwtPayload;
+                if (!CmnJwtToken.TryReadPayloadString(jwtAssertion, out jwtPayload))
+                {
+                    return false;
+                }
 
                 jobj = ((JObject)JsonConvert.DeserializeObject(jwtPayload));
 

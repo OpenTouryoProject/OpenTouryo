@@ -41,7 +41,7 @@
 | OTR-THR-RFC8725-2.3-1 | JWE を復号した後、中の JWS の署名を確かめない（§2.3） | Nested JWT は、外と中の両方の暗号の処理を確かめ、どれかが通らなければ JWT 全体を断る（§3.3 の MUST） | `CmnJwtToken.Verify`（`JWE.Decrypt` は中を確かめない。中の JWS を確かめるのは `CmnJwtToken.Verify` か使う側） | `JwtThreatTests.NestedJwt_InnerSignatureTampered_Rejected`・`JwtTokenTests.CmnJwtToken_Verify_NestedJwt` | 測る | `OTR-REQ-RFC7519-7.2-1`・`THR-RFC8725-2.3-1` |
 | OTR-THR-RFC8725-2.4-1 | 圧縮してから暗号化した JWE の長さから、平文が漏れる（§2.4） | 暗号化の前に圧縮しない（§3.6 の SHOULD NOT） | `JWE.Create` | `JoseThreatTests.Jwe_Create_NoCompression` | 測る（作る JWE は圧縮しない。受けた JWE に `zip` が在れば、復号せずに `false`：#818） | `OTR-REQ-RFC7516-4.1.3-1`・`OTR-REQ-RFC7516-4.1.3-2`・`THR-RFC8725-2.4-1` |
 | OTR-THR-RFC8725-2.5-1 | ECDH-ES で、曲線の上に無い点の公開鍵を送り、復号の結果から受け手の秘密鍵を割り出す（§2.5） | 鍵の合意の入力（`epk`）を確かめる（§3.4 の MUST） | — | — | 測らない（対応しない機能。JWE の鍵の暗号化は RSA-OAEP・RSA1_5 だけ） | `THR-RFC8725-2.5-1` |
-| OTR-THR-RFC8725-2.6-1 | UTF-8 でない符号化の JSON で、受け手の確かめをすり抜ける（§2.6） | ヘッダと JWT のクレームは UTF-8 で読み、ほかの Unicode の符号化を認めない（§3.7 の MUST） | `JWS` の `Verify`・`JWE.Decrypt`・`CmnJwtToken.Verify`（クレーム）・`JwtReader` | `JoseThreatTests.Jws_NonUtf8Header_Rejected` | 一部（#820。UTF-16・UTF-32 のヘッダは断る。壊れた UTF-8 は、置き換え文字（U+FFFD）にして読む） | `OTR-REQ-RFC7515-5.2-3`・`OTR-REQ-RFC7516-5.2-3`・`THR-RFC8725-2.6-1` |
+| OTR-THR-RFC8725-2.6-1 | UTF-8 でない符号化の JSON で、受け手の確かめをすり抜ける（§2.6） | ヘッダと JWT のクレームは UTF-8 で読み、ほかの Unicode の符号化を認めない（§3.7 の MUST） | `JWS` の `Verify`・`JWE.Decrypt`・`CmnJwtToken.Verify`（クレーム）・`JwtReader` | `JoseThreatTests.Jws_NonUtf8Header_Rejected`・`Jws_InvalidUtf8Header_Rejected`・`JwtReader_InvalidUtf8_Null`・`JweRequirementTests.InvalidUtf8Header_Rejected`・`InvalidUtf8Plaintext_Rejected`・`JwtThreatTests.CmnJwtToken_Verify_InvalidUtf8Payload_Rejected`・`JwtAssertion_InvalidUtf8Payload_Rejected`・`JwtAssertion_Es256_InvalidUtf8Payload_Rejected`（Framework） | 測る（#820。UTF-16・UTF-32 のヘッダは断る。壊れた UTF-8 のヘッダ・クレーム・JWE の平文は、置き換え文字にせず断る（JWS・JWE・`CmnJwtToken.Verify`・`JwtAssertion` は `false`、`JwtReader` は `null`）） | `OTR-REQ-RFC7515-5.2-3`・`OTR-REQ-RFC7516-5.2-3`・`THR-RFC8725-2.6-1` |
 | OTR-THR-RFC8725-2.7-1 | 別の発行者の鍵で署名した JWT を、`iss` を名乗って受けさせる（§2.7） | JWT の鍵が `iss` の発行者のものであることを確かめ、違えば断る（§3.8 の MUST） | `CmnJwtToken.Verify`（渡した鍵で確かめる）・`RemoteJwkSetStore`（発行者の Discovery から鍵を取る） | — | 一部（#811・#812。どの鍵が発行者のものかは、使う側が鍵を渡して決める：`OTR-REQ-OIDC-CORE-3.1.3.7-6`。Discovery から鍵を取る口は、`issuer` の照合が取得の URL に届かず、http からも取る） | `OTR-REQ-OIDC-CORE-3.1.3.7-2`・`OTR-REQ-RFC7523-3-1`・`THR-RFC8725-2.7-1` |
 | OTR-THR-RFC8725-2.7-2 | 正しくない主体（`sub`）の JWT を受ける（§2.7） | `sub` が、アプリにとって正しい主体（と発行者の組）であることを確かめ、違えば断る（§3.8 の MUST） | — | — | 測らない（使う側。正しい主体かは使う側の登録で決まる。部品は `sub` が在ることまで：`OTR-REQ-RFC7523-3-2`） | `OTR-REQ-RFC7523-3-2`・`THR-RFC8725-2.7-2` |
 | OTR-THR-RFC8725-2.7-3 | ほかの受け手に宛てた JWT を、別の受け手で使う（§2.7） | 同じ発行者が複数の受け手へ出すなら、`aud` を確かめ、無いか自分を示さなければ断る（§3.9 の MUST） | 各 `Verify`（`CmnJwtToken.ContainsAud` など） | — | 一部（#804。`OTR-REQ-RFC7519-4.1.3-1` の「一部」と同じ） | `OTR-REQ-RFC7519-4.1.3-1`・`OTR-REQ-OIDC-CORE-3.1.3.7-3`・`THR-RFC8725-2.7-3` |
@@ -55,9 +55,9 @@
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| RFC 8725 | 18 | 6 | 5 | 0 | 0 | 1 | 6 |
+| RFC 8725 | 18 | 7 | 4 | 0 | 0 | 1 | 6 |
 
-- 不適合と一部の Issue は、#819（1 つの鍵を 1 つの alg に限らない）・#820（壊れた UTF-8 を読む）・#804（`aud`）・#805（`at+jwt`）・#811・#812（Discovery からの鍵）
+- 不適合と一部の Issue は、#819（1 つの鍵を 1 つの alg に限らない）・#804（`aud`）・#805（`at+jwt`）・#811・#812（Discovery からの鍵）
 - RFC 9700・OIDC Core §16・RFC 9449 §11・SAML 2.0 は、[`Framework/Authentication/ANALYSIS.threat.md`](../../Framework/Authentication/ANALYSIS.threat.md) の 1〜4 節
 
 ---

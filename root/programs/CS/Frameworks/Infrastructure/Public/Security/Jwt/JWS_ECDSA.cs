@@ -18,8 +18,6 @@
 //
 #endregion
 
-//*  2026/12/15  玄人 幸道         Verify で、ヘッダに crit が在れば false にした（RFC 7515 4.1.11。#813）
-//*  2026/12/15  玄人 幸道         Verify で、Compact Serialization の形でなければ false にした（RFC 7515 5.2 の手順 1・2・6・7。#814）
 //**********************************************************************************
 //* クラス名        ：JWS_ECDSA
 //* クラス日本語名  ：JWS ESnnn生成クラス
@@ -37,6 +35,9 @@
 //*  2026/10/15  玄人 幸道         Verify で typ を照合しないことを明示（照合は JWS.Verify(jwt, typ)。#611）
 //*  2026/10/16  玄人 幸道         JWSHeader を基底（JWS）へ移した（#615）
 //*  2026/10/30  玄人 幸道         Verify で、alg の大文字小文字を区別するようにした（RFC 7515 4.1.1。#643）
+//*  2026/12/15  玄人 幸道         Verify で、ヘッダに crit が在れば false にした（RFC 7515 4.1.11。#813）
+//*  2026/12/15  玄人 幸道         Verify で、Compact Serialization の形でなければ false にした（RFC 7515 5.2 の手順 1・2・6・7。#814）
+//*  2026/12/15  玄人 幸道         Verify で、ヘッダが UTF-8 として正しくなければ false にした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 //**********************************************************************************
 
 using System;
@@ -127,7 +128,13 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             string[] temp = jwtString.Split('.');
 
             // 検証
-            string headerJson = CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(temp[0]), CustomEncode.UTF_8);
+            // ヘッダは、UTF-8 として正しくなければ断る（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
+            string headerJson;
+            if (!JWS.TryDecodeUtf8(CustomEncode.FromBase64UrlString(temp[0]), out headerJson))
+            {
+                return false;
+            }
+
             JWS_Header headerObject = (JWS_Header)JsonConvert.DeserializeObject(headerJson, typeof(JWS_Header));
 
             // crit に挙がった拡張を処理できなければ断る（RFC 7515 4.1.11。#813）

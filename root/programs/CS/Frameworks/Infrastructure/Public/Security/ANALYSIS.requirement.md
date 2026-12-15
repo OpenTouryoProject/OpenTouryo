@@ -32,7 +32,7 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 |---|---|---|---|---|
 | OTR-REQ-RFC7515-5.2-1 | Compact Serialization は、3 つの部分をちょうど 2 つの `.` で区切る | `Verify`（`JWS.IsCompactSerialization`） | `JwsCompactSerializationTests.Jws_Malformed_False`・`Jws_NullOrEmpty_False`・`Jws_EmptyPayload_True`（空の本文は受ける） | 測る（#814。区切りがちょうど 2 つでなければ、例外でなく `false`） |
 | OTR-REQ-RFC7515-5.2-2 | ヘッダ・本文・署名の base64url は、改行・空白・ほかの文字を含まない（手順 2・6・7。RFC 7515 2 は末尾の `=` を除く） | `Verify`（`JWS.IsCompactSerialization`。`CustomEncode.FromBase64UrlString` は寛容なので、その前に確かめる） | `JwsCompactSerializationTests.Jws_Malformed_False` | 測る（#814。`A-Z`・`a-z`・`0-9`・`-`・`_` 以外の文字（`=`・`+`・`/`・空白・改行）と、4 で割って 1 余る長さを、例外でなく `false`） |
-| OTR-REQ-RFC7515-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである。JSON の後ろに余分な文字が続けば無効（RFC 7515 10.12 も同じ） | `Verify` | `JwsRequirementTests.HeaderNotJsonObject_Rejected`・`JoseThreatTests.Jws_NonUtf8Header_Rejected` | 一部（#820。壊れた UTF-8 は、置き換え文字（U+FFFD）にして読む。JSON でないもの・UTF-16・UTF-32 は断る（HS256・RS256・ES256 の検証器）。断り方は例外で、`false` を返さない。テストは例外の型を見ない） |
+| OTR-REQ-RFC7515-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである。JSON の後ろに余分な文字が続けば無効（RFC 7515 10.12 も同じ） | `Verify` | `JwsRequirementTests.HeaderNotJsonObject_Rejected`・`JoseThreatTests.Jws_NonUtf8Header_Rejected`・`Jws_InvalidUtf8Header_Rejected`（HS256・RS256）・`Jws_InvalidUtf8Header_Rejected_Es256` | 測る（#820。壊れた UTF-8 は、置き換え文字にせず `false` で断る（`JWS.TryDecodeUtf8`。`Verify(jwt, typ)` も同じ）。UTF-16・UTF-32 も断る。JSON でないものは、今も例外で断る（断り方は仕様が決めない。テストは例外の型を見ない）） |
 | OTR-REQ-RFC7515-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `Verify`（Newtonsoft.Json） | `JwsRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと。断るか最後の値を使うかは、仕様がどちらも許すので確かめない） |
 | OTR-REQ-RFC7515-4-2 | この仕様に無いヘッダは、`crit` に挙げていなければ、分からなくても無視する | `Verify` | `JwsRequirementTests.UnknownHeader_Ignored` | 測る |
 | OTR-REQ-RFC7515-4.1.11-1 | `crit` は分かって処理しなければならず、挙げた拡張が分からなければ、JWS は無効（5.2 の手順 5） | `Verify`（`JWS.HasUnderstoodCritOrNone`） | `JoseCritTests.Jws_Crit_Rejected`・`JwtAssertionTests.Rsa_RejectsCrit` | 測る（#813。部品が理解する拡張は無いので、`crit` が在れば、値の形に関わらず `false`） |
@@ -71,11 +71,11 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 検証する役 | 26 | 20 | 3 | 0 | 0 | 0 | 3 |
+| 検証する役 | 26 | 21 | 2 | 0 | 0 | 0 | 3 |
 | 署名する役 | 5 | 3 | 0 | 0 | 0 | 0 | 2 |
 
 - 不適合は無い（#814・#813 で直した）
-- 形の壊れた JWS（区切りの数・base64url の文字が違う）は、`false` で断る（#814）。ヘッダが JSON のオブジェクトでない JWS は、今も例外で断る。仕様は断り方を決めていないので、不適合にはしない
+- 形の壊れた JWS（区切りの数・base64url の文字が違う）・UTF-8 として正しくないヘッダは、`false` で断る（#814・#820）。ヘッダが JSON のオブジェクトでない JWS は、今も例外で断る。仕様は断り方を決めていないので、不適合にはしない
 - **次は JWK・JWK Thumbprint**（RFC 7517・RFC 7638。2 節）と **JWE**（RFC 7516・RFC 7518 4・5 節）
 
 ---
@@ -159,7 +159,7 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
 | OTR-REQ-RFC7516-5.2-1 | Compact Serialization は、ちょうど 5 つの部分を `.` で連ねる。各部は、余分な文字の無い base64url（手順 1・2） | `JWE.Decrypt`（`JWS.IsCompactSerialization`） | `JweRequirementTests.Malformed_Rejected`・`NullOrEmpty_Rejected` | 測る（#818。区切りがちょうど 4 つでない、部分に base64url でない文字（`=`・`+`・`/`・空白・改行）がある、4 で割って 1 余る長さ、ヘッダが空を、例外でなく `false`。JWS の #814 と同じ関数） |
-| OTR-REQ-RFC7516-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである | `JWE.Decrypt`（Newtonsoft.Json） | `JweRequirementTests.HeaderNotJsonObject_Rejected`・`JweTypTests.Decrypt_BrokenHeader_ReturnsFalse` | 一部（#820。壊れた UTF-8 は、置き換え文字にして読む（JWS と同じ `CustomEncode.ByteToString`。コードを読んで確かめた）。JSON でないものは断る） |
+| OTR-REQ-RFC7516-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである | `JWE.Decrypt`（Newtonsoft.Json） | `JweRequirementTests.HeaderNotJsonObject_Rejected`・`InvalidUtf8Header_Rejected`（両方の方式）・`JweTypTests.Decrypt_BrokenHeader_ReturnsFalse` | 測る（#820。壊れた UTF-8 は、置き換え文字にせず `false` で断る。復号した平文も、UTF-8 として正しくなければ `false`：`InvalidUtf8Plaintext_Rejected`。JSON でないものも断る） |
 | OTR-REQ-RFC7516-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `JWE.Decrypt` | `JweRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと） |
 | OTR-REQ-RFC7516-4-2 | 分からないヘッダのパラメタは無視する（`crit` に挙がったものを除く。RFC 7515 4 と同じ） | `JWE.Decrypt` | `JweRequirementTests.UnknownHeader_Ignored` | 測る |
 | OTR-REQ-RFC7516-4.1.13-1 | `crit` に挙がった拡張を理解して処理できなければ、JWE を無効として断る | `JWE.Decrypt`（`JWS.HasUnderstoodCritOrNone`） | `JoseCritTests.Jwe_Crit_Rejected` | 測る（#813。`crit` が在れば、復号せずに `false`） |
@@ -188,11 +188,11 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 復号する役 | 15 | 13 | 1 | 0 | 0 | 0 | 1 |
+| 復号する役 | 15 | 14 | 0 | 0 | 0 | 0 | 1 |
 | 暗号化する役 | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
 
 - 不適合は無い（#818 で直した：Compact Serialization の形・`zip`・CEK の長さ）
-- 一部は、#820（壊れた UTF-8 を読む。脅威の一覧の `OTR-THR-RFC8725-2.6-1` で見つけた。1 節の `OTR-REQ-RFC7515-5.2-3` も同じ）
+- 一部は無い（#820 で直した：壊れた UTF-8 のヘッダ・平文。1 節の `OTR-REQ-RFC7515-5.2-3` も同じ）
 
 ---
 
