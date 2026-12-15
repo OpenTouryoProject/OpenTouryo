@@ -27,6 +27,7 @@
 //*  2026/12/07  玄人 幸道         RSA の鍵の長さ（2048 ビット以上）を見る HasAcceptableKeyLength・MinRsaKeyBits を追加（RFC 7518 3.3・3.5。#749）
 //*  2026/12/07  玄人 幸道         RSAParameters を受ける HasAcceptableKeyLength を追加（#754）
 //*  2026/12/15  玄人 幸道         HMAC の鍵の最小の長さ GetMinHmacKeyBytes と、JWS・JWE が鍵を受け取ったときに長さを確かめる RequireAcceptableKeyLength を追加（RFC 7518 3.2・3.3・3.5・4.2・4.3。#816）
+//*  2026/12/15  玄人 幸道         JWK の alg と、渡された alg を照合する HasMatchingJwkAlg と、CreateFromJwk でそれを行うかの MatchJwkAlg（既定 false）を追加（RFC 8725 3.1。#819）
 //**********************************************************************************
 
 using System;
@@ -123,7 +124,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 自由に利用できる。
         /// **アルゴリズムの取り違えを防ぐ。** 鍵の材料を検証器に渡す前に確かめる。
         /// EC は crv まで見る。kty だけでは、P-256 の鍵で ES512 を名乗る JWS を通してしまう。
-        /// JWK の alg（RFC 7517 4.4。任意）とは照合しない（RSA の 1 本の鍵を RS* / PS* で共有するため）。
+        /// JWK の alg（RFC 7517 4.4。任意）とは照合しない（RSA の 1 本の鍵を RS* / PS* で共有する発行者がいるため）。
+        /// JWK の alg との照合は HasMatchingJwkAlg で、CreateFromJwk は MatchJwkAlg が true のときに行う（#819）。
         /// </remarks>
         public static bool IsSameKeyType(JObject jwk, string alg)
         {
@@ -141,6 +143,54 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
             string crv = JwsFactory.GetCrv(alg);
             return crv == null || JwsFactory.GetString(jwk, JwtConst.crv) == crv;
+        }
+
+        /// <summary>JWK の alg との照合を、CreateFromJwk で行うか</summary>
+        private static volatile bool _matchJwkAlg = false;
+
+        /// <summary>CreateFromJwk で、JWK の alg と、渡された alg を照合するか（既定 false。#819）</summary>
+        /// <remarks>
+        /// 自由に利用できる。**プロセス全体に効く。**
+        /// true にすると、**JWK に alg が在り、渡された alg と違えば、CreateFromJwk は null を返す**（HasMatchingJwkAlg）。
+        /// alg の無い JWK は、true でも従来どおり通す（RFC 7517 4.4 の alg は任意）。
+        ///
+        /// RFC 8725 3.1 は、1 つの鍵を 1 つの alg だけで使うことを求める。照合すれば、相手の JWK Set に載った alg の
+        /// ほかの alg（同じ RSA の鍵の PS256 と RS256 など）で署名した JWS を受けない。
+        ///
+        /// **既定を false にしているのは、相互運用のため。** 1 本の RSA の鍵を RS256〜PS512 で使い、JWK Set には
+        /// 1 つの alg（RS256）で載せる発行者がいる（汎用認証サイトも、1 本の RSA の鍵を RS256〜PS512 の署名に使い、JWK Set には RS256 で載せている）。
+        /// true にすると、その発行者の RS256 以外の署名を、kid で引いた JWK では検証できなくなる。
+        /// 相手の JWK Set が alg ごとに鍵を分けて載せているなら、true にする。
+        /// </remarks>
+        public static bool MatchJwkAlg
+        {
+            get { return JwsFactory._matchJwkAlg; }
+            set { JwsFactory._matchJwkAlg = value; }
+        }
+
+        /// <summary>JWK の alg が、渡された alg と矛盾しないか</summary>
+        /// <param name="jwk">JWK</param>
+        /// <param name="alg">ヘッダの alg</param>
+        /// <returns>JWK に alg が無いか、在って alg と同じなら true（jwk が null・alg が文字列でなければ false）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// **1 つの鍵を、JWK に書かれた alg のほかで使わせない**（RFC 8725 3.1。RFC 7517 4.4 の alg）。
+        /// 大文字小文字を区別する（RFC 7515 4.1.1）。MatchJwkAlg の値は見ない（呼び出し側が決める）。
+        /// </remarks>
+        public static bool HasMatchingJwkAlg(JObject jwk, string alg)
+        {
+            if (jwk == null)
+            {
+                return false;
+            }
+
+            JToken token = jwk[JwtConst.alg];
+            if (token == null)
+            {
+                return true;
+            }
+
+            return token.Type == JTokenType.String && (string)token == alg;
         }
 
         /// <summary>RSA の鍵に求める最小のビット数</summary>
@@ -278,6 +328,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 自由に利用できる。
         /// jwks_uri から kid で引いた鍵や、DPoP の証明のヘッダの jwk を検証に使う経路である。
         /// IsSameKeyType で鍵と alg の対応を確かめてから作る。
+        /// **MatchJwkAlg が true なら、JWK の alg が渡された alg と違うときも null**（HasMatchingJwkAlg。RFC 8725 3.1。#819）。
         /// 外から来る値を扱うため、読めなければ例外にせず null を返す。
         /// **RSA の鍵が 2048 ビットより短くても null**（検証器が、作るときに断るため。RFC 7518 3.3・3.5。#816）。
         /// 2026/12/15 までは、短い鍵でも検証器を返していた（Framework の検証の口は、先に HasAcceptableKeyLength で断っていた）。
@@ -285,6 +336,12 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         public static JWS CreateFromJwk(string alg, JObject jwk)
         {
             if (!JwsFactory.IsSameKeyType(jwk, alg))
+            {
+                return null;
+            }
+
+            // **1 つの鍵を 1 つの alg で**（設定したときだけ。RFC 8725 3.1。#819）
+            if (JwsFactory.MatchJwkAlg && !JwsFactory.HasMatchingJwkAlg(jwk, alg))
             {
                 return null;
             }

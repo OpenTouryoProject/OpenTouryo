@@ -370,6 +370,10 @@ DCR の口の認可、クライアント登録の持ち方。
 型: `CmnJwtToken` `AccessToken` `IdToken` `JwtAssertion` `RequestObject` `ResponseObject` `ClaimsInRO`。
 
 - `CmnJwtToken.Verify` の検証鍵は、`OAuth2AndOIDCParams.JwkSetFilePath` の有無（＝自分が認可サーバか）で選ぶ
+- **`CmnJwtToken.Verify`（`jwe` を渡さない版。`IdToken`・`AccessToken`・`ResponseObject` の `Verify` が通る）は、設定の秘密鍵（`SpRp_RsaPfxFilePath`）で、
+  `CmnJwtToken.DecryptionAlg`（既定 RSA-OAEP）の JWE だけを復号する**（RFC 8725 3.1・3.2。#819）。
+  **2026/12/15 までは、ヘッダの `alg` で RSA-OAEP・RSA1_5 のどちらも受けていた。** RSA1_5 の JWE を受けるなら `DecryptionAlg` を RSA1_5 にする（そのときは RSA-OAEP を受けない。
+  両方を受けるなら、鍵を分けて `jwe` を渡す）。プロセス全体に効く
 - **`CmnJwtToken.Verify` が確かめるのは署名（JWE なら復号も）だけで、`exp`・`iss`・`aud` などのクレームは見ない**（#786）。
   クレームまで確かめるなら、`IdToken`・`AccessToken`・`ResponseObject` の `Verify` を使う
 - **認可サーバ兼クライアントで相手（OP）の `id_token` を検証するなら、

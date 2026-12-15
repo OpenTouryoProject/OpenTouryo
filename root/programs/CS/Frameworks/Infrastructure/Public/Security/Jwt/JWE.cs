@@ -36,6 +36,7 @@
 //*  2026/12/15  玄人 幸道         Decrypt で、Compact Serialization の形でない・ヘッダに zip が在れば false にし、
 //*                                CEK の長さが違えば乱数の CEK に差し替えるようにした（RFC 7516 5.2・4.1.3・11.5。#818）
 //*  2026/12/15  玄人 幸道         Decrypt で、ヘッダ・復号した平文が UTF-8 として正しくなければ false にした（RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820）
+//*  2026/12/15  玄人 幸道         Decrypt で、鍵の復号が例外を投げても、乱数の CEK に差し替えて進め、認証タグで false にするようにした（RFC 7516 11.5。#819）
 //**********************************************************************************
 
 using Newtonsoft.Json;
@@ -132,7 +133,10 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// **ヘッダに zip が在れば false**（部品は圧縮を戻さない。RFC 7516 4.1.3。#818。2026/12/15 までは zip を見ず、圧縮したままのバイト列を平文として返していた）。
         /// **復号した CEK の長さが enc の求める長さでなければ、同じ長さの乱数の CEK に差し替えて進め、認証タグで false にする**
         /// （RFC 7516 5.2 の手順 9、11.5 節の勧め。結果は、ほかの誤りと同じ false と空の平文。#818。2026/12/15 までは、長い CEK の先頭だけを使って復号していた）。
-        /// DecryptKey が例外を投げる誤り（RSA1_5 の詰め物の誤りなど）は、差し替えずにその場で false になる（結果は同じだが、かかる時間は区別しうる。#819）。
+        /// **鍵の復号（DecryptKey）が例外を投げる誤り（RSA1_5 の詰め物の誤りなど）も、同じく乱数の CEK に差し替えて進める**
+        /// （RFC 7516 11.5 節。RSA1_5 は、詰め物の誤りを区別できると、平文の CEK を推し量られる（RFC 3218）。#819。
+        /// 2026/12/15 までは、その場で false にしていた。結果は同じだが、かかる時間で区別しえた）。
+        /// 暗号の実装（.NET・OS）の中の時間の差は、この部品では消せない。RSA1_5 を受けないで済むなら、受けない（RFC 8725 3.2）。
         /// **ヘッダ・復号した平文が UTF-8 として正しくなければ false**（RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820。
         /// 2026/12/15 までは、正しくないバイト列を置き換え文字（U+FFFD）にして読み、平文もそのまま true で返していた）。
         /// </remarks>
@@ -183,12 +187,20 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 {
                     // コンテンツ暗号化キー（CEK）
                     byte[] encryptedCekBytes = CustomEncode.FromBase64UrlString(temp[1]);
-                    byte[] cekBytes = this.DecryptKey(encryptedCekBytes); // 派生を呼ぶ
+                    byte[] cekBytes;
+                    try
+                    {
+                        cekBytes = this.DecryptKey(encryptedCekBytes); // 派生を呼ぶ
+                    }
+                    catch
+                    {
+                        // 鍵の復号の誤り（RSA1_5 の詰め物の誤りなど）も、下で乱数の CEK に差し替える（RFC 7516 11.5 節。#819）
+                        cekBytes = null;
+                    }
 
                     // CEK の長さが enc の求める長さでなければ、乱数の CEK に差し替えて進める。
                     // 認証タグが合わずに false になる（RFC 7516 5.2 の手順 9、11.5 節。#818）。
-                    // その場で断ると、長さの誤りだけが、認証タグの誤りより早く失敗する。
-                    // DecryptKey が例外を投げる誤り（RSA1_5 の詰め物の誤りなど）は、ここを通らず catch で false になる（#819）。
+                    // その場で断ると、長さ・鍵の復号の誤りだけが、認証タグの誤りより早く失敗する。
                     if (cekBytes == null || cekBytes.Length != this.CekByteLength)
                     {
                         cekBytes = GetPassword.RandomByte(this.CekByteLength);

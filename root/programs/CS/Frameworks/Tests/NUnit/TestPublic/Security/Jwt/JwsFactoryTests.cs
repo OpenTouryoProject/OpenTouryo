@@ -28,6 +28,7 @@
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
 //*  2026/12/07  玄人 幸道         HasAcceptableKeyLength（RSA の鍵は 2048 ビット以上）のテストを足した（#749）
 //*  2026/12/07  玄人 幸道         HasAcceptableKeyLength（RSAParameters の版）のテストを足した（#754）
+//*  2026/12/15  玄人 幸道         HasMatchingJwkAlg と、CreateFromJwk の MatchJwkAlg のテストを足した（#819）
 //**********************************************************************************
 
 using System;
@@ -270,6 +271,78 @@ namespace TestPublic.Security.Jwt
             Assert.That(JwtReader.TryReadHeader(".e30.x"), Is.Null, "ヘッダが空");
             Assert.That(JwtReader.TryReadKid(null), Is.Null, "読めなければ null");
             Assert.That(JwtReader.TryReadAlg("abc"), Is.Null);
+        }
+
+        /// <summary>
+        /// HasMatchingJwkAlg：JWK の alg が無ければ true、在れば渡された alg と同じ（大文字小文字を区別）ときだけ true。
+        /// alg が文字列でない JWK・null は false。
+        /// </summary>
+        [Test]
+        [Basis("RFC 8725 3.1（1 つの鍵は、ちょうど 1 つの alg で使う）・RFC 7517 4.4（JWK の alg は任意。鍵を使うアルゴリズム）")]
+        [Basis("RFC 7515 4.1.1（alg は大文字小文字を区別する）")]
+        [Basis("#819")]
+        public void HasMatchingJwkAlg()
+        {
+            JObject noAlg = JObject.Parse("{\"kty\":\"RSA\"}");
+            JObject rs256 = JObject.Parse("{\"kty\":\"RSA\",\"alg\":\"RS256\"}");
+            JObject notString = JObject.Parse("{\"kty\":\"RSA\",\"alg\":256}");
+            JObject nullAlg = JObject.Parse("{\"kty\":\"RSA\",\"alg\":null}");
+
+            Assert.That(JwsFactory.HasMatchingJwkAlg(noAlg, "PS256"), Is.True, "alg の無い JWK");
+            Assert.That(JwsFactory.HasMatchingJwkAlg(rs256, "RS256"), Is.True);
+            Assert.That(JwsFactory.HasMatchingJwkAlg(rs256, "PS256"), Is.False);
+            Assert.That(JwsFactory.HasMatchingJwkAlg(rs256, "rs256"), Is.False, "大文字小文字");
+            Assert.That(JwsFactory.HasMatchingJwkAlg(notString, "RS256"), Is.False, "文字列でない alg");
+            Assert.That(JwsFactory.HasMatchingJwkAlg(nullAlg, "RS256"), Is.False, "JSON の null の alg");
+            Assert.That(JwsFactory.HasMatchingJwkAlg(null, "RS256"), Is.False);
+        }
+
+        /// <summary>
+        /// CreateFromJwk：MatchJwkAlg が true なら、JWK の alg（RS256）と違う alg（PS256）では null。同じ alg・alg の無い JWK は作る。
+        /// </summary>
+        [Test]
+        [Basis("RFC 8725 3.1（1 つの鍵は、ちょうど 1 つの alg で使い、暗号の処理のときにそれを確かめる）")]
+        [Basis("#819")]
+        public void CreateFromJwk_MatchJwkAlg()
+        {
+            bool original = JwsFactory.MatchJwkAlg;
+            try
+            {
+                using (RSA rsa = RSA.Create(2048))
+                {
+                    JObject withAlg = JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(rsa.ExportParameters(false)));
+                    JObject withoutAlg = (JObject)withAlg.DeepClone();
+                    withoutAlg.Remove("alg");
+                    Assert.That((string)withAlg["alg"], Is.EqualTo("RS256"), "前提（変換器は alg に RS256 を書く）");
+
+                    JwsFactory.MatchJwkAlg = true;
+                    Assert.That(JwsFactory.CreateFromJwk("PS256", withAlg), Is.Null);
+                    Assert.That(JwsFactory.CreateFromJwk("RS384", withAlg), Is.Null);
+                    Assert.That(JwsFactory.CreateFromJwk("RS256", withAlg), Is.Not.Null);
+                    Assert.That(JwsFactory.CreateFromJwk("PS256", withoutAlg), Is.Not.Null, "alg の無い JWK");
+                }
+            }
+            finally
+            {
+                JwsFactory.MatchJwkAlg = original;
+            }
+        }
+
+        /// <summary>
+        /// CreateFromJwk：MatchJwkAlg の既定は false で、JWK の alg（RS256）と違う alg（PS256）でも作る（従来どおり）。
+        /// </summary>
+        [Test]
+        [Basis("設計：JwsFactory.MatchJwkAlg の remarks（既定 false。1 本の RSA の鍵を RS256〜PS512 で使い、JWK Set に 1 つの alg で載せる発行者との相互運用のため）")]
+        [Basis("#819")]
+        public void CreateFromJwk_MatchJwkAlg_DefaultFalse()
+        {
+            Assert.That(JwsFactory.MatchJwkAlg, Is.False);
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                JObject withAlg = JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(rsa.ExportParameters(false)));
+                Assert.That(JwsFactory.CreateFromJwk("PS256", withAlg), Is.Not.Null);
+            }
         }
 
         /// <summary>鍵の種類と alg が合わなければ null（RSA の鍵で ES*、EC の鍵で RS* を作らない）。</summary>

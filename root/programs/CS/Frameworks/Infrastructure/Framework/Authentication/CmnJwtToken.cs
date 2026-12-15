@@ -62,6 +62,7 @@
 //*                                jti を作る CreateJtiClaim を足し、綴りの違う CreateJitClaim を Obsolete（警告）にした（#786）
 //*  2026/12/15  玄人 幸道         Verify の XML コメントに、設定の証明書の鍵が短いと ArgumentException になることを書いた（#816）
 //*  2026/12/15  玄人 幸道         Verify・ReadPayloadObject で、ペイロードが UTF-8 として正しくなければ断るようにした（TryReadPayloadString。RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
+//*  2026/12/15  玄人 幸道         Verify（jwe を渡さない版）が受ける JWE の alg を、DecryptionAlg（既定 RSA-OAEP）の 1 つにした（RFC 8725 3.1・3.2。#819）
 //**********************************************************************************
 
 using System;
@@ -139,7 +140,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// </param>
         /// <param name="jwe">
         /// JWE の復号に使う、自分の鍵（秘密鍵を持つ JWE_RsaOaepAesGcm_Param など）。
-        /// null なら、従来どおり CmnClientParams.RsaPfxFilePath（自分の秘密鍵）で、ヘッダの alg から選ぶ（RSA-OAEP・RSA1_5）。
+        /// null なら、CmnClientParams.RsaPfxFilePath（自分の秘密鍵）で、DecryptionAlg（既定 RSA-OAEP）の JWE だけを受ける（#819）。
         /// </param>
         /// <param name="jwtPayload">ペイロード（JWE なら、復号した中の JWS のペイロード）。失敗なら空</param>
         /// <returns>検証結果</returns>
@@ -162,7 +163,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// **次はすべて、例外ではなく false を返す**（2026/11/10 までは、2 つ目までは NotSupportedException だった）。
         /// - 扱わない alg（署名。上の「受ける署名の alg」に無いもの）
-        /// - 扱わない alg（JWE。jwe を渡さないとき、RSA-OAEP・RSA1_5 以外）
+        /// - 扱わない alg（JWE。jwe を渡さないとき、DecryptionAlg（既定 RSA-OAEP）以外。#819。
+        ///   2026/12/15 までは、ヘッダの alg を見て、RSA-OAEP と RSA1_5 のどちらも、同じ秘密鍵で復号していた）
         /// - jwe を渡したのに、素の JWS（3 つに分かれる）
         /// - 復号できない JWE（以前は、復号の失敗を見ていなかった）。中が JWS（3 つに分かれる）でない JWE
         /// - 区切りの数が 3（JWS）でも 5（JWE）でもないもの
@@ -215,24 +217,26 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 if (jwe == null)
                 {
-                    // **ヘッダの alg で、設定の鍵（自分の秘密鍵）の JWE を選ぶ**（従来どおり）
+                    // **設定の鍵（自分の秘密鍵）は、DecryptionAlg の 1 つの alg でだけ使う**（RFC 8725 3.1・3.2。#819）。
+                    //   2026/12/15 までは、ヘッダの alg で RSA-OAEP・RSA1_5 のどちらも選んでいた
                     string jweAlg = JwtReader.TryReadAlg(jwtToken);
+                    if (jweAlg != CmnJwtToken.DecryptionAlg)
+                    {
+                        return false;
+                    }
+
+                    // DecryptionAlg は RSA-OAEP か RSA1_5（設定するときに確かめている）
                     if (jweAlg == JwtConst.RSA_OAEP)
                     {
                         jwe = new JWE_RsaOaepAesGcm_X509(
                             CmnClientParams.RsaPfxFilePath,
                             CmnClientParams.RsaPfxPassword);
                     }
-                    else if (jweAlg == JwtConst.RSA1_5)
+                    else
                     {
                         jwe = new JWE_Rsa15A128CbcHS256_X509(
                             CmnClientParams.RsaPfxFilePath,
                             CmnClientParams.RsaPfxPassword);
-                    }
-                    else
-                    {
-                        // 扱わない JWE の alg（以前は NotSupportedException）
-                        return false;
                     }
                 }
 
@@ -593,6 +597,35 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     throw new ArgumentOutOfRangeException("value", value, "The clock skew must be between 0 and 60 seconds.");
                 }
                 CmnJwtToken._clockSkewSeconds = value;
+            }
+        }
+
+        /// <summary>jwe を渡さない Verify が受ける、JWE の alg</summary>
+        private static volatile string _decryptionAlg = JwtConst.RSA_OAEP;
+
+        /// <summary>jwe を渡さない Verify が受ける、JWE の alg（JwtConst.RSA_OAEP か JwtConst.RSA1_5。既定 RSA-OAEP。#819）</summary>
+        /// <remarks>
+        /// 自由に利用できる。**プロセス全体に効く。**
+        /// Verify（jwe を渡さない版。IdToken.Verify・AccessToken.Verify・ResponseObject.Verify などが通る）は、
+        /// CmnClientParams.RsaPfxFilePath（自分の秘密鍵）で、**この alg の JWE だけを復号する**。ほかの alg の JWE は false。
+        ///
+        /// **1 つの鍵は、1 つの alg でだけ使う**（RFC 8725 3.1）。同じ秘密鍵で RSA1_5 も受けると、RSA1_5 の詰め物の誤りから、
+        /// RSA-OAEP で暗号化した CEK まで推し量られうる（RFC 8725 3.2 は RSA1_5 を避けるよう勧める）。
+        /// **2026/12/15 までは、ヘッダの alg を見て、RSA-OAEP と RSA1_5 のどちらも受けていた。**
+        /// RSA1_5 の JWE を受けているなら、JwtConst.RSA1_5 にする（そのときは RSA-OAEP の JWE を受けない）。
+        /// 両方を受けるなら、鍵を分け、Verify に jwe を渡す。
+        /// </remarks>
+        /// <exception cref="ArgumentOutOfRangeException">RSA-OAEP・RSA1_5 のほか</exception>
+        public static string DecryptionAlg
+        {
+            get { return CmnJwtToken._decryptionAlg; }
+            set
+            {
+                if (value != JwtConst.RSA_OAEP && value != JwtConst.RSA1_5)
+                {
+                    throw new ArgumentOutOfRangeException("value", value, "The decryption alg must be RSA-OAEP or RSA1_5.");
+                }
+                CmnJwtToken._decryptionAlg = value;
             }
         }
 

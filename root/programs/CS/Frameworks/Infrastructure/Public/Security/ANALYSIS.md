@@ -116,6 +116,9 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
 
 - `JwsFactory` … **alg の文字列から JWS を作る**（JWK・パラメタ・証明書・秘密鍵の JWK）。扱うのは `RS*` / `PS*` / `ES*` の 9 つで、`HS*` と `none` は扱わない。
   **`IsSameKeyType` で alg と鍵の種類（EC は `crv` まで）を照合してから作る**（アルゴリズムの取り違えの防止）。読めない JWK は `null`
+- `JwsFactory.MatchJwkAlg`（既定 `false`）… **`true` なら、`CreateFromJwk` は、JWK の `alg` が渡された alg と違うとき `null`**（`HasMatchingJwkAlg`。RFC 8725 3.1。#819）。
+  `alg` の無い JWK は通す（RFC 7517 4.4 の `alg` は任意）。**既定を `false` にしたのは相互運用のため**：1 本の RSA の鍵を RS256〜PS512 で使い、
+  JWK Set に 1 つの alg（RS256）で載せる発行者がいる（汎用認証サイトも、1 本の RSA の鍵を RS256〜PS512 の署名に使い、JWK Set には RS256 で載せている）。`true` にするとプロセス全体に効く
 - `JwsFactory.HasAcceptableKeyLength` … **RSA の鍵の法（`n`。`RSAParameters` なら `Modulus`）が `MinRsaKeyBits`（2048）ビット以上か**（RFC 7518 3.3・3.5。#749・#754）。EC の鍵は見ない（`true`）。
   Framework の検証の口（`DPoPProof.Verify`・`CmnJwtToken` の kid で引く鍵・`JwtAssertion.VerifyByRsa`・`RequestObject.Verify`）が、検証の前に呼ぶ（#754）。
   相手が選んだ鍵を、例外ではなく `false`（検証の失敗）で断るための口である
@@ -135,7 +138,8 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
   `CustomEncode.FromBase64UrlString` は寛容に読む（変えていない。JWK の読みなどでも使う）ので、その前に確かめる。**2026/12/15 までは、4 つ目から後の部分や `=` の付いた署名を受け、形によっては例外を投げていた**
 - **JWE の復号（`JWE.Decrypt`、`Decrypt(jwt, typ, …)`）は、Compact Serialization の形でない・ヘッダに `zip` が在れば `false`。CEK の長さが違えば、乱数の CEK に差し替えて認証タグで `false`**（RFC 7516 5.2 の手順 1・2・9、4.1.3、11.5。#818）。
   形は JWS と同じ `JWS.IsCompactSerialization`（部分は 5 つ）で確かめる。部品は圧縮を戻さない（`JWE.Create` も圧縮しない）。
-  CEK の長さはその場で断らず、ほかの誤りと同じく認証タグで失敗させる（RFC 7516 11.5 の勧め。RSA1_5 の詰め物の誤りは今もその場で `false`：#819）。`AeadAesGcm`・`AeadAesCbc` は変えていない（長い鍵の先頭を使う）。
+  CEK の長さ・鍵の復号の誤り（RSA1_5 の詰め物の誤りなど。#819）はその場で断らず、乱数の CEK で進めて、ほかの誤りと同じく認証タグで失敗させる（RFC 7516 11.5 の勧め）。
+  暗号の実装（.NET・OS）の中の時間の差は、部品では消せない。`AeadAesGcm`・`AeadAesCbc` は変えていない（長い鍵の先頭を使う）。
   **2026/12/15 までは、6 つ目から後の部分や `=` の付いた部分を受け、`zip` を見ずに圧縮したままのバイト列を返し、長い CEK の先頭で復号していた**
 - **JOSE のヘッダ・JWT のクレーム・JWE の平文は、UTF-8 として正しくなければ断る**（置き換え文字（U+FFFD）にして読まない。RFC 7515 5.2 の手順 3・RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820）。
   JWS の `Verify`・`Verify(jwt, typ)` と `JWE.Decrypt` は `false`、`JwtReader` は `null`（`JWS.TryDecodeUtf8`）。Framework の `CmnJwtToken.Verify`・`JwtAssertion` も `false`（`CmnJwtToken.TryReadPayloadString`）。

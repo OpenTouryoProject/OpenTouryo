@@ -26,6 +26,7 @@
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/15  玄人 幸道         Compact Serialization の形・zip・CEK の長さのテストを足した（#818）
 //*  2026/12/15  玄人 幸道         ヘッダ・平文が UTF-8 として正しくない JWE を断ることのテストを足した（#820）
+//*  2026/12/15  玄人 幸道         鍵の復号が例外を投げても、乱数の CEK で本文の復号まで進むことのテストを足した（#819）
 //**********************************************************************************
 
 using System;
@@ -688,6 +689,92 @@ namespace TestPublic.Security.Jwt
                 string jwe = parts[0] + "." + B64(encryptedKey) + "." + parts[2] + "." + parts[3] + "." + parts[4];
                 Assert.That(decrypter.Decrypt(jwe, out payload), Is.False);
                 Assert.That(payload, Is.Empty);
+            }
+        }
+
+
+        /// <summary>
+        /// 鍵の復号（DecryptKey）が例外を投げても、その場で断らず、enc の求める長さの乱数の CEK で本文の復号まで進め、
+        /// 認証タグで断る（false と空の平文）。2026/12/15 までは、その場で false にしていた（#819）。
+        /// 例外は、RSA1_5 の詰め物の誤りなどに当たる。どの入力で例外になるかは暗号の実装（OS）で違うので、派生で投げさせる。
+        /// </summary>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM")]
+        [TestCase("RSA1_5_A128CBC-HS256")]
+        [Basis("RFC 7516 11.5（暗号化した鍵の詰め物の誤りを区別しないよう、乱数の CEK を生成して進めることを勧める）")]
+        [Basis("OTR-REQ-RFC7516-11.5-1")]
+        [Basis("#819")]
+        public void DecryptKeyError_ProceedsWithRandomCek(string name)
+        {
+            string valid = ValidAndDecrypter(name).Item1;
+            RSAParameters key = name == "RSA-OAEP_A256GCM" ? A1Key() : new RsaPrivateKeyConverter().JwkToParam(A2Jwk);
+            ISpyJwe spy = name == "RSA-OAEP_A256GCM"
+                ? (ISpyJwe)new SpyRsaOaep(key)
+                : new SpyRsa15(key);
+            string payload;
+
+            Assert.That(((JWE)spy).Decrypt(valid, out payload), Is.True, "対照（鍵の復号が通る）");
+            Assert.That(spy.BodyCekLength, Is.EqualTo(32), "対照");
+
+            spy.ThrowOnDecryptKey = true;
+            spy.BodyCekLength = -1;
+            payload = "x";
+            Assert.That(((JWE)spy).Decrypt(valid, out payload), Is.False);
+            Assert.That(payload, Is.Empty);
+            Assert.That(spy.BodyCekLength, Is.EqualTo(32), "本文の復号まで、enc の長さの CEK で進んだ");
+        }
+
+        /// <summary>鍵の復号で例外を投げさせ、本文の復号に渡った CEK の長さを記録する JWE</summary>
+        private interface ISpyJwe
+        {
+            /// <summary>true なら、鍵の復号で例外を投げる</summary>
+            bool ThrowOnDecryptKey { get; set; }
+
+            /// <summary>本文の復号に渡った CEK の長さ（呼ばれていなければ -1）</summary>
+            int BodyCekLength { get; set; }
+        }
+
+        /// <summary>RSA-OAEP・A256GCM の ISpyJwe</summary>
+        private sealed class SpyRsaOaep : JWE_RsaOaepAesGcm_Param, ISpyJwe
+        {
+            public SpyRsaOaep(RSAParameters key) : base(EnumASymmetricAlgorithm.RsaCng, key) { }
+
+            public bool ThrowOnDecryptKey { get; set; }
+
+            public int BodyCekLength { get; set; } = -1;
+
+            protected override byte[] DecryptKey(byte[] data)
+            {
+                if (this.ThrowOnDecryptKey) { throw new CryptographicException("test"); }
+                return base.DecryptKey(data);
+            }
+
+            protected override byte[] DecryptBody(byte[] cekBytes, byte[] ivBytes, byte[] aadBytes, AeadResult aeadResult)
+            {
+                this.BodyCekLength = cekBytes.Length;
+                return base.DecryptBody(cekBytes, ivBytes, aadBytes, aeadResult);
+            }
+        }
+
+        /// <summary>RSA1_5・A128CBC-HS256 の ISpyJwe</summary>
+        private sealed class SpyRsa15 : JWE_Rsa15A128CbcHS256_Param, ISpyJwe
+        {
+            public SpyRsa15(RSAParameters key) : base(EnumASymmetricAlgorithm.RsaCng, key) { }
+
+            public bool ThrowOnDecryptKey { get; set; }
+
+            public int BodyCekLength { get; set; } = -1;
+
+            protected override byte[] DecryptKey(byte[] data)
+            {
+                if (this.ThrowOnDecryptKey) { throw new CryptographicException("test"); }
+                return base.DecryptKey(data);
+            }
+
+            protected override byte[] DecryptBody(byte[] cekBytes, byte[] ivBytes, byte[] aadBytes, AeadResult aeadResult)
+            {
+                this.BodyCekLength = cekBytes.Length;
+                return base.DecryptBody(cekBytes, ivBytes, aadBytes, aeadResult);
             }
         }
 
