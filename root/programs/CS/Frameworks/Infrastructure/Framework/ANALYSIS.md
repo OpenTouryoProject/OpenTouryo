@@ -285,6 +285,9 @@ DCR の口の認可、クライアント登録の持ち方。
 
 - **`OAuth2AndOIDCConst.UrnCnfJktClaim` は `urn:oauth:claim:cnf:jkt`**（`UrnCnfX5tClaim` と同じ組み立て）。
   MPAS の `Const.UrnCnfJktClaim`（`urn:oauth:cnf:jkt`）とは値が違う。プロセスの外に出ない値だが、置き換えるときは揃えること
+- **`DPoPProof.Create` は、署名器の `alg` が非対称の署名（RS*・PS*・ES*）でなければ `ArgumentException`**（RFC 9449 4.2 の MUST NOT。#807）。
+  `publicJwk` の種類（`kty`・`crv`）が `alg` と合わない・署名器の鍵と組でない（作った証明を `publicJwk` で検証し直す）ものも断る。
+  2026/12/15 までは、HS256 などの署名器でも証明を作り、受ける側の `Verify` が断っていた
 - `DPoPProof.Create` は `iat` を**数値**で入れる（`CmnJwtToken.CreateIatClaim` は文字列を返すので使わない）。`Verify` は文字列の `iat` を断る。
   **小数の `iat` は受ける**（RFC 7519 2 の NumericDate。#647。2026/11/05 までは整数でなければ断っていた）
 - `SendWithDPoPAsync` の `DPoP-Nonce` の記憶は `static`（オリジンごと）で、プロセス全体に効く

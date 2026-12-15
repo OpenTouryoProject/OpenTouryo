@@ -34,6 +34,8 @@
 //*                                Create では ArgumentException、Verify では false になったことを remarks に書いた（コードは変えていない）
 //*  2026/12/07  玄人 幸道         Verify で、jwk の RSA の鍵が 2048 ビットより短ければ断るようにした（RFC 7518 3.3・3.5。#749）
 //*  2026/12/13  玄人 幸道         jti を、綴りの違う CreateJitClaim ではなく CreateJtiClaim で作るようにした（#786）
+//*  2026/12/15  玄人 幸道         Create で、signer の alg が非対称の署名でない・publicJwk の鍵の種類が合わない・
+//*                                publicJwk が signer の鍵と組でないなら、ArgumentException にした（RFC 9449 4.2。#807）
 //**********************************************************************************
 
 using System;
@@ -92,7 +94,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="htm">string（要求の HTTP メソッド。例 : POST）</param>
         /// <param name="htu">string（要求の URL。クエリと素片は落として入れる）</param>
         /// <returns>証明（DPoP ヘッダの値）</returns>
-        /// <remarks>自由に利用できる。</remarks>
+        /// <remarks>
+        /// 自由に利用できる。accessToken・nonce を入れない版（6 つの引数の版と同じ確かめをする）。
+        /// **2026/12/15 から、signer の alg が非対称の署名でない・publicJwk が signer の鍵と組でないなどは ArgumentException**（RFC 9449 4.2。#807）。
+        /// </remarks>
+        /// <exception cref="ArgumentException">6 つの引数の版と同じ（htu が読めない、publicJwk に秘密鍵が入っている、signer・publicJwk が合わない）</exception>
         public static string Create(JWS signer, JObject publicJwk, string htm, string htu)
         {
             return DPoPProof.Create(signer, publicJwk, htm, htu, null, null);
@@ -115,7 +121,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// htu は、http / https の絶対 URL を UriOperator.GetUrlWithoutQueryAndFragment（TryCreateAbsoluteUri）で読む。
         /// **2026/12/02 から、スキーム・ホスト・ポート・パスに、符号化していない空白・非 ASCII・"|" などを含む htu は ArgumentException**
         /// （#728。RFC 3986 2：符号化して渡す）。捨てるクエリ・素片の中の文字では断らない。
+        /// **2026/12/15 から、次は ArgumentException**（RFC 9449 4.2。#807。それまでは証明を作り、受ける側の Verify が断っていた）。
+        /// - signer の alg が非対称の署名（RS*・PS*・ES*。JwsFactory.IsSupported）でない（HS* など MAC・none）
+        /// - publicJwk の鍵の種類（kty。EC なら crv）が、signer の alg と合わない（JwsFactory.IsSameKeyType）
+        /// - publicJwk が、signer の鍵と組でない（作った証明を publicJwk で検証し直して確かめる）。
+        ///   RSA の鍵が 2048 ビットより短い publicJwk も当たる（JwsFactory.CreateFromJwk が null を返す。Verify も断る：#749）
         /// </remarks>
+        /// <exception cref="ArgumentException">htu が読めない、publicJwk に秘密鍵が入っている、signer・publicJwk が上の条件に当たる</exception>
         public static string Create(JWS signer, JObject publicJwk,
             string htm, string htu, string accessToken, string nonce)
         {
@@ -148,6 +160,21 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentException(PublicExceptionMessage.ARGUMENT_INCORRECT, nameof(publicJwk));
             }
 
+            // RFC 9449 4.2 : alg は非対称の署名で、none・MAC であってはならない（#807）。
+            string alg = signer.JWSHeader.alg;
+
+            if (!JwsFactory.IsSupported(alg))
+            {
+                throw new ArgumentException(
+                    "The alg of the signer must be an asymmetric digital signature algorithm (RFC 9449 4.2).", nameof(signer));
+            }
+
+            // jwk の鍵の種類が alg と合うこと（受ける側の Verify と同じ確かめ。#807）。
+            if (!JwsFactory.IsSameKeyType(publicJwk, alg))
+            {
+                throw new ArgumentException("The publicJwk does not match the alg of the signer.", nameof(publicJwk));
+            }
+
             Dictionary<string, object> payload = new Dictionary<string, object>
             {
                 { OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJtiClaim() },
@@ -175,7 +202,19 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 signer.JWSHeader.typ = JwtConst.DPOP_JWT;
                 signer.JWSHeader.jwk = publicJwk;
 
-                return signer.Create(JsonConvert.SerializeObject(payload));
+                string proof = signer.Create(JsonConvert.SerializeObject(payload));
+
+                // publicJwk が signer の鍵と組であることを、作った証明を検証し直して確かめる（#807）。
+                // 組でなければ、受ける側の Verify が署名の検証で断る証明になる。
+                JWS verifier = JwsFactory.CreateFromJwk(alg, publicJwk);
+
+                if (verifier == null || !verifier.Verify(proof))
+                {
+                    throw new ArgumentException(
+                        "The publicJwk is not the public key of the signer (or the RSA key is shorter than 2048 bits).", nameof(publicJwk));
+                }
+
+                return proof;
             }
             finally
             {

@@ -393,7 +393,7 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 |---|---|---|---|---|
 | OTR-REQ-RFC9449-2-1 | DPoP は安全な転送の代わりではない。常に HTTPS と一緒に使う | 各 DPoP の版 | — | **不適合（#806）**（`http` の URL にも、証明とトークンを送る） |
 | OTR-REQ-RFC9449-4.2-1 | 証明のヘッダは、`typ`（`dpop+jwt`）・`alg`・`jwk`（秘密鍵を含めない）を持つ | `DPoPProof.Create` | `DPoPProofTests.CreateAndVerify`・`Create_RejectsBadArguments` | 測る（秘密鍵の `jwk` は `ArgumentException`） |
-| OTR-REQ-RFC9449-4.2-2 | `alg` は非対称の署名のアルゴリズムで、`none`・MAC ではない | `DPoPProof.Create` | — | **不適合（#807）**（共通鍵の署名器（`JWS_HS256` など）を渡すと、`alg` が `HS256` の証明を作る） |
+| OTR-REQ-RFC9449-4.2-2 | `alg` は非対称の署名のアルゴリズムで、`none`・MAC ではない | `DPoPProof.Create` | `DPoPProofTests.Create_RejectsMacSigner`・`Create_RejectsMismatchedPublicJwk` | 測る（#807。署名器の `alg` が非対称の署名でなければ、`ArgumentException`。`jwk` の種類が `alg` と合わない・署名器の鍵と組でないものも断る） |
 | OTR-REQ-RFC9449-4.2-3 | `jti` は、同じ文脈のほかの証明と同じ値になる確率が無視できる値（96 ビット以上の擬似乱数か UUID v4） | `DPoPProof.Create`（`CmnJwtToken.CreateJtiClaim`） | `DPoPAndGrantsRequirementTests.DPoP_JtiIsUnique` | 測る（UUID v4。122 ビットの乱数） |
 | OTR-REQ-RFC9449-4.2-4 | ペイロードは `jti`・`htm`・`htu`（クエリと素片を除く）・`iat` を持つ | `DPoPProof.Create` | `DPoPProofTests.CreateAndVerify`・`Htu_UnencodedCharacters` | 測る |
 | OTR-REQ-RFC9449-4.2-5 | リソースへの要求の証明は `ath`（アクセス トークンの ASCII の SHA-256 を base64url にした値）を持つ（7 も同じ） | `DPoPProof.Create`・`CreateAth`、`SendWithDPoPAsync` | `DPoPProofTests.VerifyForResource`（RFC 9449 7.1 の例の値）・`SendWithDPoP_NonceRetry` | 測る |
@@ -478,17 +478,17 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | OTR-REQ-RFC8628-3.5-1 | `interval`（無ければ 5 秒）だけ待ってポーリングし、`slow_down` なら 5 秒延ばし、ほかの誤りなら止め、接続のタイムアウトでは頻度を下げる（3.2 も同じ） | — | — | 測らない（**使う側**。部品は 1 回送る） |
 | OTR-REQ-RFC8628-3.1-5 | 値の無いパラメタは無いものとし、知らないパラメタは無視する。認可サーバは、`verification_uri` から始まる利用者とのやり取りを持つ（3.3） | — | — | 測らない（部品は認可サーバの役を持たない。**使う側**） |
 
-### 4.6 集計（2026-12-14）
+### 4.6 集計（2026-12-15）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| DPoP：クライアントの役 | 15 | 8 | 0 | 0 | 0 | 3 | 4 |
+| DPoP：クライアントの役 | 15 | 9 | 0 | 0 | 0 | 2 | 4 |
 | DPoP：認可サーバ・リソース サーバの役 | 21 | 12 | 0 | 0 | 0 | 0 | 9 |
 | CIBA：クライアントの役 | 14 | 5 | 0 | 0 | 0 | 2 | 7 |
 | CIBA：OP の役 | 7 | 4 | 0 | 0 | 0 | 0 | 3 |
 | デバイス グラント：クライアントの役 | 9 | 3 | 0 | 0 | 0 | 3 | 3 |
 
-- 不適合は、#806（送り先の URL が `https` かを確かめない）・#807（DPoP の証明を共通鍵で作れる）・#808（DPoP のチャレンジのパラメタを読まない）・#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）
+- 不適合は、#806（送り先の URL が `https` かを確かめない）・#808（DPoP のチャレンジのパラメタを読まない）・#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）
 - **次は動的登録・メタデータと `RemoteJwkSetStore`**（5 節）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---
