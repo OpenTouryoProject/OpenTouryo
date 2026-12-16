@@ -1,4 +1,4 @@
-﻿# expectation-guard-source: OpenTouryoCodingAgentAssets@9941bab62c41 src/quality/ExpectationGuard/tests/rules.test.psd1 sha256:97529bbbcbb972b00c0f5ca374e7e97b1d4a1c21b28c168eb0bafd62f537b78f
+﻿# expectation-guard-source: OpenTouryoCodingAgentAssets@dc7b1f3e78a5 src/quality/ExpectationGuard/tests/rules.test.psd1 sha256:97529bbbcbb972b00c0f5ca374e7e97b1d4a1c21b28c168eb0bafd62f537b78f
 # 判定の用例で使う規則（すべての種類を 1 つずつ持つ）。用例のリポジトリでは guard/rules.psd1 として置く。
 @{
     Guard = @(

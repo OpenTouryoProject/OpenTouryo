@@ -1,8 +1,10 @@
 ﻿# ANALYSIS.md — 暗号・署名・JWT（Infrastructure/Public/Security）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-10-16
+対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-15
 
 上位: [`Public/ANALYSIS.md`](../ANALYSIS.md) / [`Infrastructure/ANALYSIS.md`](../../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../../ANALYSIS.md)
+
+JOSE（JWS・JWE・JWK・JWA）の**要求の一覧**（仕様の MUST と、受け持つテスト）は [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)、**脅威の一覧**（RFC 8725 と、定数時間の比べ方・乱数）は [`ANALYSIS.threat.md`](ANALYSIS.threat.md)（#756）。
 
 ---
 
@@ -114,8 +116,37 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
 
 - `JwsFactory` … **alg の文字列から JWS を作る**（JWK・パラメタ・証明書・秘密鍵の JWK）。扱うのは `RS*` / `PS*` / `ES*` の 9 つで、`HS*` と `none` は扱わない。
   **`IsSameKeyType` で alg と鍵の種類（EC は `crv` まで）を照合してから作る**（アルゴリズムの取り違えの防止）。読めない JWK は `null`
+- `JwsFactory.MatchJwkAlg`（既定 `false`）… **`true` なら、`CreateFromJwk` は、JWK の `alg` が渡された alg と違うとき `null`**（`HasMatchingJwkAlg`。RFC 8725 3.1。#819）。
+  `alg` の無い JWK は通す（RFC 7517 4.4 の `alg` は任意）。**既定を `false` にしたのは相互運用のため**：1 本の RSA の鍵を RS256〜PS512 で使い、
+  JWK Set に 1 つの alg（RS256）で載せる発行者がいる（汎用認証サイトも、1 本の RSA の鍵を RS256〜PS512 の署名に使い、JWK Set には RS256 で載せている）。`true` にするとプロセス全体に効く
 - `JwsFactory.HasAcceptableKeyLength` … **RSA の鍵の法（`n`。`RSAParameters` なら `Modulus`）が `MinRsaKeyBits`（2048）ビット以上か**（RFC 7518 3.3・3.5。#749・#754）。EC の鍵は見ない（`true`）。
-  **`CreateFromJwk` は長さを見ない**（汎用の部品なので）。Framework の検証の口（`DPoPProof.Verify`・`CmnJwtToken` の kid で引く鍵・`JwtAssertion.VerifyByRsa`・`RequestObject.Verify`）が、検証の前に呼ぶ（#754）
+  Framework の検証の口（`DPoPProof.Verify`・`CmnJwtToken` の kid で引く鍵・`JwtAssertion.VerifyByRsa`・`RequestObject.Verify`）が、検証の前に呼ぶ（#754）。
+  相手が選んだ鍵を、例外ではなく `false`（検証の失敗）で断るための口である
+- **JWS・JWE は、仕様より短い鍵を、作るときに `ArgumentException` で断る**（#816。`JwsFactory.RequireAcceptableKeyLength`）。
+
+  | 種類 | 求める長さ | 当たるクラス |
+  |---|---|---|
+  | HMAC（RFC 7518 3.2） | ハッシュの出力以上（HS256 は 32・HS384 は 48・HS512 は 64 バイト。`JwsFactory.GetMinHmacKeyBytes`） | `JWS_HS*`（鍵から作る版・JWK から作る版） |
+  | RSA（3.3・3.5・4.2・4.3） | 2048 ビット以上（`MinRsaKeyBits`） | `JWS_RS*_Param`・`_X509`・`_XML`、`JWS_PS*_Param`・`_X509`、`JWE_Rsa15A128CbcHS256_*`・`JWE_RsaOaepAesGcm_*`（鍵を受け取る版。引数の無い版は 2048 ビットで作る） |
+
+  `JwsFactory` の `CreateFromRsaParameters`・`CreateFromCertificate`・`CreateFromPrivateJwk`・`CreateFromPfx` も例外になる。**`CreateFromJwk` は `null`**（外から来る値なので、例外にしない）。
+  EC は見ない（曲線が長さを決め、`IsSameKeyType` が alg と `crv` の対応を見る）。
+  **2026/12/15 までは、短い鍵でも作り、署名・検証・暗号化・復号ができた。** 鍵は利用者のアプリが持つもの（設定の共通鍵・自分の鍵の組）なので、誤った設定に、作った時点で気付けるようにした。
+  **短い鍵を使っている利用者は、版を上げると例外になる**（施主の判断。仕様の MUST に合わせた）
+- **JWS の検証（`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` の `Verify`、`Verify(jwt, typ)`）は、Compact Serialization の形でなければ、例外でなく `false`**（RFC 7515 5.2 の手順 1・2・6・7。#814）。
+  区切りがちょうど 2 つでない、部分に base64url でない文字（末尾の `=`・`+`・`/`・空白・改行）がある、などを `JWS.IsCompactSerialization` で断る。
+  `CustomEncode.FromBase64UrlString` は寛容に読む（変えていない。JWK の読みなどでも使う）ので、その前に確かめる。**2026/12/15 までは、4 つ目から後の部分や `=` の付いた署名を受け、形によっては例外を投げていた**
+- **JWE の復号（`JWE.Decrypt`、`Decrypt(jwt, typ, …)`）は、Compact Serialization の形でない・ヘッダに `zip` が在れば `false`。CEK の長さが違えば、乱数の CEK に差し替えて認証タグで `false`**（RFC 7516 5.2 の手順 1・2・9、4.1.3、11.5。#818）。
+  形は JWS と同じ `JWS.IsCompactSerialization`（部分は 5 つ）で確かめる。部品は圧縮を戻さない（`JWE.Create` も圧縮しない）。
+  CEK の長さ・鍵の復号の誤り（RSA1_5 の詰め物の誤りなど。#819）はその場で断らず、乱数の CEK で進めて、ほかの誤りと同じく認証タグで失敗させる（RFC 7516 11.5 の勧め）。
+  暗号の実装（.NET・OS）の中の時間の差は、部品では消せない。`AeadAesGcm`・`AeadAesCbc` は変えていない（長い鍵の先頭を使う）。
+  **2026/12/15 までは、6 つ目から後の部分や `=` の付いた部分を受け、`zip` を見ずに圧縮したままのバイト列を返し、長い CEK の先頭で復号していた**
+- **JOSE のヘッダ・JWT のクレーム・JWE の平文は、UTF-8 として正しくなければ断る**（置き換え文字（U+FFFD）にして読まない。RFC 7515 5.2 の手順 3・RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820）。
+  JWS の `Verify`・`Verify(jwt, typ)` と `JWE.Decrypt` は `false`、`JwtReader` は `null`（`JWS.TryDecodeUtf8`）。Framework の `CmnJwtToken.Verify`・`JwtAssertion` も `false`（`CmnJwtToken.TryReadPayloadString`）。
+  `CustomEncode.ByteToString` は変えていない（パスワードのハッシュなど、ほかの用途にも使う）。**2026/12/15 までは、正しくないバイト列を置き換え文字にして読み、通していた**。正しい実装の JWS・JWE・JWT は変わらない
+- **JWS の検証（`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` の `Verify`）と JWE の復号（`JWE.Decrypt`）は、ヘッダに `crit` が在れば `false`**（RFC 7515 4.1.11・RFC 7516 4.1.13。#813）。
+  部品が理解する拡張は無い（`JWS.HasUnderstoodCritOrNone` の一覧は空）。`b64`（RFC 7797）などを実装するなら、処理と一緒に一覧へ足す。
+  **2026/12/15 までは、`crit` を見ずに通していた**。`crit` の無い JWS・JWE は変わらない
 - **鍵を渡さずに作る RSA の鍵は 2048 ビット**（`AsymmetricAlgorithmCmnFunc.DefaultRsaKeySize`。RFC 7518 3.3・4.2・4.3。#755）。
   引数の無い `JWS_RS*_Param()`・`DigitalSignParam(Rsa_*)`（`CreateDigitalSignSP`）、`ASymmetricCryptography` の `RsaCsp`（`CreateCryptographySP`）、`RsaFactory()` が当たる。
   **2026/12/07 までは、署名の 3 つが 1024 ビット（`RSACryptoServiceProvider` の既定）、暗号化と `RsaFactory()` は net48 だけ 1024 ビット（net48 の `RSA.Create()` の既定）だった**。

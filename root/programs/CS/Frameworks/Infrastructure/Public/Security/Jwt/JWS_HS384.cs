@@ -28,6 +28,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/06/25  西野 大介         新規作成（分割
+//*  2026/12/15  玄人 幸道         短い鍵で ArgumentException になることを、コンストラクタの XML コメントに書いた（RFC 7518 3.2。#816）
 //**********************************************************************************
 
 using System.Security.Cryptography;
@@ -41,6 +42,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         
         /// <summary>Constructor</summary>
         /// <param name="key">byte[]</param>
+        /// <exception cref="System.ArgumentException">HMAC の鍵が、ハッシュの出力（HS256 は 32・HS384 は 48・HS512 は 64 バイト）より短い（RFC 7518 3.2。#816）</exception>
         public JWS_HS384(byte[] key)
         {
             this.JwtConstHSnnn = JwtConst.HS384;
@@ -49,6 +51,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         /// <summary>Constructor</summary>
         /// <param name="jwkString">string</param>
+        /// <exception cref="System.ArgumentException">HMAC の鍵が、ハッシュの出力（HS256 は 32・HS384 は 48・HS512 は 64 バイト）より短い（RFC 7518 3.2。#816）</exception>
         public JWS_HS384(string jwkString)
         {
             this.JwtConstHSnnn = JwtConst.HS384;

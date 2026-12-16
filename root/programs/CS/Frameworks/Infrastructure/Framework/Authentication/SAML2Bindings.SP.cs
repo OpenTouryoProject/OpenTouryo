@@ -29,6 +29,7 @@
 //*                                GetAudiencesInAssertion を追加（#693）
 //*  2026/12/01  玄人 幸道         Conditions と SubjectConfirmationData の NotBefore を読む GetConditionsNotBeforeInAssertion・GetSubjectConfirmationDataNotBeforeInAssertion を追加（#733）
 //*  2026/12/12  玄人 幸道         CreateRequest の issuer を、文字列の置換ではなく DOM の API で入れるようにした（特殊な文字のエスケープ。#787）
+//*  2026/12/15  玄人 幸道         GetSubjectConfirmationMethodInAssertion の remarks に、最初の SubjectConfirmation を返すことを書いた（#798）
 //**********************************************************************************
 
 using System;
@@ -245,6 +246,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="xmlDoc">XmlDocument</param>
         /// <param name="samlNsMgr">XmlNamespaceManager</param>
         /// <returns>SubjectConfirmation - Method</returns>
+        /// <remarks>
+        /// 最初の SubjectConfirmation の Method を返す。SubjectConfirmation が複数並ぶとき、
+        /// SAML2Client が照合する SubjectConfirmation（SubjectConfirmationData を持つもの。bearer でなければ断る。#798）とは限らない
+        /// </remarks>
         public static string GetSubjectConfirmationMethodInAssertion(
             XmlDocument xmlDoc, XmlNamespaceManager samlNsMgr)
         {

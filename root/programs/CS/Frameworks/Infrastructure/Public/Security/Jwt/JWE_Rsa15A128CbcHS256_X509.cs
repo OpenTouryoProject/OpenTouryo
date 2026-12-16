@@ -29,6 +29,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/02/01  西野 大介         新規作成
 //*  2019/06/12  西野 大介         constructorのX509KeyStorageFlagsの既定値を変更
+//*  2026/12/15  玄人 幸道         鍵が 2048 ビットより短ければ、コンストラクタで ArgumentException にした（RFC 7518 4.2。#816）
 //**********************************************************************************
 
 using System.Security.Cryptography.X509Certificates;
@@ -50,6 +51,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <param name="certificateFilePath">ASymmetricCryptographyに渡すcertificateFilePathパラメタ</param>
         /// <param name="password">ASymmetricCryptographyに渡すpasswordパラメタ</param>
         /// <param name="flag">X509KeyStorageFlags</param>
+        /// <exception cref="System.ArgumentException">RSA の鍵が 2048 ビットより短い（RFC 7518 4.2。#816）</exception>
         public JWE_Rsa15A128CbcHS256_X509(string certificateFilePath, string password,
             X509KeyStorageFlags flag = X509KeyStorageFlags.Exportable | X509KeyStorageFlags.MachineKeySet)
         {
@@ -57,6 +59,9 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             this.CertificatePassword = password;
             this.ASymmetricCryptography = new ASymmetricCryptography(
                 EnumASymmetricAlgorithm.X509, certificateFilePath, password, flag);
+
+            // 鍵の長さ（2048 ビット以上）を確かめる（RFC 7518 4.2。#816）
+            JwsFactory.RequireAcceptableKeyLength(this.ASymmetricCryptography.AsymmetricAlgorithm, nameof(certificateFilePath));
         }
 
         #endregion

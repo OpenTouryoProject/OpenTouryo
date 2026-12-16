@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/18  玄人 幸道         新規作成（カバレッジの拡充）
 //*  2026/10/29  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
+//*  2026/12/15  玄人 幸道         HS384・HS512 の鍵を 64 バイトにした（32 バイトでは、ハッシュの出力より短く例外になる。RFC 7518 3.2。#816）
 //**********************************************************************************
 
 using System;
@@ -52,6 +53,9 @@ namespace TestPublic.Security.Jwt
         /// <summary>鍵（32 バイト）</summary>
         private static readonly byte[] Key = Encoding.UTF8.GetBytes("0123456789abcdef0123456789abcdef");
 
+        /// <summary>鍵（64 バイト。HS384・HS512 は、ハッシュの出力（48・64 バイト）以上の鍵が要る。RFC 7518 3.2。#816）</summary>
+        private static readonly byte[] Key64 = Encoding.UTF8.GetBytes("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+
         /// <summary>ペイロード</summary>
         private const string Payload = "{\"sub\":\"nunit\"}";
 
@@ -60,20 +64,20 @@ namespace TestPublic.Security.Jwt
         public void CreateAndVerify()
         {
             Assert.That(new JWS_HS256(Key).Verify(new JWS_HS256(Key).Create(Payload)), Is.True);
-            Assert.That(new JWS_HS384(Key).Verify(new JWS_HS384(Key).Create(Payload)), Is.True);
-            Assert.That(new JWS_HS512(Key).Verify(new JWS_HS512(Key).Create(Payload)), Is.True);
+            Assert.That(new JWS_HS384(Key64).Verify(new JWS_HS384(Key64).Create(Payload)), Is.True);
+            Assert.That(new JWS_HS512(Key64).Verify(new JWS_HS512(Key64).Create(Payload)), Is.True);
 
-            string jwt = new JWS_HS512(Key).Create(Payload);
+            string jwt = new JWS_HS512(Key64).Create(Payload);
             Assert.That((string)JObject.Parse(Encoding.UTF8.GetString(CustomEncode.FromBase64UrlString(jwt.Split('.')[0])))["alg"],
                 Is.EqualTo("HS512"));
-            Assert.That(new JWS_HS512(Encoding.UTF8.GetBytes("other-key-other-key-other-key-00")).Verify(jwt), Is.False);
+            Assert.That(new JWS_HS512(Encoding.UTF8.GetBytes("other-key-other-key-other-key-00other-key-other-key-other-key-00")).Verify(jwt), Is.False);
         }
 
         /// <summary>方式（alg）の違う JWT は false。</summary>
         [Test]
         public void DifferentAlg_False()
         {
-            Assert.That(new JWS_HS384(Key).Verify(new JWS_HS256(Key).Create(Payload)), Is.False);
+            Assert.That(new JWS_HS384(Key64).Verify(new JWS_HS256(Key).Create(Payload)), Is.False);
         }
 
         /// <summary>
@@ -93,9 +97,9 @@ namespace TestPublic.Security.Jwt
             Assert.That(fromJwk.Key, Is.EqualTo(Key));
             Assert.That(fromJwk.Verify(fromKey.Create(Payload)), Is.True);
 
-            JWS_HS512 hs512 = new JWS_HS512(Key);
+            JWS_HS512 hs512 = new JWS_HS512(Key64);
             Assert.That(new JWS_HS512(hs512.JWK).Verify(hs512.Create(Payload)), Is.True);
-            JWS_HS384 hs384 = new JWS_HS384(Key);
+            JWS_HS384 hs384 = new JWS_HS384(Key64);
             Assert.That(new JWS_HS384(hs384.JWK).Verify(hs384.Create(Payload)), Is.True);
         }
 

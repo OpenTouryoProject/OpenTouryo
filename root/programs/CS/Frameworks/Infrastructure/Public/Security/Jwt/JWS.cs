@@ -34,8 +34,12 @@
 //*  2026/10/15  玄人 幸道         typ を照合する Verify(jwtString, typ) を追加（#611）
 //*  2026/10/15  玄人 幸道         typ の読み取りと正規化を JWE からも使えるよう internal にした（#615）
 //*  2026/10/16  玄人 幸道         JWSHeader を派生（JWS_RSA / JWS_ECDSA / JWS_HMACSHA）から移した（#615）
+//*  2026/12/15  玄人 幸道         ヘッダの crit を確かめる HasUnderstoodCritOrNone を足した（RFC 7515 4.1.11・RFC 7516 4.1.13。#813）
+//*  2026/12/15  玄人 幸道         Compact Serialization の形を確かめる IsCompactSerialization を足し、Verify(jwtString, typ) で使うようにした（RFC 7515 5.2 の手順 1・2・6・7。#814）
+//*  2026/12/15  玄人 幸道         UTF-8 として正しいときだけ読む TryDecodeUtf8 を足し、GetHeaderTyp で使うようにした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 //**********************************************************************************
 
+using System.Text;
 using Newtonsoft.Json.Linq;
 
 using Touryo.Infrastructure.Public.Str;
@@ -66,6 +70,11 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 以前は JWS_Header.typ が readonly で、ヘッダの typ が読み込まれず常に "JWT" に見えたため、
         /// typ の照合は実際には効いていなかった。その振る舞いをそのまま保つ。
         /// typ を照合したいときは Verify(jwtString, typ) を使う。
+        /// **ヘッダに crit が在れば false**（部品が理解する拡張は無い。RFC 7515 4.1.11。#813。2026/12/15 までは crit を見ずに通していた）。
+        /// 派生（JWS_RSA・JWS_ECDSA・JWS_HMACSHA）は、HasUnderstoodCritOrNone で確かめる。
+        /// **Compact Serialization の形でなければ false**（区切りがちょうど 2 つでない、各部分が base64url の文字だけでない（末尾の = も）など。
+        /// RFC 7515 5.2 の手順 1・2・6・7。#814。2026/12/15 までは、4 つ目から後の部分や、= の付いた署名を受け、形によっては例外を投げていた）。
+        /// 派生は、IsCompactSerialization で確かめる。
         /// </remarks>
         public abstract bool Verify(string jwtString);
 
@@ -87,9 +96,17 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// - （"at+jwt" と "application/at+jwt" は同じ）
         /// - **ヘッダに typ が無ければ不一致**（期待値を指定したときだけ）
         /// RFC 9068 のリソース サーバは、access_token を JwtConst.AT_JWT で検証する。
+        /// **ヘッダに crit が在れば false**（Verify(jwtString) と同じ。RFC 7515 4.1.11。#813）。
+        /// **Compact Serialization の形でなければ、typ を読む前に false**（Verify(jwtString) と同じ。RFC 7515 5.2。#814）。
         /// </remarks>
         public bool Verify(string jwtString, string typ)
         {
+            // 形の壊れた JWS は、ヘッダを読む前に断る（RFC 7515 5.2 の手順 1・2。#814）
+            if (!JWS.IsCompactSerialization(jwtString, JWS.CompactSerializationParts))
+            {
+                return false;
+            }
+
             if (string.IsNullOrEmpty(typ))
             {
                 return this.Verify(jwtString);
@@ -112,15 +129,169 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// JWS_Header に読み込むと、typ が無いときも初期値（"JWT"）に見えてしまうため、
         /// 「無い」を見分けるには JSON を直接読む必要がある。
         /// JWE.Decrypt(jwtString, typ, out payloadJson) からも使う（#615）。
+        /// ヘッダが UTF-8 として正しくなければ null（照合は不一致になる。RFC 7515 5.2 の手順 3。#820）。
         /// </remarks>
         internal static string GetHeaderTyp(string jwtString)
         {
             string header = jwtString.Split('.')[0];
-            JObject headerObject = JObject.Parse(
-                CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(header), CustomEncode.UTF_8));
+            string headerJson;
+            if (!JWS.TryDecodeUtf8(CustomEncode.FromBase64UrlString(header), out headerJson))
+            {
+                return null;
+            }
+
+            JObject headerObject = JObject.Parse(headerJson);
 
             JToken typ = headerObject["typ"];
             return (typ != null && typ.Type == JTokenType.String) ? (string)typ : null;
+        }
+
+        /// <summary>壊れたバイト列で例外を投げる UTF-8（置き換え文字にしない）</summary>
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
+        /// <summary>バイト列を、UTF-8 として正しいときだけ文字列にする</summary>
+        /// <param name="bytes">base64url を戻したバイト列（ヘッダ・本文・JWE の平文）</param>
+        /// <param name="text">文字列（正しくなければ null）</param>
+        /// <returns>UTF-8 として正しければ true</returns>
+        /// <remarks>
+        /// RFC 7515 5.2 の手順 3・RFC 7516 5.2 の手順 3（ヘッダは UTF-8 の JSON）、
+        /// RFC 8725 3.7（UTF-8 だけを使い、ほかの符号化を認めない）。
+        /// CustomEncode.ByteToString（Encoding.UTF8）は、正しくないバイト列を置き換え文字（U+FFFD）にして読むので、
+        /// JOSE のヘッダ・本文には使わない（#820。ByteToString はほかの用途にも使うので変えない）。
+        /// null は false。空のバイト列は空の文字列で true。
+        /// </remarks>
+        internal static bool TryDecodeUtf8(byte[] bytes, out string text)
+        {
+            text = null;
+            if (bytes == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                text = JWS.StrictUtf8.GetString(bytes);
+                return true;
+            }
+            catch (DecoderFallbackException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>JWS の Compact Serialization の部分の数（ヘッダ・本文・署名）</summary>
+        internal const int CompactSerializationParts = 3;
+
+        /// <summary>JWS・JWE の文字列が、Compact Serialization の形か</summary>
+        /// <param name="compact">JWS・JWE の文字列表現</param>
+        /// <param name="parts">部分の数（JWS は 3：JWS の検証から。JWE は 5：JWE.Decrypt から。#818）</param>
+        /// <returns>形が正しければ true</returns>
+        /// <remarks>
+        /// RFC 7515 5.2 の手順 1（区切りはちょうど 2 つ）・手順 2・6・7（base64url は、改行・空白・ほかの文字を含まない）、
+        /// RFC 7515 2（base64url は末尾の = を除く）。JWE の Compact Serialization は RFC 7516 7.1（5 つの部分）。
+        /// 次のどれかに当たれば false（#814。JWE は #818）。
+        /// - null・空
+        /// - 部分の数（区切りの数 + 1）が parts でない
+        /// - 部分に、A-Z・a-z・0-9・-・_ 以外の文字がある（=・+・/・空白・改行を含む）
+        /// - 部分の長さを 4 で割って 1 余る（base64url として在りえない長さ）
+        /// - 先頭（ヘッダ）の部分が空（ヘッダは JSON のオブジェクトなので空にならない）
+        /// ほかの部分の空（本文が空の JWS など）は、形としては受け、署名の検証などで断る。
+        /// CustomEncode.FromBase64UrlString は寛容に読む（=・空白などを受ける）ので、その前に確かめる。
+        /// </remarks>
+        internal static bool IsCompactSerialization(string compact, int parts)
+        {
+            if (string.IsNullOrEmpty(compact))
+            {
+                return false;
+            }
+
+            string[] segments = compact.Split('.');
+            if (segments.Length != parts || segments[0].Length == 0)
+            {
+                return false;
+            }
+
+            foreach (string segment in segments)
+            {
+                if (segment.Length % 4 == 1)
+                {
+                    return false;
+                }
+
+                foreach (char c in segment)
+                {
+                    if (!(('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '-' || c == '_'))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 部品が理解して処理する、crit の拡張の名前（今は無い）
+        /// </summary>
+        /// <remarks>
+        /// b64（RFC 7797）などを実装するときに足す。名前を足すだけでは処理にならないので、処理と一緒に足すこと（#813）。
+        /// </remarks>
+        private static readonly string[] UnderstoodCritical = new string[0];
+
+        /// <summary>RFC 7515・7516・7518 が定義するヘッダのパラメタ（crit に挙げてはならない）</summary>
+        private static readonly string[] DefinedHeaderParameters = new string[]
+        {
+            "alg", "jku", "jwk", "kid", "x5u", "x5c", "x5t", "x5t#S256", "typ", "cty", "crit",
+            "enc", "zip", "epk", "apu", "apv", "iv", "tag", "p2s", "p2c"
+        };
+
+        /// <summary>ヘッダの crit が無いか、部品が理解する拡張だけを正しく挙げているか</summary>
+        /// <param name="headerJson">ヘッダ（JOSE Header）の JSON</param>
+        /// <returns>crit が無い、または受けてよい crit なら true。断るべきなら false</returns>
+        /// <remarks>
+        /// RFC 7515 4.1.11（JWE は RFC 7516 4.1.13）：受け手は、crit に挙がった拡張を理解して処理できなければ、
+        /// JWS・JWE を無効として断る（MUST）。crit は空でない文字列の配列で、この仕様が定義する名前を挙げず、
+        /// 挙げた名前はヘッダに在る（MUST）。
+        /// 部品が理解する拡張は今は無いので、**crit が在れば、値の形に関わらず false**（#813）。
+        /// 定義済みの名前・ヘッダに無い名前の確かめは、UnderstoodCritical に名前を足したときに初めて効く（今は、その前に false になる）。
+        /// 名前を足すときは、それらの分岐を通るテストも足すこと。
+        /// 名前の比較は大文字・小文字を区別する。
+        /// </remarks>
+        internal static bool HasUnderstoodCritOrNone(string headerJson)
+        {
+            JObject header = JObject.Parse(headerJson);
+            JProperty crit = header.Property("crit");
+
+            if (crit == null)
+            {
+                return true;
+            }
+
+            JArray names = crit.Value as JArray;
+
+            if (names == null || names.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (JToken name in names)
+            {
+                if (name.Type != JTokenType.String)
+                {
+                    return false;
+                }
+
+                string n = (string)name;
+
+                if (System.Array.IndexOf(JWS.DefinedHeaderParameters, n) >= 0
+                    || System.Array.IndexOf(JWS.UnderstoodCritical, n) < 0
+                    || header.Property(n) == null)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>typ を比較用に正規化する（RFC 7515 4.1.9）</summary>

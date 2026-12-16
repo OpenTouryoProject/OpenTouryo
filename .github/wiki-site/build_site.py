@@ -64,9 +64,16 @@ WIKI_PREFIX = re.compile(
 
 # サイトが足す文言（Wiki の本文は、そのまま）。
 LABELS = {
-    "ja": {"source": "原本（GitHub Wiki）で見る", "nav": "サイトの目次"},
-    "en": {"source": "View the original (GitHub Wiki)", "nav": "Site navigation"},
+    "ja": {"source": "原本（GitHub Wiki）で見る", "nav": "サイトの目次", "sitemap": "サイトマップ",
+           "sitemap_lead": "公開しているすべての日本語のページ（{count} ページ）を、フォルダごとに並べた一覧です。",
+           "sitemap_other": "English pages", "root": "（直下）"},
+    "en": {"source": "View the original (GitHub Wiki)", "nav": "Site navigation", "sitemap": "Site map",
+           "sitemap_lead": "All published English pages ({count} pages), grouped by folder.",
+           "sitemap_other": "日本語のページ", "root": "(top level)"},
 }
+
+# HTML のサイトマップ（言語ごと）。XML のサイトマップを Search Console が取得できないときの回避策を兼ねる。
+SITEMAP_HTML = {"en": "sitemap.html", "ja": "sitemap.ja.html"}
 
 
 def page_language(stem):
@@ -269,7 +276,7 @@ class Site:
             return ""
         return self.render(path.read_text(encoding="utf-8-sig"), name)[1]
 
-    def layout(self, title, description, name, stem, body, sidebar, footer):
+    def layout(self, title, description, name, stem, body, sidebar, footer, source=True):
         canonical = self.base_url + ("" if name == "index.html" else quote(name))
         full_title = SITE_NAME if name == "index.html" else f"{title} - {SITE_NAME}"
         lang = page_language(stem)
@@ -280,6 +287,11 @@ class Site:
         meta = [f'<meta name="description" content="{html.escape(description)}">'] if description else []
         if self.verification:
             meta.append(f'<meta name="google-site-verification" content="{html.escape(self.verification)}">')
+        source_link = (
+            f'<p class="source"><a href="{WIKI_URL}/{quote(stem)}">{labels["source"]}</a></p>' if source else ""
+        )
+        # 全ページから、同じ言語の HTML のサイトマップへ辿れるようにする（クローラーが内部リンクで全ページを見つけられるように）。
+        footer = f'{footer}<p class="sitemap-link"><a href="{SITEMAP_HTML[lang]}">{labels["sitemap"]}</a></p>'
         return f"""<!DOCTYPE html>
 <html lang="{lang}">
 <head>
@@ -295,7 +307,7 @@ class Site:
 <div class="site-body">
 <main class="content">
 {body}
-<p class="source"><a href="{WIKI_URL}/{quote(stem)}">{labels["source"]}</a></p>
+{source_link}
 </main>
 {nav}</div>
 <footer class="site-footer">{footer}</footer>
@@ -328,6 +340,7 @@ class Site:
         footer = self.special("_Footer.md")
         dates = self.last_modified()
         urls = []
+        entries = []             # (相対パス, 題, 出力名)。HTML のサイトマップに使う
 
         for stem, rel in sorted(self.pages.items()):
             tokens, body = self.render(self.read(rel), rel.stem)
@@ -335,8 +348,10 @@ class Site:
             if UNRENDERED_BOLD.search(CODE_ELEMENT.sub("", body)):
                 self.unrendered_bold.append(rel.stem)
             name = self.output_name(stem)
+            title = page_title(tokens, rel.stem)
+            entries.append((rel, title, name))
             page = self.layout(
-                page_title(tokens, rel.stem), page_description(tokens),
+                title, page_description(tokens),
                 name, rel.stem, body, sidebar, footer,
             )
             (self.out / name).write_text(page, encoding="utf-8", newline="\n")
@@ -348,8 +363,11 @@ class Site:
             shutil.copyfile(self.wiki / rel, self.out / name)
         shutil.copyfile(Path(__file__).with_name("style.css"), self.out / "style.css")
         (self.out / ".nojekyll").write_text("", encoding="utf-8")
+        for lang, name in SITEMAP_HTML.items():
+            self.write_sitemap_html(lang, entries, sidebar, footer)
+            urls.append((self.base_url + name, ""))
         self.write_sitemap(urls)
-        return self.report(len(urls))
+        return self.report(len(urls) - len(SITEMAP_HTML))
 
     def write_sitemap(self, urls):
         items = "".join(
@@ -362,6 +380,43 @@ class Site:
             f"{items}</urlset>\n",
             encoding="utf-8", newline="\n",
         )
+
+    def write_sitemap_html(self, lang, entries, sidebar, footer):
+        """その言語の全ページへのリンクを、フォルダごとに並べた HTML のサイトマップを作る。
+
+        原本の Wiki にはページを作らない（ページの追加に自動で追いつくように、毎回ここで作る）。
+        """
+        labels = LABELS[lang]
+        groups = {}                  # フォルダ -> [(題, 出力名, ページ名)]
+        for rel, title, name in entries:
+            if page_language(rel.stem) != lang:
+                continue
+            folder = rel.parent.as_posix()
+            groups.setdefault("" if folder == "." else folder, []).append((title, name, rel.stem))
+
+        count = sum(len(items) for items in groups.values())
+        other = SITEMAP_HTML["ja" if lang == "en" else "en"]
+        body = [
+            f'<h1>{labels["sitemap"]}</h1>',
+            f'<p>{html.escape(labels["sitemap_lead"].format(count=count))} '
+            f'<a href="{other}">{html.escape(labels["sitemap_other"])}</a></p>',
+        ]
+        for folder in sorted(groups):
+            items = sorted(groups[folder], key=lambda item: item[2].lower())
+            body.append(f'<h2>{html.escape(folder or labels["root"])}</h2>')
+            body.append("<ul>")
+            body.extend(
+                f'<li><a href="{html.escape(quote(name))}">{html.escape(title)}</a></li>'
+                for title, name, _ in items
+            )
+            body.append("</ul>")
+
+        name = SITEMAP_HTML[lang]
+        page = self.layout(
+            labels["sitemap"], labels["sitemap_lead"].format(count=count), name, Path(name).stem,
+            "\n".join(body), sidebar, footer, source=False,
+        )
+        (self.out / name).write_text(page, encoding="utf-8", newline="\n")
 
     def report(self, page_count):
         broken_anchors = sorted(self.broken_fragments | {

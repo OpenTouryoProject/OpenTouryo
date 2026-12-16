@@ -33,6 +33,8 @@
 //*  2026/11/08  玄人 幸道         クライアント認証ありの版で、空の値を送らないことのテストを足した（#678）
 //*  2026/12/02  玄人 幸道         符号化していない非 ASCII・空白を含む htu を、Create は ArgumentException、Verify は false にすることのテストを足した（#728）
 //*  2026/12/07  玄人 幸道         jwk の RSA の鍵が 2048 ビットより短い・n が読めない証明を断ることのテストを足した（#749）
+//*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
+//*  2026/12/15  玄人 幸道         Create が、MAC の署名器・種類の違う公開鍵・組でない公開鍵を断ることのテストを足した（#807）
 //**********************************************************************************
 
 using System;
@@ -149,6 +151,98 @@ namespace TestFramework.Authentication
             Assert.That(key.Signer.JWSHeader.jwk, Is.Null);
         }
 
+        /// <summary>Create：署名器の alg が MAC（HS256・HS384・HS512）なら、証明を作らずに ArgumentException。</summary>
+        [Test]
+        [Basis("RFC 9449 4.2（alg は非対称の署名のアルゴリズムの識別子で、none・MAC であってはならない）")]
+        [Basis("OTR-REQ-RFC9449-4.2-2")]
+        [Basis("#807")]
+        public void Create_RejectsMacSigner()
+        {
+            JObject publicJwk = CreateKey("ES256").Public;
+            byte[] k = new byte[64];
+
+            foreach (JWS mac in new JWS[] { new JWS_HS256(k), new JWS_HS384(k), new JWS_HS512(k) })
+            {
+                ArgumentException e = Assert.Throws<ArgumentException>(
+                    () => DPoPProof.Create(mac, publicJwk, "POST", TokenEndpoint), mac.JWSHeader.alg);
+                Assert.That(e.ParamName, Is.EqualTo("signer"));
+            }
+
+            // ヘッダの alg が none・空・扱わない値の署名器も断る（JWSHeader.alg は書き換えられる）。
+            foreach (string alg in new string[] { "none", "", null, "EdDSA" })
+            {
+                Key key = CreateKey("ES256");
+                key.Signer.JWSHeader.alg = alg;
+
+                ArgumentException e = Assert.Throws<ArgumentException>(
+                    () => DPoPProof.Create(key.Signer, key.Public, "POST", TokenEndpoint), alg ?? "null");
+                Assert.That(e.ParamName, Is.EqualTo("signer"));
+            }
+        }
+
+        /// <summary>
+        /// Create：公開鍵の種類が署名器の alg と合わない（RS256 に EC の鍵、ES384 に P-256 の鍵）、
+        /// または種類は合っても署名器の鍵と組でない（別の鍵）なら、ArgumentException。署名器のヘッダは元に戻る。
+        /// </summary>
+        [Test]
+        [Basis("RFC 9449 4.2（jwk はクライアントが選んだ公開鍵）・4.3（5：alg は非対称の署名。6：署名は jwk の公開鍵で検証できる）")]
+        [Basis("OTR-REQ-RFC9449-4.2-2")]
+        [Basis("#807")]
+        public void Create_RejectsMismatchedPublicJwk()
+        {
+            Key rsa = CreateKey("RS256");
+            Key ec = CreateKey("ES256");
+
+            JWS es384;
+            using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384))
+            {
+                es384 = JwsFactory.CreateFromPrivateJwk("ES384",
+                    JObject.Parse(new EccPrivateKeyConverter(JWS_ECDSA.ES._384).ParamToJwk(ecdsa.ExportParameters(true))));
+            }
+
+            Tuple<string, JWS, JObject>[] cases = new Tuple<string, JWS, JObject>[]
+            {
+                Tuple.Create("RS256 に EC の鍵", rsa.Signer, ec.Public),
+                Tuple.Create("ES256 に RSA の鍵", ec.Signer, rsa.Public),
+                Tuple.Create("ES384 に P-256 の鍵", es384, ec.Public),
+                Tuple.Create("RS256 に別の RSA の鍵", rsa.Signer, CreateKey("RS256").Public),
+                Tuple.Create("ES256 に別の P-256 の鍵", ec.Signer, CreateKey("ES256").Public),
+            };
+
+            JObject presetJwk = new JObject { ["kty"] = "oct" };
+
+            foreach (Tuple<string, JWS, JObject> c in cases)
+            {
+                // 断った後も、署名器のヘッダは呼ぶ前の値に戻る（署名した後に断る、組でない 2 つで finally を通る）。
+                c.Item2.JWSHeader.typ = "preset";
+                c.Item2.JWSHeader.jwk = presetJwk;
+
+                ArgumentException e = Assert.Throws<ArgumentException>(
+                    () => DPoPProof.Create(c.Item2, c.Item3, "POST", TokenEndpoint), c.Item1);
+                Assert.That(e.ParamName, Is.EqualTo("publicJwk"), c.Item1);
+                Assert.That(c.Item2.JWSHeader.typ, Is.EqualTo("preset"), c.Item1 + "：typ は元に戻る");
+                Assert.That(c.Item2.JWSHeader.jwk, Is.SameAs(presetJwk), c.Item1 + "：jwk は元に戻る");
+
+                c.Item2.JWSHeader.typ = JwtConst.JWT;
+                c.Item2.JWSHeader.jwk = null;
+            }
+
+            // 組なら作れる（RS256・ES256 は CreateAndVerify と同じ。PS256・ES384 も）。
+            Key ps = CreateKey("PS256");
+            JObject es384Public;
+            using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384))
+            {
+                JObject priv = JObject.Parse(new EccPrivateKeyConverter(JWS_ECDSA.ES._384).ParamToJwk(ecdsa.ExportParameters(true)));
+                es384 = JwsFactory.CreateFromPrivateJwk("ES384", priv);
+                es384Public = JwkOperator.ToPublic(priv);
+            }
+
+            Assert.That(DPoPProof.Create(rsa.Signer, rsa.Public, "POST", TokenEndpoint), Is.Not.Null, "RS256");
+            Assert.That(DPoPProof.Create(ec.Signer, ec.Public, "POST", TokenEndpoint), Is.Not.Null, "ES256");
+            Assert.That(DPoPProof.Create(ps.Signer, ps.Public, "POST", TokenEndpoint), Is.Not.Null, "PS256");
+            Assert.That(DPoPProof.Create(es384, es384Public, "POST", TokenEndpoint), Is.Not.Null, "ES384");
+        }
+
         /// <summary>Verify：iat が小数の数値でも受ける（窓の中なら）。</summary>
         [Test]
         [Basis("RFC 9449 4.2（iat は作成時刻。RFC 7519 4.1.6 の iat）・RFC 7519 2（NumericDate は整数でない値も表せる）")]
@@ -240,8 +334,15 @@ namespace TestFramework.Authentication
         [Basis("#749")]
         public void Verify_RejectsShortRsaKey(string alg)
         {
-            Key shortKey = CreateKey(alg, 1024);
-            string proof = DPoPProof.Create(shortKey.Signer, shortKey.Public, "POST", TokenEndpoint);
+            // 署名器は短い鍵を断るので、2048 ビットの鍵で作ってから、ヘッダの jwk を短い鍵に替えて署名し直す（#816）
+            string proof;
+            using (RSA shortRsa = RSA.Create(1024))
+            {
+                JObject shortJwk = JwkOperator.ToPublic(JObject.Parse(new RsaPrivateKeyConverter().ParamToJwk(shortRsa.ExportParameters(true))));
+                Key carrier = CreateKey(alg);
+                proof = ShortRsaKeyJws.ReSign(DPoPProof.Create(carrier.Signer, carrier.Public, "POST", TokenEndpoint),
+                    shortRsa, alg, h => h[JwtConst.jwk] = shortJwk);
+            }
 
             string jkt, err;
             JObject payload;

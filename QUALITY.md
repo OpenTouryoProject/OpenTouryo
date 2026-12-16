@@ -47,8 +47,8 @@
 
 | 名前空間 | リスク | 正の根拠 | 検証の手段 | 人が必ず見る箇所 |
 |---|---|---|---|---|
-| `Public.Security`（`.Aead`・`.Jwt`・`.KeyExg`・`.Pwd`・`.Xml` を含む） | **高** | RFC（JWS・JWE・JWK）、XML 署名（W3C）、NIST の推奨 | NUnit、Golden（net48・net10.0・Linux）、CodeQL | 既定値（アルゴリズム・鍵長）の変更、暗号文の互換性、署名の検証の対象 |
-| `Framework.Authentication` | **高** | OAuth2 / OIDC・SAML2 の仕様 | NUnit、汎用認証サイトの E2E | 検証を省く分岐、後方互換性（パラメタ・既定） |
+| `Public.Security`（`.Aead`・`.Jwt`・`.KeyExg`・`.Pwd`・`.Xml` を含む） | **高** | RFC（JWS・JWE・JWK）、XML 署名（W3C）、NIST の推奨。JOSE は[要求の一覧](root/programs/CS/Frameworks/Infrastructure/Public/Security/ANALYSIS.requirement.md)・[脅威の一覧](root/programs/CS/Frameworks/Infrastructure/Public/Security/ANALYSIS.threat.md)（#756） | NUnit（一覧の行を受け持つ単体テスト）、Golden（net48・net10.0・Linux）、CodeQL | 既定値（アルゴリズム・鍵長）の変更、暗号文の互換性、署名の検証の対象 |
+| `Framework.Authentication` | **高** | OAuth2 / OIDC・SAML2 の仕様。[要求の一覧](root/programs/CS/Frameworks/Infrastructure/Framework/Authentication/ANALYSIS.requirement.md)・[脅威の一覧](root/programs/CS/Frameworks/Infrastructure/Framework/Authentication/ANALYSIS.threat.md)（#756） | NUnit（一覧の行を受け持つ単体テスト）、汎用認証サイトの E2E（相互運用。同じ部品を使うので、外部の基準としては弱い） | 検証を省く分岐、後方互換性（パラメタ・既定） |
 | `Public.Db` | **中〜高** | 各 DBMS の文法（リテラル・エスケープ） | NUnit、クロス DB（Oracle・MySQL・PostgreSQL） | リテラル・識別子の組み立て（SQL インジェクション） |
 | `Public.Str`（`CustomEncode`）・`Public.Util`（`RandomValueGenerator`） | **中〜高** | エンコードの仕様（HTML・URL・Base64）、乱数 | NUnit | エンコードする文字の範囲、乱数の生成元 |
 | `Framework.Business`・`.Dao`・`.Presentation`・`.Transmission`・`.Exceptions`、`ServiceInterface` | 中 | 方式の設計書・各 `ANALYSIS.md` | 疎通（Golden のサンプル） | 方式の変更（例外・トランザクション・ログ） |
@@ -112,11 +112,21 @@
 - [ ] 署名の検証が、**署名の対象と、実際に使う要素の一致**まで見ているか（XML 署名の付け替え）
 - [ ] XML の要素（`Signature` など）を、**名前空間と局所名で探しているか**（名前だけでは、接頭辞の付いた `<dsig:Signature>` を見つけられない。#739）
 - [ ] **相手が選んだ鍵**（DPoP の証明のヘッダの `jwk` など）で検証するとき、**RSA の鍵の長さ（2048 ビット以上）を確かめているか**（`JwsFactory.HasAcceptableKeyLength`。RFC 7518 3.3・3.5。#749）
+- [ ] **署名器・検証器・JWE を、鍵を受け取って作る口を足したなら、その口でも鍵の長さを確かめているか**（`JwsFactory.RequireAcceptableKeyLength`。HMAC はハッシュの出力以上、RSA は 2048 ビット以上。RFC 7518 3.2・3.3・3.5・4.2・4.3。#816）
+- [ ] **JWS・JWE の検証・復号の口を足したなら、ヘッダの `crit` と、Compact Serialization の形を確かめているか**（`JWS.HasUnderstoodCritOrNone`・`JWS.IsCompactSerialization`。理解できない拡張を挙げたもの・区切りの数や base64url の文字が違うものは無効。RFC 7515 4.1.11・5.2・RFC 7516 4.1.13・5.2。#813・#814・#818）。
+      JWE は、**戻さない `zip` を断り（`JWE.HasNoZip`。RFC 7516 4.1.3）、復号した CEK の長さを `enc` と比べているか**（違えば乱数の CEK に差し替えて認証タグで失敗させる。その場で断ると長さの誤りを区別できる。RFC 7516 5.2 の手順 9、11.5 節。#818）。
+      **鍵の復号が例外を投げたとき（RSA1_5 の詰め物の誤りなど）も、同じく乱数の CEK で進めているか**（RFC 7516 11.5。#819）
+- [ ] **1 つの鍵を、1 つの alg でだけ使っているか**（同じ秘密鍵で RSA-OAEP と RSA1_5 の両方を受けない。`CmnJwtToken.DecryptionAlg`。JWK の `alg` と照合するなら `JwsFactory.MatchJwkAlg`（既定 `false`。相互運用のため）。RFC 8725 3.1・3.2。#819）
+- [ ] **JOSE のヘッダ・JWT のクレーム・JWE の平文を、UTF-8 として正しいときだけ読んでいるか**（`JWS.TryDecodeUtf8`・`CmnJwtToken.TryReadPayloadString`。
+      `CustomEncode.ByteToString`・`Encoding.UTF8` は、正しくないバイト列を置き換え文字（U+FFFD）にして読み、断らない。RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 - [ ] 既存の暗号文・署名を、変更後も読めるか（互換性）
 
 ### SAML2・OAuth2 / OIDC のクライアント（`Framework.Authentication`）
 
 - [ ] SAML2：署名の対象と消費する要素の一致、`InResponseTo`・リプレイ、`Audience`、`NotBefore` / `NotOnOrAfter`、アルゴリズム
+- [ ] SAML2：**照合する `SubjectConfirmation` が bearer か**（holder-of-key の確認を、bearer として照合しない。SAML Profiles 4.1.4.2・4.1.4.3）、
+      **`Conditions` に評価できない条件（`saml:Condition`・ほかの名前空間の要素）が在れば断るか**（SAML Core 2.5.1.1）。
+      Open棟梁 の IdP の部品は bearer だけ・知らない条件を入れないので、部品どうし・MPAS の E2E では気付けない（#798）
 - [ ] SAML2：**Assertion だけを署名した応答（Response を署名しない。SAML 2.0 Profiles 4.1.4.5 が求める形）を受けるか**。
       受けるなら、**照合に使う値（`Issuer`・`InResponseTo` など）を、署名していない Response の側から採っていないか**。
       Response に署名が在るのに検証に失敗したとき、Assertion の署名に逃げていないか（#769）
@@ -131,6 +141,9 @@
 - [ ] SAML2：**応答の最上位の `StatusCode` に、`Success`・`Requester`・`Responder`・`VersionMismatch` 以外の値を書いていないか**（SAML Core 2.0 §3.2.2.2 の MUST）。
       `AuthnFailed`・`NoPassive`・`UnknownPrincipal` などは 2 段目の値で、最上位の中に入れ子で書く（#794。汎用認証サイトの `IsPassive` の対応で見つかった）
 - [ ] OIDC / OAuth2：`state`・`nonce`、`redirect_uri` の完全一致、PKCE、トークンの紐付け（mTLS・DPoP）、`alg` の固定（`none` を受けない）
+- [ ] **証明・アサーションを作る口**（`DPoPProof.Create` など）が、渡された署名器の `alg` と鍵を確かめているか（DPoP は非対称の署名だけ。ヘッダに入れる公開鍵が、署名器の鍵と組であること。RFC 9449 4.2。#807）。受ける側が断るので、部品どうしの E2E では気付けない
+- [ ] **受けるすべての JWT（ID トークン・アクセス トークン・JARM の応答・要求オブジェクト・クライアントの assertion）で、`exp` と、在れば `nbf` を確かめているか**（RFC 7519 4.1.4・4.1.5）。
+      一部の口だけが確かめ、ほかの口が抜けていた（#803。#756 の要求の一覧で見つかった。`iss`・`aud` を受けない `[Obsolete]` の版は、`aud` と同じく対象外）
 - [ ] トークン要求などで、**受けた資格情報（`client_secret` など）を黙って捨てていないか**。秘密を持つクライアントは、PKCE を併用しても認証する（RFC 6749 3.2.1）。
       MPAS は PKCE だけの引き換えを許すことがあるので、MPAS 同士の E2E では気付けない。単体テストで本文・ヘッダを確かめる（#758）
 - [ ] 署名付きの応答（JARM など）で、**エラーの応答だけ検証を省いていないか**。エラーの応答も `iss`・`aud`・`exp` を確かめる（#644）

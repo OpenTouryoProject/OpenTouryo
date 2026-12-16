@@ -43,6 +43,7 @@
 //*  2026/12/01  玄人 幸道         IdToken の at_hash・c_hash・s_hash を、ID トークンの alg のハッシュで求めることのテストを足した（#730）
 //*  2026/12/13  玄人 幸道         CreateJtiClaim のテストを足し、aud が文字列でない（オブジェクト・数値）ときに、IdToken・ResponseObject・AccessToken の Verify が
 //*                                例外ではなく false になることのテストを足した（#786）
+//*  2026/12/15  玄人 幸道         Verify（jwe を渡さない）が、DecryptionAlg の 1 つの JWE の alg だけを受けることのテストを足した（#819）
 //**********************************************************************************
 
 using System;
@@ -55,6 +56,12 @@ using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 
 using TestCommon;
+
+#if NETCOREAPP
+using Microsoft.Extensions.Configuration;
+
+using Touryo.Infrastructure.Public.Util;
+#endif
 
 using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Public.Security;
@@ -503,6 +510,111 @@ namespace TestFramework.Authentication
             Assert.That(CmnJwtToken.Verify(dir, this._opPublic, out payload), Is.False);
             Assert.That(payload, Is.Empty);
         }
+
+        /// <summary>
+        /// Verify（jwe を渡さない）：受ける JWE の alg は DecryptionAlg の 1 つだけ（既定 RSA-OAEP）。
+        /// RSA1_5 の JWE は、既定では false。DecryptionAlg を RSA1_5 にすると、RSA-OAEP の JWE が false。
+        /// どちらも鍵を読む前に断るので、設定が無くても確かめられる。2026/12/15 までは、ヘッダの alg で両方を受けていた（#819）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 8725 3.1（1 つの鍵は、ちょうど 1 つの alg で使う）・3.2（RSA1_5 を避ける）・RFC 7516 11.4（alg の差し替え）")]
+        [Basis("設計：CmnJwtToken.DecryptionAlg の remarks（既定 RSA-OAEP。この alg の JWE だけを復号する）")]
+        [Basis("#819")]
+        public void CmnJwtToken_Verify_DecryptionAlg_OnlyOne()
+        {
+            (JWS signer, JWS verifier) = CreateKeyPair(JwtConst.RS256);
+            string inner = signer.Create("{\"sub\":\"user01\"}");
+            string rsa15 = new JWE_Rsa15A128CbcHS256_Param(EnumASymmetricAlgorithm.RsaCng).Create(inner);
+            string oaep = new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng).Create(inner);
+            string payload;
+
+            Assert.That(CmnJwtToken.DecryptionAlg, Is.EqualTo(JwtConst.RSA_OAEP), "既定");
+
+            payload = "x";
+            Assert.That(CmnJwtToken.Verify(rsa15, verifier, out payload), Is.False, "既定では RSA1_5 を受けない");
+            Assert.That(payload, Is.Empty);
+
+            string noAlg = Base64Url("{\"enc\":\"A256GCM\"}") + ".AAAA.AAAA.AAAA.AAAA";
+            payload = "x";
+            Assert.That(CmnJwtToken.Verify(noAlg, verifier, out payload), Is.False, "ヘッダに alg の無い JWE");
+            Assert.That(payload, Is.Empty);
+
+            string original = CmnJwtToken.DecryptionAlg;
+            try
+            {
+                CmnJwtToken.DecryptionAlg = JwtConst.RSA1_5;
+                payload = "x";
+                Assert.That(CmnJwtToken.Verify(oaep, verifier, out payload), Is.False, "RSA1_5 にすると RSA-OAEP を受けない");
+                Assert.That(payload, Is.Empty);
+            }
+            finally
+            {
+                CmnJwtToken.DecryptionAlg = original;
+            }
+        }
+
+        /// <summary>DecryptionAlg：RSA-OAEP・RSA1_5 のほか（大文字小文字の違い・null・dir）は ArgumentOutOfRangeException で、値は変わらない。</summary>
+        /// <param name="value">設定する値</param>
+        [TestCase("rsa-oaep")]
+        [TestCase("RSA-OAEP-256")]
+        [TestCase("dir")]
+        [TestCase("")]
+        [TestCase(null)]
+        [Basis("設計：CmnJwtToken.DecryptionAlg の exception（RSA-OAEP・RSA1_5 のほか）")]
+        [Basis("#819")]
+        public void CmnJwtToken_DecryptionAlg_Rejected(string value)
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => CmnJwtToken.DecryptionAlg = value);
+            Assert.That(CmnJwtToken.DecryptionAlg, Is.EqualTo(JwtConst.RSA_OAEP));
+        }
+
+#if NETCOREAPP
+        /// <summary>
+        /// Verify（jwe を渡さない）：設定の秘密鍵（SpRp_RsaPfxFilePath）で、DecryptionAlg の JWE を復号して検証する。
+        /// 既定の RSA-OAEP と、DecryptionAlg を RSA1_5 にしたときの RSA1_5（net10.0 だけ。構成を差し替える）。
+        /// </summary>
+        [Test]
+        [Basis("設計：CmnJwtToken.Verify の jwe の param（null なら、CmnClientParams.RsaPfxFilePath で DecryptionAlg の JWE だけを受ける）")]
+        [Basis("#819")]
+        public void CmnJwtToken_Verify_DecryptionAlg_ConfiguredKey()
+        {
+            (JWS signer, JWS verifier) = CreateKeyPair(JwtConst.RS256);
+            string inner = signer.Create("{\"sub\":\"user01\"}");
+            RSAParameters pub;
+            using (RSA rsa = TestCertificates.RsaPublicKey())
+            {
+                pub = rsa.ExportParameters(false);
+            }
+            string rsa15 = new JWE_Rsa15A128CbcHS256_Param(EnumASymmetricAlgorithm.RsaCng, pub).Create(inner);
+            string oaep = new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, pub).Create(inner);
+
+            Dictionary<string, string> values = new Dictionary<string, string>
+            {
+                { "appSettings:SpRp_RsaPfxFilePath", TestCertificates.RsaPfx },
+                { "appSettings:SpRp_RsaPfxPassword", TestCertificates.Password }
+            };
+
+            string original = CmnJwtToken.DecryptionAlg;
+            try
+            {
+                GetConfigParameter.InitConfiguration(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+                string payload;
+
+                Assert.That(CmnJwtToken.Verify(oaep, verifier, out payload), Is.True, "既定の RSA-OAEP");
+                Assert.That((string)JObject.Parse(payload)[OAuth2AndOIDCConst.sub], Is.EqualTo("user01"));
+
+                CmnJwtToken.DecryptionAlg = JwtConst.RSA1_5;
+                Assert.That(CmnJwtToken.Verify(rsa15, verifier, out payload), Is.True, "RSA1_5 にしたとき");
+                Assert.That((string)JObject.Parse(payload)[OAuth2AndOIDCConst.sub], Is.EqualTo("user01"));
+            }
+            finally
+            {
+                CmnJwtToken.DecryptionAlg = original;
+                GetConfigParameter.InitConfiguration(
+                    new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string>()).Build());
+            }
+        }
+#endif
 
         /// <summary>alg に合った鍵の組（署名する JWS と、公開鍵だけの検証する JWS）を作る</summary>
         private static (JWS Signer, JWS Verifier) CreateKeyPair(string alg)

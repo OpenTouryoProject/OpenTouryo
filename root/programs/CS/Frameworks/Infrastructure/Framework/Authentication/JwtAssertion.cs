@@ -49,6 +49,8 @@
 //*  2026/12/07  玄人 幸道         VerifyByRsa（新旧とも。JWK を受ける Verify も通る）：RSA の鍵が 2048 ビットより短ければ false（RFC 7518 3.3。#754）
 //*  2026/12/13  玄人 幸道         forExp の XML ドキュメントの型（DateTimeOffset）を、実際の型（TimeSpan）に直した。
 //*                                jti を CreateJtiClaim で作るようにした（#786）
+//*  2026/12/15  玄人 幸道         Verify（jws を受ける版）の XML コメントに、短い client_secret では JWS_HS* が ArgumentException になることを書いた（#816）
+//*  2026/12/15  玄人 幸道         VerifyByRsa・VerifyByECDsa（iss・aud を返す版）：ペイロードが UTF-8 として正しくなければ false（RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
 //**********************************************************************************
 
 using System;
@@ -322,8 +324,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             if (jwtRS256.Verify(jwtAssertion))
             {
-                string jwtPayload = CustomEncode.ByteToString(
-                    CustomEncode.FromBase64UrlString(jwtAssertion.Split('.')[1]), CustomEncode.UTF_8);
+                // UTF-8 として正しくなければ断る（RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
+                string jwtPayload;
+                if (!CmnJwtToken.TryReadPayloadString(jwtAssertion, out jwtPayload))
+                {
+                    return false;
+                }
 
                 jobj = ((JObject)JsonConvert.DeserializeObject(jwtPayload));
 
@@ -374,8 +380,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             if (jwtES256.Verify(jwtAssertion))
             {
-                string jwtPayload = CustomEncode.ByteToString(
-                    CustomEncode.FromBase64UrlString(jwtAssertion.Split('.')[1]), CustomEncode.UTF_8);
+                // UTF-8 として正しくなければ断る（RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
+                string jwtPayload;
+                if (!CmnJwtToken.TryReadPayloadString(jwtAssertion, out jwtPayload))
+                {
+                    return false;
+                }
 
                 jobj = ((JObject)JsonConvert.DeserializeObject(jwtPayload));
 
@@ -548,7 +558,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - **ヘッダの alg が、渡した鍵の alg と違えば false**（大文字・小文字を区別する。RFC 8725 3.1）
         /// - **受ける alg は、呼び出し側が決める**（クライアントの登録の token_endpoint_auth_signing_alg など）。
         ///   ヘッダの alg を読んで鍵を作ると、照合の意味が無くなる
-        /// - 渡せる鍵の型は制限しない（client_secret_jwt なら、client_secret を鍵にした JWS_HS256 などを渡す。OIDC Core 9）
+        /// - 渡せる鍵の型は制限しない（client_secret_jwt なら、client_secret を鍵にした JWS_HS256 などを渡す。OIDC Core 9）。
+        ///   **client_secret が、alg のハッシュの出力（HS256 は 32・HS384 は 48・HS512 は 64 バイト）より短いと、JWS_HS* を作るときに ArgumentException**（RFC 7518 3.2・OIDC Core 16.19。#816）
         /// - **鍵の型は、クライアントの登録どおりのものだけを渡す。** 公開鍵の値を HS* の鍵に使うと、alg の取り違えになる（RFC 8725 3.1 : 鍵は 1 つの alg だけで使う）
         /// </remarks>
         /// <exception cref="ArgumentNullException">iss が null か空、auds が null か空、jws が null</exception>

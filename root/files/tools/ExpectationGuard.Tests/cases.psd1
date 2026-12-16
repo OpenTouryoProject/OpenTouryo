@@ -1,4 +1,4 @@
-﻿# expectation-guard-source: OpenTouryoCodingAgentAssets@9941bab62c41 src/quality/ExpectationGuard/tests/cases.psd1 sha256:f57c28290bcdac3332dba4367b18309c4509274d67fb9a1c57b80809098893b9
+﻿# expectation-guard-source: OpenTouryoCodingAgentAssets@dc7b1f3e78a5 src/quality/ExpectationGuard/tests/cases.psd1 sha256:f57c28290bcdac3332dba4367b18309c4509274d67fb9a1c57b80809098893b9
 # 判定の用例（OpenTouryoCodingAgentAssets#3）。「この差分なら検出する／しない」を、文章ではなくテストで固定する。
 #
 #   各用例は、一時のリポジトリで次を行う。

@@ -1,4 +1,4 @@
-﻿# expectation-guard-source: OpenTouryoCodingAgentAssets@9941bab62c41 src/quality/ExpectationGuard/rules.common.psd1 sha256:8465314bf64132299555fcbd65ea5e5b5f58634bed83b28f5a8225eb560e69f1
+﻿# expectation-guard-source: OpenTouryoCodingAgentAssets@dc7b1f3e78a5 src/quality/ExpectationGuard/rules.common.psd1 sha256:8465314bf64132299555fcbd65ea5e5b5f58634bed83b28f5a8225eb560e69f1
 # 期待値の変更の検出器の、共通の規則（OpenTouryoCodingAgentAssets#3）。
 #   原本は OpenTouryoCodingAgentAssets の src/quality/ExpectationGuard/。導入先では写しであり、直さない。
 #   リポジトリごとの規則は rules.psd1（見本は rules.sample.psd1）。配列はここに足され、値は rules.psd1 で上書きされる。

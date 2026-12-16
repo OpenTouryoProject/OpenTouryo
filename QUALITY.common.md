@@ -89,17 +89,16 @@ Expectation-Change: <何が・なぜ変わったか（仕様の該当箇所・Is
 - **文面は、人に出す前に検出器の提案の検査で確かめる**：文面をリポジトリの外の一時ファイルに書き、検出器の置き場所（このリポジトリの値）で
   `.\CheckExpectationChange.ps1 -Proposed -MessageFile <ファイル>` を動かす。作業ツリーの変更をすべてステージしたとして判定する（索引は変えない）。止まれば、直してから出す
 
-### 3 段で塞ぐ
+### 段 2・段 3 で塞ぐ（段 1 は使わない）
 
 | 段 | 仕組み | 何を塞ぐか | 有効にするのは |
 |---|---|---|---|
-| 1. エージェント | Claude Code の PreToolUse フック（`.claude/settings.json` → `.claude/hooks/ExpectationGuard.ps1`）：期待値になりうる編集を、確認付きにする | エージェントが黙って期待値を書き換えること | リポジトリに入れば効く |
+| 1. エージェント | **使わない**（Claude Code の PreToolUse フックで、期待値になりうる編集を確認付きにしていた。確認の画面に何の変更かが出ず、人が機械的に許し、気付かないと止まったままになった） | — | — |
 | 2. 人のコミット | commit-msg フック（`.githooks/commit-msg` → `CheckExpectationChange.ps1`）：トレーラーの無い期待値の変更を拒否する | 理由の無いコミット | **各自の手元**（下記） |
 | 3. PR | GitHub Actions（`.github/workflows/expectation-change.yml`）：宛先のブランチ（このリポジトリの値）への PR のコミットを検査する（検出は段 2 と同じ `CheckExpectationChange.ps1` の、**ベース側の版**） | フックの未設定や `--no-verify` での迂回。**最終的に塞ぐのはここ** | **必須のチェックにするのは人**（このリポジトリの値） |
 
-- **何を期待値の変更と数えるかの実装は、本体 `CheckExpectationChange.ps1` と、規則 `rules.common.psd1`・`rules.psd1` にある**（段 1 は、編集の前に推測する簡易版）
-- **段 1 は止めない。** 人に見せるだけで、許可すれば編集は進む。承認の記録は段 2・段 3 のトレーラーである
-- 段 1 は Claude Code の機能である。**ほかのエージェントでは効かない**が、段 2・段 3 で塞がる
+- **何を期待値の変更と数えるかの実装は、本体 `CheckExpectationChange.ps1` と、規則 `rules.common.psd1`・`rules.psd1` にある**
+- **承認の記録は段 2・段 3 のトレーラーである。** エージェントが期待値を変えても、トレーラーの無いコミットは段 2 で止まり、段 3 で塞がる（どのエージェントでも同じ）
 - **マージ コミットは見ない。** 取り込むコミットのほうで確かめているため
 - **仕組み自体のファイル**（`.githooks/`・`.claude/settings.json`・`.claude/hooks/`・`.claude/agents/`・`expectation-change.yml`・
   `CheckExpectationChange.ps1`・`rules.common.psd1`・`rules.psd1`、ほかに `rules.psd1` が足したもの）**の変更・削除も、トレーラーが要る。**
@@ -138,12 +137,12 @@ git config core.hooksPath .githooks
 
 | ファイル（検出器の置き場所） | 持ち主 | 中身 |
 |---|---|---|
-| `CheckExpectationChange.ps1` | 写し | 本体（段 1〜3 の判定。規則は持たない） |
-| `rules.common.psd1` | 写し | 共通の規則（仕組みのファイル・トレーラーの検査（`Found-By:`・`Tested-with:`・`Reviewed-with:`。5 節）・要確認・段 1 の判定） |
+| `CheckExpectationChange.ps1` | 写し | 本体（段 2・段 3 の判定。規則は持たない） |
+| `rules.common.psd1` | 写し | 共通の規則（仕組みのファイル・トレーラーの検査（`Found-By:`・`Tested-with:`・`Reviewed-with:`。5 節）・要確認・段 1 の判定〔使わない〕） |
 | 判定の用例（`ExpectationGuard.Tests/`。置き場所はこのリポジトリの値） | 写し | 「この差分なら検出する／しない」。CI のジョブ `expectation-guard-tests` が回す |
 | `rules.psd1` | このリポジトリ | このリポジトリの規則（テストの場所・属性・無効化・根拠の削除など） |
 
-- `.claude/hooks/ExpectationGuard.ps1`・`.githooks/commit-msg`・`.claude/agents/opentouryo-expectation-reviewer.md` も写しである。`expectation-change.yml` は雛形から作り、このリポジトリが持つ
+- `.githooks/commit-msg`・`.claude/agents/opentouryo-expectation-reviewer.md` も写しである。`expectation-change.yml` は雛形から作り、このリポジトリが持つ
 - **写しは直さない。** 直すなら原本を直し、入れ直しのコマンド（このリポジトリの値）で写し直す。
   写しの先頭付近の行に原本の版があり、CI（`Verify copies`）が、写しが手で直されていないかを確かめる（違えば警告。手元では `.\CheckExpectationChange.ps1 -VerifyCopy`）
 - **写し直しも「仕組みの変更」になる**（印の行の版が変わるだけでも）。`Expectation-Change:` の理由に、版の変化と中身が変わったかを書く
@@ -269,7 +268,7 @@ Reviewed-with: <役> [(<モデル ID>)]
 
 リリースごとに見る。リポジトリ固有の指標と基準の値は `QUALITY.md` 6 節にある。
 
-- 期待値の変更のうち、トレーラーが付いたものの割合（3 段で塞げば 100%。漏れがあれば仕組みの穴）
+- 期待値の変更のうち、トレーラーが付いたものの割合（段 2・段 3 で塞げば 100%。漏れがあれば仕組みの穴）
 - リスクが「高」の単位で、根拠付きのテストの割合と、根拠の種類の内訳（7 節）
 - 別モデルのレビューで見つかり、書いたモデルのレビューでは見つからなかった指摘の数（判定で採用したもの。数え方は 4 節。完了コメントから拾う）
 - バグの Issue の、見つけた手段の内訳（5 節の `Found-By:`。`none` はバグではないので数えない。`individual:<語>` はリポジトリ独自の語）。Git だけで集計できる：

@@ -35,6 +35,8 @@
 //*  2026/11/19  玄人 幸道         署名の alg（RS* / PS*）を選べる CreateByRsa のテストを追加（#709）
 //*  2026/11/20  玄人 幸道         nbf・iat の時計のずれ（Rsa_ClockSkew）のテストを追加（#689）
 //*  2026/12/07  玄人 幸道         2048 ビットより短い RSA の鍵を断ることのテストを足し、Rsa_ExpAsNumericDate の鍵を 2048 ビットにした（#754）
+//*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
+//*  2026/12/15  玄人 幸道         ヘッダに crit の在るアサーションを断ることのテストを足した（#813）
 //**********************************************************************************
 
 using System;
@@ -95,6 +97,31 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
+        /// ヘッダに crit の在るアサーションは、正しい鍵で署名し直しても断る（Framework の検証の口を通しても、JWS の検証が断る）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7515 4.1.11（crit に挙がった拡張を理解して処理できなければ、JWS は無効）")]
+        [Basis("OTR-REQ-RFC7515-4.1.11-1")]
+        [Basis("#813")]
+        public void Rsa_RejectsCrit()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                string ok = JwtAssertion.CreateByRsa(Iss, Aud, TimeSpan.FromMinutes(5), Scopes, rsa.ExportParameters(true));
+                // 同じ鍵で、ヘッダに crit を足して署名し直す（ShortRsaKeyJws.ReSign は鍵の長さを問わない）
+                string jwt = ShortRsaKeyJws.ReSign(ok, rsa, JwtConst.RS256, h => { h["crit"] = new JArray("zzz"); h["zzz"] = 1; });
+                RSAParameters pub = rsa.ExportParameters(false);
+                string jwk = new RsaPublicKeyConverter().ParamToJwk(pub);
+
+                string sub, scopes; JObject jobj;
+                Assert.That(JwtAssertion.VerifyByRsa(ok, Iss, new string[] { Aud }, out sub, out scopes, out jobj, pub), Is.True, "crit が無ければ通る");
+                Assert.That(JwtAssertion.VerifyByRsa(jwt, Iss, new string[] { Aud }, out sub, out scopes, out jobj, pub), Is.False, "RSAParameters");
+                Assert.That(jobj, Is.Null);
+                Assert.That(JwtAssertion.Verify(jwt, Iss, new string[] { Aud }, out sub, out scopes, out jobj, jwk), Is.False, "JWK");
+            }
+        }
+
+        /// <summary>
         /// RSA：鍵が 2048 ビットより短ければ、署名が正しくても断る（RSAParameters・JWK の各版、iss・aud を受ける版と受けない版）。
         /// </summary>
         [Test]
@@ -103,8 +130,11 @@ namespace TestFramework.Authentication
         public void Rsa_RejectsShortKey()
         {
             using (RSA rsa = RSA.Create(1024))
+            using (RSA carrier = RSA.Create(2048))
             {
-                string jwt = JwtAssertion.CreateByRsa(Iss, Aud, TimeSpan.FromMinutes(5), Scopes, rsa.ExportParameters(true));
+                // CreateByRsa は短い鍵を断るので、2048 ビットの鍵で作ってから、短い鍵で署名し直す（#816）
+                string jwt = ShortRsaKeyJws.ReSign(
+                    JwtAssertion.CreateByRsa(Iss, Aud, TimeSpan.FromMinutes(5), Scopes, carrier.ExportParameters(true)), rsa, JwtConst.RS256);
                 RSAParameters pub = rsa.ExportParameters(false);
                 string jwk = new RsaPublicKeyConverter().ParamToJwk(pub);
 

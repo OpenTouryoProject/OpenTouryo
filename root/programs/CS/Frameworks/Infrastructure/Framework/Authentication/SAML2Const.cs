@@ -44,6 +44,7 @@
 //*  2026/12/01  玄人 幸道         属性名 NotBefore を追加（#733）
 //*  2026/12/13  玄人 幸道         属性名 cacheDuration を追加（#793）
 //*  2026/12/13  玄人 幸道         2 段目の状態コードの URI、2 段目の StatusCode の XPath、要素名 StatusCode を追加（#794）
+//*  2026/12/15  玄人 幸道         要素名 AudienceRestriction・OneTimeUse・ProxyRestriction を追加（Conditions の中の、SAML Core 2.5.1 が定める条件。#798）
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -326,6 +327,15 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>要素名：Audience（AudienceRestriction）</summary>
         public const string ElementAudience = "Audience";
+
+        /// <summary>要素名：AudienceRestriction（Conditions。SAML Core 2.5.1.4。#798）</summary>
+        public const string ElementAudienceRestriction = "AudienceRestriction";
+
+        /// <summary>要素名：OneTimeUse（Conditions。SAML Core 2.5.1.5。#798）</summary>
+        public const string ElementOneTimeUse = "OneTimeUse";
+
+        /// <summary>要素名：ProxyRestriction（Conditions。SAML Core 2.5.1.6。#798）</summary>
+        public const string ElementProxyRestriction = "ProxyRestriction";
 
         /// <summary>要素名：StatusCode（Status。samlp の名前空間。2 段目は最上位の中に入れ子で書く。#794）</summary>
         public const string ElementStatusCode = "StatusCode";

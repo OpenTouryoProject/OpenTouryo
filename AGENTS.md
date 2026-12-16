@@ -424,7 +424,7 @@ Copyright ブロックの扱い、`ArgumentException` 系の引数の順、`.bat
 | Linux（`-Linux`。net10.0 の出力を Linux のコンテナで回す） | Public・Public.Security に触れた fixed と、リリース（`SelectTargets.ps1` が付ける。#632） |
 | 管理者権限（イベント ログの NUnit） | `CustomEventLog` に触れたとき。手元が管理者でなければ、回せていないと報告する |
 
-**コンテナやサービスは勝手に起動しない**（下の「前提となるサービスや DB」と同じ）。必要なら施主に確認する。
+**コンテナやサービスは勝手に起動しない**。止まったときの確かめ方と起こし方は、スキル `opentouryo-dev-environment` の 3・4 節。起こす前に施主に確認する（下の「前提となるサービスや DB」と同じ）。
 
 **DB のコンテナは、LocalServicesOnDocker の
 [`CHEATSHEET.md`](https://github.com/NetDevInfraWGinOSSConsortium/LocalServicesOnDocker/blob/master/CHEATSHEET.md)
@@ -477,6 +477,7 @@ Copyright ブロックの扱い、`ArgumentException` 系の引数の順、`.bat
 **5 節「ps1 の文字コードと PowerShell 5.1 / 7 の両対応」**にある。
 
 前提となるサービスや DB の状態が足りない場合は、**勝手に変えず、対処方法とともに報告する。**
+対処方法は、スキル `opentouryo-dev-environment` の 3 節（ツール）・4 節（止まったときの起こし方）から引く。起こすのは、施主の確認を取ってから。
 
 ### サンプルを実装するときは、スキル リポジトリのスキルを使う（#577）
 
@@ -488,22 +489,17 @@ https://github.com/OpenTouryoProject/OpenTouryoCodingAgentAssets
 **`AGENTS.md` に書くだけでは使えない。**
 Claude Code は `.claude/skills/<名前>/SKILL.md` を探すため、実体が要る。
 
+**スキルは、向こうのリポジトリから入れる（プッシュ）。** こちらから取りに行く仕組みは持たない。
+向こうの `install.ps1` を **`-SkillsOnly`** で流す（本書・`CLAUDE.md`・役の定義には触れず、スキルだけを入れる）。
+
 ```powershell
-cd root\files\tools\PowerShell\Dev
-.\GetAgentSkills.ps1              # main から取得して .claude/skills へ配置
-.\GetAgentSkills.ps1 -List        # 何が対象になるかだけ見る
+<OpenTouryoCodingAgentAssets>\install\install.ps1 -Product claude -SkillsOnly -TargetRoot <このリポジトリ> `
+  -ExcludeSkill 'opentouryo-project-setup*,opentouryo-project-policy,opentouryo-project-transform,opentouryo-comment-convention,opentouryo-base2-customize'
 ```
 
 **`.claude/skills/` は `.gitignore` の対象である。**
 ここに在るのは複製で、**本体は向こうのリポジトリにある。**
-コミットすると、向こうが更新されたときに古くなり、どちらが正か分からなくなる。
-**使う前に取得する。**
-
-#### 向こうの `install.ps1` は使わない
-
-あちらにも導入スクリプトがあるが、**フレームワークの利用者（アプリ開発）向け**で、
-導入先の `AGENTS.md` と `CLAUDE.md` も生成する。
-**本書は手で書いたものなので、スキルだけを取りに行く。**
+入れたファイルは目録（`.opentouryo-agent-assets.json`）に記録される（目録はコミットする）。**ここでスキルを直さない**（直すなら向こうの原本を直して入れ直す）。
 
 #### 既定で除外しているもの
 
@@ -515,9 +511,7 @@ cd root\files\tools\PowerShell\Dev
 | `opentouryo-comment-convention` | **コメント規約は [`11_CODING.md`](root/programs/11_CODING.md) が正** |
 | `opentouryo-base2-customize` | 利用者による基底クラスの改造。本体側では別の話 |
 
-**除外を増やしたら、取得し直せば取り残しも消える。**
-前回配置したものが除外に回った場合、`GetAgentSkills.ps1` が削除する
-（消すのは向こうに在るスキル名だけで、無関係なものは触らない）。
+**除外を増やしたら、そのスキルのフォルダを `.claude/skills/` から消して、入れ直す**（`install.ps1` は除外に回ったものを消さない。目録の行は、入れ直しで落ちる）。
 
 **規約が競合したら、本体の文書が優先である。**
 スキルはアプリ開発を前提に書かれているため、

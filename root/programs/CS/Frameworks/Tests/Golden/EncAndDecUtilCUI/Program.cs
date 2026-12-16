@@ -29,6 +29,7 @@
 //*  2026/10/18  玄人 幸道         DSA の Sign / Verify を直したので、コメントを改めた（#625。出力は変えない）
 //*  2026/10/18  玄人 幸道         DSA の X509 を直したので、コメントを改めた（#626。出力は変えない）
 //*  2026/10/19  玄人 幸道         Linux の ECDSA（OpenSSL）の Param を、DSA で検証していたのを修正（#632）
+//*  2026/12/15  玄人 幸道         HS384・HS512 の例の鍵を 72 バイトにした（36 バイトでは、ハッシュの出力より短く例外になる。RFC 7518 3.2。#816）
 //**********************************************************************************
 
 using System;
@@ -765,6 +766,10 @@ namespace EncAndDecUtilCUI
             Touryo.Infrastructure.Public.Security.
             MyDebug.InspectJwt("JWS_HS256.Create", token);
             TIPD.MyDebug.OutputDebugAndConsole("JWS_HS256.Verify", jWS_HS256.Verify(token).ToString());
+
+            // HS384・HS512 の鍵は、ハッシュの出力（48・64 バイト）以上にする（RFC 7518 3.2。短い鍵は例外になる。#816）
+            // 「てすと」を 8 回（72 バイト）。HS256 の鍵（36 バイト）は 32 バイト以上なので、そのまま
+            key = CustomEncode.StringToByte("てすとてすとてすとてすとてすとてすとてすとてすと", CustomEncode.UTF_8);
 
             // HS384 署名・検証
             JWS_HS384 jWS_HS384 = new JWS_HS384(key);

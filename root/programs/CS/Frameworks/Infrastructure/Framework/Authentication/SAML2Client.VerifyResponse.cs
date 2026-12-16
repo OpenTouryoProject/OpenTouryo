@@ -32,6 +32,7 @@
 //*  2026/12/10  玄人 幸道         Response に署名が無ければ、Assertion の署名を確かめるようにした（理由つきの版と同じ判定。#769）
 //*  2026/12/11  玄人 幸道         応答の XML を、DTD を処理せずに読むようにした（DTD を含む応答は XmlException。#770）
 //*  2026/12/13  玄人 幸道         remarks に、Destination も照合しないことを書いた（#792）
+//*  2026/12/15  玄人 幸道         bearer の確認が無い Assertion・評価できない条件の付いた Assertion を断るようにした（理由つきの版と同じ判定。#798）
 //**********************************************************************************
 
 using System;
@@ -335,6 +336,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
                         || !SAML2Client.IsNotBeforeReached(notBefore, DateTime.UtcNow))
                     {
                         return false; // Assertionは使用できない（まだ有効でない）。
+                    }
+
+                    // bearer の確認と、評価できない条件（#798。理由つきの版と同じ判定）
+                    if (!SAML2Client.IsBearerConfirmation(samlResponse2, samlNsMgr)
+                        || !SAML2Client.HasOnlyKnownConditions(samlResponse2, samlNsMgr))
+                    {
+                        return false; // Assertionは使用できない。
                     }
 
                     // AuthnContextClassRef

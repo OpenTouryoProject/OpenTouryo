@@ -41,6 +41,8 @@
 //*  2026/12/13  玄人 幸道         署名した応答（Response を署名した POST・Redirect）の Destination を、expectedAcsUrl と照合するようにした。
 //*                                無い・空も断る（DestinationMismatch。SAML Bindings 3.5.5.2・3.4.5.2）。Assertion だけを署名した応答では照合しない（#792）
 //*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を読み、結果に入れるようにした（判定は変えない。#794）
+//*  2026/12/15  玄人 幸道         照合する SubjectConfirmation が bearer でなければ断り（NotBearer。SAML Profiles 4.1.4.2・4.1.4.3）、
+//*                                Conditions に評価できない条件が在れば断る（ConditionIndeterminate。SAML Core 2.5.1.1。#798）
 //**********************************************************************************
 
 using System;
@@ -413,6 +415,19 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     "The assertion is not yet valid (NotBefore).");
             }
 
+            // bearer の確認と、評価できない条件（#798）
+            if (!SAML2Client.IsBearerConfirmation(samlResponse2, samlNsMgr))
+            {
+                return SAML2Client.SetReason(ret, SAML2VerifyResult.Reasons.NotBearer,
+                    "The SubjectConfirmation of the assertion is not bearer.");
+            }
+
+            if (!SAML2Client.HasOnlyKnownConditions(samlResponse2, samlNsMgr))
+            {
+                return SAML2Client.SetReason(ret, SAML2VerifyResult.Reasons.ConditionIndeterminate,
+                    "The assertion has a condition that cannot be evaluated.");
+            }
+
             ret.SignatureVerified = true;
 
             #endregion
@@ -501,6 +516,76 @@ namespace Touryo.Infrastructure.Framework.Authentication
         #endregion
 
         #region private
+
+        /// <summary>照合する SubjectConfirmation が bearer か（#798）</summary>
+        /// <param name="samlResponse2">XmlDocument（応答）</param>
+        /// <param name="samlNsMgr">XmlNamespaceManager</param>
+        /// <returns>SubjectConfirmationData を持つ SubjectConfirmation の Method が bearer なら true</returns>
+        /// <remarks>
+        /// - Web SSO の Assertion は bearer の SubjectConfirmation を持ち、SP は bearer の SubjectConfirmationData の
+        ///   Recipient・NotOnOrAfter・InResponseTo を確かめる（SAML 2.0 Profiles 4.1.4.2・4.1.4.3）
+        /// - 構造の確かめ（VerifyByXPath）が SubjectConfirmationData をちょうど 1 つに限るので、照合に使うのはその 1 つである。
+        ///   その親の Method が bearer でなければ（holder-of-key など）、bearer の確認として照合しない
+        /// - SubjectConfirmationData を持たない SubjectConfirmation（holder-of-key など）が並んでいてもよい
+        /// </remarks>
+        private static bool IsBearerConfirmation(XmlDocument samlResponse2, XmlNamespaceManager samlNsMgr)
+        {
+            XmlNode data = samlResponse2.SelectSingleNode(SAML2Const.XPathSubjectConfirmationDataInAssertion, samlNsMgr);
+            XmlElement subjectConfirmation = (data == null) ? null : data.ParentNode as XmlElement;
+            return subjectConfirmation != null
+                && subjectConfirmation.GetAttribute(SAML2Const.AttrMethod) == SAML2Const.UrnMethodBearer;
+        }
+
+        /// <summary>名前空間の宣言（xmlns）の名前空間</summary>
+        private const string XmlNamespaceUri = "http://www.w3.org/2000/xmlns/";
+
+        /// <summary>xsi（XML Schema instance）の名前空間</summary>
+        private const string XmlSchemaInstanceUri = "http://www.w3.org/2001/XMLSchema-instance";
+
+        /// <summary>Conditions の条件を、すべて評価できるか（#798）</summary>
+        /// <param name="samlResponse2">XmlDocument（応答）</param>
+        /// <param name="samlNsMgr">XmlNamespaceManager</param>
+        /// <returns>
+        /// Conditions の子が、AudienceRestriction・OneTimeUse・ProxyRestriction だけで、
+        /// Conditions の属性が NotBefore・NotOnOrAfter だけなら true（Conditions が無くても true）
+        /// </returns>
+        /// <remarks>
+        /// - SAML Core 2.5.1 が定める条件のほかは、SP が理解できないので Indeterminate であり、その Assertion は拒否する（SAML Core 2.5.1.1。
+        ///   Conditions の子の要素と属性のどちらも当たる）。saml:Condition（xsi:type で拡張した条件）・ほかの名前空間の要素・
+        ///   xsi:type で型を替えた AudienceRestriction など・NotBefore と NotOnOrAfter のほかの属性（名前空間の宣言を除く）が当たる
+        /// - OneTimeUse は受ける（部品は Assertion を保持しないので、2.5.1.5 の義務が掛からない）。
+        ///   ProxyRestriction も受ける（部品は、受けた Assertion をもとに別の Assertion を出さない。2.5.1.6）
+        /// - AudienceRestriction の中身（Audience）は、別に照合する
+        /// </remarks>
+        private static bool HasOnlyKnownConditions(XmlDocument samlResponse2, XmlNamespaceManager samlNsMgr)
+        {
+            foreach (XmlNode conditions in samlResponse2.SelectNodes(SAML2Const.XPathConditionsInAssertion, samlNsMgr))
+            {
+                foreach (XmlAttribute attr in conditions.Attributes)
+                {
+                    if (attr.NamespaceURI == XmlNamespaceUri) continue; // 名前空間の宣言
+                    if (attr.NamespaceURI != "" ||
+                        (attr.LocalName != SAML2Const.AttrNotBefore && attr.LocalName != SAML2Const.AttrNotOnOrAfter))
+                    {
+                        return false;
+                    }
+                }
+
+                foreach (XmlNode child in conditions.ChildNodes)
+                {
+                    if (child.NodeType != XmlNodeType.Element) continue;
+                    if (child.NamespaceURI != SAML2Const.UrnAssertion) return false;
+                    if (child.LocalName != SAML2Const.ElementAudienceRestriction
+                        && child.LocalName != SAML2Const.ElementOneTimeUse
+                        && child.LocalName != SAML2Const.ElementProxyRestriction)
+                    {
+                        return false;
+                    }
+                    if (((XmlElement)child).HasAttribute("type", XmlSchemaInstanceUri)) return false; // 型を替えた条件
+                }
+            }
+            return true;
+        }
 
         /// <summary>HTTP-POST Binding の応答の署名を確かめる（Response か、Response の直下の Assertion。#769）</summary>
         /// <param name="decodeSaml">string（復号した応答の XML）</param>

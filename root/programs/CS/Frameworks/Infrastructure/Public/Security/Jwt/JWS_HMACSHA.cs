@@ -37,6 +37,10 @@
 //*  2026/10/16  玄人 幸道         JWSHeader を基底（JWS）へ移し、Init で作るようにした（#615）
 //*  2026/10/30  玄人 幸道         Verify・JWK を受けるコンストラクタで、alg・kty・use の大文字小文字を区別するようにした（RFC 7515 4.1.1・RFC 7517 4.1・4.2・4.4。#643）
 //*  2026/11/30  玄人 幸道         Verify の署名の比較を、定数時間（FixedTimeComparer）にした（#735）
+//*  2026/12/15  玄人 幸道         Verify で、ヘッダに crit が在れば false にした（RFC 7515 4.1.11。#813）
+//*  2026/12/15  玄人 幸道         Verify で、Compact Serialization の形でなければ false にした（RFC 7515 5.2 の手順 1・2・6・7。#814）
+//*  2026/12/15  玄人 幸道         鍵がハッシュの出力（HS256 は 32 バイト・HS384 は 48・HS512 は 64）より短ければ、Init で ArgumentException にした（RFC 7518 3.2。#816）
+//*  2026/12/15  玄人 幸道         Verify で、ヘッダが UTF-8 として正しくなければ false にした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 //**********************************************************************************
 
 using System;
@@ -71,6 +75,9 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         {
             // alg は派生のコンストラクタで決まるので、ここで作る（#615）。
             this.JWSHeader = new JWS_Header() { alg = this.JwtConstHSnnn };
+
+            // 鍵の長さ（ハッシュの出力以上）を確かめる（RFC 7518 3.2。#816）
+            JwsFactory.RequireAcceptableKeyLength(this.JwtConstHSnnn, key, nameof(key));
             this.Key = key;
 
             // mkjwk - JSON Web Key Generator
@@ -105,8 +112,12 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 && !string.IsNullOrEmpty(jwk[JwtConst.k]))
                 {
                     // 正しい値
+                    byte[] key = CustomEncode.FromBase64UrlString(jwk[JwtConst.k]);
+
+                    // 鍵の長さ（ハッシュの出力以上）を確かめる（RFC 7518 3.2。#816）
+                    JwsFactory.RequireAcceptableKeyLength(this.JwtConstHSnnn, key, nameof(jwkString));
                     this.JWK = jwkString;
-                    this.Key = CustomEncode.FromBase64UrlString(jwk[JwtConst.k]);
+                    this.Key = key;
                     return; // 正常終了
                 }
                 else { }
@@ -162,11 +173,29 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <returns>署名の検証結果</returns>
         public override bool Verify(string jwtString)
         {
+            // 形の壊れた JWS は、読む前に断る（RFC 7515 5.2 の手順 1・2・6・7。#814）
+            if (!JWS.IsCompactSerialization(jwtString, JWS.CompactSerializationParts))
+            {
+                return false;
+            }
+
             string[] temp = jwtString.Split('.');
 
             // 検証
-            JWS_Header headerObject = (JWS_Header)JsonConvert.DeserializeObject(
-                CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(temp[0]), CustomEncode.UTF_8), typeof(JWS_Header));
+            // ヘッダは、UTF-8 として正しくなければ断る（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
+            string headerJson;
+            if (!JWS.TryDecodeUtf8(CustomEncode.FromBase64UrlString(temp[0]), out headerJson))
+            {
+                return false;
+            }
+
+            JWS_Header headerObject = (JWS_Header)JsonConvert.DeserializeObject(headerJson, typeof(JWS_Header));
+
+            // crit に挙がった拡張を処理できなければ断る（RFC 7515 4.1.11。#813）
+            if (!JWS.HasUnderstoodCritOrNone(headerJson))
+            {
+                return false;
+            }
 
             // **typ は照合しない。**（#611）
             //   以前も JWS_Header.typ が readonly で読み込まれず、照合は常に真だった。

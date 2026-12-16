@@ -60,6 +60,9 @@
 //*  2026/12/07  玄人 幸道         kid で引いた RSA の JWK が 2048 ビットより短ければ、検証鍵にしない（RFC 7518 3.3・3.5。#754）
 //*  2026/12/13  玄人 幸道         Verify の summary・remarks に、確かめるのは署名だけで、クレーム（exp・iss・aud など）は見ないことを書いた。
 //*                                jti を作る CreateJtiClaim を足し、綴りの違う CreateJitClaim を Obsolete（警告）にした（#786）
+//*  2026/12/15  玄人 幸道         Verify の XML コメントに、設定の証明書の鍵が短いと ArgumentException になることを書いた（#816）
+//*  2026/12/15  玄人 幸道         Verify・ReadPayloadObject で、ペイロードが UTF-8 として正しくなければ断るようにした（TryReadPayloadString。RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
+//*  2026/12/15  玄人 幸道         Verify（jwe を渡さない版）が受ける JWE の alg を、DecryptionAlg（既定 RSA-OAEP）の 1 つにした（RFC 8725 3.1・3.2。#819）
 //**********************************************************************************
 
 using System;
@@ -137,7 +140,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// </param>
         /// <param name="jwe">
         /// JWE の復号に使う、自分の鍵（秘密鍵を持つ JWE_RsaOaepAesGcm_Param など）。
-        /// null なら、従来どおり CmnClientParams.RsaPfxFilePath（自分の秘密鍵）で、ヘッダの alg から選ぶ（RSA-OAEP・RSA1_5）。
+        /// null なら、CmnClientParams.RsaPfxFilePath（自分の秘密鍵）で、DecryptionAlg（既定 RSA-OAEP）の JWE だけを受ける（#819）。
         /// </param>
         /// <param name="jwtPayload">ペイロード（JWE なら、復号した中の JWS のペイロード）。失敗なら空</param>
         /// <returns>検証結果</returns>
@@ -160,13 +163,17 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// **次はすべて、例外ではなく false を返す**（2026/11/10 までは、2 つ目までは NotSupportedException だった）。
         /// - 扱わない alg（署名。上の「受ける署名の alg」に無いもの）
-        /// - 扱わない alg（JWE。jwe を渡さないとき、RSA-OAEP・RSA1_5 以外）
+        /// - 扱わない alg（JWE。jwe を渡さないとき、DecryptionAlg（既定 RSA-OAEP）以外。#819。
+        ///   2026/12/15 までは、ヘッダの alg を見て、RSA-OAEP と RSA1_5 のどちらも、同じ秘密鍵で復号していた）
         /// - jwe を渡したのに、素の JWS（3 つに分かれる）
         /// - 復号できない JWE（以前は、復号の失敗を見ていなかった）。中が JWS（3 つに分かれる）でない JWE
         /// - 区切りの数が 3（JWS）でも 5（JWE）でもないもの
         /// - **ヘッダの alg が、検証鍵（jws）の alg と違うもの**（RFC 8725 §3.1。TryVerifySignature。#664）
         /// - 形の壊れた JWS（TryVerifySignature）
+        /// - **ヘッダ・ペイロード（JWE なら、ヘッダと復号した平文も）が UTF-8 として正しくないもの**（RFC 7519 7.2 の 10・RFC 8725 3.7。#820。
+        ///   2026/12/15 までは、正しくないバイト列を置き換え文字（U+FFFD）にして読み、true を返していた）
         /// 設定の誤り（jwe を渡さず、CmnClientParams.RsaPfxFilePath の鍵を読めない、など）は、従来どおり例外になる。
+        /// **設定の証明書（RsaCerFilePath・RsaPfxFilePath）の RSA の鍵が 2048 ビットより短いのも、設定の誤りとして ArgumentException**（RFC 7518 3.3・4.2・4.3。#816。2026/12/15 までは、短い鍵でも検証・復号した）。
         ///
         /// **JWE のヘッダの cty は見ない。** RFC 7519 §7.2 の 8 は、cty が JWT なら Nested JWT とする。
         /// この実装は、復号した中が JWS（3 つに分かれる）なら、cty に依らず検証する（以前から同じ）。
@@ -210,24 +217,26 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 if (jwe == null)
                 {
-                    // **ヘッダの alg で、設定の鍵（自分の秘密鍵）の JWE を選ぶ**（従来どおり）
+                    // **設定の鍵（自分の秘密鍵）は、DecryptionAlg の 1 つの alg でだけ使う**（RFC 8725 3.1・3.2。#819）。
+                    //   2026/12/15 までは、ヘッダの alg で RSA-OAEP・RSA1_5 のどちらも選んでいた
                     string jweAlg = JwtReader.TryReadAlg(jwtToken);
+                    if (jweAlg != CmnJwtToken.DecryptionAlg)
+                    {
+                        return false;
+                    }
+
+                    // DecryptionAlg は RSA-OAEP か RSA1_5（設定するときに確かめている）
                     if (jweAlg == JwtConst.RSA_OAEP)
                     {
                         jwe = new JWE_RsaOaepAesGcm_X509(
                             CmnClientParams.RsaPfxFilePath,
                             CmnClientParams.RsaPfxPassword);
                     }
-                    else if (jweAlg == JwtConst.RSA1_5)
+                    else
                     {
                         jwe = new JWE_Rsa15A128CbcHS256_X509(
                             CmnClientParams.RsaPfxFilePath,
                             CmnClientParams.RsaPfxPassword);
-                    }
-                    else
-                    {
-                        // 扱わない JWE の alg（以前は NotSupportedException）
-                        return false;
                     }
                 }
 
@@ -290,8 +299,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             // **ペイロードは UTF-8 で読む**（RFC 7519 7.2 の 10。ReadPayloadObject・JwtAssertion と同じ読み方。#732）。
             // 2026/12/01 まで us_ascii で読み、ASCII 以外の文字（名前などのクレーム）が "?" に潰れ、iss・aud も潰れた値で照合していた
-            jwtPayload = CustomEncode.ByteToString(
-                CustomEncode.FromBase64UrlString(jwtToken.Split('.')[1]), CustomEncode.UTF_8);
+            // UTF-8 として正しくなければ断る（置き換え文字にしない。RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
+            string payload;
+            if (!CmnJwtToken.TryReadPayloadString(jwtToken, out payload))
+            {
+                return false;
+            }
+
+            jwtPayload = payload;
 
             // TryVerifySignature が、ヘッダの alg と検証鍵の alg が同じことを確かめている（#730）
             alg = jwsAlg;
@@ -585,6 +600,35 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
         }
 
+        /// <summary>jwe を渡さない Verify が受ける、JWE の alg</summary>
+        private static volatile string _decryptionAlg = JwtConst.RSA_OAEP;
+
+        /// <summary>jwe を渡さない Verify が受ける、JWE の alg（JwtConst.RSA_OAEP か JwtConst.RSA1_5。既定 RSA-OAEP。#819）</summary>
+        /// <remarks>
+        /// 自由に利用できる。**プロセス全体に効く。**
+        /// Verify（jwe を渡さない版。IdToken.Verify・AccessToken.Verify・ResponseObject.Verify などが通る）は、
+        /// CmnClientParams.RsaPfxFilePath（自分の秘密鍵）で、**この alg の JWE だけを復号する**。ほかの alg の JWE は false。
+        ///
+        /// **1 つの鍵は、1 つの alg でだけ使う**（RFC 8725 3.1）。同じ秘密鍵で RSA1_5 も受けると、RSA1_5 の詰め物の誤りから、
+        /// RSA-OAEP で暗号化した CEK まで推し量られうる（RFC 8725 3.2 は RSA1_5 を避けるよう勧める）。
+        /// **2026/12/15 までは、ヘッダの alg を見て、RSA-OAEP と RSA1_5 のどちらも受けていた。**
+        /// RSA1_5 の JWE を受けているなら、JwtConst.RSA1_5 にする（そのときは RSA-OAEP の JWE を受けない）。
+        /// 両方を受けるなら、鍵を分け、Verify に jwe を渡す。
+        /// </remarks>
+        /// <exception cref="ArgumentOutOfRangeException">RSA-OAEP・RSA1_5 のほか</exception>
+        public static string DecryptionAlg
+        {
+            get { return CmnJwtToken._decryptionAlg; }
+            set
+            {
+                if (value != JwtConst.RSA_OAEP && value != JwtConst.RSA1_5)
+                {
+                    throw new ArgumentOutOfRangeException("value", value, "The decryption alg must be RSA-OAEP or RSA1_5.");
+                }
+                CmnJwtToken._decryptionAlg = value;
+            }
+        }
+
         /// <summary>exp のクレームを確かめる（トークンの検証の共通部分）</summary>
         /// <param name="exp">exp のクレーム（JToken。無ければ null）</param>
         /// <param name="unixTimeSeconds">いまの UNIX 時刻（秒）</param>
@@ -875,6 +919,33 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
         }
 
+        /// <summary>壊れたバイト列で例外を投げる UTF-8（置き換え文字にしない）</summary>
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
+
+        /// <summary>JWS のペイロードを、UTF-8 として正しいときだけ文字列にする（署名を確かめた後に呼ぶ）</summary>
+        /// <param name="jws">JWS</param>
+        /// <param name="jwtPayload">ペイロードの文字列（正しくなければ null）</param>
+        /// <returns>UTF-8 として正しければ true</returns>
+        /// <remarks>
+        /// RFC 7519 7.2 の 10（クレームは UTF-8 の JSON）、RFC 8725 3.7（UTF-8 だけを使い、ほかの符号化を認めない）。
+        /// CustomEncode.ByteToString（Encoding.UTF8）は、正しくないバイト列を置き換え文字（U+FFFD）にして読むので使わない（#820）。
+        /// Public の JWS.TryDecodeUtf8 と同じ読み方（アセンブリが違うので、ここにも置く）。
+        /// </remarks>
+        internal static bool TryReadPayloadString(string jws, out string jwtPayload)
+        {
+            try
+            {
+                jwtPayload = CmnJwtToken.StrictUtf8.GetString(
+                    CustomEncode.FromBase64UrlString(jws.Split('.')[1]));
+                return true;
+            }
+            catch (DecoderFallbackException)
+            {
+                jwtPayload = null;
+                return false;
+            }
+        }
+
         /// <summary>JWS のペイロードを読む（署名を確かめた後に呼ぶ）</summary>
         /// <param name="jws">JWS</param>
         /// <returns>JSON のオブジェクト。オブジェクトでなければ null</returns>
@@ -887,8 +958,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
         {
             try
             {
-                string jwtPayload = CustomEncode.ByteToString(
-                    CustomEncode.FromBase64UrlString(jws.Split('.')[1]), CustomEncode.UTF_8);
+                // UTF-8 として正しくなければ読めない（RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
+                string jwtPayload;
+                if (!CmnJwtToken.TryReadPayloadString(jws, out jwtPayload))
+                {
+                    return null;
+                }
 
                 return JsonConvert.DeserializeObject(jwtPayload,
                     new JsonSerializerSettings { DateParseHandling = DateParseHandling.None }) as JObject;

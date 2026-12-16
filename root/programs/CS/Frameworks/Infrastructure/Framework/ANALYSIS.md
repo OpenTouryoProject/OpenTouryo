@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — フレームワーク中核（Infrastructure/Framework）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-10-16
+対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-12-15
 
 上位: [`Infrastructure/ANALYSIS.md`](../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../ANALYSIS.md)（呼び出しフロー・例外モデルの俯瞰）
 
@@ -191,6 +191,9 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
 
 比較的新しく、直近も更新されている領域（#600〜#606）。
 
+**要求の一覧**（OAuth 2.0・OIDC・SAML 2.0 などの仕様の MUST と、受け持つテスト）は [`Authentication/ANALYSIS.requirement.md`](Authentication/ANALYSIS.requirement.md)、
+**脅威の一覧**（RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0 と、定数時間の比べ方・乱数）は [`Authentication/ANALYSIS.threat.md`](Authentication/ANALYSIS.threat.md)（#756）。
+
 ### 8.1 OAuth2 / OIDC
 
 - `OAuth2AndOIDCClient` … Authorization Code / PKCE(S256) / Client Credentials / ROPC /
@@ -282,6 +285,9 @@ DCR の口の認可、クライアント登録の持ち方。
 
 - **`OAuth2AndOIDCConst.UrnCnfJktClaim` は `urn:oauth:claim:cnf:jkt`**（`UrnCnfX5tClaim` と同じ組み立て）。
   MPAS の `Const.UrnCnfJktClaim`（`urn:oauth:cnf:jkt`）とは値が違う。プロセスの外に出ない値だが、置き換えるときは揃えること
+- **`DPoPProof.Create` は、署名器の `alg` が非対称の署名（RS*・PS*・ES*）でなければ `ArgumentException`**（RFC 9449 4.2 の MUST NOT。#807）。
+  `publicJwk` の種類（`kty`・`crv`）が `alg` と合わない・署名器の鍵と組でない（作った証明を `publicJwk` で検証し直す）ものも断る。
+  2026/12/15 までは、HS256 などの署名器でも証明を作り、受ける側の `Verify` が断っていた
 - `DPoPProof.Create` は `iat` を**数値**で入れる（`CmnJwtToken.CreateIatClaim` は文字列を返すので使わない）。`Verify` は文字列の `iat` を断る。
   **小数の `iat` は受ける**（RFC 7519 2 の NumericDate。#647。2026/11/05 までは整数でなければ断っていた）
 - `SendWithDPoPAsync` の `DPoP-Nonce` の記憶は `static`（オリジンごと）で、プロセス全体に効く
@@ -364,6 +370,10 @@ DCR の口の認可、クライアント登録の持ち方。
 型: `CmnJwtToken` `AccessToken` `IdToken` `JwtAssertion` `RequestObject` `ResponseObject` `ClaimsInRO`。
 
 - `CmnJwtToken.Verify` の検証鍵は、`OAuth2AndOIDCParams.JwkSetFilePath` の有無（＝自分が認可サーバか）で選ぶ
+- **`CmnJwtToken.Verify`（`jwe` を渡さない版。`IdToken`・`AccessToken`・`ResponseObject` の `Verify` が通る）は、設定の秘密鍵（`SpRp_RsaPfxFilePath`）で、
+  `CmnJwtToken.DecryptionAlg`（既定 RSA-OAEP）の JWE だけを復号する**（RFC 8725 3.1・3.2。#819）。
+  **2026/12/15 までは、ヘッダの `alg` で RSA-OAEP・RSA1_5 のどちらも受けていた。** RSA1_5 の JWE を受けるなら `DecryptionAlg` を RSA1_5 にする（そのときは RSA-OAEP を受けない。
+  両方を受けるなら、鍵を分けて `jwe` を渡す）。プロセス全体に効く
 - **`CmnJwtToken.Verify` が確かめるのは署名（JWE なら復号も）だけで、`exp`・`iss`・`aud` などのクレームは見ない**（#786）。
   クレームまで確かめるなら、`IdToken`・`AccessToken`・`ResponseObject` の `Verify` を使う
 - **認可サーバ兼クライアントで相手（OP）の `id_token` を検証するなら、
@@ -411,6 +421,10 @@ DCR の口の認可、クライアント登録の持ち方。
   - `typ` を見ないので、同じ発行者が出した ID トークン（`aud` が並べた `client_id`）も通る（下の `typ` の項）
   **`aud` を別の値で確かめるなら `jws` / `iss` / `auds`（期待する `aud` の集合）を受ける版を使う。**
   `aud` に `client_id` が入る形式では、受け付けるクライアントの `client_id` の一覧を渡す
+- **`IdToken`・`AccessToken`・`ResponseObject` の `Verify` は、`nbf` が在れば確かめる**（RFC 7519 4.1.5。#803）。
+  `JwtAssertion`・`RequestObject` と同じく `CmnJwtToken.VerifyNbfClaimWithClockSkew` で、未来の側を `ClockSkewSeconds`（既定 10 秒）まで許す。
+  読めない値（文字列・JSON の `null`）は断り、無ければ見ない。どの版（設定を読む版・`jws` を受ける版）も、JARM の error の応答も同じ。
+  **2026/12/15 までは `nbf` を読まず、先の時刻の `nbf` も通していた。** 時計が許容幅を越えて進んでいる OP・認可サーバのトークンは、断られるようになった
 - **`exp`・`nbf`・`iat`（NumericDate）は、小数・指数表記でも読む**（RFC 7519 2。#647）。
   読み方は `CmnJwtToken.TryReadNumericDate` の 1 か所（`decimal`・`CultureInfo.InvariantCulture`）。
   **小数はそのまま、いまの時刻（整数の秒）と比べる**ので、切り捨て・切り上げてから比べるのと同じ結果になり、有効期間は広がらない。
@@ -452,8 +466,8 @@ DCR の口の認可、クライアント登録の持ち方。
   配列に文字列でない要素があれば、期待する値を含んでいても `false`（ph1 から同じ）
   **欠けている・読めない・期限の過ぎたものは `false`**（例外にしない）。受け入れる範囲が狭まるので、利用側は E2E で確かめる。
   **移行のときに当たりやすいのは次の 2 つ。** `Verify` で **`client_id` が新たに必須**になった（以前は見ていなかったので、
-  `client_id` を入れない要求オブジェクトは断られる。`Create` は入れる）。**時計のずれは許さない**（`exp`・`nbf` の許容幅は 0。
-  `IdToken` などと同じ）ので、CIBA ではクライアントの時計が進んでいると `nbf` で断られる。
+  `client_id` を入れない要求オブジェクトは断られる。`Create` は入れる）。**時計のずれは、未来の `nbf`・`iat` だけ `CmnJwtToken.ClockSkewSeconds`（既定 10 秒）まで許す**（#689。`exp` は許さない）ので、
+  CIBA ではクライアントの時計が 10 秒より進んでいると `nbf` で断られる。
   **日付の形の文字列のクレーム**（`"2026-11-05T00:00:00Z"` など）は、日付に変えずに文字列として読む（`DateParseHandling.None`）
 - **クライアントの照合は、`clientId` を受ける版で行う**（#780）。`Verify(ro, aud, clientId, out iss, jws)` は**ペイロードの `client_id`**、
   `VerifyCiba(ro, aud, clientId, out iss, jws)` は **`iss`** を、`clientId` と完全一致（大文字・小文字を区別）で照合する。
@@ -469,7 +483,7 @@ DCR の口の認可、クライアント登録の持ち方。
   FAPI の認可サーバに断られる。** 受けない版は従来どおりどれも入れない（振る舞いは変えていない）。
   **有効期間の上限は見ない**（FAPI の 60 分は呼び出し側が守る）。1 秒未満は `ArgumentOutOfRangeException`。
   **`nbf` は今の時刻ちょうどで、時計のずれの余裕を取らない**ので、認可サーバの時計が遅れていて許容幅なしで確かめる相手には、
-  `nbf` で断られうる（この基盤の `Verify` も許容幅は 0）
+  `nbf` で断られうる（この基盤の `Verify` は、10 秒先までの `nbf` を受ける。#689）
 - **`JwtAssertion` は、期待する `iss`・`aud` を受ける版**（`Verify(jwt, iss, auds, out sub, out scopes, out jobj, key)`・
   `VerifyByRsa`・`VerifyByECDsa`）**を使う**（RFC 7523 3。#654）。`iss` の一致、`sub` が在ること、`aud`、`exp`、在れば `nbf` を確かめる。
   **`aud` は唯一の値**（文字列か、要素 1 つの配列）で、それが `auds` のいずれかと一致すること（完全一致で正規化しない）。
@@ -607,6 +621,19 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 - **IdP の側の部品（`CreateResponse`）は、必ず `Destination` に ACS URL を入れる。** `Destination` を入れない IdP の、Response を署名した応答は断るようになった（施主の判断。仕様の MUST に合わせた）
 - **`DestinationMismatch` を足したので、`Reasons` を `switch` で文言に写している利用側は、追随が要る**（`NotYetValid` と同じ）
 - **`[Obsolete]` の `VerifyResponse`（bool）は照合しない**（Issuer・Audience なども照合しない版なので、振る舞いを変えていない）
+
+**SP 側は、bearer の確認と、評価できない条件の付いた Assertion を断る**（#798）。
+
+| 確かめること | 根拠 | 落ちたときの理由 |
+|---|---|---|
+| 照合する `SubjectConfirmation`（`SubjectConfirmationData` を持つもの。構造の確かめで 1 つに限る）の `Method` が bearer | SAML Profiles 4.1.4.2・4.1.4.3 | `NotBearer` |
+| `Conditions` の子が、`AudienceRestriction`・`OneTimeUse`・`ProxyRestriction` だけ（`saml:Condition`・ほかの名前空間の要素・`xsi:type` で型を替えた条件は、評価できない）で、`Conditions` の属性が `NotBefore`・`NotOnOrAfter` だけ（名前空間の宣言を除く） | SAML Core 2.5.1.1 | `ConditionIndeterminate` |
+
+- POST（Response を署名・Assertion だけを署名）と Redirect の応答で、同じ判定である。`[Obsolete]` の `VerifyResponse`（bool）も、同じ判定で `false` にする
+- **`OneTimeUse`・`ProxyRestriction` は受ける。** 部品は Assertion を保持せず（2.5.1.5）、受けた Assertion をもとに別の Assertion を出さない（2.5.1.6）。保持・再発行する利用側は、自分で従う
+- **`SubjectConfirmationData` を持たない `SubjectConfirmation`（holder-of-key など）が並んでいても通す。** `SubjectConfirmationData` が無い・2 つ以上（bearer を 2 つ並べたもの、bearer と `SubjectConfirmationData` を持つ holder-of-key を並べたものなど）の Assertion は、従来どおり構造の確かめで断る（`SignatureInvalid`。後者は仕様より厳しい）
+- **2026/12/15 までは `Method` も知らない条件も見ず、holder-of-key だけの Assertion・独自の条件の付いた Assertion も通していた**（どちらも、信頼する IdP が正しく署名した Assertion に限る）
+- **`NotBearer`・`ConditionIndeterminate` を足したので、`Reasons` を `switch` で文言に写している利用側は、追随が要る**（`NotYetValid` と同じ）
 
 **`VerifyRedirect` は 2 つ在る**（#604）。
 

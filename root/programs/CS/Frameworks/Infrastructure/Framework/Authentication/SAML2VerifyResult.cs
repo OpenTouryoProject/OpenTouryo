@@ -30,6 +30,7 @@
 //*  2026/12/12  玄人 幸道         Valid・ErrorStatus・SignatureVerified の XML ドキュメントを振る舞いに合わせた（#787）
 //*  2026/12/13  玄人 幸道         Destination の照合の理由（DestinationMismatch）と、結果（DestinationMatched・Destination）を足した（#792）
 //*  2026/12/13  玄人 幸道         2 段目の状態コード（SecondLevelStatusCode・SecondLevelStatusCodeValue）を足した（#794）
+//*  2026/12/15  玄人 幸道         bearer の確認が無いことの理由（NotBearer）と、評価できない条件の理由（ConditionIndeterminate）を足した（#798）
 //**********************************************************************************
 
 using System;
@@ -112,7 +113,19 @@ namespace Touryo.Infrastructure.Framework.Authentication
             /// 署名した応答（Response を署名した POST の応答・Redirect の応答）の Destination が、自分の ACS URL と違う、または無い
             /// （SAML Bindings 3.5.5.2・3.4.5.2。#792）。**末尾に足した**（既存の値の数値を変えないため）
             /// </summary>
-            DestinationMismatch
+            DestinationMismatch,
+
+            /// <summary>
+            /// 照合する SubjectConfirmation（SubjectConfirmationData を持つもの）の Method が bearer でない
+            /// （SAML Profiles 4.1.4.2・4.1.4.3。Web SSO の Assertion は bearer の確認を持つ。#798）。**末尾に足した**（既存の値の数値を変えないため）
+            /// </summary>
+            NotBearer,
+
+            /// <summary>
+            /// Conditions に、評価できない条件（SAML Core 2.5.1 の AudienceRestriction・OneTimeUse・ProxyRestriction 以外）が在る
+            /// （Indeterminate の Assertion は拒否する。SAML Core 2.5.1.1。#798）。**末尾に足した**（既存の値の数値を変えないため）
+            /// </summary>
+            ConditionIndeterminate
         }
 
         #region 判定
@@ -131,7 +144,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         #region 確かめた項目ごとの結果
 
         /// <summary>
-        /// 署名と XML（スキーマ）と値の整合（食い違い・期限）を確かめられたか。
+        /// 署名と XML（スキーマ）と値の整合（食い違い・期限・bearer の確認・評価できない条件。#798）を確かめられたか。
         /// **エラー応答（ErrorStatus）では、署名が通っても false**（値の整合まで確かめないため。#787）
         /// </summary>
         public bool SignatureVerified { get; internal set; }

@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/03  玄人 幸道         新規作成（#596）
+//*  2026/12/15  玄人 幸道         鍵が 2048 ビットより短ければ、コンストラクタで ArgumentException にした（RFC 7518 3.5。#816）
 //**********************************************************************************
 
 using System.Security.Cryptography;
@@ -53,6 +54,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 証明書から取り出した鍵が RSACryptoServiceProvider の場合、
         /// PSS に対応しないため、署名・検証で CryptographicException になる。
         /// </remarks>
+        /// <exception cref="System.ArgumentException">RSA の鍵が 2048 ビットより短い（RFC 7518 3.5。#816）</exception>
         public JWS_PS512_X509(string certificateFilePath, string password,
             X509KeyStorageFlags flag = X509KeyStorageFlags.Exportable | X509KeyStorageFlags.MachineKeySet)
         {
@@ -60,6 +62,9 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             this.CertificatePassword = password;
             this.DigitalSignX509 = new DigitalSignX509(certificateFilePath, password, HashNameConst.SHA512, flag);
             this.DigitalSignX509.Padding = RSASignaturePadding.Pss;
+
+            // 鍵の長さ（2048 ビット以上）を確かめる（RFC 7518 3.5。#816）
+            JwsFactory.RequireAcceptableKeyLength(this.DigitalSignX509.AsymmetricAlgorithm, nameof(certificateFilePath));
         }
 
         #endregion
