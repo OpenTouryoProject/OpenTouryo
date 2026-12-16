@@ -403,6 +403,10 @@ DCR の口の認可、クライアント登録の持ち方。
 - **`ResponseObject.Verify` は、`error` の応答も `iss`・`aud`・`exp` を確認する**（JARM 2.1・2.4。#644）。
   2026/10/30 までは、`error` の応答は署名だけを確かめて `true` を返していた。
   **認可サーバ側は、`error` の応答にも `iss`・`aud`・`exp` を入れること**（`ResponseObject.Create` は入れる）。
+- **`ResponseObject.Create` は、`expires_in` を JSON の数値で入れる**（JARM 2.1。#797）。0 以上の整数の文字列でなければ `ArgumentException`。
+  2026/12/17 までは文字列（`"3600"`）で入れていた。受ける側は、`(string)jobj["expires_in"]` で読めば以前と同じ値になる。
+  ほかの数値の（拡張の）パラメタは、値の型を持つ版（`Dictionary<string, object>`。値は string・null・整数だけ）で入れる。
+  **第 1 引数に `null` のリテラルを書くと、2 つの版を区別できず、コンパイル エラーになる**（型を付けて `(Dictionary<string, string>)null` と書く）
   入れない認可サーバの `error` の応答は、`false`（検証の失敗）として届く。署名が正しければ、`false` でも `jobj` は返る（検証されていない値）
 - **`AccessToken.Verify` の設定を読む版は、設定の `client_id`（`OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs`）が在れば、
   `aud` がそのいずれかを含むことを確かめる**（#655。`IdToken` の設定を読む版（#603）と同じ `VerifyAudByClientIDs`）。

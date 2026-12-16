@@ -246,7 +246,7 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | OTR-REQ-JARM-2.4-4 | `exp` を確かめる | `ResponseObject.Verify` | `JwtTokenTests.ResponseObject_Verify` | 測る |
 | OTR-REQ-JARM-2.4-5 | 署名を確かめ、`alg` が `none` の応答を受けない | `ResponseObject.Verify` | `JwtTokenTests.ResponseObject_Verify`・`JwtRequirementTests.AlgNone_Rejected` | 測る |
 | OTR-REQ-JARM-2.4-6 | すべての確かめが通るまで、応答のパラメタを使わない（2.4 の番号付きの項目の後の文） | — | — | 測らない（**使う側**。`false` でも、署名が正しければ `jobj` を返す（検証されていない値。`Framework/ANALYSIS.md` 8.2 節）） |
-| OTR-REQ-JARM-2.1-1 | （**作る側**：認可サーバの役を助ける `ResponseObject.Create`）JWT に、応答の種類が定める認可応答のパラメタを入れる（エラーの応答でも） | `ResponseObject.Create` | `IdPSideTests.ResponseObject_RoundTrip` | 不適合（#797。`expires_in` などの数値を JSON の文字列で入れる。汎用認証サイトの `REQ-JARM-2.1-3` から足した） |
+| OTR-REQ-JARM-2.1-1 | （**作る側**：認可サーバの役を助ける `ResponseObject.Create`）JWT に、応答の種類が定める認可応答のパラメタを入れる（エラーの応答でも） | `ResponseObject.Create` | `IdPSideTests.ResponseObject_RoundTrip`・`ResponseObject_ExpiresInIsJsonNumber`・`ResponseObject_TypedParams` | 測る（`expires_in` は JSON の数値で入れる。ほかの数値の拡張のパラメタは、値の型を持つ版（`Dictionary<string, object>`）で入れる。#797。汎用認証サイトの `REQ-JARM-2.1-3` から足した） |
 
 ### 2.4 認可サーバの役：JWT のクライアント認証・認可グラント（RFC 7523・RFC 10070。`JwtAssertion.Verify`）
 
@@ -295,12 +295,12 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 共通（RFC 7519） | 8 | 6 | 2 | 0 | 0 | 0 | 0 |
 | ID トークン（OIDC Core） | 11 | 7 | 1 | 0 | 0 | 0 | 3 |
-| JARM | 6 | 4 | 0 | 0 | 0 | 1 | 1 |
+| JARM | 6 | 5 | 0 | 0 | 0 | 0 | 1 |
 | クライアント認証・認可グラント（RFC 7523・RFC 10070） | 9 | 5 | 1 | 0 | 0 | 0 | 3 |
 | 要求オブジェクト（RFC 9101） | 10 | 5 | 0 | 0 | 0 | 0 | 5 |
 | アクセス トークン（RFC 9068） | 7 | 3 | 2 | 0 | 0 | 0 | 2 |
 
-- 不適合は、#797（JARM の応答の数値のパラメタ）。#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`。既定は見ないので「一部」）は 2026/12/17 に直した
+- 不適合は無い。#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`。既定は見ないので「一部」）・#797（JARM の応答の数値のパラメタ）は 2026/12/17 に直した
 - **次は OAuth 2.0・OIDC のクライアント**（3 節。CIBA の要求オブジェクト・DPoP の証明は、その後の段）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---

@@ -38,6 +38,7 @@
 //*  2026/12/12  玄人 幸道         relayState を受けない CreatePostRequest2 のテストを足した（#785）
 //*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を書く版と、SP の側で読む値のテストを足した（#794）
 //*  2026/12/16  玄人 幸道         設定の Assertion の有効期間が負・1 秒未満（0.01 分）でも FrameworkException になることのテストを足した（#800）
+//*  2026/12/17  玄人 幸道         ResponseObject.Create が expires_in を JSON の数値で入れること、値の型を持つ Create のテストを足した（#797）
 //**********************************************************************************
 
 using System;
@@ -975,6 +976,116 @@ namespace TestFramework.Authentication
             }
         }
 
+        /// <summary>ResponseObject の payload（JSON）を読む</summary>
+        private static JObject ResponseObjectPayload(string response)
+        {
+            return JObject.Parse(Encoding.UTF8.GetString(CustomEncode.FromBase64UrlString(response.Split('.')[1])));
+        }
+
+        /// <summary>
+        /// Create（Dictionary&lt;string, string&gt;）：expires_in は JSON の数値で入る。ほかのパラメタは文字列のまま。
+        /// 0 以上の整数の文字列でなければ ArgumentException。Verify の後も、(string) で読めば同じ値になる。
+        /// </summary>
+        [Test]
+        [Basis("JARM 2.1（パラメタの名前と文字列の値は JSON の文字列、数値（expires_in など）は JSON の数値で入れる）")]
+        [Basis("RFC 6749 4.2.2（expires_in は秒の数）")]
+        [Basis("#797")]
+        public void ResponseObject_ExpiresInIsJsonNumber()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                JWS signer = new JWS_RS256_Param(rsa.ExportParameters(true));
+                JWS verifier = new JWS_RS256_Param(rsa.ExportParameters(false));
+                Dictionary<string, string> p = new Dictionary<string, string>
+                {
+                    { "access_token", "at1" }, { "token_type", "Bearer" }, { "expires_in", "3600" }, { "state", "s1" }
+                };
+
+                string response = ResponseObject.Create(p, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow.AddMinutes(5));
+                JObject payload = ResponseObjectPayload(response);
+                Assert.That(payload["expires_in"].Type, Is.EqualTo(JTokenType.Integer), "expires_in は数値");
+                Assert.That((long)payload["expires_in"], Is.EqualTo(3600));
+                Assert.That(payload["token_type"].Type, Is.EqualTo(JTokenType.String), "ほかは文字列のまま");
+                Assert.That(payload["state"].Type, Is.EqualTo(JTokenType.String));
+                Assert.That(p["expires_in"], Is.EqualTo("3600"), "引数は変えない");
+
+                JObject jobj;
+                Assert.That(ResponseObject.Verify(response, verifier, "https://as.example.com", "client01", out jobj), Is.True);
+                Assert.That((string)jobj["expires_in"], Is.EqualTo("3600"), "(string) で読めば、以前と同じ値");
+
+                p["expires_in"] = "0";
+                Assert.That((long)ResponseObjectPayload(
+                    ResponseObject.Create(p, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow.AddMinutes(5)))["expires_in"],
+                    Is.EqualTo(0), "0");
+
+                foreach (string bad in new string[] { "abc", "-1", "1.5", " 3600", "3600 ", "+3600", "", null, "１２" })
+                {
+                    p["expires_in"] = bad;
+                    Assert.Throws<ArgumentException>(() =>
+                        ResponseObject.Create(p, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow.AddMinutes(5)),
+                        "expires_in = " + (bad ?? "(null)"));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Create（Dictionary&lt;string, object&gt;）：値は、その型のまま JSON に入る（string・整数・null）。
+        /// expires_in は、整数でも文字列でも JSON の数値で入る。小数・bool などは ArgumentException。
+        /// </summary>
+        [Test]
+        [Basis("JARM 2.1（パラメタの名前と文字列の値は JSON の文字列、数値は JSON の数値で入れる）")]
+        [Basis("設計：ResponseObject.Create（Dictionary<string, object>）の remarks（値は string・null・整数だけ。#797）")]
+        public void ResponseObject_TypedParams()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                JWS signer = new JWS_RS256_Param(rsa.ExportParameters(true));
+                JWS verifier = new JWS_RS256_Param(rsa.ExportParameters(false));
+                Dictionary<string, object> p = new Dictionary<string, object>
+                {
+                    { "code", "c1" }, { "expires_in", 3600 }, { "ext_count", 5L }, { "ext_null", null }
+                };
+
+                string response = ResponseObject.Create(p, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow.AddMinutes(5));
+                JObject payload = ResponseObjectPayload(response);
+                Assert.That(payload["code"].Type, Is.EqualTo(JTokenType.String));
+                Assert.That(payload["expires_in"].Type, Is.EqualTo(JTokenType.Integer));
+                Assert.That((long)payload["expires_in"], Is.EqualTo(3600));
+                Assert.That(payload["ext_count"].Type, Is.EqualTo(JTokenType.Integer), "拡張の数値のパラメタ");
+                Assert.That(payload["ext_null"].Type, Is.EqualTo(JTokenType.Null));
+
+                JObject jobj;
+                Assert.That(ResponseObject.Verify(response, verifier, "https://as.example.com", "client01", out jobj), Is.True);
+
+                p["expires_in"] = "1800";
+                Assert.That((long)ResponseObjectPayload(
+                    ResponseObject.Create(p, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow.AddMinutes(5)))["expires_in"],
+                    Is.EqualTo(1800), "expires_in の文字列も数値で入れる");
+
+                p["expires_in"] = ulong.MaxValue;
+                Assert.That((ulong)ResponseObjectPayload(
+                    ResponseObject.Create(p, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow.AddMinutes(5)))["expires_in"],
+                    Is.EqualTo(ulong.MaxValue), "ulong");
+
+                foreach (object bad in new object[] { -1, -1L, 1.5, "abc", true })
+                {
+                    p["expires_in"] = bad;
+                    Assert.Throws<ArgumentException>(() =>
+                        ResponseObject.Create(p, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow.AddMinutes(5)),
+                        "expires_in = " + bad);
+                }
+
+                p["expires_in"] = 3600;
+                foreach (object bad in new object[] { 1.5, 1.5m, true, new JObject(), new string[] { "a" } })
+                {
+                    p["ext_bad"] = bad;
+                    Assert.Throws<ArgumentException>(() =>
+                        ResponseObject.Create(p, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow.AddMinutes(5)),
+                        "ext_bad = " + bad.GetType().Name);
+                }
+            }
+        }
+
         #endregion
 
         #region PKCE
@@ -1102,7 +1213,9 @@ namespace TestFramework.Authentication
                 JWS verifier = new JWS_RS256_Param(rsa.ExportParameters(false));
 
                 Assert.Throws<ArgumentNullException>(() =>
-                    ResponseObject.Create(null, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow));
+                    ResponseObject.Create((Dictionary<string, string>)null, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow));
+                Assert.Throws<ArgumentNullException>(() =>
+                    ResponseObject.Create((Dictionary<string, object>)null, signer, "https://as.example.com", "client01", DateTimeOffset.UtcNow));
 
                 string arrayAud = signer.Create(new JObject(
                     new JProperty("code", "c1"),
@@ -1233,7 +1346,14 @@ namespace TestFramework.Authentication
 
                 // ResponseObject：iss と鍵（kid 付き）
                 string response = ResponseObject.Create(
-                    new Dictionary<string, string> { { "code", "c1" } }, "client01", DateTimeOffset.UtcNow.AddMinutes(5));
+                    new Dictionary<string, string> { { "code", "c1" }, { "expires_in", "3600" } }, "client01", DateTimeOffset.UtcNow.AddMinutes(5));
+                Assert.That(ResponseObjectPayload(response)["expires_in"].Type, Is.EqualTo(JTokenType.Integer), "expires_in は数値（#797）");
+                Assert.That(ResponseObjectPayload(ResponseObject.Create(
+                    new Dictionary<string, object> { { "code", "c1" }, { "expires_in", 3600 } }, "client01", DateTimeOffset.UtcNow.AddMinutes(5)))["expires_in"].Type,
+                    Is.EqualTo(JTokenType.Integer), "値の型を持つ版（#797）");
+                Assert.Throws<ArgumentException>(() => ResponseObject.Create(
+                    new Dictionary<string, string> { { "code", "c1" }, { "expires_in", "abc" } }, "client01", DateTimeOffset.UtcNow.AddMinutes(5)),
+                    "設定を読む版も、読めない expires_in は ArgumentException（#797）");
 
                 JObject jobj;
                 Assert.That(ResponseObject.Verify(response, new JWS_RS256_X509(TestCertificates.RsaCer, ""),

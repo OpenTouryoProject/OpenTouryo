@@ -1,6 +1,7 @@
 ﻿
 //**********************************************************************************
 //* Copyright (C) 2007,2016 Hitachi Solutions,Ltd.
+//*  2026/12/17  玄人 幸道         Create が expires_in を JSON の数値で入れるようにし、値の型を持つ Create（Dictionary<string, object>）を足した（JARM 2.1。#797）
 //**********************************************************************************
 
 #region Apache License
@@ -44,6 +45,7 @@
 //**********************************************************************************
 
 using System;
+using System.Globalization;
 using System.Text;
 using System.Linq;
 using System.Collections.Generic;
@@ -75,8 +77,25 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// IssuerId / RsaPfxFilePath が無ければ FrameworkException。
         /// RsaPfxFilePath の RSA の鍵が 2048 ビットより短ければ ArgumentException（RFC 7518 3.3。#816）。
         /// 鍵を替えるなら、jws を受ける版を使う。
+        /// expires_in の扱いは、jws を受ける版と同じ（JSON の数値で入れる。#797）。
         /// </remarks>
         public static string Create(Dictionary<string, string> responseParams, string aud, DateTimeOffset expires)
+        {
+            return ResponseObject.Create(ResponseObject.ToObjectParams(responseParams), aud, expires);
+        }
+
+        /// <summary>ResponseObject（JARM の response パラメタの値）を作る（設定を読む版。値の型を持つ）。</summary>
+        /// <param name="responseParams">Dictionary（認可応答のパラメタ。値は string か整数）</param>
+        /// <param name="aud">aud（応答を受け取るクライアントの client_id）</param>
+        /// <param name="expires">exp（有効期限）</param>
+        /// <returns>ResponseObject（JWS）</returns>
+        /// <remarks>
+        /// 自由に利用できる。値の扱いは jws を受ける版（Dictionary&lt;string, object&gt;）と、設定の扱いは
+        /// Dictionary&lt;string, string&gt; を受ける版と同じ（#797）。
+        /// **第 1 引数に null のリテラルを書くと、Dictionary&lt;string, string&gt; の版と区別できず、コンパイル エラーになる**
+        /// （(Dictionary&lt;string, object&gt;)null と書く）。
+        /// </remarks>
+        public static string Create(Dictionary<string, object> responseParams, string aud, DateTimeOffset expires)
         {
             string iss = CmnServerParams.IssuerId;
             string pfxFilePath = CmnServerParams.RsaPfxFilePath;
@@ -103,12 +122,38 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 自由に利用できる。Verify の対である（汎用認証サイトから移した。#634）。
         ///
         /// - 応答のパラメタは文字列のまま入れ、iss / aud / exp を足す（JARM 2.1）
+        /// - **expires_in は JSON の数値で入れる**（JARM 2.1：数値は JSON の数値で入れる。認可応答で数値のパラメタは expires_in だけ。RFC 6749 4.2.2）。
+        ///   値は 0 以上の整数の文字列（"3600"）に限り、そうでなければ ArgumentException。
+        ///   2026/12/17 まで、expires_in も文字列（"3600"）で入れていた（#797）
         /// - exp は NumericDate（JSON の数値）で入れる（RFC 7519 2。文字列にしない）
         /// - jku はヘッダに入れない（鍵は kid で引かせる）
         /// - 引数の Dictionary は変えない。iss / aud / exp を持っていても、引数の値で上書きする
         /// 鍵の選び方（どの alg・どの証明書）は、配備の決めなので呼び出し側で持つ。
+        /// ほかの数値の（拡張の）パラメタを入れるなら、値の型を持つ版（Dictionary&lt;string, object&gt;）を使う。
         /// </remarks>
         public static string Create(Dictionary<string, string> responseParams,
+            JWS jws, string iss, string aud, DateTimeOffset expires)
+        {
+            return ResponseObject.Create(ResponseObject.ToObjectParams(responseParams), jws, iss, aud, expires);
+        }
+
+        /// <summary>ResponseObject（JARM の response パラメタの値）を作る（値の型を持つ）。</summary>
+        /// <param name="responseParams">
+        /// Dictionary（認可応答のパラメタ）。値は string か整数（int・long など）で、その型のまま JSON に入れる（JARM 2.1）
+        /// </param>
+        /// <param name="jws">署名に使う、自分（認可サーバ）の鍵。kid は呼び出し側で JWSHeader に入れておく</param>
+        /// <param name="iss">iss（自分の Issuer）</param>
+        /// <param name="aud">aud（応答を受け取るクライアントの client_id）</param>
+        /// <param name="expires">exp（有効期限）</param>
+        /// <returns>ResponseObject（JWS）</returns>
+        /// <remarks>
+        /// 自由に利用できる（#797）。Dictionary&lt;string, string&gt; を受ける版と同じく、iss / aud / exp を足し、引数の Dictionary は変えない。
+        /// - **値は string・null・整数（sbyte・byte・short・ushort・int・uint・long・ulong）だけ**。ほか（小数・bool・オブジェクトなど）は ArgumentException
+        /// - **expires_in は JSON の数値で入れる**。0 以上の整数か、その文字列（"3600"）に限り、そうでなければ ArgumentException
+        /// **第 1 引数に null のリテラルを書くと、Dictionary&lt;string, string&gt; の版と区別できず、コンパイル エラーになる**
+        /// （(Dictionary&lt;string, object&gt;)null と書けば ArgumentNullException）。
+        /// </remarks>
+        public static string Create(Dictionary<string, object> responseParams,
             JWS jws, string iss, string aud, DateTimeOffset expires)
         {
             if (responseParams == null)
@@ -133,9 +178,22 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             Dictionary<string, object> payload = new Dictionary<string, object>();
 
-            foreach (KeyValuePair<string, string> item in responseParams)
+            foreach (KeyValuePair<string, object> item in responseParams)
             {
-                payload[item.Key] = item.Value;
+                if (item.Key == OAuth2AndOIDCConst.expires_in)
+                {
+                    // 数値は JSON の数値で入れる（JARM 2.1。#797）
+                    payload[item.Key] = ResponseObject.ToExpiresIn(item.Value, nameof(responseParams));
+                }
+                else if (item.Value == null || item.Value is string || ResponseObject.IsInteger(item.Value))
+                {
+                    payload[item.Key] = item.Value;
+                }
+                else
+                {
+                    throw new ArgumentException(
+                        "The value of '" + item.Key + "' must be a string or an integer.", nameof(responseParams));
+                }
             }
 
             payload[OAuth2AndOIDCConst.iss] = iss;
@@ -143,6 +201,72 @@ namespace Touryo.Infrastructure.Framework.Authentication
             payload[OAuth2AndOIDCConst.exp] = expires.ToUnixTimeSeconds();
 
             return jws.Create(JsonConvert.SerializeObject(payload));
+        }
+
+        /// <summary>Dictionary&lt;string, string&gt; を、値の型を持つ Dictionary に写す（null はそのまま）</summary>
+        /// <param name="responseParams">Dictionary&lt;string, string&gt;</param>
+        /// <returns>Dictionary&lt;string, object&gt;</returns>
+        private static Dictionary<string, object> ToObjectParams(Dictionary<string, string> responseParams)
+        {
+            if (responseParams == null)
+            {
+                return null;
+            }
+
+            Dictionary<string, object> objectParams = new Dictionary<string, object>();
+            foreach (KeyValuePair<string, string> item in responseParams)
+            {
+                objectParams[item.Key] = item.Value;
+            }
+            return objectParams;
+        }
+
+        /// <summary>整数の型か</summary>
+        /// <param name="value">値</param>
+        /// <returns>sbyte・byte・short・ushort・int・uint・long・ulong なら true</returns>
+        private static bool IsInteger(object value)
+        {
+            return value is sbyte || value is byte || value is short || value is ushort
+                || value is int || value is uint || value is long || value is ulong;
+        }
+
+        /// <summary>expires_in の値を、JSON の数値にする値（0 以上の整数）にする</summary>
+        /// <param name="value">値（0 以上の整数か、その文字列）</param>
+        /// <param name="paramName">例外に書く引数の名前</param>
+        /// <returns>値（ulong）</returns>
+        /// <remarks>
+        /// expires_in は、秒の数（RFC 6749 4.2.2・5.1）。文字列は、符号も空白も無い 10 進の数字だけを受ける。
+        /// 読めない値は ArgumentException（#797）。
+        /// </remarks>
+        private static ulong ToExpiresIn(object value, string paramName)
+        {
+            string text = value as string;
+            ulong seconds;
+
+            if (text != null)
+            {
+                if (ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out seconds))
+                {
+                    return seconds;
+                }
+            }
+            else if (ResponseObject.IsInteger(value))
+            {
+                long signed;
+                if (value is ulong)
+                {
+                    return (ulong)value;
+                }
+
+                signed = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+                if (0 <= signed)
+                {
+                    return (ulong)signed;
+                }
+            }
+
+            throw new ArgumentException(
+                "The value of 'expires_in' must be a non-negative integer (JARM 2.1, RFC 6749 4.2.2).", paramName);
         }
 
         #endregion
