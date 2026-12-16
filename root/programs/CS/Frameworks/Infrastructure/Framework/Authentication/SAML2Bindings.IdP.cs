@@ -34,6 +34,8 @@
 //*                                （SAML Metadata 2.0 2.3.2。#793）
 //*  2026/12/13  玄人 幸道         CreateResponse に、2 段目の状態コード（NoPassive など）を受ける版を足した（SAML Core 2.0 §3.2.2.2。#794）
 //*  2026/12/16  玄人 幸道         CreateAssertion の XML ドキュメントに、RSA の鍵が 2048 ビットより短ければ ArgumentException になることを書いた（#828）
+//*  2026/12/16  玄人 幸道         CreateAssertion が、有効期間（expiresFromSecond）が 1 秒未満なら ArgumentOutOfRangeException を投げるようにした
+//*                                （以前は NotBefore と NotOnOrAfter が同じ・逆の Assertion を作っていた。SAML Core 2.0 §2.5.1.2。#800）
 //**********************************************************************************
 
 using System;
@@ -169,7 +171,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameID">string</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresFromSecond">double</param>
+        /// <param name="expiresFromSecond">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**。#800）</param>
         /// <param name="recipient">string</param>
         /// <param name="id">string</param>
         /// <param name="rsa">RSA</param>
@@ -197,7 +199,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameID">string</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresFromSecond">double</param>
+        /// <param name="expiresFromSecond">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**。#800）</param>
         /// <param name="recipient">string（ACS URL。Recipient になる）</param>
         /// <param name="audience">string（Audience に入れる値。SP の entityID。null・空なら、従来どおり recipient）</param>
         /// <param name="id">string</param>
@@ -229,7 +231,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameID">string</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresFromSecond">double</param>
+        /// <param name="expiresFromSecond">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**。#800）</param>
         /// <param name="recipient">string</param>
         /// <param name="audience">string（null・空なら recipient）</param>
         /// <param name="id">string</param>
@@ -247,6 +249,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             double expiresFromSecond, string recipient, string audience,
             out string id, RSA rsa)
         {
+            // **有効期間は 1 秒以上**（SAML Core 2.0 §2.5.1.2：NotBefore は NotOnOrAfter より前でなければならない。#800）。
+            //   時刻は秒で切り捨てて書くので、1 秒未満なら同じ時刻、負なら NotOnOrAfter が前になる。NaN も断る（比べると false）
+            if (!(expiresFromSecond >= 1))
+            {
+                throw new ArgumentOutOfRangeException(nameof(expiresFromSecond), expiresFromSecond, PublicExceptionMessage.ARGUMENT_INCORRECT);
+            }
+
             // idの先頭は[A-Za-z]のみで、s2とするのが慣例っぽい。
             id = SAML2Const.IdPrefix + Guid.NewGuid().ToString("N");
             string xmlString = SAML2Const.AssertionTemplate;

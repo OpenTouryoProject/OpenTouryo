@@ -37,6 +37,7 @@
 //*  2026/12/11  玄人 幸道         DTD を含む要求（XML 爆弾を含む）を、例外にせず false とするテストを足した（#770）
 //*  2026/12/12  玄人 幸道         relayState を受けない CreatePostRequest2 のテストを足した（#785）
 //*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を書く版と、SP の側で読む値のテストを足した（#794）
+//*  2026/12/16  玄人 幸道         設定の Assertion の有効期間が負・1 秒未満（0.01 分）でも FrameworkException になることのテストを足した（#800）
 //**********************************************************************************
 
 using System;
@@ -1303,14 +1304,14 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
-        /// 有効期間が無い・数値でない、RequirePkceS256 が true / false でなければ FrameworkException
+        /// 有効期間が無い・数値でない・1 秒未満（#800）、RequirePkceS256 が true / false でなければ FrameworkException
         /// （黙って既定値で動かさない）。
         /// </summary>
         [Test]
         [Basis("設計：SAML2Client.CreateRedirectResponse・CreatePostResponse（設定を読む版）の remarks（CmnServerParams の値を使う。どれかが無ければ FrameworkException）")]
         public void ConfigOverloads_InvalidValues()
         {
-            foreach (string minutes in new string[] { null, "abc", "0" })
+            foreach (string minutes in new string[] { null, "abc", "0", "-1", "0.01" }) // 0.01 分（0.6 秒）は 1 秒未満（#800）
             {
                 Dictionary<string, string> config = ServerConfig();
                 config.Remove("Saml2AssertionExpireTimeSpanFromMinutes");

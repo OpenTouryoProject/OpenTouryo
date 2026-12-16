@@ -525,6 +525,9 @@ XML 署名は `Public.Security` の `SignedXml2`（正規化は Exclusive C14N�
   （`VerifyPost`。`SAML2Client.VerifyResponseWithReason`・`VerifyRequest`・`VerifyResponse` も通す。#822）。
   **`Reference` の `DigestMethod` も、許した方式のハッシュだけを受ける**（`rsa-sha1` を並べたときだけ `sha1`）。
   2026/12/16 までは、POST の署名は方式を限らず、`rsa-sha1`・`sha1` も受けていた。**SHA-1 で署名する IdP・SP と連携するなら、`sigAlgs` に `SAML2Const.RSAwithSHA1` を並べる**
+- **`CreateAssertion` の有効期間（`expiresFromSecond`。`SAML2Client` の応答を作る版の `expiresInSeconds`）は 1 秒以上**。1 秒未満（0・端数・負・NaN）は `ArgumentOutOfRangeException`
+  （SAML Core 2.0 §2.5.1.2：`NotBefore` は `NotOnOrAfter` より前。時刻は秒で切り捨てて書く。#800）。2026/12/16 までは、同じ時刻・逆の Assertion を作っていた。
+  設定を読む版（`Saml2AssertionExpireTimeSpanFromMinutes`）は、1 秒（1/60 分）未満を `FrameworkException`（設定の誤り。以前は 0 以下だけを断っていた）
 
 - **IdP 側の要求の検証（`VerifyByXPath` の Request）は、`NameIDPolicy` を任意とする**（無いか 1 つ。SAML 2.0 Core 3.4.1。#763）。
   以前は必須で、`NameIDPolicy` を付けない SP（`ITfoxtec.Identity.Saml2` の既定など）の要求を、署名が正しくても断っていた。

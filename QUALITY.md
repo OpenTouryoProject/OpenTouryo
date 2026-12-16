@@ -141,6 +141,7 @@
       **Open棟梁 の部品どうし（MPAS と Open棟梁 の SP）では気付けない。** 別の実装（`Samples4SpRp/DotNet/MVC2` の ITfoxtec）を相手に確かめる（#763）
 - [ ] SAML2：**受ける署名の方式を、Binding によらず同じ許可リストで限っているか**（HTTP-Redirect の `SigAlg` と HTTP-POST の XML 署名の `SignatureMethod`・`DigestMethod`。既定は SHA-256・384・512）。
       POST の XML 署名は、.NET の `SignedXml.CheckSignature` に任せると方式を限らず、`rsa-sha1` も受ける（#822）
+- [ ] SAML2：**作る Assertion の時刻の組（`NotBefore` が `NotOnOrAfter` より前）を、引数の値（0・負・端数の秒数）で崩していないか**（SAML Core 2.0 §2.5.1.2。時刻を秒で切り捨てて書くと、1 秒未満は同じ時刻になる。#800）
 - [ ] SAML2：**作るメタデータの根の `EntityDescriptor` に、`validUntil` か `cacheDuration` があるか**（SAML Metadata 2.0 2.3.2 の MUST。読む側が寛容だと気付けない。#793）
 - [ ] SAML2：**応答の最上位の `StatusCode` に、`Success`・`Requester`・`Responder`・`VersionMismatch` 以外の値を書いていないか**（SAML Core 2.0 §3.2.2.2 の MUST）。
       `AuthnFailed`・`NoPassive`・`UnknownPrincipal` などは 2 段目の値で、最上位の中に入れ子で書く（#794。汎用認証サイトの `IsPassive` の対応で見つかった）

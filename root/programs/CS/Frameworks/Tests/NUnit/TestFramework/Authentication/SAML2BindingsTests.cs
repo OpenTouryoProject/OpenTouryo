@@ -36,6 +36,7 @@
 //*  2026/12/13  玄人 幸道         メタデータの根の要素に cacheDuration（既定 PT1H・渡した期間）が入ること、0 以下を断ることのテストを足した（#793）
 //*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、Redirect・POST の署名が ArgumentException、Redirect の検証が false になるテストを足した（#828）
 //*  2026/12/16  玄人 幸道         POST の XML 署名の方式を、既定で rsa-sha256・384・512 に限り、sigAlgs で rsa-sha1 を許せることのテストを足した（#822）
+//*  2026/12/16  玄人 幸道         Assertion の有効期間が 1 秒未満なら ArgumentOutOfRangeException、1 秒なら NotBefore が NotOnOrAfter より前になることのテストを足した（#800）
 //**********************************************************************************
 
 using System;
@@ -155,6 +156,65 @@ namespace TestFramework.Authentication
                 Assert.That(SAML2Bindings.GetIdInAssertion(assertion, SAML2Bindings.CreateNamespaceManager(assertion)), Is.EqualTo(id));
                 Assert.That(SAML2Bindings.VerifyPost(assertion.OuterXml, id, rsa), Is.True);
             }
+        }
+
+        /// <summary>
+        /// **Assertion の有効期間（秒）が 1 秒未満なら ArgumentOutOfRangeException**（0・端数・負・NaN。SAML2Client の応答を作る版も同じ。#800）。
+        /// 2026/12/16 までは、NotBefore と NotOnOrAfter が同じ時刻・逆の Assertion を作っていた（時刻は秒で切り捨てて書く）。
+        /// </summary>
+        [TestCase(0d)]
+        [TestCase(0.4d)]
+        [TestCase(0.999d)]
+        [TestCase(-10d)]
+        [TestCase(double.NaN)]
+        [Basis("SAML 2.0 Core 2.5.1.2（両方が在るなら、NotBefore は NotOnOrAfter より前でなければならない）")]
+        [Basis("#800")]
+        public void CreateAssertion_ExpiresLessThanOneSecond_Throws(double seconds)
+        {
+            string id;
+            Assert.That(() => SAML2Bindings.CreateAssertion(
+                InResponseTo, Issuer, NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                seconds, Recipient, out id),
+                Throws.TypeOf<ArgumentOutOfRangeException>().With.Property("ParamName").EqualTo("expiresFromSecond"), "SAML2Bindings");
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                Assert.That(() => SAML2Client.CreatePostResponse(Issuer, Recipient, "", InResponseTo, SAML2Enum.StatusCode.Success,
+                    NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                    seconds, null, rsa),
+                    Throws.TypeOf<ArgumentOutOfRangeException>(), "SAML2Client.CreatePostResponse");
+
+                DigitalSignParam ds = new DigitalSignParam(rsa.ExportParameters(true), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                Assert.That(() => SAML2Client.CreateRedirectResponse(Issuer, Recipient, InResponseTo, SAML2Enum.StatusCode.Success,
+                    NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                    seconds, null, "", ds),
+                    Throws.TypeOf<ArgumentOutOfRangeException>(), "SAML2Client.CreateRedirectResponse");
+            }
+
+            Assert.That(() => SAML2Bindings.CreateAssertion(
+                InResponseTo, Issuer, NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                seconds, Recipient, "https://sp.example.com/", out id),
+                Throws.TypeOf<ArgumentOutOfRangeException>(), "SAML2Bindings（audience を受ける版）");
+        }
+
+        /// <summary>Assertion の有効期間が 1 秒なら、NotBefore は NotOnOrAfter より前になる（境界。#800）。</summary>
+        [Test]
+        [Basis("SAML 2.0 Core 2.5.1.2（両方が在るなら、NotBefore は NotOnOrAfter より前でなければならない）")]
+        [Basis("#800")]
+        public void CreateAssertion_ExpiresOneSecond_NotBeforeIsEarlier()
+        {
+            string id;
+            XmlDocument assertion = SAML2Bindings.CreateAssertion(
+                InResponseTo, Issuer, NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                1, Recipient, out id);
+
+            XmlElement conditions = (XmlElement)assertion.GetElementsByTagName("Conditions", SAML2Const.UrnAssertion)[0];
+            DateTime notBefore = DateTime.Parse(conditions.GetAttribute(SAML2Const.AttrNotBefore),
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
+            DateTime notOnOrAfter = DateTime.Parse(conditions.GetAttribute(SAML2Const.AttrNotOnOrAfter),
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
+
+            Assert.That(notBefore, Is.LessThan(notOnOrAfter));
         }
 
         /// <summary>

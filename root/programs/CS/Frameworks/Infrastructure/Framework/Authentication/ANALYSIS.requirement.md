@@ -134,7 +134,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 | OTR-REQ-SAML-CORE-3.2.2-4 | 応答の `InResponseTo` は、要求の ID と一致する。要求の ID が決まらないなら、入れない | `SAML2Bindings.CreateResponse` | `IdPSideTests.Response_EmptyInResponseToOmitted`・`CreateResponse_RoundTrip` | 測る（#700） |
 | OTR-REQ-SAML-CORE-3.2.2.2-1 | 最上位の `StatusCode` は、`Success`・`Requester`・`Responder`・`VersionMismatch` のどれか | `SAML2Bindings.CreateResponse` | `IdPSideTests.CreateResponse_SecondLevelStatusCode`・`SecondLevelStatusCode_Uris` | 測る（#794。`AuthnFailed`・`UnknownPrincipal` を最上位に渡す古い版は `[Obsolete]`） |
 | OTR-REQ-SAML-CORE-1.3.3-1 | 時刻は UTC で書き、時差を書かない | `SAML2Bindings.CreateResponse`・`CreateAssertion`（`FormatConverter.ToW3cTimestamp`） | `SAML2RequirementTests.IdP_ResponseShape` | 測る |
-| OTR-REQ-SAML-CORE-2.5.1.2-1 | `Conditions` の `NotBefore` と `NotOnOrAfter` が両方在れば、`NotBefore` は `NotOnOrAfter` より前 | `SAML2Bindings.CreateAssertion`（`expiresFromSecond`） | `SAML2RequirementTests.IdP_ResponseShape`（正の期限） | **不適合（#800）**（`expiresFromSecond` が 1 秒未満なら同じ時刻、負なら逆になる。引数を確かめていない） |
+| OTR-REQ-SAML-CORE-2.5.1.2-1 | `Conditions` の `NotBefore` と `NotOnOrAfter` が両方在れば、`NotBefore` は `NotOnOrAfter` より前 | `SAML2Bindings.CreateAssertion`（`expiresFromSecond` が 1 秒未満なら `ArgumentOutOfRangeException`。時刻は秒で切り捨てて書くので、1 秒以上なら必ず前になる） | `SAML2RequirementTests.IdP_ResponseShape`（正の期限）・`SAML2BindingsTests.CreateAssertion_ExpiresLessThanOneSecond_Throws`・`CreateAssertion_ExpiresOneSecond_NotBeforeIsEarlier` | 測る（#800。2026/12/16 までは、1 秒未満なら同じ時刻、負なら逆の Assertion を作っていた） |
 | OTR-REQ-SAML-PROF-4.1.3.5-1 | HTTP-POST で返す応答は署名する | `SAML2Client.CreatePostResponse`（鍵を受ける版は null を受けない） | `IdPSideTests.CreateResponse_RoundTrip`・`ConfigOverloads_UseServerConfig` | 測る（Errata 05 の E26 の §4.1.4.5：Response か各 Assertion の署名） |
 | OTR-REQ-SAML-CORE-5.4.2-3 | 作る署名は enveloped で、根の ID への同じ文書の参照を 1 つだけ持つ（§5.4.1・§5.4.2） | `SAML2Bindings.EncodeAndSignPost`・`SignedXml2.Create` | `SAML2RequirementTests.IdP_SignatureShape`・`SignedXml2Tests.Create_SignedInfoIsExclusiveC14N` | 測る |
 | OTR-REQ-SAML-BIND-3.5.5.2-3 | 署名して HTTP-POST で返す応答の `Destination` に、送り先（ACS）の URL を入れる | `SAML2Bindings.CreateResponse` | `SAML2AttackTests.Destination_Matches_Accepted`・`IdPSideTests.CreateResponse_RoundTrip` | 測る |
@@ -176,18 +176,18 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 
 **作る側**（署名した要求・応答を作る）：`SAML2ClientTests.CreateRedirectRequest_Signed`・`CreatePostRequest_Signed`・`KeyOverloads_RejectNull`・`SAML2RequirementTests.IdP_SignatureShape`。
 
-### 1.8 集計（2026-12-15）
+### 1.8 集計（2026-12-16）
 
 | 役 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | SP（応答を受ける） | 26 | 23 | 2 | 0 | 0 | 0 | 1 |
 | SP（要求を送る） | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
 | IdP（要求を受ける） | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
-| IdP（応答を作る） | 15 | 11 | 0 | 0 | 0 | 1 | 3 |
+| IdP（応答を作る） | 15 | 12 | 0 | 0 | 0 | 0 | 3 |
 | メタデータ | 6 | 4 | 0 | 0 | 0 | 2 | 0 |
 | 共通（ID） | 1 | 0 | 0 | 0 | 0 | 1 | 0 |
 
-- 不適合は、#799（ID の乱数）・#800（`NotBefore` と `NotOnOrAfter`）・#801（メタデータの署名）・#802（メタデータの保持の期間）
+- 不適合は、#799（ID の乱数）・#801（メタデータの署名）・#802（メタデータの保持の期間）。#800（`NotBefore` と `NotOnOrAfter`）は 2026/12/16 に直した
 
 ---
 

@@ -31,6 +31,8 @@
 //*  2026/11/20  玄人 幸道         inResponseTo が空なら InResponseTo 属性を省くこと、値のエスケープを、説明に書いた（#700）
 //*  2026/12/02  玄人 幸道         Web SSO の応答は HTTP-POST で返すこと（CreateRedirectResponse は使わない。SAML Profiles §4.1.2 の手順 5）を、説明に書いた（#737）
 //*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を受ける版を足した（設定を読む版と Audience を指定する版。SAML Core 2.0 §3.2.2.2。#794）
+//*  2026/12/16  玄人 幸道         Assertion の有効期間（expiresInSeconds）が 1 秒未満なら、SAML2Bindings.CreateAssertion が
+//*                                ArgumentOutOfRangeException を投げることを書いた（設定の 1 秒未満は FrameworkException。CmnServerParams。#800）
 //**********************************************************************************
 
 using System;
@@ -196,7 +198,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">
         /// 属性の並び（Name, FriendlyName, NameFormat, 値。SAML2Attributes.AppendStatement と同じ形）。null なら出さない
         /// </param>
@@ -230,7 +232,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
         /// <param name="relayState">string（要求の RelayState をそのまま返す）</param>
         /// <param name="digitalSign">DigitalSign（IdP の秘密鍵。SigAlg もこのアルゴリズムから決まる。null は受けない）</param>
@@ -266,7 +268,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
         /// <param name="relayState">string（要求の RelayState をそのまま返す）</param>
         /// <param name="digitalSign">DigitalSign（IdP の秘密鍵。SigAlg もこのアルゴリズムから決まる。null は受けない）</param>
@@ -304,7 +306,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
         /// <param name="rsa">RSA（IdP の秘密鍵。null は受けない）</param>
         /// <returns>SAMLResponse（XML 署名して Base64 にしたもの。RelayState は呼び出し側でフォームに載せる）</returns>
@@ -328,7 +330,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
         /// <param name="rsa">RSA（IdP の秘密鍵。null は受けない）</param>
         /// <returns>SAMLResponse（XML 署名して Base64 にしたもの。RelayState は呼び出し側でフォームに載せる）</returns>
@@ -355,7 +357,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
         /// <param name="rsa">RSA（IdP の秘密鍵。null は受けない）</param>
         /// <returns>SAMLResponse（XML 署名して Base64 にしたもの。RelayState は呼び出し側でフォームに載せる）</returns>
@@ -397,7 +399,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">IEnumerable</param>
         /// <param name="id">out string（Response の ID）</param>
         /// <returns>XmlDocument（Response）</returns>
