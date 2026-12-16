@@ -141,6 +141,7 @@
       **Open棟梁 の部品どうし（MPAS と Open棟梁 の SP）では気付けない。** 別の実装（`Samples4SpRp/DotNet/MVC2` の ITfoxtec）を相手に確かめる（#763）
 - [ ] SAML2：**受ける署名の方式を、Binding によらず同じ許可リストで限っているか**（HTTP-Redirect の `SigAlg` と HTTP-POST の XML 署名の `SignatureMethod`・`DigestMethod`。既定は SHA-256・384・512）。
       POST の XML 署名は、.NET の `SignedXml.CheckSignature` に任せると方式を限らず、`rsa-sha1` も受ける（#822）
+- [ ] SAML2：**作るメッセージ（要求・応答・Assertion）の ID を、暗号論的な乱数の 160 ビット以上で作っているか**（SAML Core 2.0 §1.3.4：偶然一致する確率は 2^-128 以下、2^-160 以下が SHOULD。`Guid` の乱数は 122 ビットで届かない。#799）
 - [ ] SAML2：**作る Assertion の時刻の組（`NotBefore` が `NotOnOrAfter` より前）を、引数の値（0・負・端数の秒数）で崩していないか**（SAML Core 2.0 §2.5.1.2。時刻を秒で切り捨てて書くと、1 秒未満は同じ時刻になる。#800）
 - [ ] SAML2：**作るメタデータの根の `EntityDescriptor` に、`validUntil` か `cacheDuration` があるか**（SAML Metadata 2.0 2.3.2 の MUST。読む側が寛容だと気付けない。#793）
 - [ ] SAML2：**応答の最上位の `StatusCode` に、`Success`・`Requester`・`Responder`・`VersionMismatch` 以外の値を書いていないか**（SAML Core 2.0 §3.2.2.2 の MUST）。

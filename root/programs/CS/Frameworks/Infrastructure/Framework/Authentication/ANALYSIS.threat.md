@@ -193,13 +193,13 @@ MAC・署名・パスワードのハッシュの比べ方と、鍵・CEK・IV �
 |---|---|---|---|---|---|---|---|
 | OTR-THR-CT-7 | AS・RS・クライアント | 照合にかかる時間の差から、照合する値を当てる | 秘密の値は定数時間で比べる（QUALITY.md 4 節） | `OAuth2AndOIDCSpec.VerifyPkce`（`code_challenge`）・`IdToken.Verify`（`at_hash`・`c_hash`）・`DPoPProof.VerifyForResource`（`ath`・`jkt`）・各 `Verify`（`iss`・`aud`）。どれも `string.Equals`（序数）か `==` で比べる | — | 測らない（設計。比べる片方が、相手も知っている値（`code_challenge`・トークンとそのハッシュ・鍵の指紋・発行者の識別子）で、時間の差から得る秘密が無い。PKCE の `code_verifier` は、ハッシュ（S256）にしてから比べる。秘密（`client_secret` など）を比べるのは使う側） | `OTR-THR-CT-1` |
 | OTR-THR-RND-5 | クライアント・AS | JWT の `jti`（DPoP の証明を含む）が重なり、再送の検知をすり抜ける・別の証明と取り違える | 重なる確率を無視できる値で作る（RFC 7519 4.1.7。RFC 9449 4.2 は 96 ビット以上の擬似乱数か UUID v4） | `CmnJwtToken.CreateJtiClaim`（`Guid.NewGuid`。UUID v4 で、乱数は 122 ビット） | `DPoPAndGrantsRequirementTests.DPoP_JtiIsUnique` | 測る | `OTR-REQ-RFC9449-4.2-3` |
-| OTR-THR-RND-6 | SP・IdP | SAML のメッセージの ID が重なる・予測される | 乱数で作るなら、偶然一致する確率を 2^-128 以下にする（MUST。SAML Core 1.3.4。2^-160 以下が SHOULD） | `SAML2Bindings.CreateRequest`・`CreateResponse`・`CreateAssertion`（`Guid.NewGuid`） | — | **不適合（#799）**（乱数は 122 ビット：`OTR-REQ-SAML-CORE-1.3.4-2`） | `OTR-REQ-SAML-CORE-1.3.4-2` |
+| OTR-THR-RND-6 | SP・IdP | SAML のメッセージの ID が重なる・予測される | 乱数で作るなら、偶然一致する確率を 2^-128 以下にする（MUST。SAML Core 1.3.4。2^-160 以下が SHOULD） | `SAML2Bindings.CreateRequest`・`CreateResponse`・`CreateAssertion`（`SAML2Bindings.NewId`：暗号論的な乱数 160 ビット） | `SAML2BindingsTests.CreateMessages_Id_Random160Bits` | 測る（#799。2026/12/16 までは乱数 122 ビット） | `OTR-REQ-SAML-CORE-1.3.4-2` |
 | OTR-THR-RND-7 | クライアント | `state`・`nonce`・`code_verifier` が予測され、CSRF・挿し込みの対策をすり抜ける（RFC 6749 10.10・10.12、RFC 7636 7.1） | 暗号論的な乱数で、推測できない値を作る | — | — | 測らない（使う側。部品はこれらを作らない：`OTR-REQ-RFC7636-4.1-1`。作るなら `GetPassword.Base64UrlSecret`（対になる一覧の `OTR-THR-RND-1`）が使える） | `OTR-REQ-RFC7636-4.1-1`・`OTR-THR-RND-1`・`OTR-THR-RFC9700-4.7-1` |
 
-### 5.1 集計（2026-12-14）
+### 5.1 集計（2026-12-16）
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 定数時間の比べ方と乱数 | 4 | 1 | 0 | 0 | 0 | 1 | 2 |
+| 定数時間の比べ方と乱数 | 4 | 2 | 0 | 0 | 0 | 0 | 2 |
 
-- 不適合の Issue は、#799（SAML の ID の乱数の長さ）
+- 不適合は無い（#799（SAML の ID の乱数の長さ）は 2026/12/16 に直した）

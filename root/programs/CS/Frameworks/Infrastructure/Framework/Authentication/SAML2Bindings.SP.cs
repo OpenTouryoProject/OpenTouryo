@@ -30,6 +30,7 @@
 //*  2026/12/01  玄人 幸道         Conditions と SubjectConfirmationData の NotBefore を読む GetConditionsNotBeforeInAssertion・GetSubjectConfirmationDataNotBeforeInAssertion を追加（#733）
 //*  2026/12/12  玄人 幸道         CreateRequest の issuer を、文字列の置換ではなく DOM の API で入れるようにした（特殊な文字のエスケープ。#787）
 //*  2026/12/15  玄人 幸道         GetSubjectConfirmationMethodInAssertion の remarks に、最初の SubjectConfirmation を返すことを書いた（#798）
+//*  2026/12/16  玄人 幸道         CreateRequest の ID を、Guid（乱数 122 ビット）から暗号論的な乱数 160 ビットにした（SAML Core 2.0 §1.3.4。#799）
 //**********************************************************************************
 
 using System;
@@ -51,7 +52,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="protocolBinding">SAML2Enum.ProtocolBinding</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="assertionConsumerServiceURL">string</param>
-        /// <param name="id">string</param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。2026/12/16 までは s2 ＋ 32 文字。#799）</param>
         /// <returns>SAMLRequest</returns>
         public static XmlDocument CreateRequest(string issuer,
             SAML2Enum.ProtocolBinding protocolBinding,
@@ -68,7 +69,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="assertionConsumerServiceURL">string</param>
         /// <param name="destination">string（送り先。IdP の SSO の口。null・空なら Destination を入れない）</param>
-        /// <param name="id">string</param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。2026/12/16 までは s2 ＋ 32 文字。#799）</param>
         /// <returns>SAMLRequest</returns>
         /// <remarks>
         /// **署名した要求には、Destination に送り先の URL を入れなければならない**
@@ -84,8 +85,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
             SAML2Enum.NameIDFormat nameIDFormat,
             string assertionConsumerServiceURL, string destination, out string id)
         {
-            // idの先頭は[A-Za-z]のみで、s2とするのが慣例っぽい。
-            id = SAML2Const.IdPrefix + Guid.NewGuid().ToString("N");
+            // ID は s2 ＋暗号論的な乱数 160 ビット（SAML Core 2.0 §1.3.4。#799）
+            id = SAML2Bindings.NewId();
             string xmlString = SAML2Const.RequestTemplate;
 
             #region enum 2 string

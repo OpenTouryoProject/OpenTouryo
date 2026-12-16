@@ -37,12 +37,14 @@
 //*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、Redirect・POST の署名が ArgumentException、Redirect の検証が false になるテストを足した（#828）
 //*  2026/12/16  玄人 幸道         POST の XML 署名の方式を、既定で rsa-sha256・384・512 に限り、sigAlgs で rsa-sha1 を許せることのテストを足した（#822）
 //*  2026/12/16  玄人 幸道         Assertion の有効期間が 1 秒未満なら ArgumentOutOfRangeException、1 秒なら NotBefore が NotOnOrAfter より前になることのテストを足した（#800）
+//*  2026/12/16  玄人 幸道         要求・応答・Assertion の ID が s2 ＋乱数 160 ビットの 16 進で、重ならないことのテストを足した（#799）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Xml;
+using System.Text.RegularExpressions;
 
 using NUnit.Framework;
 
@@ -155,6 +157,37 @@ namespace TestFramework.Authentication
 
                 Assert.That(SAML2Bindings.GetIdInAssertion(assertion, SAML2Bindings.CreateNamespaceManager(assertion)), Is.EqualTo(id));
                 Assert.That(SAML2Bindings.VerifyPost(assertion.OuterXml, id, rsa), Is.True);
+            }
+        }
+
+        /// <summary>
+        /// 要求・応答・Assertion の ID は、s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字（40 文字）で、作るたびに違う（#799）。
+        /// 2026/12/16 までは Guid（乱数 122 ビット）で、偶然一致する確率が 2^-128 に届いていなかった。
+        /// </summary>
+        /// <remarks>乱数の質（暗号論的な生成元か）はテストでは測れない。実装が RandomNumberGenerator を使うことは、コードで見る。</remarks>
+        [Test]
+        [Basis("SAML 2.0 Core 1.3.4（乱数で作る ID が偶然一致する確率は 2^-128 以下、2^-160 以下が SHOULD）")]
+        [Basis("#799")]
+        public void CreateMessages_Id_Random160Bits()
+        {
+            Regex shape = new Regex("^s2[0-9a-f]{40}$");
+            HashSet<string> ids = new HashSet<string>();
+
+            for (int i = 0; i < 100; i++)
+            {
+                string requestId, responseId, assertionId;
+                SAML2Bindings.CreateRequest("https://sp.example.com/",
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified, Recipient, out requestId);
+                SAML2Bindings.CreateResponse(Issuer, Recipient, InResponseTo, SAML2Enum.StatusCode.Success, out responseId);
+                SAML2Bindings.CreateAssertion(
+                    InResponseTo, Issuer, NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                    3600, Recipient, out assertionId);
+
+                foreach (string id in new string[] { requestId, responseId, assertionId })
+                {
+                    Assert.That(shape.IsMatch(id), Is.True, id);
+                    Assert.That(ids.Add(id), Is.True, "重なった ID：" + id);
+                }
             }
         }
 

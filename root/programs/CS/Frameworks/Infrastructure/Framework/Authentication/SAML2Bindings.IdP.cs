@@ -36,6 +36,7 @@
 //*  2026/12/16  玄人 幸道         CreateAssertion の XML ドキュメントに、RSA の鍵が 2048 ビットより短ければ ArgumentException になることを書いた（#828）
 //*  2026/12/16  玄人 幸道         CreateAssertion が、有効期間（expiresFromSecond）が 1 秒未満なら ArgumentOutOfRangeException を投げるようにした
 //*                                （以前は NotBefore と NotOnOrAfter が同じ・逆の Assertion を作っていた。SAML Core 2.0 §2.5.1.2。#800）
+//*  2026/12/16  玄人 幸道         CreateResponse・CreateAssertion の ID を、Guid（乱数 122 ビット）から暗号論的な乱数 160 ビットにした（SAML Core 2.0 §1.3.4。#799）
 //**********************************************************************************
 
 using System;
@@ -65,7 +66,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="destination">string</param>
         /// <param name="inResponseTo">string</param>
         /// <param name="statusCode">SAML2Enum.StatusCode</param>
-        /// <param name="id">string</param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。2026/12/16 までは s2 ＋ 32 文字。#799）</param>
         /// <returns>SAMLResponse</returns>
         /// <remarks>
         /// issuer・destination・inResponseTo の値は、文字列の置換ではなく、読み込んだ後に DOM の API で入れる（#700）。
@@ -85,7 +86,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="inResponseTo">string</param>
         /// <param name="statusCode">SAML2Enum.StatusCode（最上位。Success・Requester・Responder・VersionMismatch）</param>
         /// <param name="secondLevelStatusCode">SAML2Enum.SecondLevelStatusCode?（2 段目。null なら書かない）</param>
-        /// <param name="id">string</param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。2026/12/16 までは s2 ＋ 32 文字。#799）</param>
         /// <returns>SAMLResponse</returns>
         /// <remarks>
         /// 2 段目を渡されたときだけ、最上位の StatusCode の中に、入れ子の StatusCode を書く（SAML Core 2.0 §3.2.2.2。#794）。
@@ -115,8 +116,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 }
             }
 
-            // idの先頭は[A-Za-z]のみで、s2とするのが慣例っぽい。
-            id = SAML2Const.IdPrefix + Guid.NewGuid().ToString("N");
+            // ID は s2 ＋暗号論的な乱数 160 ビット（SAML Core 2.0 §1.3.4。#799）
+            id = SAML2Bindings.NewId();
             string xmlString = SAML2Const.ResponseTemplate;
 
             #region enum 2 string
@@ -173,7 +174,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
         /// <param name="expiresFromSecond">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**。#800）</param>
         /// <param name="recipient">string</param>
-        /// <param name="id">string</param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。2026/12/16 までは s2 ＋ 32 文字。#799）</param>
         /// <param name="rsa">RSA</param>
         /// <returns>SAMLAssertion</returns>
         /// <remarks>
@@ -202,7 +203,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="expiresFromSecond">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**。#800）</param>
         /// <param name="recipient">string（ACS URL。Recipient になる）</param>
         /// <param name="audience">string（Audience に入れる値。SP の entityID。null・空なら、従来どおり recipient）</param>
-        /// <param name="id">string</param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。2026/12/16 までは s2 ＋ 32 文字。#799）</param>
         /// <param name="rsa">RSA</param>
         /// <returns>SAMLAssertion</returns>
         /// <remarks>
@@ -234,7 +235,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="expiresFromSecond">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**。#800）</param>
         /// <param name="recipient">string</param>
         /// <param name="audience">string（null・空なら recipient）</param>
-        /// <param name="id">string</param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。2026/12/16 までは s2 ＋ 32 文字。#799）</param>
         /// <param name="rsa">RSA</param>
         /// <returns>SAMLAssertion</returns>
         /// <remarks>
@@ -256,8 +257,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentOutOfRangeException(nameof(expiresFromSecond), expiresFromSecond, PublicExceptionMessage.ARGUMENT_INCORRECT);
             }
 
-            // idの先頭は[A-Za-z]のみで、s2とするのが慣例っぽい。
-            id = SAML2Const.IdPrefix + Guid.NewGuid().ToString("N");
+            // ID は s2 ＋暗号論的な乱数 160 ビット（SAML Core 2.0 §1.3.4。#799）
+            id = SAML2Bindings.NewId();
             string xmlString = SAML2Const.AssertionTemplate;
 
             #region enum 2 string

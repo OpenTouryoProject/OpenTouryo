@@ -159,7 +159,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 
 | ID | 役 | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|---|
-| OTR-REQ-SAML-CORE-1.3.4-2 | SP・IdP（作る） | 乱数で ID を作るなら、偶然一致する確率は 2^-128 以下（2^-160 以下が SHOULD） | `SAML2Bindings.CreateRequest`・`CreateResponse`・`CreateAssertion`（`Guid.NewGuid`） | — | **不適合（#799）**（乱数は 122 ビット） |
+| OTR-REQ-SAML-CORE-1.3.4-2 | SP・IdP（作る） | 乱数で ID を作るなら、偶然一致する確率は 2^-128 以下（2^-160 以下が SHOULD） | `SAML2Bindings.CreateRequest`・`CreateResponse`・`CreateAssertion`（`SAML2Bindings.NewId`：暗号論的な乱数 160 ビット。SHOULD まで満たす） | `SAML2BindingsTests.CreateMessages_Id_Random160Bits` | 測る（#799。2026/12/16 までは `Guid.NewGuid` で、乱数は 122 ビットだった） |
 
 ### 1.7 署名の組（役 × 要求・応答 × Binding × 署名）
 
@@ -185,9 +185,9 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 | IdP（要求を受ける） | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
 | IdP（応答を作る） | 15 | 12 | 0 | 0 | 0 | 0 | 3 |
 | メタデータ | 6 | 4 | 0 | 0 | 0 | 2 | 0 |
-| 共通（ID） | 1 | 0 | 0 | 0 | 0 | 1 | 0 |
+| 共通（ID） | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
 
-- 不適合は、#799（ID の乱数）・#801（メタデータの署名）・#802（メタデータの保持の期間）。#800（`NotBefore` と `NotOnOrAfter`）は 2026/12/16 に直した
+- 不適合は、#801（メタデータの署名）・#802（メタデータの保持の期間）。#799（ID の乱数）・#800（`NotBefore` と `NotOnOrAfter`）は 2026/12/16 に直した
 
 ---
 

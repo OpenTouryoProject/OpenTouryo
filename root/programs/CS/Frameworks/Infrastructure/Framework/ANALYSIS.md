@@ -558,6 +558,7 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 | `SAML2Bindings.IdP.cs` | IdP 側（`CreateResponse` / `CreateAssertion` / `CreateMetadata`、要求を読む `Get*InRequest`） |
 
 - XML の名前（XPath・要素名・属性名・接頭辞）と ID の接頭辞（`s2`）は `SAML2Const` に寄せてある。
+  **ID は `s2` ＋暗号論的な乱数 160 ビットの 16 進の小文字（40 文字。`SAML2Bindings.NewId`）**（SAML Core 2.0 §1.3.4。2026/12/16 までは `Guid`（乱数 122 ビット、32 文字）。#799）
   **テンプレートの置換キー（`{ID}` など）は、`SAML2Const` のテンプレートと対の局所的な名前なので、直書きのまま**にしている
 - **呼び出し側の値（issuer・entityID・URL・証明書など）は、テンプレートの置換では入れない。** 空にして読み込んだ後に DOM の API で入れる
   （特殊な文字もエスケープされる）。応答（`CreateResponse`・`CreateAssertion`）は #700、要求（`CreateRequest`）とメタデータ（`CreateMetadata`）は #787 で揃えた。
