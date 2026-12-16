@@ -41,6 +41,8 @@
 //*  2026/12/15  玄人 幸道         Verify で、Compact Serialization の形でなければ false にした（RFC 7515 5.2 の手順 1・2・6・7。#814）
 //*  2026/12/15  玄人 幸道         鍵がハッシュの出力（HS256 は 32 バイト・HS384 は 48・HS512 は 64）より短ければ、Init で ArgumentException にした（RFC 7518 3.2。#816）
 //*  2026/12/15  玄人 幸道         Verify で、ヘッダが UTF-8 として正しくなければ false にした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
+//*  2026/12/16  玄人 幸道         鍵から作る JWK を JSON にした（以前は一重引用符で JSON でなかった）。JWK から作るとき、use・alg を任意にし、
+//*                                分からないメンバを値の型を問わず無視するようにした（RFC 7517 4・4.2・4.4。#817）
 //**********************************************************************************
 
 using System;
@@ -48,6 +50,7 @@ using System.Collections.Generic;
 using System.Security.Cryptography;
 
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Util;
@@ -85,34 +88,48 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             // JWK - マイクロソフト系技術情報 Wiki > 詳細 > パラメタ(JWA) > Parameters for Symmetric Keys
             // https://techinfoofmicrosofttech.osscons.jp/index.php?JWK#r5be7fb8
 
-            this.JWK = "{ 'kty': 'oct', 'use': 'sig', 'alg': '" + this.JwtConstHSnnn + "', 'k': 'password' }";
-            this.JWK = this.JWK.Replace("password", CustomEncode.ToBase64UrlString(key));
+            // **JWK は JSON のオブジェクトで作る**（RFC 7517 4・RFC 8259 7。RSA・EC の変換器の ParamToJwk と同じ形）。
+            //   以前は名前と値を一重引用符で囲んだ文字列で、JSON でなかった（Newtonsoft.Json は読むが、厳しい読み手は読めない。#817）。
+            //   kid（RFC 7638 の指紋）は付けない（共通鍵の JWK は、kid で引かせる相手に配るものではない。#817）
+            this.JWK = JsonConvert.SerializeObject(new Dictionary<string, string>()
+            {
+                { JwtConst.kty, JwtConst.oct },
+                { JwtConst.use, "sig" },
+                { JwtConst.alg, this.JwtConstHSnnn },
+                { JwtConst.k, CustomEncode.ToBase64UrlString(key) }
+            });
         }
 
         /// <summary>Init</summary>
         /// <param name="jwkString">string</param>
+        /// <remarks>
+        /// **kty（oct）と k は必須。use・alg は任意**で、在れば use は sig、alg はこの方式（HS256 など）と一致すること（RFC 7517 4.2・4.4）。
+        /// 分からないメンバは、値の型を問わず無視する（RFC 7517 4）。
+        /// 2026/12/16（#817）より前は、use・alg も必須で、文字列でない値のメンバ（key_ops の配列など）があると JsonReaderException だった。
+        /// JSON として読めない文字列は、以前と同じく JsonReaderException。
+        /// </remarks>
         public void Init(string jwkString)
         {
             // alg は派生のコンストラクタで決まるので、ここで作る（#615）。
             this.JWSHeader = new JWS_Header() { alg = this.JwtConstHSnnn };
 
-            Dictionary<string, string> jwk = new Dictionary<string, string>();
-            jwk = JsonConvert.DeserializeObject<Dictionary<string, string>>(jwkString);
+            // JSON のオブジェクトとして読む（分からないメンバは、値の型を問わず無視する。RFC 7517 4。#817）
+            JObject jwk = JToken.Parse(jwkString) as JObject;
 
-            if(jwk.ContainsKey(JwtConst.kty)
-                && jwk.ContainsKey(JwtConst.use)
-                && jwk.ContainsKey(JwtConst.alg)
-                && jwk.ContainsKey(JwtConst.k))
+            if (jwk != null)
             {
-                // 正しいキー
                 // kty・use・alg の大文字小文字を区別する（RFC 7517 4.1・4.2・4.4。#643）
-                if (jwk[JwtConst.kty] == JwtConst.oct
-                && jwk[JwtConst.use] == "sig"
-                && jwk[JwtConst.alg] == this.JwtConstHSnnn
-                && !string.IsNullOrEmpty(jwk[JwtConst.k]))
+                // use・alg は任意（RFC 7517 4.2・4.4）。在れば、値が合うこと（#817）
+                string kty = JwkOperator.GetString(jwk, JwtConst.kty);
+                string k = JwkOperator.GetString(jwk, JwtConst.k);
+
+                if (kty == JwtConst.oct
+                    && !string.IsNullOrEmpty(k)
+                    && JWS_HMACSHA.IsAbsentOrEqual(jwk, JwtConst.use, "sig")
+                    && JWS_HMACSHA.IsAbsentOrEqual(jwk, JwtConst.alg, this.JwtConstHSnnn))
                 {
                     // 正しい値
-                    byte[] key = CustomEncode.FromBase64UrlString(jwk[JwtConst.k]);
+                    byte[] key = CustomEncode.FromBase64UrlString(k);
 
                     // 鍵の長さ（ハッシュの出力以上）を確かめる（RFC 7518 3.2。#816）
                     JwsFactory.RequireAcceptableKeyLength(this.JwtConstHSnnn, key, nameof(jwkString));
@@ -128,6 +145,20 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             throw new ArgumentException(
                 PublicExceptionMessage.ARGUMENT_INCORRECT,
                 "The JWK of " + this.JwtConstHSnnn + " is incorrect.");
+        }
+
+        /// <summary>JWK の任意のメンバが、無いか、文字列で値が一致するか（#817）</summary>
+        /// <param name="jwk">JObject</param>
+        /// <param name="name">メンバの名前（use・alg）</param>
+        /// <param name="expected">在るときに求める値（大文字小文字を区別する。#643）</param>
+        /// <returns>無いか一致するなら true。在って文字列でない・値が違うなら false</returns>
+        private static bool IsAbsentOrEqual(JObject jwk, string name, string expected)
+        {
+            if (jwk[name] == null)
+            {
+                return true;
+            }
+            return JwkOperator.GetString(jwk, name) == expected;
         }
 
         #endregion

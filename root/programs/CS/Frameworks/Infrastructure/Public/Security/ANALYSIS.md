@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — 暗号・署名・JWT（Infrastructure/Public/Security）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-15
+対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-16
 
 上位: [`Public/ANALYSIS.md`](../ANALYSIS.md) / [`Infrastructure/ANALYSIS.md`](../../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../../ANALYSIS.md)
 
@@ -106,7 +106,9 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
 
 ### 4.3 JWK
 
-- `JwkSet` … JWK Set（`keys` の配列）の読み書き
+- `JwkSet` … JWK Set（`keys` の配列）の読み書き。**読むのは `ParseJwkSet`（`LoadJwkSet`・`JwkSetStore` も通す）で、`keys` が重なれば最後の `keys` だけを使う**（RFC 7517 5。2026-12-16 より前は連ねて読んでいた。#817）
+- `JWS_HS*` の `JWK` … 鍵から作ると JSON の JWK（`kty`・`use`・`alg`・`k`。`kid` は付けない）。**JWK から作るとき、`kty`（`oct`）と `k` は必須、`use`・`alg` は任意**（在れば `sig`・その方式と一致すること。RFC 7517 4.2・4.4）。
+  2026-12-16 より前は、鍵から作る JWK が一重引用符で JSON でなく、JWK から作るときは `use`・`alg` も必須だった（#817）
 - `RsaPublicKeyConverter` / `RsaPrivateKeyConverter` / `EccPublicKeyConverter` / `EccPrivateKeyConverter` …
   JWK と `RSAParameters` / `ECParameters` / 証明書の相互変換
 - `JwkOperator`（#634）… **任意の JWK の RFC 7638 の指紋**（`Thumbprint`。既定は SHA-256）、公開鍵だけか（`IsPublicOnly`）、秘密鍵の項目を落とす（`ToPublic`）。

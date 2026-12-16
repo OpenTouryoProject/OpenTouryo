@@ -117,6 +117,7 @@
       JWE は、**戻さない `zip` を断り（`JWE.HasNoZip`。RFC 7516 4.1.3）、復号した CEK の長さを `enc` と比べているか**（違えば乱数の CEK に差し替えて認証タグで失敗させる。その場で断ると長さの誤りを区別できる。RFC 7516 5.2 の手順 9、11.5 節。#818）。
       **鍵の復号が例外を投げたとき（RSA1_5 の詰め物の誤りなど）も、同じく乱数の CEK で進めているか**（RFC 7516 11.5。#819）
 - [ ] **1 つの鍵を、1 つの alg でだけ使っているか**（同じ秘密鍵で RSA-OAEP と RSA1_5 の両方を受けない。`CmnJwtToken.DecryptionAlg`。JWK の `alg` と照合するなら `JwsFactory.MatchJwkAlg`（既定 `false`。相互運用のため）。RFC 8725 3.1・3.2。#819）
+- [ ] **JWK・JWK Set を作る・読む口を足したなら、JSON として作り（文字列の連結で組み立てない）、重なる名前で前の値を使っていないか**（`JWS_HS*` の `JWK` は一重引用符で JSON でなく、`JwkSet` は重なる `keys` を連ねていた。Newtonsoft.Json の読み手が寛容なので、部品どうしでは気付けない。RFC 7517 4・5。#817）
 - [ ] **JOSE のヘッダ・JWT のクレーム・JWE の平文を、UTF-8 として正しいときだけ読んでいるか**（`JWS.TryDecodeUtf8`・`CmnJwtToken.TryReadPayloadString`。
       `CustomEncode.ByteToString`・`Encoding.UTF8` は、正しくないバイト列を置き換え文字（U+FFFD）にして読み、断らない。RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 - [ ] 既存の暗号文・署名を、変更後も読めるか（互換性）

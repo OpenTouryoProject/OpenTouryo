@@ -29,6 +29,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2018/11/27  西野 大介         新規作成（秘密鍵 <---> JWKサポート追加
 //*  2019/06/25  西野 大介         新規作成（分割
+//*  2026/12/16  玄人 幸道         JwkToParam(string) で、分からないメンバを値の型を問わず無視するようにした（RFC 7517 4。#817）
 //**********************************************************************************
 
 using System;
@@ -98,10 +99,13 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <summary>JwkToParam</summary>
         /// <param name="jwkString">string</param>
         /// <returns>ECParameters（公開鍵）</returns>
+        /// <remarks>
+        /// 分からないメンバは、値の型を問わず無視する（RFC 7517 4。JwkOperator.ToStringMembers）。
+        /// 2026/12/16（#817）より前は、値が配列・オブジェクトのメンバ（key_ops など）があると JsonReaderException だった。
+        /// </remarks>
         public ECParameters JwkToParam(string jwkString)
         {
-            return this.JwkToParam(
-                JsonConvert.DeserializeObject<Dictionary<string, string>>(jwkString));
+            return this.JwkToParam(JwkOperator.ToStringMembers(jwkString));
         }
 
         /// <summary>JwkToParam</summary>

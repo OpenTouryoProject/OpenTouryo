@@ -31,6 +31,7 @@
 //*  2018/11/28  西野 大介         jkuチェック対応の追加
 //*  2020/06/20  西野 大介         jku無しでもjwks_uriを使うように変更
 //*  2021/06/20  西野 大介         ConstructorでTypeInitializationExceptionが発生
+//*  2026/12/16  玄人 幸道         JWK Set を JwkSet.ParseJwkSet で読むようにした（keys が重なれば最後の keys だけを使う。RFC 7517 5。#817）
 //**********************************************************************************
 
 using System;
@@ -77,7 +78,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 else
                 {
                     // _jwkSet 更新
-                    this._jwkSet = JsonConvert.DeserializeObject<JwkSet>(
+                    //   keys が重なれば、最後の keys だけを使う（RFC 7517 5。#817）
+                    this._jwkSet = JwkSet.ParseJwkSet(
                         OAuth2AndOIDCClient.GetJwkSetAsync(
                             new Uri(OAuth2AndOIDCParams.JwkSetUri)).Result);
 
@@ -193,7 +195,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     }
                     else
                     {
-                        JwkSet jwkSet = JsonConvert.DeserializeObject<JwkSet>(jwkSetString);
+                        // keys が重なれば、最後の keys だけを使う（RFC 7517 5。#817）
+                        JwkSet jwkSet = JwkSet.ParseJwkSet(jwkSetString);
 
                         // _jwkSet 更新
                         this._jwkSet = jwkSet;

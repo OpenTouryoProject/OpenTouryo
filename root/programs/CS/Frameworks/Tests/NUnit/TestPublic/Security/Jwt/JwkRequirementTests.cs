@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
+//*  2026/12/16  玄人 幸道         JWK Set の重なる keys・JWS_HS* の JWK が JSON であること・EC の変換器が文字列でない分からないメンバを無視することのテストを足した（RFC 7517 4・5。#817）
 //**********************************************************************************
 
 using System;
@@ -100,6 +101,67 @@ namespace TestPublic.Security.Jwt
         }
 
         /// <summary>
+        /// JWK Set の keys が重なれば、最後の keys だけを使う。前の keys の JWK は引けない（#817）。
+        /// ファイルから読む口（LoadJwkSet）と、文字列から読む口（ParseJwkSet。JwkSetStore が jwks_uri の応答を読む）の両方。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7517 5（JWK Set のメンバの名前は一意。重なれば、断るか、字句の上で最後の値だけを返す JSON の読み手を使う）")]
+        [Basis("OTR-REQ-RFC7517-5-3")]
+        public void JwkSet_DuplicateKeys_UsesLast()
+        {
+            string json =
+                "{\"keys\":[" + Rfc7520EcJwk(",\"kid\":\"first\"").ToString() + "],"
+                + "\"keys\":[" + Rfc7520EcJwk(",\"kid\":\"last\"").ToString() + "]}";
+
+            JwkSet parsed = JwkSet.ParseJwkSet(json);
+            Assert.That(parsed.keys.Count, Is.EqualTo(1));
+            Assert.That(JwkSet.GetJwkObject(parsed, "first"), Is.Null, "前の keys の JWK");
+            Assert.That(JwkSet.GetJwkObject(parsed, "last"), Is.Not.Null, "最後の keys の JWK");
+
+            string file = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(file, json);
+                JwkSet loaded = JwkSet.LoadJwkSet(file);
+                Assert.That(loaded.keys.Count, Is.EqualTo(1));
+                Assert.That(JwkSet.GetJwkObject(loaded, "first"), Is.Null, "前の keys の JWK（ファイル）");
+                Assert.That(JwkSet.GetJwkObject(loaded, "last"), Is.Not.Null, "最後の keys の JWK（ファイル）");
+            }
+            finally
+            {
+                File.Delete(file);
+            }
+
+            // keys が 1 つなら、すべての JWK を読む（重なりの扱いで、ふつうの JWK Set を読み落とさない）
+            JwkSet single = JwkSet.ParseJwkSet(
+                "{\"keys\":[" + Rfc7520EcJwk(",\"kid\":\"a\"").ToString() + "," + Rfc7520EcJwk(",\"kid\":\"b\"").ToString() + "]}");
+            Assert.That(single.keys.Count, Is.EqualTo(2));
+            Assert.That(JwkSet.GetJwkObject(single, "a"), Is.Not.Null);
+            Assert.That(JwkSet.GetJwkObject(single, "b"), Is.Not.Null);
+        }
+
+        /// <summary>
+        /// JWS_HS* が鍵から作る JWK は、JSON のオブジェクト（文字列は二重引用符で囲む）。
+        /// 一重引用符も読む Newtonsoft.Json の寛容さに頼らずに確かめるため、文字列そのものを比べる（#817）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7517 4（JWK は、鍵を表す JSON のオブジェクト）・RFC 8259 7（JSON の文字列は二重引用符で囲む）")]
+        [Basis("OTR-REQ-RFC7517-4-3")]
+        public void HmacJwk_IsJsonObject()
+        {
+            byte[] key = new byte[64];
+            for (int i = 0; i < key.Length; i++) { key[i] = (byte)i; }
+            string k = CustomEncode.ToBase64UrlString(key);
+
+            Assert.That(new JWS_HS256(key).JWK,
+                Is.EqualTo("{\"kty\":\"oct\",\"use\":\"sig\",\"alg\":\"HS256\",\"k\":\"" + k + "\"}"));
+            Assert.That(new JWS_HS384(key).JWK,
+                Is.EqualTo("{\"kty\":\"oct\",\"use\":\"sig\",\"alg\":\"HS384\",\"k\":\"" + k + "\"}"));
+            Assert.That(new JWS_HS512(key).JWK,
+                Is.EqualTo("{\"kty\":\"oct\",\"use\":\"sig\",\"alg\":\"HS512\",\"k\":\"" + k + "\"}"));
+        }
+
+        /// <summary>
         /// 分からないメンバは無視する（JWK の中も、JWK Set の中も）。
         /// </summary>
         [Test]
@@ -121,6 +183,53 @@ namespace TestPublic.Security.Jwt
             {
                 File.Delete(file);
             }
+        }
+
+        /// <summary>
+        /// 文字列の JWK から EC の秘密鍵のパラメタを読む口も、値が配列・オブジェクトの分からないメンバ（key_ops など）を無視する（#817）。
+        /// 以前は Dictionary&lt;string, string&gt; で読み、JsonReaderException だった。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7517 4（JWK の分からないメンバは、無視しなければならない）")]
+        [Basis("OTR-REQ-RFC7517-4-2")]
+        public void UnknownNonStringMember_Ignored_EcPrivate()
+        {
+            ECParameters param = new JWS_ES256_Param().ECDsaPrivateParameters;
+            EccPrivateKeyConverter conv = new EccPrivateKeyConverter();
+            JObject jwk = JObject.Parse(conv.ParamToJwk(param));
+            jwk["key_ops"] = new JArray("sign");
+            jwk["x-nunit"] = JObject.Parse("{\"a\":[1,2]}");
+
+            ECParameters read = conv.JwkToParam(jwk.ToString());
+            Assert.That(read.D, Is.EqualTo(param.D));
+            Assert.That(read.Q.X, Is.EqualTo(param.Q.X));
+            Assert.That(read.Q.Y, Is.EqualTo(param.Q.Y));
+        }
+
+        /// <summary>
+        /// 文字列の JWK から CngKey を作る口（Windows）も、値が配列・オブジェクトの分からないメンバを無視する（#817）。
+        /// </summary>
+        [Test]
+        [Platform("Win")]
+        [Basis("RFC 7517 4（JWK の分からないメンバは、無視しなければならない）")]
+        [Basis("OTR-REQ-RFC7517-4-2")]
+        public void UnknownNonStringMember_Ignored_EcCng()
+        {
+#pragma warning disable CA1416 // Platform("Win") で Windows に限っている
+            CngKey key = new EccPublicKeyConverter().JwkToCng(
+                Rfc7520EcJwk(",\"key_ops\":[\"verify\"],\"x-nunit\":{\"a\":1}").ToString());
+            Assert.That(key.KeySize, Is.EqualTo(521));
+#pragma warning restore CA1416
+        }
+
+        /// <summary>
+        /// JSON のオブジェクトでない JWK の文字列は、EC の変換器でも ArgumentException（JwkOperator.ToStringMembers。#817）。
+        /// </summary>
+        [Test]
+        [Basis("設計：JwkOperator.ToStringMembers の remarks（JSON のオブジェクトでなければ ArgumentException）")]
+        public void NotJsonObject_EcPrivate_Throws()
+        {
+            Assert.Throws<ArgumentException>(() => new EccPrivateKeyConverter().JwkToParam("[]"));
         }
 
         #endregion
