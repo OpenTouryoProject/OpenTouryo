@@ -31,6 +31,7 @@
 //*  2026/10/19  玄人 幸道         Linux の ECDSA（OpenSSL）の Param を、DSA で検証していたのを修正（#632）
 //*  2026/12/15  玄人 幸道         HS384・HS512 の例の鍵を 72 バイトにした（36 バイトでは、ハッシュの出力より短く例外になる。RFC 7518 3.2。#816）
 //*  2026/12/16  玄人 幸道         SignedXml の例の鍵を 2048 ビットにした（RSACryptoServiceProvider の既定の 1024 ビットでは、署名を作れない。#828）
+//*  2026/12/17  玄人 幸道         SymmetricCryptography の既定のソルト・ストレッチングを、[Obsolete] のコンストラクタではなく値で渡すようにした（出力は同じ。#821）
 //**********************************************************************************
 
 using System;
@@ -279,9 +280,9 @@ namespace EncAndDecUtilCUI
             string password = "ynyKeiR9FXWPkNQHvUPZkAlfUmouExBv";
             byte[] salt = CustomEncode.StringToByte("SaltOfSymmetricCryptography", CustomEncode.UTF_8);
 
-            // 既定のソルト・ストレッチング
+            // 既定のソルト・ストレッチング（既定の値を使うコンストラクタは [Obsolete] なので、値を渡す。暗号文は同じ。#821）
             Program.OutputSymmetricCryptography("SymmetricCryptography.AES",
-                new SymmetricCryptography(EnumSymmetricAlgorithm.AES), data, password,
+                new SymmetricCryptography(EnumSymmetricAlgorithm.AES, SymmetricCryptography.DefaultSalt, SymmetricCryptography.DefaultStretching), data, password,
                 SymmetricCryptography.DefaultSalt, SymmetricCryptography.DefaultStretching);
 
             // ソルト・ストレッチングを渡す

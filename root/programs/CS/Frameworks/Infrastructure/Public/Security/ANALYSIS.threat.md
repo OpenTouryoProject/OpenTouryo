@@ -88,15 +88,15 @@ Framework.Authentication の箇所（PKCE・`jti`・SAML の ID など）は、[
 | OTR-THR-RND-2 | JWE の CEK・IV を使い回し、GCM の鍵ストリームが重なる（NIST SP 800-38D 8） | 暗号化のたびに、CEK と IV を乱数で作る | `JWE.Create`（`GetPassword.RandomByte`） | `JweRequirementTests.Create_FreshCekAndIv` | 測る | `OTR-REQ-RFC7516-11.1-1` |
 | OTR-THR-RND-3 | `Aead*` を直に使う側が、同じ鍵で IV を使い回す | 同じ鍵で IV を重ねない（NIST SP 800-38D 8） | `AeadA*Gcm`・`AeadA*CbcHS*`（CEK と IV を受ける） | — | 測らない（使う側。CEK と IV は呼ぶ側が渡す。JWE の中では `OTR-THR-RND-2`） | `OTR-THR-RND-2` |
 | OTR-THR-RND-4 | GCM の IV の長さが 96 ビットでなく、IV を重ねる確率の見積もりが崩れる | `A*GCM` の IV は 96 ビット（RFC 7518 5.3 の REQUIRED） | `JWE.Create`（96 ビットで作る）・`AeadAesGcm`（受ける） | `JweRequirementTests.Create_Shape`・`Gcm_NonStandardIvLength_Decrypts`（`[Observation]`） | 測らない（作る側への要求と読んだ（#756 で施主が決めた）。`OTR-REQ-RFC7518-5.3-1` と同じ。作る側は 96 ビットで作る。受ける側は、ほかの長さでも復号する。IV を重ねる確率は、作る側が決める） | `OTR-REQ-RFC7518-5.3-1` |
-| OTR-THR-RND-8 | パスワードから鍵を導出する共通鍵暗号で、IV を使い回す・鍵の導出の反復が少ない | 暗号化のたびに予測できない IV を使う（NIST SP 800-38A 付録 C）。鍵の導出は、乱数のソルトと十分な反復で行う（NIST SP 800-132） | `SymmetricCryptography`（IV をパスワードとソルトから鍵と一緒に導出する。既定のソルトは固定、反復は 1 回。3 引数のコンストラクタで、ソルトと反復を渡せる） | — | **不適合（#821）**（既定のままでは、同じパスワードで鍵と IV を使い回す。安全な使い方が示されていない。方式は既存の暗号文のために変えられない：`ANALYSIS.md` 6 節） | `OTR-THR-RND-1` |
+| OTR-THR-RND-8 | パスワードから鍵を導出する共通鍵暗号で、IV を使い回す・鍵の導出の反復が少ない | 暗号化のたびに予測できない IV を使う（NIST SP 800-38A 付録 C）。鍵の導出は、乱数のソルトと十分な反復で行う（NIST SP 800-132） | `SymmetricCryptography`（IV をパスワードとソルトから鍵と一緒に導出する。既定のソルト（固定）・反復（1 回）を使うコンストラクタは `[Obsolete]`。安全な使い方（暗号化のたびに乱数のソルト・十分な反復を 3 引数で渡し、ソルトを暗号文と一緒に保存する）をクラスの remarks に書いた） | `SymmetricCryptographyTests.RandomSaltPerEncryption_DifferentCipher`・`Default_SameAsPbkdf2Sha1`（`[Obsolete]` の版も従来の暗号文） | 一部（#821。方式と既定値は既存の暗号文のために変えられない：`ANALYSIS.md` 6 節。安全な使い方は利用者が選ぶ） | `OTR-THR-RND-1` |
 
-### 2.3 集計（2026-12-14）
+### 2.3 集計（2026-12-17）
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 定数時間の比べ方（2.1） | 6 | 0 | 4 | 0 | 0 | 0 | 2 |
-| 乱数（2.2） | 5 | 1 | 1 | 0 | 0 | 1 | 2 |
+| 乱数（2.2） | 5 | 1 | 2 | 0 | 0 | 0 | 2 |
 
 - **定数時間の「一部」は、時間をテストで測れないため**である（`FixedTimeComparer` の値の結果は `FixedTimeComparerTests` で測り、各箇所がそれで比べることはコードを読んで確かめた。#735）
-- 不適合の Issue は、#821（`SymmetricCryptography` の IV と鍵の導出）
+- 不適合は無い（#821（`SymmetricCryptography` の IV と鍵の導出）は、2026/12/17 に `[Obsolete]` と使い方の文書で「一部」にした）
 - 鍵の長さ（RFC 7515 10.1 の「128 ビット以上のエントロピー」）は、乱数の生成元とは別の脅威として、1 節の `OTR-THR-RFC8725-2.2-1`（HMAC・RSA の鍵の長さ。#816 で測るようにした）で受ける

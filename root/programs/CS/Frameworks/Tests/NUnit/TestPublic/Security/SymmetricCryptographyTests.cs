@@ -26,6 +26,8 @@
 //*  2026/10/18  玄人 幸道         新規作成（カバレッジの拡充）
 //*  2026/10/28  玄人 幸道         モード・パディングの指定が効いていることを、.NET の API で組み直して確かめるテストを追加
 //*  2026/10/30  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
+//*  2026/12/17  玄人 幸道         既定のソルト・ストレッチングのコンストラクタを [Obsolete] にしたので、既定の値を 3 引数で渡す形にした。
+//*                                Obsolete の 3 つが従来と同じ暗号文になること、乱数のソルトで暗号文が毎回変わる使い方のテストを足した（#821）
 //**********************************************************************************
 
 using System;
@@ -37,6 +39,7 @@ using NUnit.Framework;
 using TestCommon;
 
 using Touryo.Infrastructure.Public.Security;
+using Touryo.Infrastructure.Public.Security.Pwd;
 
 namespace TestPublic.Security
 {
@@ -55,6 +58,12 @@ namespace TestPublic.Security
 
         /// <summary>パスワード</summary>
         private const string Password = "p@ssw0rd";
+
+        /// <summary>既定のソルト・ストレッチングで作る（[Obsolete] のコンストラクタと同じ。#821）。</summary>
+        private static SymmetricCryptography WithDefaults(EnumSymmetricAlgorithm esa = EnumSymmetricAlgorithm.AES)
+        {
+            return new SymmetricCryptography(esa, SymmetricCryptography.DefaultSalt, SymmetricCryptography.DefaultStretching);
+        }
 
         /// <summary>同じ導出（PBKDF2-HMAC-SHA1、鍵 → IV の順）で、sa に鍵と IV を設定する。</summary>
         private static void DeriveByBcl(SymmetricAlgorithm sa, string password, byte[] salt, int stretching)
@@ -103,7 +112,7 @@ namespace TestPublic.Security
         [TestCase(EnumSymmetricAlgorithm.TDES_CNG)]
         public void EncryptString_RoundTrip(EnumSymmetricAlgorithm esa)
         {
-            SymmetricCryptography sc = new SymmetricCryptography(esa);
+            SymmetricCryptography sc = WithDefaults(esa);
 
             string cipher = sc.EncryptString(Plain, Password);
 
@@ -116,7 +125,7 @@ namespace TestPublic.Security
         public void EncryptBytes_RoundTrip()
         {
             byte[] plain = new byte[] { 0, 1, 2, 3, 250, 251, 252, 253, 254, 255 };
-            SymmetricCryptography sc = new SymmetricCryptography();
+            SymmetricCryptography sc = WithDefaults();
 
             Assert.That(sc.DecryptBytes(sc.EncryptBytes(plain, Password), Password), Is.EqualTo(plain));
         }
@@ -132,7 +141,7 @@ namespace TestPublic.Security
 #pragma warning restore CS0618
         public void ModeAndPadding_RoundTrip(EnumSymmetricAlgorithm esa)
         {
-            SymmetricCryptography sc = new SymmetricCryptography(esa);
+            SymmetricCryptography sc = WithDefaults(esa);
 
             Assert.That(sc.DecryptString(sc.EncryptString(Plain, Password), Password), Is.EqualTo(Plain));
         }
@@ -145,8 +154,8 @@ namespace TestPublic.Security
         public void PaddingNoneAndZeros()
         {
             byte[] block = Encoding.ASCII.GetBytes("0123456789abcdef"); // AES のブロック長（16 バイト）
-            SymmetricCryptography none = new SymmetricCryptography(EnumSymmetricAlgorithm.AES | EnumSymmetricAlgorithm.PaddingMode_None);
-            SymmetricCryptography zeros = new SymmetricCryptography(EnumSymmetricAlgorithm.AES | EnumSymmetricAlgorithm.PaddingMode_Zeros);
+            SymmetricCryptography none = WithDefaults(EnumSymmetricAlgorithm.AES | EnumSymmetricAlgorithm.PaddingMode_None);
+            SymmetricCryptography zeros = WithDefaults(EnumSymmetricAlgorithm.AES | EnumSymmetricAlgorithm.PaddingMode_Zeros);
 
             Assert.That(none.DecryptBytes(none.EncryptBytes(block, Password), Password), Is.EqualTo(block));
             Assert.That(zeros.DecryptBytes(zeros.EncryptBytes(block, Password), Password), Is.EqualTo(block));
@@ -158,7 +167,7 @@ namespace TestPublic.Security
         [TestCase(EnumSymmetricAlgorithm.AES | EnumSymmetricAlgorithm.CipherMode_OFB)]
         public void UnsupportedMode_Throws(EnumSymmetricAlgorithm esa)
         {
-            SymmetricCryptography sc = new SymmetricCryptography(esa);
+            SymmetricCryptography sc = WithDefaults(esa);
 
             Assert.Throws<CryptographicException>(() => sc.EncryptString(Plain, Password));
         }
@@ -167,7 +176,7 @@ namespace TestPublic.Security
         [Test]
         public void NoAlgorithm_Throws()
         {
-            SymmetricCryptography sc = new SymmetricCryptography((EnumSymmetricAlgorithm)0);
+            SymmetricCryptography sc = WithDefaults((EnumSymmetricAlgorithm)0);
 
             Assert.Throws<ArgumentException>(() => sc.EncryptString(Plain, Password));
         }
@@ -194,7 +203,13 @@ namespace TestPublic.Security
                     SymmetricCryptography.DefaultSalt, SymmetricCryptography.DefaultStretching);
             }
 
+            // [Obsolete] のコンストラクタも、既存の暗号文のため従来と同じ暗号文を作る（#821）
+#pragma warning disable CS0618
             Assert.That(new SymmetricCryptography().EncryptString(Plain, Password), Is.EqualTo(Convert.ToBase64String(expected)));
+            Assert.That(new SymmetricCryptography(EnumSymmetricAlgorithm.AES).EncryptString(Plain, Password), Is.EqualTo(Convert.ToBase64String(expected)));
+            Assert.That(new SymmetricCryptography(EnumSymmetricAlgorithm.AES, SymmetricCryptography.DefaultSalt).EncryptString(Plain, Password), Is.EqualTo(Convert.ToBase64String(expected)));
+#pragma warning restore CS0618
+            Assert.That(WithDefaults().EncryptString(Plain, Password), Is.EqualTo(Convert.ToBase64String(expected)));
         }
 
         /// <summary>ソルトと回数を指定した場合も、同じ導出で暗号化する（TripleDES）。</summary>
@@ -230,6 +245,29 @@ namespace TestPublic.Security
             Assert.That(c, Is.Not.EqualTo(a));
         }
 
+        /// <summary>
+        /// **既定のソルト・ストレッチングでは、同じ平文が毎回同じ暗号文になる**（鍵と IV の使い回し）。
+        /// 暗号化のたびに乱数のソルトを渡せば、暗号文は毎回変わり、保存したソルトで復号できる（クラスの remarks の使い方。#821）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SymmetricCryptography のクラスの remarks（暗号化のたびに乱数のソルトを渡し、ソルトを暗号文と一緒に保存する）")]
+        [Basis("#821")]
+        public void RandomSaltPerEncryption_DifferentCipher()
+        {
+            Assert.That(WithDefaults().EncryptString(Plain, Password), Is.EqualTo(WithDefaults().EncryptString(Plain, Password)),
+                "既定のソルトでは、同じ暗号文になる");
+
+            byte[] salt1 = GetPassword.RandomByte(16);
+            byte[] salt2 = GetPassword.RandomByte(16);
+            string cipher1 = new SymmetricCryptography(EnumSymmetricAlgorithm.AES, salt1, 10000).EncryptString(Plain, Password);
+            string cipher2 = new SymmetricCryptography(EnumSymmetricAlgorithm.AES, salt2, 10000).EncryptString(Plain, Password);
+
+            Assert.That(cipher2, Is.Not.EqualTo(cipher1));
+            // 復号は、暗号文と一緒に保存したソルト・ストレッチングで作り直す
+            Assert.That(new SymmetricCryptography(EnumSymmetricAlgorithm.AES, salt1, 10000).DecryptString(cipher1, Password), Is.EqualTo(Plain));
+            Assert.That(new SymmetricCryptography(EnumSymmetricAlgorithm.AES, salt2, 10000).DecryptString(cipher2, Password), Is.EqualTo(Plain));
+        }
+
         #endregion
 
         #region モードとパディング（.NET の API で組み直して比べる）
@@ -259,7 +297,7 @@ namespace TestPublic.Security
                     SymmetricCryptography.DefaultSalt, SymmetricCryptography.DefaultStretching);
             }
 
-            Assert.That(new SymmetricCryptography(esa).EncryptBytes(plain, Password), Is.EqualTo(expected));
+            Assert.That(WithDefaults(esa).EncryptBytes(plain, Password), Is.EqualTo(expected));
         }
 
         /// <summary>
@@ -278,7 +316,7 @@ namespace TestPublic.Security
         public void Padding_TailAsSpecified(EnumSymmetricAlgorithm padding, byte fill, byte last)
         {
             byte[] plain = new byte[] { 1, 2, 3, 4, 5 };
-            byte[] cipher = new SymmetricCryptography(EnumSymmetricAlgorithm.AES | padding).EncryptBytes(plain, Password);
+            byte[] cipher = WithDefaults(EnumSymmetricAlgorithm.AES | padding).EncryptBytes(plain, Password);
 
             byte[] expected = new byte[16];
             Array.Copy(plain, expected, plain.Length);
@@ -296,7 +334,7 @@ namespace TestPublic.Security
         public void Padding_Iso10126_LastByteIsLengthAndRestIsRandom()
         {
             byte[] plain = new byte[] { 1, 2, 3, 4, 5 };
-            SymmetricCryptography sc = new SymmetricCryptography(EnumSymmetricAlgorithm.AES | EnumSymmetricAlgorithm.PaddingMode_ISO10126);
+            SymmetricCryptography sc = WithDefaults(EnumSymmetricAlgorithm.AES | EnumSymmetricAlgorithm.PaddingMode_ISO10126);
 
             byte[] a = sc.EncryptBytes(plain, Password);
             byte[] b = sc.EncryptBytes(plain, Password);
