@@ -36,6 +36,7 @@
 //*  2026/12/12  玄人 幸道         CreatePostRequest2（鍵を受けない版）のテストを足した（#785）
 //*  2026/12/13  玄人 幸道         Redirect の応答の Destination の照合のテストを足した（#792）
 //*  2026/12/15  玄人 幸道         bearer の確認が無い Assertion・評価できない条件の付いた Assertion を断るテストを足した（#798）
+//*  2026/12/16  玄人 幸道         POST の応答・要求の rsa-sha1 の署名を、既定で断り、sigAlgs に RSAwithSHA1 を並べれば受けることのテストを足した（#822）
 //**********************************************************************************
 
 using System;
@@ -1000,6 +1001,59 @@ namespace TestFramework.Authentication
             }
         }
 #endif
+
+        #endregion
+
+        #region POST の署名の方式（#822）
+
+        /// <summary>
+        /// **POST の応答：rsa-sha1（ダイジェストも sha1）の署名は、既定で SignatureInvalid。sigAlgs に RSAwithSHA1 を並べれば通る**（#822）。
+        /// bool 版（VerifyResponse）も、既定で断る。2026/12/16 までは、POST の署名は方式を限らずに受けていた。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Client.VerifyResponseWithReason の remarks（POST の XML 署名の方式も sigAlgs で限る）")]
+        [Basis("#822")]
+        public void VerifyResponse_Post_Sha1Signature()
+        {
+            XmlDocument res = SAML2BindingsTests.CreateResponse(SAML2Enum.StatusCode.Success, true);
+            string id = SAML2Bindings.GetIdInResponse(res, SAML2Bindings.CreateNamespaceManager(res));
+            string signed = SAML2BindingsTests.SignWith(res, id, TestCertificates.RsaPrivateKey(),
+                System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA1Url, System.Security.Cryptography.Xml.SignedXml.XmlDsigSHA1Url);
+            string saml = SAML2Bindings.EncodeAndSignPost(signed); // 符号化だけ（鍵を渡さない）
+
+            Assert.That(VerifyWithReason(saml).Reason, Is.EqualTo(SAML2VerifyResult.Reasons.SignatureInvalid), "既定");
+            Assert.That(Verify(null, saml, TestCertificates.RsaCer).Ok, Is.False, "bool 版");
+
+            SAML2VerifyResult r = SAML2Client.VerifyResponseWithReason(null, saml, new RSA[] { TestCertificates.RsaPublicKey() },
+                SAML2BindingsTests.Issuer, "", "", null, null, new string[] { SAML2Const.RSAwithSHA1 });
+            Assert.That(r.IsValid, Is.True, r.ReasonDescription);
+        }
+
+        /// <summary>
+        /// **POST の要求：rsa-sha1 の署名は、既定で false。sigAlgs に RSAwithSHA1 を並べれば true**（IdP の役。#822）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Client.VerifyRequest の sigAlgs（POST の XML 署名の SignatureMethod も限る）")]
+        [Basis("#822")]
+        public void VerifyRequest_Post_Sha1Signature()
+        {
+            string id;
+            XmlDocument req = SAML2Bindings.CreateRequest(SAML2BindingsTests.Issuer,
+                SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified, SAML2BindingsTests.Recipient, out id);
+
+            using (RSA sp = RSA.Create(2048))
+            {
+                string signed = SAML2BindingsTests.SignWith(req, id, sp,
+                    System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA1Url, System.Security.Cryptography.Xml.SignedXml.XmlDsigSHA1Url);
+                string post = SAML2Bindings.EncodeAndSignPost(signed); // 符号化だけ（鍵を渡さない）
+
+                string iss, id2;
+                XmlDocument req2;
+                Assert.That(SAML2Client.VerifyRequest(null, post, new RSA[] { sp }, out iss, out id2, out req2), Is.False, "既定");
+                Assert.That(SAML2Client.VerifyRequest(null, post, new RSA[] { sp }, out iss, out id2, out req2,
+                    new string[] { SAML2Const.RSAwithSHA1 }), Is.True, "RSAwithSHA1 を並べる");
+            }
+        }
 
         #endregion
     }

@@ -618,6 +618,6 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | `NotBefore`・`NotOnOrAfter` の両端を確かめる。未来の側は 10 秒まで許す。読めなければ断る | #733・#689 | `OTR-REQ-SAML-CORE-2.5.1.1-1`・`-2.5.1.1-2`・`OTR-REQ-SAML-PROF-4.1.4.3-2`・`OTR-THR-SAMLSEC-6.4.1-2` | IdP が `NotBefore` に発行の時刻を入れること、bearer の `NotBefore` を使うことは行にしない（MUST でない） |
 | bearer の確認と、評価できない条件の付いた Assertion を断る | #798 | `OTR-REQ-SAML-PROF-4.1.4.3-5`・`OTR-REQ-SAML-CORE-2.5.1.1-2`・`OTR-THR-SAMLSEC-6.4.1-2` | |
 | 署名した応答の `Destination` を照合する。IdP の部品は必ず入れる | #792・#769 | `OTR-REQ-SAML-CORE-3.2.2-3`・`OTR-REQ-SAML-BIND-3.5.5.2-1`・`-3.5.5.2-3`・`-3.4.5.2-1`・`OTR-THR-SAMLSEC-6.4.2-1` | |
-| `VerifyRedirect`：`SigAlg` が鍵と合わなければ失敗。既定の許可リストは SHA-1 を受けない | #604・#643 | `OTR-THR-XMLATK-7` | この注意書きから足した |
+| `VerifyRedirect`：`SigAlg` が鍵と合わなければ失敗。既定の許可リストは SHA-1 を受けない。`VerifyPost`（POST の XML 署名）も同じ許可リストで限る | #604・#643・#822 | `OTR-THR-XMLATK-7` | この注意書きから足した |
 | Redirect の署名の対象は 3 つのパラメタだけ。空の RelayState は除く | #649 | `OTR-REQ-SAML-BIND-3.4.4.1-2`・`-3.4.4.1-3`・`-3.4.4.1-4`・`-3.4.4.1-5` | |
 | SAML の XML は UTF-8 で符号化・復号する | #736 | `OTR-REQ-SAML-BIND-3.4.4-1`・`-3.5.4-1` | |

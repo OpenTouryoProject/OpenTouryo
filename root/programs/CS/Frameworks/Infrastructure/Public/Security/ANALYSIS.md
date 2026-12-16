@@ -249,6 +249,9 @@ net48 はこのパッケージを参照しない（BCL を使う）。
     （NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。判定は JWS・JWE と同じ `JwsFactory.HasAcceptableKeyLength`（#816）。
     検証は Legacy use（保存した署名を確かめるとき）なら許されるが、SAML のメッセージはその場で作られたものなので断る。
     **net48 の `RSA.Create()`・`new RSACryptoServiceProvider()` は 1024 ビット**なので、大きさを指定せずに作った鍵では署名できない
+13. **`SignedXml2.Verify` は、受ける署名の方式（`SignatureMethod`）の一覧を渡す版で、方式を限れる**（#822）。
+    `Reference` の `DigestMethod` も、一覧の方式のハッシュ（`rsa-sha256` なら `sha256`）だけを受ける。**一覧を渡さない版は、従来どおり限らない**（`rsa-sha1` も受ける）。
+    SAML の口（`SAML2Bindings.VerifyPost`）は、既定で `rsa-sha256`・`384`・`512` を渡す
 
 ---
 

@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Framework.Authentication の OAuth 2.0・OIDC・SAML 2.0）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-16（#756 で作成。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-16（#756 で作成。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md) / 対になる脅威の一覧: [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)（JOSE と JWT の確かめ。RFC 8725）
@@ -168,7 +168,7 @@
 | OTR-THR-XMLATK-4 | SP・IdP | XXE：外部の実体・外部の DTD で、外へ取りに行かせる・手元のファイルを読ませる（CWE-611） | 外部の実体を解決しない（`XmlResolver = null`）、DTD を処理しない | `XmlLib.LoadXmlWithoutDtd`・`SAML2Metadata` | `SAML2XmlParsingTests.Xxe_Url_NotFetched`・`Xxe_LocalFile_NotRead`・`Xxe_Metadata_Null`・`Xxe_Listener_CountsFetch_Control` | 測る（#753・#770） | — |
 | OTR-THR-XMLATK-5 | SP | 値の途中にコメントを入れ、署名を保ったまま、読む値を切り詰めさせる（CERT/CC VU#475445） | 値を、コメントで切れた一部ではなく、全体で読む | `SAML2Client.VerifyResponseWithReason` | `SAML2XmlParsingTests.CommentInjection_ReadsWholeValue` | 測る（#753） | — |
 | OTR-THR-XMLATK-6 | SP・IdP | 呼び出し側の値（issuer・entityID・URL・証明書など）に記号を混ぜ、作る XML の構造を変えさせる（XML の挿し込み。CWE-91） | 呼び出し側の値を、テンプレートの置換でなく、DOM の API で値として入れる（エスケープされる） | `SAML2Bindings.CreateRequest`・`CreateMetadata`・`CreateResponse`・`CreateAssertion` | `SAML2BindingsTests.CreateRequest_IssuerIsEscaped`・`CreateMetadata_ValuesAreEscaped` | 測る（#700・#787。ANALYSIS.md の注意書きから足した） | — |
-| OTR-THR-XMLATK-7 | SP・IdP | 弱い署名の方式（SHA-1 など）の署名を受けさせる。署名の方式の名前を、鍵の方式と違うものに替える | 受ける署名の方式を許可リストで限り、鍵の方式と一致を確かめる | `SAML2Bindings.VerifyRedirect`（既定の許可リストは SHA-256・384・512。`SigAlg` が鍵と合わなければ失敗） | `SAML2BindingsTests.Redirect_SigAlgByHash`・`Redirect_SigAlgMismatch` | 一部（HTTP-Redirect の `SigAlg` は、既定で SHA-1 を受けない。HTTP-POST の XML 署名（`SignedXml2.Verify`）は、方式を限らず SHA-1 も受ける：#822。#604・#643） | `OTR-REQ-SAML-BIND-3.4.4.1-4`・`OTR-THR-RFC8725-2.1-4` |
+| OTR-THR-XMLATK-7 | SP・IdP | 弱い署名の方式（SHA-1 など）の署名を受けさせる。署名の方式の名前を、鍵の方式と違うものに替える | 受ける署名の方式を許可リストで限り、鍵の方式と一致を確かめる | `SAML2Bindings.VerifyRedirect`（既定の許可リストは SHA-256・384・512。`SigAlg` が鍵と合わなければ失敗）・`SAML2Bindings.VerifyPost`（同じ許可リストで `SignatureMethod` を限り、`DigestMethod` もその方式のハッシュだけを受ける。`SignedXml2.Verify` の一覧を受ける版）。`SAML2Client` の検証の口は、どちらにも `sigAlgs` を渡す | `SAML2BindingsTests.Redirect_SigAlgByHash`・`Redirect_SigAlgMismatch`・`Post_Sha1Signature_DefaultRejected`・`Post_Sha256Signature_SigAlgs`・`SAML2ClientTests.VerifyResponse_Post_Sha1Signature`・`VerifyRequest_Post_Sha1Signature`・`SignedXml2Tests.Verify_SignatureMethods_Sha1`・`Verify_SignatureMethods_Digest` | 測る（#604・#643・#822。HTTP-POST の XML 署名は、2026/12/16 まで方式を限らず SHA-1 も受けていた。汎用の `SignedXml2.Verify`（一覧を渡さない版）は、今も限らない） | `OTR-REQ-SAML-BIND-3.4.4.1-4`・`OTR-THR-RFC8725-2.1-4` |
 | OTR-THR-XMLATK-8 | SP・IdP | 短い RSA の鍵（2048 ビット未満）で作った署名を受けさせる・作る（総当たりで鍵を割り出し、署名を偽造する） | 2048 ビット未満の RSA の鍵では、署名を作らず、検証もしない（NIST SP 800-131A Rev. 2 3 節 Table 2：作るのは Disallowed。検証は Legacy use で、保存した署名を確かめるときだけ。SAML のメッセージは当たらない） | `SignedXml2.Create`・`Verify`（`SAML2Bindings.EncodeAndSignPost`・`VerifyPost`・`CreateAssertion` が通る）・`SAML2Bindings.EncodeAndSignRedirect`・`VerifyRedirect`（RSA・`DigitalSign` の両方）。判定は `JwsFactory.HasAcceptableKeyLength`（#816 と同じ数え方） | `SignedXml2Tests.Create_ShortRsaKey_Throws`・`Verify_ShortRsaKey_False`・`SAML2BindingsTests.ShortRsaKey_Sign_Throws`・`ShortRsaKey_VerifyRedirect_False` | 測る（#828。作る口は `ArgumentException`、検証する口は `false`） | `OTR-THR-RFC8725-2.1-4` |
 
 - 6・7 は、#756 で `Framework/ANALYSIS.md` の注意書きから足した。8 は #828 で足した（#816 の鍵の長さを、XML 署名・HTTP-Redirect の署名に広げた）
@@ -178,7 +178,7 @@
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 原典の節（4.1） | 14 | 3 | 1 | 0 | 0 | 0 | 10 |
-| 公開された攻撃の型（4.2） | 8 | 7 | 1 | 0 | 0 | 0 | 0 |
+| 公開された攻撃の型（4.2） | 8 | 8 | 0 | 0 | 0 | 0 | 0 |
 
 - 複数の `AudienceRestriction` は、仕様より厳しく 1 つに限っている（#693）
 

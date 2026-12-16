@@ -37,6 +37,7 @@
 //*  2026/12/11  玄人 幸道         wsu:Id だけを持つ要素には署名できない（CryptographicException）ことを確かめ、誤っていたコメントを直した（#776）
 //*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、Create が ArgumentException、Verify が false になるテストを足し、
 //*                                ほかのテストの鍵を 2048 ビットにした（net48 の RSA.Create() は 1024 ビット。#828）
+//*  2026/12/16  玄人 幸道         受ける署名の方式（SignatureMethod・DigestMethod）の一覧を渡す Verify のテストを足した（#822）
 //**********************************************************************************
 
 using System;
@@ -524,6 +525,111 @@ namespace TestPublic.Security.Xml
                 bool result = true;
                 Assert.That(() => result = new SignedXml2(rsa).Verify(doc.OuterXml, "b"), Throws.Nothing);
                 Assert.That(result, Is.False);
+            }
+        }
+
+        #endregion
+
+        #region 受ける署名の方式（#822）
+
+        /// <summary>
+        /// SignedXml2.Create と同じ形（Exclusive C14N・enveloped・対象の直下）で、署名とダイジェストの方式を指定して署名する
+        /// （Create は rsa-sha256・sha256 だけを作るため）。
+        /// </summary>
+        /// <param name="rsa">RSA</param>
+        /// <param name="signatureMethod">SignatureMethod の URI</param>
+        /// <param name="digestMethod">DigestMethod の URI</param>
+        /// <returns>署名した XML（b を署名）</returns>
+        private static string SignWith(RSA rsa, string signatureMethod, string digestMethod)
+        {
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(Xml);
+
+            System.Security.Cryptography.Xml.SignedXml signedXml = new System.Security.Cryptography.Xml.SignedXml(doc) { SigningKey = rsa };
+            signedXml.SignedInfo.CanonicalizationMethod = ExcC14N;
+            signedXml.SignedInfo.SignatureMethod = signatureMethod;
+            System.Security.Cryptography.Xml.Reference reference = new System.Security.Cryptography.Xml.Reference("#b") { DigestMethod = digestMethod };
+            reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigEnvelopedSignatureTransform());
+            reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigExcC14NTransform());
+            signedXml.AddReference(reference);
+            signedXml.ComputeSignature();
+            doc.SelectSingleNode("//b").AppendChild(doc.ImportNode(signedXml.GetXml(), true));
+            return doc.OuterXml;
+        }
+
+        /// <summary>rsa-sha256・384・512</summary>
+        private static readonly string[] Sha2 = new string[] {
+            System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA256Url,
+            System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA384Url,
+            System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA512Url };
+
+        /// <summary>
+        /// **rsa-sha1（ダイジェストも sha1）の署名は、一覧に rsa-sha1 が無ければ false、在れば true**（#822）。
+        /// 一覧を渡さない版（と null）は、従来どおり受ける。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify（signatureMethods を受ける版）の remarks（SignatureMethod が一覧に無ければ false。null なら限らない）")]
+        [Basis("#822")]
+        public void Verify_SignatureMethods_Sha1()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                string signed = SignWith(rsa,
+                    System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA1Url, System.Security.Cryptography.Xml.SignedXml.XmlDsigSHA1Url);
+                SignedXml2 sx = new SignedXml2(rsa);
+
+                Assert.That(sx.Verify(signed, "b"), Is.True, "一覧を渡さない（従来どおり）");
+                Assert.That(sx.Verify(signed, "b", (string[])null), Is.True, "null（限らない）");
+                Assert.That(sx.Verify(signed, "b", Sha2), Is.False, "rsa-sha256・384・512");
+                Assert.That(sx.Verify(signed, "b",
+                    new string[] { System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA1Url }), Is.True, "rsa-sha1 を並べる");
+            }
+        }
+
+        /// <summary>
+        /// **ダイジェストも限る**：rsa-sha256 で署名し、ダイジェストが sha1 なら、一覧が rsa-sha256 だけでは false（#822）。
+        /// rsa-sha1 も並べれば true。一覧の方式のハッシュに当たるダイジェスト（rsa-sha256 と sha512 の組など）も受ける。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify（signatureMethods を受ける版）の remarks（DigestMethod は、一覧の方式のハッシュに当たるものだけ）")]
+        [Basis("#822")]
+        public void Verify_SignatureMethods_Digest()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                string sha1Digest = SignWith(rsa,
+                    System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA256Url, System.Security.Cryptography.Xml.SignedXml.XmlDsigSHA1Url);
+
+                Assert.That(sx.Verify(sha1Digest, "b"), Is.True, "署名そのものは正しい");
+                Assert.That(sx.Verify(sha1Digest, "b", Sha2), Is.False, "sha1 のダイジェスト");
+                Assert.That(sx.Verify(sha1Digest, "b", new string[] {
+                    System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA256Url,
+                    System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA1Url }), Is.True, "rsa-sha1 も並べる");
+
+                string sha512Digest = SignWith(rsa,
+                    System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA256Url, System.Security.Cryptography.Xml.SignedXml.XmlDsigSHA512Url);
+                Assert.That(sx.Verify(sha512Digest, "b", Sha2), Is.True, "rsa-sha256 と sha512 の組");
+            }
+        }
+
+        /// <summary>
+        /// Create が作る署名（rsa-sha256・sha256）は、rsa-sha256・384・512 の一覧で通る。rsa-sha512 だけの一覧では false（#822）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify（signatureMethods を受ける版）の remarks（SignatureMethod が一覧に無ければ false）")]
+        [Basis("#822")]
+        public void Verify_SignatureMethods_Created()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                string signed = sx.Create(Xml, "b").OuterXml;
+
+                Assert.That(sx.Verify(signed, "b", Sha2), Is.True, "rsa-sha256・384・512");
+                Assert.That(sx.Verify(signed, "b",
+                    new string[] { System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA512Url }), Is.False, "rsa-sha512 だけ");
+                Assert.That(sx.Verify(signed, "b", new string[0]), Is.False, "空の一覧");
             }
         }
 

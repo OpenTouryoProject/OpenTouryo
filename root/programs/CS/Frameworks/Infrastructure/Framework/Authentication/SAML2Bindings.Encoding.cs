@@ -36,6 +36,8 @@
 //*  2026/12/12  玄人 幸道         EncodeAndSignPost・VerifyPost の XML ドキュメントを振る舞いに合わせた（rsa が null なら署名しない。#787）
 //*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、EncodeAndSignRedirect は ArgumentException、VerifyRedirect（RSA・DigitalSign の両方）は false にした
 //*                                （EncodeAndSignPost・VerifyPost は SignedXml2 が同じく断る。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）
+//*  2026/12/16  玄人 幸道         VerifyPost：受ける署名の方式を、Redirect の SigAlg と同じ一覧（既定は rsa-sha256・384・512）で限るようにし、
+//*                                一覧を受ける版を足した。ダイジェストも一覧の方式のハッシュだけを受ける（以前は rsa-sha1・sha1 も受けた。#822）
 //**********************************************************************************
 
 using System;
@@ -315,8 +317,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         {
             if (sigAlgs == null)
             {
-                sigAlgs = new string[] {
-                    SAML2Const.RSAwithSHA256, SAML2Const.RSAwithSHA384, SAML2Const.RSAwithSHA512 };
+                sigAlgs = SAML2Bindings.DefaultSigAlgs();
             }
 
             // 署名の対象・SigAlg・Signature を取り出す（SAML Bindings 3.4.4.1。#649）
@@ -609,11 +610,40 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// SignedXml2.Verify で確かめる。**DTD（&lt;!DOCTYPE ...&gt;）を含む XML・読めない XML は false**
         /// （DTD を処理しない。2026/12/11 までは、DTD を処理し、読めない XML で XmlException を投げていた。#770）。
         /// **RSA の鍵が 2048 ビットより短ければ false**（SignedXml2.Verify。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
+        /// **受ける署名の方式は rsa-sha256・384・512 だけ**（sigAlgs を受ける版に null を渡したのと同じ。#822）。
+        /// 2026/12/16 までは、rsa-sha1（ダイジェストの sha1）の署名も受けていた。
         /// </remarks>
         public static bool VerifyPost(string saml, string referenceId, RSA rsa)
         {
+            return SAML2Bindings.VerifyPost(saml, referenceId, rsa, null);
+        }
+
+        /// <summary>VerifyPost（HTTP-POST Binding の XML 署名を、受ける署名の方式を指定して確かめる）</summary>
+        /// <param name="saml">デコードされたsaml</param>
+        /// <param name="referenceId">string</param>
+        /// <param name="rsa">RSA</param>
+        /// <param name="sigAlgs">
+        /// 受ける署名の方式（SignatureMethod。SAML2Const.RSAwithSHA1 / 256 / 384 / 512 から選ぶ。VerifyRedirect の SigAlg と同じ URI）。
+        /// null なら、RSAwithSHA256 / 384 / 512（SHA1 は受けない）。
+        /// </param>
+        /// <returns>bool</returns>
+        /// <remarks>
+        /// 自由に利用できる（#822）。ほかは sigAlgs を受けない版の remarks と同じ。
+        /// **Reference のダイジェストの方式も、sigAlgs の方式のハッシュに当たるものだけを受ける**（RSAwithSHA1 を並べたときだけ sha1。SignedXml2.Verify）。
+        /// SHA-1 で署名する IdP・SP と連携するなら、RSAwithSHA1 を並べる。
+        /// RSA-PSS（RSAPSSwithSHA256 など）は、XML 署名では検証できない（.NET の SignedXml が扱わない）。
+        /// </remarks>
+        public static bool VerifyPost(string saml, string referenceId, RSA rsa, string[] sigAlgs)
+        {
             SignedXml2 signedXml2 = new SignedXml2(rsa);
-            return signedXml2.Verify(saml, referenceId);
+            return signedXml2.Verify(saml, referenceId, sigAlgs ?? SAML2Bindings.DefaultSigAlgs());
+        }
+
+        /// <summary>既定で受ける署名の方式（Redirect の SigAlg・POST の SignatureMethod。#604・#822）</summary>
+        /// <returns>RSAwithSHA256 / 384 / 512（呼ぶたびに新しい配列）</returns>
+        private static string[] DefaultSigAlgs()
+        {
+            return new string[] { SAML2Const.RSAwithSHA256, SAML2Const.RSAwithSHA384, SAML2Const.RSAwithSHA512 };
         }
 
         #endregion

@@ -521,6 +521,10 @@ XML 署名は `Public.Security` の `SignedXml2`（正規化は Exclusive C14N�
   検証する口（`VerifyRedirect`（RSA・`DigitalSign` の両方）・`VerifyPost`）は `false`**（NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
   検証を例外にしないのは、`VerifyResponseWithReason` が複数の鍵（メタデータの署名の鍵）を順に試すため（短い鍵は飛ばして次の鍵で確かめる）。
   `DigitalSign` の EC・DSA の鍵は見ない
+- **POST の XML 署名も、受ける署名の方式を、Redirect の `SigAlg` と同じ許可リスト（`sigAlgs`。既定は `rsa-sha256`・`384`・`512`）で限る**
+  （`VerifyPost`。`SAML2Client.VerifyResponseWithReason`・`VerifyRequest`・`VerifyResponse` も通す。#822）。
+  **`Reference` の `DigestMethod` も、許した方式のハッシュだけを受ける**（`rsa-sha1` を並べたときだけ `sha1`）。
+  2026/12/16 までは、POST の署名は方式を限らず、`rsa-sha1`・`sha1` も受けていた。**SHA-1 で署名する IdP・SP と連携するなら、`sigAlgs` に `SAML2Const.RSAwithSHA1` を並べる**
 
 - **IdP 側の要求の検証（`VerifyByXPath` の Request）は、`NameIDPolicy` を任意とする**（無いか 1 つ。SAML 2.0 Core 3.4.1。#763）。
   以前は必須で、`NameIDPolicy` を付けない SP（`ITfoxtec.Identity.Saml2` の既定など）の要求を、署名が正しくても断っていた。

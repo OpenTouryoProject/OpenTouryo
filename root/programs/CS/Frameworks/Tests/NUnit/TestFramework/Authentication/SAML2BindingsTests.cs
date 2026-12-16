@@ -35,6 +35,7 @@
 //*  2026/12/12  玄人 幸道         CreateRequest の issuer・CreateMetadata の値が、XML の特殊な文字を含んでも、そのままの値で入ることのテストを足した（#787）
 //*  2026/12/13  玄人 幸道         メタデータの根の要素に cacheDuration（既定 PT1H・渡した期間）が入ること、0 以下を断ることのテストを足した（#793）
 //*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、Redirect・POST の署名が ArgumentException、Redirect の検証が false になるテストを足した（#828）
+//*  2026/12/16  玄人 幸道         POST の XML 署名の方式を、既定で rsa-sha256・384・512 に限り、sigAlgs で rsa-sha1 を許せることのテストを足した（#822）
 //**********************************************************************************
 
 using System;
@@ -979,6 +980,75 @@ namespace TestFramework.Authentication
                 DigitalSignParam ds = new DigitalSignParam(rsa.ExportParameters(false), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
                 Assert.That(SAML2Bindings.VerifyRedirect(query, rsa), Is.False, "RSA 版");
                 Assert.That(SAML2Bindings.VerifyRedirect(query, ds), Is.False, "DigitalSign 版");
+            }
+        }
+
+        #endregion
+
+        #region POST の署名の方式（#822）
+
+        /// <summary>
+        /// 要素（ID が id）を、SignedXml2.Create と同じ形（Exclusive C14N・enveloped・対象の直下の最後）で、署名とダイジェストの方式を指定して署名する
+        /// （Create は rsa-sha256・sha256 だけを作るため。SHA-1 で署名する IdP・SP の代わり）。
+        /// </summary>
+        /// <param name="doc">XmlDocument（書き換える）</param>
+        /// <param name="id">署名する要素の ID</param>
+        /// <param name="rsa">RSA（秘密鍵）</param>
+        /// <param name="signatureMethod">SignatureMethod の URI</param>
+        /// <param name="digestMethod">DigestMethod の URI</param>
+        /// <returns>署名した XML</returns>
+        internal static string SignWith(XmlDocument doc, string id, RSA rsa, string signatureMethod, string digestMethod)
+        {
+            System.Security.Cryptography.Xml.SignedXml signedXml = new System.Security.Cryptography.Xml.SignedXml(doc) { SigningKey = rsa };
+            signedXml.SignedInfo.CanonicalizationMethod = System.Security.Cryptography.Xml.SignedXml.XmlDsigExcC14NTransformUrl;
+            signedXml.SignedInfo.SignatureMethod = signatureMethod;
+            System.Security.Cryptography.Xml.Reference reference = new System.Security.Cryptography.Xml.Reference("#" + id) { DigestMethod = digestMethod };
+            reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigEnvelopedSignatureTransform());
+            reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigExcC14NTransform());
+            signedXml.AddReference(reference);
+            signedXml.ComputeSignature();
+            ((XmlElement)doc.SelectSingleNode("//*[@ID='" + id + "']")).AppendChild(doc.ImportNode(signedXml.GetXml(), true));
+            return doc.OuterXml;
+        }
+
+        /// <summary>
+        /// **POST：rsa-sha1（ダイジェストも sha1）の署名は、既定（sigAlgs を受けない版・null）では false。sigAlgs に RSAwithSHA1 を並べれば true**（#822）。
+        /// 2026/12/16 までは、既定でも受けていた（HTTP-Redirect は、#604 から既定で受けない）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Bindings.VerifyPost の remarks（受ける署名の方式は既定で rsa-sha256・384・512。VerifyRedirect の SigAlg と揃える）")]
+        [Basis("#822")]
+        public void Post_Sha1Signature_DefaultRejected()
+        {
+            XmlDocument res = CreateResponse(SAML2Enum.StatusCode.Success, true);
+            string id = SAML2Bindings.GetIdInResponse(res, SAML2Bindings.CreateNamespaceManager(res));
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                string signed = SignWith(res, id, rsa,
+                    System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA1Url, System.Security.Cryptography.Xml.SignedXml.XmlDsigSHA1Url);
+
+                Assert.That(SAML2Bindings.VerifyPost(signed, id, rsa), Is.False, "既定");
+                Assert.That(SAML2Bindings.VerifyPost(signed, id, rsa, null), Is.False, "null（既定）");
+                Assert.That(SAML2Bindings.VerifyPost(signed, id, rsa, new string[] { SAML2Const.RSAwithSHA1 }), Is.True, "RSAwithSHA1 を並べる");
+            }
+        }
+
+        /// <summary>POST：部品が作る署名（rsa-sha256・sha256）は、既定で通る。sigAlgs に無い方式だけを並べると false（#822）。</summary>
+        [Test]
+        [Basis("設計：SAML2Bindings.VerifyPost（sigAlgs を受ける版）の remarks（sigAlgs に無い方式は受けない）")]
+        [Basis("#822")]
+        public void Post_Sha256Signature_SigAlgs()
+        {
+            XmlDocument res = CreateResponse(SAML2Enum.StatusCode.Success, true);
+            string id = SAML2Bindings.GetIdInResponse(res, SAML2Bindings.CreateNamespaceManager(res));
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                string decoded = SAML2Bindings.DecodePost(SAML2Bindings.EncodeAndSignPost(res.OuterXml, id, rsa));
+
+                Assert.That(SAML2Bindings.VerifyPost(decoded, id, rsa), Is.True, "既定");
+                Assert.That(SAML2Bindings.VerifyPost(decoded, id, rsa, new string[] { SAML2Const.RSAwithSHA512 }), Is.False, "RSAwithSHA512 だけ");
             }
         }
 
