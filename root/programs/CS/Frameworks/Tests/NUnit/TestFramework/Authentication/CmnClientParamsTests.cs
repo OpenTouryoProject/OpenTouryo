@@ -39,6 +39,7 @@
 //*  2026/12/15  玄人 幸道         設定を読む Verify（IdToken・ResponseObject・AccessToken）も、nbf が在れば確かめることのテストを足した（#803）
 //*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //*  2026/12/17  玄人 幸道         設定を読む IdToken.Verify が、aud の値がすべて設定の client_id でなければ断ることのテストを足した（ResponseObject は含めば通す。#804）
+//*  2026/12/17  玄人 幸道         AccessToken.Verify（設定を読む版）が、OAuth2AndOidcRequireAtJwt で typ（at+jwt）を確かめるテストを足した（#805）
 //**********************************************************************************
 
 using System;
@@ -60,6 +61,7 @@ using Touryo.Infrastructure.Public.Util;
 #endif
 
 using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Framework.Exceptions;
 using Touryo.Infrastructure.Public.Security.Jwt;
 
 namespace TestFramework.Authentication
@@ -403,6 +405,76 @@ namespace TestFramework.Authentication
             {
                 Assert.That(verify(create("client01")), Is.True, "ClientID と一致");
                 Assert.That(verify(create("client02")), Is.False, "ClientID と違う");
+            });
+        }
+
+        /// <summary>
+        /// AccessToken.Verify（設定を読む版）：OAuth2AndOidcRequireAtJwt が true なら、ヘッダの typ が at+jwt のものだけを通す。
+        /// 無い・false なら、従来どおり typ を見ない。true / false 以外は FrameworkException（#805）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 9068 4（リソース サーバは、typ が at+jwt か application/at+jwt であることを確かめ、ほかの値は断る）")]
+        [Basis("設計：OAuth2AndOIDCParams.RequireAtJwt の remarks（無ければ false。true / false 以外は FrameworkException。#805）")]
+        public void AccessToken_VerifyAtJwtBySettings()
+        {
+            const string iss = "https://as.example.com";
+            JWS_RS256_Param signer = new JWS_RS256_Param(TestCertificates.RsaPrivateKey().ExportParameters(true));
+
+            Func<string, string> create = typ =>
+            {
+                JObject p = new JObject
+                {
+                    [OAuth2AndOIDCConst.iss] = iss,
+                    [OAuth2AndOIDCConst.aud] = "client01",
+                    [OAuth2AndOIDCConst.sub] = "user01",
+                    [OAuth2AndOIDCConst.exp] = DateTimeOffset.Now.ToUnixTimeSeconds() + 300,
+                };
+                signer.JWSHeader.typ = typ;
+                return signer.Create(p.ToString(Newtonsoft.Json.Formatting.None));
+            };
+
+            Func<string, bool> verify = at =>
+            {
+                string sub; List<string> roles; List<string> scopes; JObject jobj;
+                return AccessToken.Verify(at, out sub, out roles, out scopes, out jobj);
+            };
+
+            Func<string, Dictionary<string, string>> config = require =>
+            {
+                Dictionary<string, string> c = new Dictionary<string, string>
+                {
+                    { "SpRp_Isser", iss },
+                    { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                    { "OAuth2AndOidcClientID", "client01" },
+                };
+                if (require != null)
+                {
+                    c["OAuth2AndOidcRequireAtJwt"] = require;
+                }
+                return c;
+            };
+
+            WithConfig(config("true"), () =>
+            {
+                Assert.That(verify(create(JwtConst.AT_JWT)), Is.True, "at+jwt");
+                Assert.That(verify(create("application/at+jwt")), Is.True, "application/at+jwt");
+                Assert.That(verify(create(JwtConst.JWT)), Is.False, "typ が JWT");
+                Assert.That(verify(create(null)), Is.False, "typ が無い");
+            });
+
+            foreach (string require in new string[] { null, "false" })
+            {
+                WithConfig(config(require), () =>
+                {
+                    Assert.That(verify(create(JwtConst.AT_JWT)), Is.True, "at+jwt：" + (require ?? "(なし)"));
+                    Assert.That(verify(create(JwtConst.JWT)), Is.True, "typ を見ない：" + (require ?? "(なし)"));
+                    Assert.That(verify(create(null)), Is.True, "typ を見ない（無い）：" + (require ?? "(なし)"));
+                });
+            }
+
+            WithConfig(config("yes"), () =>
+            {
+                Assert.Throws<FrameworkException>(() => verify(create(JwtConst.AT_JWT)), "true / false でない");
             });
         }
 

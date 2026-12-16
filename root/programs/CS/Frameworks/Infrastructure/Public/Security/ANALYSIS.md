@@ -89,6 +89,9 @@ JWS（抽象。JWSHeader / Create / Verify / Verify(jwt, typ)）
   照合は RFC 7515 4.1.9 の規則（大文字小文字を区別しない、`/` が無ければ `application/` を補う）。
   **ヘッダに `typ` が無ければ不一致**
 - RFC 9068 の access_token を検証するリソース サーバは `JwtConst.AT_JWT` で照合する
+- **署名を見ずに `typ` だけを照合するなら `JWS.HasTyp(jwt, typ)`**（静的。規則は `Verify(jwt, typ)` と同じ。#805）。
+  鍵を設定から選ぶ検証（Framework の `AccessToken.Verify` の `requireAtJwt`）と組み合わせるために足した。
+  読めない・`typ` の無いものは `false`。JWE（5 つの区切り）なら外側のヘッダを見る
 - **`alg`（JWS・JWE）・`enc`・`kty`・`use` は、大文字小文字を区別して比べる**（RFC 7515 4.1.1・RFC 7516 4.1.1・4.1.2・RFC 7517 4.1・4.2・4.4。#643）。
   2026/10/30 までは、`ToUpper` / `ToLower` で揃えてから比べていた（`rs256`・`"kty":"rsa"` を受けていた）。
   **`typ` だけは区別しない**（メディア タイプなので。上の `Verify(jwt, typ)`）

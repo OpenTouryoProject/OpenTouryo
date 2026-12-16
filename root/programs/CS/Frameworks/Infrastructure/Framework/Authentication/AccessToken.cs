@@ -18,6 +18,8 @@
 //
 #endregion
 
+//*  2026/12/17  玄人 幸道         ヘッダの typ が at+jwt であることを確かめる Verify（requireAtJwt を受ける版）を足し、
+//*                                設定を読む版は OAuth2AndOidcRequireAtJwt が true なら確かめるようにした（RFC 9068 4。#805）
 //**********************************************************************************
 //* クラス名        ：AccessToken
 //* クラス日本語名  ：AccessToken
@@ -102,13 +104,16 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// Keycloak のトークンを受けるなら、Keycloak 側で aud を付ける設定（Audience mapper）が要る。
         ///
         /// 鍵・iss を指定する場合や、aud を別の値で確かめる場合は、jws / iss / auds を受けるオーバーロードを使う（#601）。
+        ///
+        /// **設定 OAuth2AndOidcRequireAtJwt が true なら、ヘッダの typ が at+jwt（application/at+jwt）でなければ false**（RFC 9068 4。#805）。
+        /// 無ければ（既定）typ を見ない（従来どおり）。そのときは、同じ発行者の ID トークンなども、iss・aud・exp が合えば通る。
         /// </remarks>
         public static bool Verify(string access_token,
             out string sub, out List<string> roles, out List<string> scopes, out JObject jobj)
         {
             return AccessToken.VerifyCore(access_token,
                 null, CmnClientParams.Isser,
-                AccessToken.VerifyAudBySettings,
+                AccessToken.VerifyAudBySettings, OAuth2AndOIDCParams.RequireAtJwt,
                 out sub, out roles, out scopes, out jobj);
         }
 
@@ -168,11 +173,40 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// aud が array の場合は、期待する aud のいずれかを含むことを確認する。
         /// **aud が文字列でも文字列の配列でもない（オブジェクト・数値、配列にオブジェクトを含むなど）なら false**（RFC 7519 4.1.3）。
         /// 2026/12/13 まで、配列の中のオブジェクトで例外（ArgumentException など）を投げ、数値は文字列にして照合していた（#786）。
-        /// typ（at+jwt）は確認しない（RFC 9068 の形式には準拠していないため）。
+        /// **typ（at+jwt）は確認しない**（従来どおり）。同じ発行者の ID トークンなども、iss・aud・exp が合えば通る。
+        /// **RFC 9068 4 のとおり typ を確かめるなら、requireAtJwt を受ける版に true を渡す**（#805）。
         /// Keycloakの access_token を検証する場合は、Keycloak 側で aud を付与する設定（Audience mapper）が要る。
         /// </remarks>
         public static bool Verify(string access_token,
             JWS jws, string iss, string[] auds,
+            out string sub, out List<string> roles, out List<string> scopes, out JObject jobj)
+        {
+            return AccessToken.Verify(access_token, jws, iss, auds, false,
+                out sub, out roles, out scopes, out jobj);
+        }
+
+        /// <summary>AccessTokenを、指定した検証鍵・iss・audの集合で検証する。typ（at+jwt）を確かめるかを指定できる。</summary>
+        /// <param name="access_token">string</param>
+        /// <param name="jws">署名の検証に使う、発行者（認可サーバ）の鍵。null なら設定から選ぶ（requireAtJwt を受けない版と同じ）</param>
+        /// <param name="iss">期待する iss（発行者の Issuer）</param>
+        /// <param name="auds">期待する aud の集合（requireAtJwt を受けない版と同じ）</param>
+        /// <param name="requireAtJwt">
+        /// true なら、ヘッダの typ が at+jwt（application/at+jwt）でなければ false（RFC 9068 4。#805）。
+        /// false なら typ を見ない（requireAtJwt を受けない版と同じ）
+        /// </param>
+        /// <param name="sub">out string</param>
+        /// <param name="roles">out List(string)</param>
+        /// <param name="scopes">out List(string)</param>
+        /// <param name="jobj">out JObject</param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// 自由に利用できる。typ のほかは、requireAtJwt を受けない版と同じ。
+        /// typ を確かめると、同じ発行者の ID トークン（typ が JWT・無い）を、アクセス トークンとして受けない。
+        /// at+jwt を付けない認可サーバのトークンを受けるなら、false を渡す。
+        /// typ の照合は JWS.HasTyp（大文字・小文字を区別しない。RFC 7515 4.1.9）。
+        /// </remarks>
+        public static bool Verify(string access_token,
+            JWS jws, string iss, string[] auds, bool requireAtJwt,
             out string sub, out List<string> roles, out List<string> scopes, out JObject jobj)
         {
             if (string.IsNullOrEmpty(iss))
@@ -189,7 +223,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 jws, iss,
                 // aud が無い、空の場合は、一致させない。文字列、または文字列の配列だけを受ける（RFC 7519 4.1.3）。
                 // オブジェクトなどは、例外にせず false（#786）
-                audToken => CmnJwtToken.ContainsAud(audToken, auds),
+                audToken => CmnJwtToken.ContainsAud(audToken, auds), requireAtJwt,
                 out sub, out roles, out scopes, out jobj);
         }
 
@@ -198,6 +232,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="jws">検証鍵（null なら設定から選ぶ）</param>
         /// <param name="expectedIss">期待する iss</param>
         /// <param name="verifyAud">aud の確認</param>
+        /// <param name="requireAtJwt">ヘッダの typ が at+jwt であることを求めるか（RFC 9068 4。#805）</param>
         /// <param name="sub">out string</param>
         /// <param name="roles">out List(string)</param>
         /// <param name="scopes">out List(string)</param>
@@ -208,13 +243,19 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 2026/12/15 まで nbf を読まず、先の時刻の nbf も通していた。
         /// </remarks>
         private static bool VerifyCore(string access_token,
-            JWS jws, string expectedIss, Func<JToken, bool> verifyAud,
+            JWS jws, string expectedIss, Func<JToken, bool> verifyAud, bool requireAtJwt,
             out string sub, out List<string> roles, out List<string> scopes, out JObject jobj)
         {
             sub = "";
             roles = new List<string>();
             scopes = new List<string>();
             jobj = null;
+
+            // typ（at+jwt）は、求められたときだけ、署名の前に確かめる（RFC 9068 4。#805）
+            if (requireAtJwt && !JWS.HasTyp(access_token, JwtConst.AT_JWT))
+            {
+                return false;
+            }
 
             // JWS検証
             string jwtPayload = "";

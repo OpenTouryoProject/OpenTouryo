@@ -18,6 +18,7 @@
 //
 #endregion
 
+//*  2026/12/17  玄人 幸道         RequireAtJwt（設定 OAuth2AndOidcRequireAtJwt。アクセス トークンの typ が at+jwt であることを求めるか）を足した（RFC 9068 4。#805）
 //**********************************************************************************
 //* クラス名        ：OAuth2AndOIDCParams
 //* クラス日本語名  ：OAuth2とOIDCの各種パラメタ
@@ -37,6 +38,7 @@
 //*                                改名前の名前は、汎用認証サイトが認可サーバ自身の口のパスとして使うので読まない。#666）
 //**********************************************************************************
 
+using System;
 using System.Collections.Generic;
 
 #if NETSTD
@@ -45,6 +47,7 @@ using Microsoft.Extensions.Configuration;
 using Newtonsoft.Json;
 #endif
 
+using Touryo.Infrastructure.Framework.Exceptions;
 using Touryo.Infrastructure.Public.Util;
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -99,6 +102,36 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 }
 #endif
                 return clientIDs ?? new List<string>();
+            }
+        }
+
+        /// <summary>RequireAtJwt（アクセス トークンのヘッダの typ が at+jwt であることを求めるか）</summary>
+        /// <remarks>
+        /// 設定のキーは OAuth2AndOidcRequireAtJwt。設定を読む AccessToken.Verify（基盤の Web API）が使う（RFC 9068 4。#805）。
+        /// 無ければ false（typ を見ない。従来どおり）。true / false 以外は FrameworkException。
+        /// true にすると、同じ発行者の ID トークンなど、typ が at+jwt でない JWT を、アクセス トークンとして受けない。
+        /// </remarks>
+        public static bool RequireAtJwt
+        {
+            get
+            {
+                const string key = "OAuth2AndOidcRequireAtJwt";
+                string value = GetConfigParameter.GetConfigValue(key);
+
+                if (string.IsNullOrEmpty(value))
+                {
+                    return false;
+                }
+
+                bool require;
+                if (!bool.TryParse(value, out require))
+                {
+                    throw new FrameworkException(
+                        FrameworkExceptionMessage.ERROR_IN_WRITING_OF_FX_SWITCH2[0],
+                        String.Format(FrameworkExceptionMessage.ERROR_IN_WRITING_OF_FX_SWITCH2[1], key));
+                }
+
+                return require;
             }
         }
 

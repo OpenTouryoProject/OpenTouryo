@@ -281,7 +281,7 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-RFC9068-4-1 | ヘッダの `typ` が `at+jwt`・`application/at+jwt` でなければ断る | `AccessToken.Verify` | — | **不適合（#805）**（`typ` を見ない。remarks に「RFC 9068 の形式には準拠していない」） |
+| OTR-REQ-RFC9068-4-1 | ヘッダの `typ` が `at+jwt`・`application/at+jwt` でなければ断る | `AccessToken.Verify`（`requireAtJwt` を受ける版・設定を読む版）・`JWS.HasTyp` | `JwtTokenTests.AccessToken_Verify_RequireAtJwt`・`CmnClientParamsTests.AccessToken_VerifyAtJwtBySettings` | 一部（`requireAtJwt`・設定 `OAuth2AndOidcRequireAtJwt` を true にしたときだけ確かめる。既定は見ない（`at+jwt` を付けない認可サーバのトークンを受けている利用者のため。#805）） |
 | OTR-REQ-RFC9068-4-2 | `iss` が、認可サーバの issuer と完全に一致する | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`JwtRequirementTests.IssAud_CaseSensitive` | 測る（期待する `iss` が空なら断る。#779） |
 | OTR-REQ-RFC9068-4-3 | `aud` が、リソース サーバ自身の識別子を含まなければ断る | `AccessToken.Verify`（`auds` を受ける版） | `JwtTokenTests.AccessToken_Verify` | 一部（OTR-REQ-RFC7519-4.1.3-1 と同じ。設定を読む版は、`client_id` の設定が無ければ見ない。#655） |
 | OTR-REQ-RFC9068-4-4 | 署名を、ヘッダの `alg` で確かめる。`alg` が `none` なら断る | `AccessToken.Verify`・`CmnJwtToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`AccessToken_Verify_PlainAsymmetricAlgs`・`JwtRequirementTests.AlgNone_Rejected` | 測る |
@@ -298,9 +298,9 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | JARM | 6 | 4 | 0 | 0 | 0 | 1 | 1 |
 | クライアント認証・認可グラント（RFC 7523・RFC 10070） | 9 | 5 | 1 | 0 | 0 | 0 | 3 |
 | 要求オブジェクト（RFC 9101） | 10 | 5 | 0 | 0 | 0 | 0 | 5 |
-| アクセス トークン（RFC 9068） | 7 | 3 | 1 | 0 | 0 | 1 | 2 |
+| アクセス トークン（RFC 9068） | 7 | 3 | 2 | 0 | 0 | 0 | 2 |
 
-- 不適合は、#805（アクセス トークンの `typ`）・#797（JARM の応答の数値のパラメタ）。#804（ID トークンの `aud` の余分な値）は 2026/12/17 に直した
+- 不適合は、#797（JARM の応答の数値のパラメタ）。#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`。既定は見ないので「一部」）は 2026/12/17 に直した
 - **次は OAuth 2.0・OIDC のクライアント**（3 節。CIBA の要求オブジェクト・DPoP の証明は、その後の段）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---
@@ -586,7 +586,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | JARM の `error` の応答も `iss`・`aud`・`exp` を確かめる | #644 | `OTR-REQ-JARM-2.4-2`・`-2.4-3`・`-2.4-4`・`-2.4-6`・`-2.1-1` | 作る側の 2.1-1 は、汎用認証サイトとの突き合わせで足した |
 | `AccessToken.Verify` の設定の版は、`client_id` が在れば `aud` を確かめる。空白だけの設定は無いのと同じ | #655 | `OTR-REQ-RFC7519-4.1.3-1`・`OTR-REQ-RFC9068-4-3` | |
 | リソースごとの分離にはならない | — | `OTR-THR-RFC9700-4.10-2`・`OTR-THR-OIDC-16.8-1` | |
-| `AccessToken` は `typ` を見ない（ID トークンも通る） | — | `OTR-REQ-RFC9068-4-1`・`OTR-THR-RFC8725-2.8-1` | 不適合（#805） |
+| `AccessToken` は、既定では `typ` を見ない（ID トークンも通る）。`requireAtJwt`・`OAuth2AndOidcRequireAtJwt` で確かめる | #805 | `OTR-REQ-RFC9068-4-1`・`OTR-THR-RFC8725-2.8-1` | 一部 |
 | NumericDate は小数・指数表記も読む。`exp` と同じ秒は通す | #647・#661 | `OTR-REQ-RFC7519-2-1`・`-4.1.4-1` | |
 | JWT のペイロードと Basic は UTF-8 で読む（正しくない UTF-8 は断る） | #732・#820 | `OTR-REQ-RFC7519-7.2-1`・`OTR-REQ-RFC7617-2.1-1` | |
 | 外から来たクレームは `TryGetStringClaim` で取る | #662 | — | 行にしない（`invalid_request` を返すのは使う側（CIBA Core 13）。部品は値を取り出すだけ：`JwtTokenTests`） |

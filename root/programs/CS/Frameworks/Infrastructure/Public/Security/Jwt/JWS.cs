@@ -18,6 +18,7 @@
 //
 #endregion
 
+//*  2026/12/17  玄人 幸道         ヘッダの typ だけを照合する HasTyp を足した（署名は見ない。RFC 9068 4 の at+jwt の照合に使う。#805）
 //**********************************************************************************
 //* クラス名        ：JWS
 //* クラス日本語名  ：JWS抽象クラス
@@ -39,7 +40,9 @@
 //*  2026/12/15  玄人 幸道         UTF-8 として正しいときだけ読む TryDecodeUtf8 を足し、GetHeaderTyp で使うようにした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 //**********************************************************************************
 
+using System;
 using System.Text;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using Touryo.Infrastructure.Public.Str;
@@ -120,6 +123,45 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             }
 
             return this.Verify(jwtString);
+        }
+
+        /// <summary>ヘッダの typ が、期待する値か（署名は見ない）</summary>
+        /// <param name="jwtString">JWS / JWE の文字列表現（Compact Serialization）</param>
+        /// <param name="typ">期待する typ（例: JwtConst.AT_JWT）</param>
+        /// <returns>ヘッダに typ が在り、期待する値と一致すれば true</returns>
+        /// <remarks>
+        /// 自由に利用できる。照合の規則は Verify(jwtString, typ) と同じ（RFC 7515 4.1.9。大文字・小文字を区別しない、
+        /// "/" を含まない値は "application/" を前に付けて比べる。"at+jwt" と "application/at+jwt" は同じ）。
+        /// **ヘッダに typ が無い・文字列でない、Compact Serialization（JWS の 3 つ・JWE の 5 つの区切り）でない、
+        /// ヘッダが UTF-8 の JSON として読めないなら false**（例外にしない）。
+        /// JWE（Nested JWT）なら、外側（JWE）のヘッダの typ を見る（中の JWS のヘッダは見ない）。
+        /// 署名の検証は別に行うこと（鍵を選ぶ処理と組み合わせるため。AccessToken.Verify の requireAtJwt。#805）。
+        /// </remarks>
+        public static bool HasTyp(string jwtString, string typ)
+        {
+            if (string.IsNullOrEmpty(typ))
+            {
+                throw new ArgumentNullException(nameof(typ));
+            }
+
+            if (!JWS.IsCompactSerialization(jwtString, JWS.CompactSerializationParts)
+                && !JWS.IsCompactSerialization(jwtString, JWE.CompactSerializationParts))
+            {
+                return false;
+            }
+
+            string actual;
+            try
+            {
+                actual = JWS.GetHeaderTyp(jwtString);
+            }
+            catch (JsonException)
+            {
+                // ヘッダが JSON として読めない
+                return false;
+            }
+
+            return actual != null && JWS.NormalizeTyp(actual) == JWS.NormalizeTyp(typ);
         }
 
         /// <summary>ヘッダの typ を、ヘッダの JSON から直接読む</summary>

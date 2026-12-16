@@ -26,6 +26,7 @@
 //*  2026/10/15  玄人 幸道         新規作成（#611）
 //*  2026/10/16  玄人 幸道         JWSHeader が基底（JWS）に移ったので、リフレクションをやめた（#615）
 //*  2026/10/29  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
+//*  2026/12/17  玄人 幸道         ヘッダの typ だけを照合する HasTyp のテストを足した（#805）
 //**********************************************************************************
 
 using System;
@@ -208,6 +209,70 @@ namespace TestPublic.Security
                 CustomEncode.StringToByte("{\"sub\":\"evil\"}", CustomEncode.UTF_8)) + "." + parts[2];
 
             Assert.That(jws.Verify(tampered, JwtConst.AT_JWT), Is.False);
+        }
+
+        #endregion
+
+        #region HasTyp（署名は見ない。#805）
+
+        /// <summary>
+        /// HasTyp：ヘッダの typ だけを照合する。規則は Verify(jwt, typ) と同じ（大文字・小文字、application/ の有無を問わない）。
+        /// typ が無い・違う値なら false。署名は見ない（改ざんしたものも、typ が合えば true）。
+        /// </summary>
+        [TestCaseSource(nameof(Algorithms))]
+        [Basis("RFC 7515 4.1.9（メディア タイプは大文字小文字を区別しない。application/ が無ければ付けたものとして扱う）")]
+        [Basis("設計：JWS.HasTyp の remarks（typ が無ければ false。署名は見ない。#805）")]
+        public void HasTyp_MatchesHeaderOnly(Func<JWS> factory)
+        {
+            JWS jws = factory();
+            jws.JWSHeader.typ = JwtConst.AT_JWT;
+            string jwt = jws.Create(Payload);
+
+            Assert.That(JWS.HasTyp(jwt, JwtConst.AT_JWT), Is.True, "at+jwt");
+            Assert.That(JWS.HasTyp(jwt, "AT+JWT"), Is.True, "大文字");
+            Assert.That(JWS.HasTyp(jwt, "application/at+jwt"), Is.True, "application/ 付き");
+            Assert.That(JWS.HasTyp(jwt, JwtConst.JWT), Is.False, "JWT を期待");
+
+            jws.JWSHeader.typ = "application/AT+JWT";
+            Assert.That(JWS.HasTyp(jws.Create(Payload), JwtConst.AT_JWT), Is.True, "ヘッダが application/ 付きの大文字");
+
+            jws.JWSHeader.typ = JwtConst.JWT;
+            Assert.That(JWS.HasTyp(jws.Create(Payload), JwtConst.AT_JWT), Is.False, "ヘッダが JWT");
+
+            jws.JWSHeader.typ = null;
+            Assert.That(JWS.HasTyp(jws.Create(Payload), JwtConst.AT_JWT), Is.False, "typ が無い");
+
+            // 署名は見ない（署名の検証は呼び出し側が別に行う）
+            string[] parts = jwt.Split('.');
+            Assert.That(JWS.HasTyp(parts[0] + "." + parts[1] + ".AAAA", JwtConst.AT_JWT), Is.True, "署名が違っても typ は一致");
+        }
+
+        /// <summary>
+        /// HasTyp：Compact Serialization でない・ヘッダが読めない・typ が文字列でないものは、例外にせず false。
+        /// 期待値に null・空文字を渡すのは誤用（ArgumentNullException。照合しない、にはしない）。
+        /// </summary>
+        [Test]
+        [Basis("設計：JWS.HasTyp の remarks（Compact Serialization でない、ヘッダが UTF-8 の JSON として読めないなら false。#805）")]
+        public void HasTyp_Malformed_False()
+        {
+            Func<string, string> b64 = s => CustomEncode.ToBase64UrlString(CustomEncode.StringToByte(s, CustomEncode.UTF_8));
+            string body = b64("{}");
+
+            Assert.That(JWS.HasTyp(null, JwtConst.AT_JWT), Is.False, "null");
+            Assert.That(JWS.HasTyp("", JwtConst.AT_JWT), Is.False, "空文字");
+            Assert.That(JWS.HasTyp(b64("{\"typ\":\"at+jwt\"}") + "." + body, JwtConst.AT_JWT), Is.False, "区切りが 2 つ");
+            Assert.That(JWS.HasTyp(b64("{\"typ\":\"at+jwt\"}") + "." + body + ".xx.yy", JwtConst.AT_JWT), Is.False, "区切りが 4 つ");
+            Assert.That(JWS.HasTyp(b64("not json") + "." + body + ".xx", JwtConst.AT_JWT), Is.False, "ヘッダが JSON でない");
+            Assert.That(JWS.HasTyp(b64("[]") + "." + body + ".xx", JwtConst.AT_JWT), Is.False, "ヘッダが JSON のオブジェクトでない");
+            Assert.That(JWS.HasTyp(b64("{\"typ\":1}") + "." + body + ".xx", JwtConst.AT_JWT), Is.False, "typ が数値");
+            Assert.That(JWS.HasTyp(CustomEncode.ToBase64UrlString(new byte[] { 0x7B, 0xFF, 0x7D }) + "." + body + ".xx", JwtConst.AT_JWT),
+                Is.False, "ヘッダが UTF-8 として正しくない");
+
+            // JWE（5 つの区切り）は、外側のヘッダの typ を見る
+            Assert.That(JWS.HasTyp(b64("{\"typ\":\"at+jwt\"}") + ".aa.bb.cc.dd", JwtConst.AT_JWT), Is.True, "JWE の外側のヘッダ");
+
+            Assert.Throws<ArgumentNullException>(() => JWS.HasTyp(b64("{}") + "." + body + ".xx", null));
+            Assert.Throws<ArgumentNullException>(() => JWS.HasTyp(b64("{}") + "." + body + ".xx", ""));
         }
 
         #endregion

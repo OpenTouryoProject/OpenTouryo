@@ -421,7 +421,7 @@ DCR の口の認可、クライアント登録の持ち方。
     設定を読む版も同じ判定（`VerifyAudByClientIDs`）なので、同じく変わる（以前は数値を文字列に変えて照合し、オブジェクトは例外だった）
   - **リソースごとの分離にはならない。** 判定は「並べた `client_id` のいずれか向けか」なので、同じクライアント向けのトークンは、
     そのクライアントを並べた別の Web API でも通る。分けるなら、リソース サーバの識別子を `aud` に入れる認可サーバと、`auds` を受ける版を使う
-  - `typ` を見ないので、同じ発行者が出した ID トークン（`aud` が並べた `client_id`）も通る（下の `typ` の項）
+  - 既定では `typ` を見ないので、同じ発行者が出した ID トークン（`aud` が並べた `client_id`）も通る。**設定 `OAuth2AndOidcRequireAtJwt` を `true` にすれば断る**（下の `typ` の項）
   **`aud` を別の値で確かめるなら `jws` / `iss` / `auds`（期待する `aud` の集合）を受ける版を使う。**
   `aud` に `client_id` が入る形式では、受け付けるクライアントの `client_id` の一覧を渡す
 - **`IdToken`・`AccessToken`・`ResponseObject` の `Verify` は、`nbf` が在れば確かめる**（RFC 7519 4.1.5。#803）。
@@ -512,8 +512,12 @@ DCR の口の認可、クライアント登録の持ち方。
   JWK からなら `JwsFactory.CreateFromJwk(alg, jwk)` で作る。鍵の型は制限しない（`client_secret_jwt` なら `JWS_HS256` など。OIDC Core 9）ので、
   **クライアントの登録どおりの型の鍵だけを渡す**（公開鍵の値を HS* の鍵に使うと、alg の取り違えになる。RFC 8725 3.1 : 鍵は 1 つの alg だけで使う）。
   **鍵の引数に `null` のリテラルを書くと、JWK（`string`）の版と区別できず、コンパイル エラーになる**（`(JWS)null` と書けば `ArgumentNullException`）
-- `AccessToken` は `typ`（`at+jwt`）を確認しない（RFC 9068 の形式には準拠していない）。
-  JWS の層で照合するなら `JWS.Verify(jwt, typ)`（[`Public/Security/ANALYSIS.md`](../Public/Security/ANALYSIS.md) 4.1 節）
+- **`AccessToken.Verify` は、既定では `typ`（`at+jwt`）を確かめない**（`at+jwt` を付けない認可サーバのトークンを受けている利用者がいるため。#805）。
+  RFC 9068 4 のとおり確かめるなら、`jws` / `iss` / `auds` を受ける版は `requireAtJwt` に `true` を渡し、
+  設定を読む版（基盤の Web API）は設定 `OAuth2AndOidcRequireAtJwt` を `true` にする（無ければ `false`。`true` / `false` 以外は `FrameworkException`）。
+  確かめると、同じ発行者の ID トークン（`typ` が `JWT`）・`typ` の無いトークンを断る（RFC 8725 2.8・3.11 の取り違え）。
+  汎用認証サイトは `at+jwt` を付けて発行するので、それだけを受けるリソース サーバは `true` にできる。
+  照合は `JWS.HasTyp`（[`Public/Security/ANALYSIS.md`](../Public/Security/ANALYSIS.md) 4.1 節）
 
 ### 8.3 SAML2
 

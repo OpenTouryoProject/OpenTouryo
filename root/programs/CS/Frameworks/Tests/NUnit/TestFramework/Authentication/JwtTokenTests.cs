@@ -45,6 +45,7 @@
 //*                                例外ではなく false になることのテストを足した（#786）
 //*  2026/12/15  玄人 幸道         Verify（jwe を渡さない）が、DecryptionAlg の 1 つの JWE の alg だけを受けることのテストを足した（#819）
 //*  2026/12/17  玄人 幸道         IdToken.Verify が、aud に信頼しない相手が並んだ ID トークンを断ることにしたので、期待値を変え、テストを足した（#804）
+//*  2026/12/17  玄人 幸道         AccessToken.Verify（requireAtJwt を受ける版）が、typ が at+jwt でないものを断るテストを足した（#805）
 //**********************************************************************************
 
 using System;
@@ -719,6 +720,65 @@ namespace TestFramework.Authentication
             Assert.That(AccessToken.Verify(at, other, Iss, new[] { Aud }, out sub, out roles, out scopes, out jobj), Is.False, "別の鍵");
         }
 
+        /// <summary>
+        /// AccessToken.Verify（requireAtJwt を受ける版）：true なら、ヘッダの typ が at+jwt（application/at+jwt）のものだけを通す。
+        /// 同じ発行者の ID トークン（typ が JWT）・typ の無いものは断る。false・requireAtJwt を受けない版は、従来どおり typ を見ない。
+        /// </summary>
+        [Test]
+        [Basis("RFC 9068 4（リソース サーバは、typ が at+jwt か application/at+jwt であることを確かめ、ほかの値は断る）")]
+        [Basis("OTR-REQ-RFC9068-4-1")]
+        [Basis("#805")]
+        public void AccessToken_Verify_RequireAtJwt()
+        {
+            JObject p = new JObject
+            {
+                [OAuth2AndOIDCConst.iss] = Iss,
+                [OAuth2AndOIDCConst.aud] = Aud,
+                [OAuth2AndOIDCConst.sub] = "user01",
+            };
+            string sub = null; List<string> roles, scopes; JObject jobj;
+            Func<string, bool, bool> verify = (jwt, require) =>
+                AccessToken.Verify(jwt, this._opPublic, Iss, new[] { Aud }, require, out sub, out roles, out scopes, out jobj);
+
+            this._op.JWSHeader.typ = JwtConst.AT_JWT;
+            string at = this.Sign(p);
+            this._op.JWSHeader.typ = "application/AT+JWT";
+            string atLong = this.Sign(p);
+            this._op.JWSHeader.typ = JwtConst.JWT;
+            string idTokenLike = this.Sign(p);
+            this._op.JWSHeader.typ = null;
+            string noTyp = this.Sign(p);
+            this._op.JWSHeader.typ = JwtConst.AT_JWT;
+            string expired = this.Sign(p, true);
+
+            Assert.That(verify(at, true), Is.True, "at+jwt");
+            Assert.That(sub, Is.EqualTo("user01"));
+            Assert.That(verify(atLong, true), Is.True, "application/ 付きの大文字");
+            Assert.That(verify(idTokenLike, true), Is.False, "typ が JWT（同じ発行者の ID トークンなど）");
+            Assert.That(verify(noTyp, true), Is.False, "typ が無い");
+            Assert.That(verify(expired, true), Is.False, "typ が合っても、ほかの確認（exp）は行う");
+            Assert.That(AccessToken.Verify(at, this._otherPublic, Iss, new[] { Aud }, true, out sub, out roles, out scopes, out jobj),
+                Is.False, "typ が合っても、署名は確かめる");
+            Assert.That(verify("not a jwt", true), Is.False, "JWT でない（例外にしない）");
+            Assert.That(AccessToken.Verify(at, this._opPublic, "https://other/", new[] { Aud }, true, out sub, out roles, out scopes, out jobj),
+                Is.False, "typ が合っても、iss は確かめる");
+            Assert.That(AccessToken.Verify(at, this._opPublic, Iss, new[] { "client02" }, true, out sub, out roles, out scopes, out jobj),
+                Is.False, "typ が合っても、aud は確かめる");
+
+            // 外側のヘッダが at+jwt の JWE（5 つの区切り）も、typ の確認の後の復号の確認で断る（受けない alg。DecryptionAlg は RSA-OAEP）。
+            // DecryptionAlg の JWE なら、設定の秘密鍵（RsaPfxFilePath）で復号する。設定が無ければ、設定の誤りとして例外（CmnJwtToken.Verify の remarks）
+            string atJweLike = Base64Url("{\"alg\":\"RSA1_5\",\"enc\":\"A128CBC-HS256\",\"typ\":\"at+jwt\"}") + ".aaaa.bbbb.cccc.dddd";
+            Assert.That(verify(atJweLike, true), Is.False, "外側が at+jwt の JWE");
+
+            // false なら typ を見ない（従来どおり）
+            Assert.That(verify(idTokenLike, false), Is.True, "false：typ が JWT");
+            Assert.That(verify(noTyp, false), Is.True, "false：typ が無い");
+
+            // requireAtJwt を受けない版は、従来どおり typ を見ない（後方互換性）
+            Assert.That(AccessToken.Verify(idTokenLike, this._opPublic, Iss, new[] { Aud }, out sub, out roles, out scopes, out jobj),
+                Is.True, "requireAtJwt を受けない版：typ が JWT");
+        }
+
         /// <summary>期待値（iss・auds）を渡さないのは誤用（設定に落とさず、ArgumentNullException）。</summary>
         [Test]
         public void AccessToken_Verify_NoExpectation_Throws()
@@ -726,6 +786,8 @@ namespace TestFramework.Authentication
             string sub; List<string> roles, scopes; JObject jobj;
             Assert.Throws<ArgumentNullException>(() => AccessToken.Verify("x", this._opPublic, "", new[] { Aud }, out sub, out roles, out scopes, out jobj));
             Assert.Throws<ArgumentNullException>(() => AccessToken.Verify("x", this._opPublic, Iss, new string[0], out sub, out roles, out scopes, out jobj));
+            Assert.Throws<ArgumentNullException>(() => AccessToken.Verify("x", this._opPublic, "", new[] { Aud }, true, out sub, out roles, out scopes, out jobj));
+            Assert.Throws<ArgumentNullException>(() => AccessToken.Verify("x", this._opPublic, Iss, null, true, out sub, out roles, out scopes, out jobj));
         }
 
         #endregion
