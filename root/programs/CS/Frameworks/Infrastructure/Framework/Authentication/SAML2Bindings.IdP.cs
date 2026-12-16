@@ -33,6 +33,7 @@
 //*  2026/12/13  玄人 幸道         CreateMetadata が、根の EntityDescriptor に cacheDuration（既定 PT1H）を入れるようにし、cacheDuration を受ける版を足した
 //*                                （SAML Metadata 2.0 2.3.2。#793）
 //*  2026/12/13  玄人 幸道         CreateResponse に、2 段目の状態コード（NoPassive など）を受ける版を足した（SAML Core 2.0 §3.2.2.2。#794）
+//*  2026/12/16  玄人 幸道         CreateAssertion の XML ドキュメントに、RSA の鍵が 2048 ビットより短ければ ArgumentException になることを書いた（#828）
 //**********************************************************************************
 
 using System;
@@ -177,6 +178,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// issuer・nameID・inResponseTo・recipient・Audience の値は、文字列の置換ではなく、読み込んだ後に DOM の API で入れる（#700）。
         /// **特殊な文字（引用符・&lt;・&amp;）を含む値も、構造を変えず、エスケープされて入る。**
         /// inResponseTo が null・空なら、InResponseTo 属性ごと省く（SAML 2.0 Core 3.2.2 で任意）。
+        /// **RSA の鍵が 2048 ビットより短ければ ArgumentException**（SignedXml2.Create。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
         /// </remarks>
         public static XmlDocument CreateAssertion(
             string inResponseTo, string issuer, string nameID,
@@ -208,6 +210,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 値は、XML を組み立てた後に要素の値として入れる（文字列の置換ではないので、特殊な文字もエスケープされる）。
         /// issuer・nameID・inResponseTo・recipient の値も同じ（#700。引用符・&lt;・&amp;を含む値も、構造を変えずに入る）。
         /// inResponseTo が null・空なら、InResponseTo 属性ごと省く（SAML 2.0 Core 3.2.2 で任意）。
+        /// **RSA の鍵が 2048 ビットより短ければ ArgumentException**（SignedXml2.Create。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
         /// </remarks>
         public static XmlDocument CreateAssertion(
             string inResponseTo, string issuer, string nameID,

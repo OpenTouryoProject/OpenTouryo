@@ -35,6 +35,8 @@
 //*                                DTD を付けた正しい署名・整形式でない XML・署名の要素の中身を壊した XML のテストを足した（#770）
 //*  2026/12/11  玄人 幸道         Create が署名を付ける先をただ 1 つに決められないとき（ID と wsu:Id が同じ値・ID が無い）、署名を作らないテストを足した（#776）
 //*  2026/12/11  玄人 幸道         wsu:Id だけを持つ要素には署名できない（CryptographicException）ことを確かめ、誤っていたコメントを直した（#776）
+//*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、Create が ArgumentException、Verify が false になるテストを足し、
+//*                                ほかのテストの鍵を 2048 ビットにした（net48 の RSA.Create() は 1024 ビット。#828）
 //**********************************************************************************
 
 using System;
@@ -66,7 +68,7 @@ namespace TestPublic.Security.Xml
         [Test]
         public void CreateAndVerify()
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 SignedXml2 sx = new SignedXml2(rsa);
 
@@ -85,7 +87,7 @@ namespace TestPublic.Security.Xml
         [Basis("設計：SignedXml2 の summary（ネストした XML の署名・検証）")]
         public void Nested()
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 SignedXml2 sx = new SignedXml2(rsa);
 
@@ -107,7 +109,7 @@ namespace TestPublic.Security.Xml
         {
             const string xml = "<Response ID='r1'><Issuer>idp</Issuer><Assertion ID='a1'><NameID>user01</NameID></Assertion></Response>";
 
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 SignedXml2 sx = new SignedXml2(rsa);
 
@@ -132,7 +134,7 @@ namespace TestPublic.Security.Xml
         {
             const string xml = "<R ID='r1'><x ID='x'><V>1</V></x><A ID='x'><V>2</V></A></R>";
 
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 SignedXml2 sx = new SignedXml2(rsa);
                 Assert.That(() => sx.Create(xml, "x"), Throws.InstanceOf<CryptographicException>(), "ID の一致する要素が 2 つ");
@@ -151,7 +153,7 @@ namespace TestPublic.Security.Xml
         {
             const string xml = "<R xmlns:wsu='urn:wsu'><A ID='x'><V>1</V></A><B wsu:Id='x'><V>2</V></B></R>";
 
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 SignedXml2 sx = new SignedXml2(rsa);
                 Assert.That(() => sx.Create(xml, "x"),
@@ -179,8 +181,8 @@ namespace TestPublic.Security.Xml
         [Test]
         public void Tampered_OrOtherKey_False()
         {
-            using (RSA rsa = RSA.Create())
-            using (RSA other = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
+            using (RSA other = RSA.Create(2048))
             {
                 SignedXml2 sx = new SignedXml2(rsa);
                 string signed = sx.Create(Xml, "b").OuterXml;
@@ -200,7 +202,7 @@ namespace TestPublic.Security.Xml
         [Basis("設計：SignedXml2.Verify の注記（署名の付け替え対策）（署名が、検証する要素ちょうど 1 つ（#referenceId）を指していること）")]
         public void SignatureWrapping_WrongReference_False()
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 SignedXml2 sx = new SignedXml2(rsa);
 
@@ -231,7 +233,7 @@ namespace TestPublic.Security.Xml
         [Basis("設計：SignedXml2.Verify の注記（署名の付け替え対策）（referenceId の id を持つ要素が、文書内でちょうど 1 つで、それが検証する要素であること）")]
         public void SignatureWrapping_DuplicateId_False()
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 SignedXml2 sx = new SignedXml2(rsa);
 
@@ -250,7 +252,7 @@ namespace TestPublic.Security.Xml
         [Basis("設計：SignedXml2.Verify の注記（署名が壊れている・解釈できない場合は、例外を投げずに検証失敗）")]
         public void Malformed_False()
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 SignedXml2 sx = new SignedXml2(rsa);
 
@@ -375,7 +377,7 @@ namespace TestPublic.Security.Xml
             RSA rsa;
             string xml = SignedXml2Tests.LoadKeycloakResponse(out rsa);
             using (rsa)
-            using (RSA other = RSA.Create())
+            using (RSA other = RSA.Create(2048))
             {
                 string tampered = xml.Replace(">tanaka@example.com<", ">evil@example.com<");
                 Assert.That(tampered, Is.Not.EqualTo(xml));
@@ -393,7 +395,7 @@ namespace TestPublic.Security.Xml
         [Basis("#739")]
         public void SignatureInOtherNamespace_Ignored_True()
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 SignedXml2 sx = new SignedXml2(rsa);
                 string xml = "<xml><a ID=\"a\"><b ID=\"b\"><Signature xmlns=\"urn:example:other\" /><c>value</c></b></a></xml>";
@@ -424,7 +426,7 @@ namespace TestPublic.Security.Xml
         [Basis("#763")]
         public void Create_SignedInfoIsExclusiveC14N()
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 XmlDocument signed = new SignedXml2(rsa).Create(Xml, "b");
 
@@ -443,7 +445,7 @@ namespace TestPublic.Security.Xml
         [Basis("#763（検証は署名に書かれた正規化の方式に従うので、以前の署名も検証できる）")]
         public void Verify_InclusiveC14NSignature_True()
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 XmlDocument doc = new XmlDocument();
                 doc.LoadXml(Xml);
@@ -462,6 +464,66 @@ namespace TestPublic.Security.Xml
                 SignedXml2 sx = new SignedXml2(rsa);
                 Assert.That(sx.Verify(doc.OuterXml, "b"), Is.True);
                 Assert.That(sx.Verify(doc.OuterXml.Replace(">value<", ">evil<"), "b"), Is.False);
+            }
+        }
+
+        #endregion
+
+        #region 鍵の長さ（#828）
+
+        /// <summary>
+        /// **RSA の鍵が 2048 ビットより短ければ、署名を作らずに ArgumentException**（#828）。
+        /// 2026/12/16 までは、1024 ビットの鍵でも署名を作っていた。
+        /// </summary>
+        [Test]
+        [Basis("NIST SP 800-131A Rev. 2 3 節 Table 2（2048 ビット未満の RSA で署名を作るのは Disallowed）")]
+        [Basis("#828")]
+        public void Create_ShortRsaKey_Throws()
+        {
+            using (RSA rsa = RSA.Create(1024))
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                Assert.That(() => sx.Create(Xml, "b"), Throws.ArgumentException, "文字列");
+
+                XmlDocument doc = new XmlDocument();
+                doc.LoadXml(Xml);
+                Assert.That(() => sx.Create(doc, "b"), Throws.ArgumentException, "XmlDocument");
+                Assert.That(doc.OuterXml, Does.Not.Contain("Signature"), "署名を付けない");
+            }
+        }
+
+        /// <summary>
+        /// **RSA の鍵が 2048 ビットより短ければ、正しい署名でも、例外を投げずに false**（#828）。
+        /// 署名は、SignedXml2.Create と同じ形（Exclusive C14N）で、SignedXml で直接作る（Create は短い鍵で断るため）。
+        /// 2026/12/16 までは、true を返していた。
+        /// </summary>
+        [Test]
+        [Basis("NIST SP 800-131A Rev. 2 3 節 Table 2（2048 ビット未満の RSA の検証は Legacy use。SAML のメッセージは保存した署名ではないので断る）")]
+        [Basis("#828")]
+        public void Verify_ShortRsaKey_False()
+        {
+            using (RSA rsa = RSA.Create(1024))
+            {
+                XmlDocument doc = new XmlDocument();
+                doc.LoadXml(Xml);
+
+                System.Security.Cryptography.Xml.SignedXml signedXml = new System.Security.Cryptography.Xml.SignedXml(doc) { SigningKey = rsa };
+                signedXml.SignedInfo.CanonicalizationMethod = ExcC14N;
+                System.Security.Cryptography.Xml.Reference reference = new System.Security.Cryptography.Xml.Reference("#b");
+                reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigEnvelopedSignatureTransform());
+                reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigExcC14NTransform());
+                signedXml.AddReference(reference);
+                signedXml.ComputeSignature();
+                doc.SelectSingleNode("//b").AppendChild(doc.ImportNode(signedXml.GetXml(), true));
+
+                // 署名そのものは正しい（鍵の長さだけで断ることを確かめる）
+                System.Security.Cryptography.Xml.SignedXml check = new System.Security.Cryptography.Xml.SignedXml(doc);
+                check.LoadXml((XmlElement)doc.GetElementsByTagName("Signature", "http://www.w3.org/2000/09/xmldsig#")[0]);
+                Assert.That(check.CheckSignature(rsa), Is.True, "署名は正しい");
+
+                bool result = true;
+                Assert.That(() => result = new SignedXml2(rsa).Verify(doc.OuterXml, "b"), Throws.Nothing);
+                Assert.That(result, Is.False);
             }
         }
 
@@ -502,7 +564,7 @@ namespace TestPublic.Security.Xml
         [Basis("設計：SignedXml2.Verify の remarks（DTD を含む XML・読めない XML は false。#770）")]
         public void Xxe_NotFetched(string name, string expected)
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             using (LoopbackListener listener = new LoopbackListener())
             {
                 string xml = SignedWithPlaceholder(rsa);
@@ -528,7 +590,7 @@ namespace TestPublic.Security.Xml
         [Basis("設計：SignedXml2.Verify の remarks（DTD を含む XML・読めない XML は false。#770）")]
         public void Bomb_False(string name)
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 string xml = SignedWithPlaceholder(rsa);
                 string attacked = name.StartsWith("Billion", StringComparison.Ordinal)
@@ -552,7 +614,7 @@ namespace TestPublic.Security.Xml
         [Basis("設計：SignedXml2.Verify の remarks（DTD を含む XML は、署名が正しくても false。#770）")]
         public void Doctype_SignedXml_False()
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 string signed = new SignedXml2(rsa).Create(Xml, "b").OuterXml;
                 Assert.That(new SignedXml2(rsa).Verify(signed, "b"), Is.True, "前提：DTD が無ければ通る");
@@ -575,7 +637,7 @@ namespace TestPublic.Security.Xml
         [Basis("設計：SignedXml2.Verify の remarks（署名の要素の中身が壊れている・解釈できないときも false）")]
         public void BrokenSignatureElement_False(string name)
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 XmlDocument doc = new SignedXml2(rsa).Create(Xml, "b");
                 XmlNamespaceManager ns = new XmlNamespaceManager(doc.NameTable);
@@ -610,7 +672,7 @@ namespace TestPublic.Security.Xml
         [Basis("設計：SignedXml2.Verify の remarks（読めない XML は false。#770）")]
         public void Malformed_False(string xml)
         {
-            using (RSA rsa = RSA.Create())
+            using (RSA rsa = RSA.Create(2048))
             {
                 bool result = true;
                 Assert.That(() => result = new SignedXml2(rsa).Verify(xml, "b"), Throws.Nothing);

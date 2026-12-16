@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — フレームワーク中核（Infrastructure/Framework）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-12-15
+対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-12-16
 
 上位: [`Infrastructure/ANALYSIS.md`](../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../ANALYSIS.md)（呼び出しフロー・例外モデルの俯瞰）
 
@@ -516,6 +516,11 @@ DCR の口の認可、クライアント登録の持ち方。
 
 `SAML2Client`（`CreateRedirectRequest` / `CreatePostRequest2` / `VerifyResponse`）、`SAML2Bindings` `SAML2Const` `SAML2Enum` `SAML2Params`。
 XML 署名は `Public.Security` の `SignedXml2`（正規化は Exclusive C14N。#763）。
+
+- **RSA の鍵が 2048 ビットより短ければ、署名を作る口（`EncodeAndSignRedirect`・`EncodeAndSignPost`・`CreateAssertion`）は `ArgumentException`、
+  検証する口（`VerifyRedirect`（RSA・`DigitalSign` の両方）・`VerifyPost`）は `false`**（NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
+  検証を例外にしないのは、`VerifyResponseWithReason` が複数の鍵（メタデータの署名の鍵）を順に試すため（短い鍵は飛ばして次の鍵で確かめる）。
+  `DigitalSign` の EC・DSA の鍵は見ない
 
 - **IdP 側の要求の検証（`VerifyByXPath` の Request）は、`NameIDPolicy` を任意とする**（無いか 1 つ。SAML 2.0 Core 3.4.1。#763）。
   以前は必須で、`NameIDPolicy` を付けない SP（`ITfoxtec.Identity.Saml2` の既定など）の要求を、署名が正しくても断っていた。

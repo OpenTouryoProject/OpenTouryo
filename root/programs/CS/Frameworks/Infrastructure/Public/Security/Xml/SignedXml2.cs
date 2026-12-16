@@ -40,6 +40,8 @@
 //*  2026/12/11  玄人 幸道         Verifyが、署名の値が Base64 でない XML で FormatException を投げていたのを、false にした（#770 のレビュー）。
 //*  2026/12/11  玄人 幸道         Createが、署名を付ける先がただ 1 つに決まらないとき、従来の探し方（XmlLib.GetXmlNodeById：名前で探す）に
 //*                                任せていたのを、署名を作らずに CryptographicException にした（XmlLib.GetXmlElementById。#776）。
+//*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、Create は ArgumentException、Verify は false にした
+//*                                （NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
 //**********************************************************************************
 
 using System;
@@ -47,6 +49,7 @@ using System.Xml;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Xml;
 
+using Touryo.Infrastructure.Public.Security.Jwt;
 using Touryo.Infrastructure.Public.Xml;
 
 namespace Touryo.Infrastructure.Public.Security.Xml
@@ -64,6 +67,11 @@ namespace Touryo.Infrastructure.Public.Security.Xml
 
         /// <summary></summary>
         /// <param name="rsa">RSA</param>
+        /// <remarks>
+        /// **RSA の鍵は 2048 ビット以上**（JwsFactory.MinRsaKeyBits。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
+        /// 短い鍵は、ここでは断らず、**Create は ArgumentException、Verify は false** にする（検証は、読めない入力と同じく例外にしない。#770）。
+        /// 2026/12/16 までは、短い鍵でも署名を作り、検証を通していた。
+        /// </remarks>
         public SignedXml2(RSA rsa)
         {
             this._rsa = rsa;
@@ -108,6 +116,11 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// </remarks>
         public XmlDocument Create(XmlDocument xmlDoc, string referenceId, bool preserveWhitespace = false)
         {
+            // **RSA の鍵は 2048 ビット以上**。短ければ、署名を作らずに ArgumentException
+            //   （NIST SP 800-131A Rev. 2 3 節 Table 2：2048 ビット未満の RSA で署名を作るのは Disallowed。#828）。
+            //   鍵はコンストラクタで受けるので、引数名は書かない
+            JwsFactory.RequireAcceptableKeyLength(this._rsa, null);
+
             // 署名を付ける先（署名の計算より前に決める）
             //   **署名の対象は、ID 属性が一致する、文書の中でただ 1 つの要素**（入れ子でも、ID と名前が違っても見つかる。#769）。
             //   ただ 1 つに決まらなければ、署名を作らない（#776）。以前は従来の探し方（XmlLib.GetXmlNodeById：名前で探す）に任せており、
@@ -166,6 +179,8 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// **DTD（&lt;!DOCTYPE ...&gt;）を含む XML・読めない XML は false**（例外を投げない。XmlLib.LoadXmlWithoutDtd で読む）。
         /// 2026/12/11 まで、DTD を処理して実体を .NET の上限まで展開し（XML 爆弾）、読めない XML では XmlException を投げていた。
         /// DTD を含む XML は、署名が正しくても false になる（#770）。
+        /// **RSA の鍵が 2048 ビットより短ければ false**（NIST SP 800-131A Rev. 2 3 節 Table 2。SAML のメッセージは、その場で作られたもので、
+        /// 保存した署名を確かめる Legacy use に当たらない。#828）。2026/12/16 までは、短い鍵でも検証を通していた。
         /// 署名の要素（Signature）の中身が壊れている・解釈できないときも false（CryptographicException・XmlException・FormatException を受け止める。
         /// 2026/12/11 までは、署名の値が Base64 でないと FormatException を投げていた）。
         /// </remarks>
@@ -207,6 +222,12 @@ namespace Touryo.Infrastructure.Public.Security.Xml
                 Reference reference = signedXml.SignedInfo.References[0] as Reference;
                 if (reference == null || reference.Uri != "#" + referenceId) return false;
 
+                // **RSA の鍵は 2048 ビット以上**。短ければ、検証せずに false（例外にしない。#828）
+                if (!SignedXml2.HasAcceptableKey(this._rsa))
+                {
+                    return false;
+                }
+
                 // XML検証
                 return signedXml.CheckSignature(this._rsa);
             }
@@ -226,6 +247,14 @@ namespace Touryo.Infrastructure.Public.Security.Xml
                 //   2026/12/11 までは、SignedXml.LoadXml の FormatException がそのまま出ていた（#770 のレビューで見つけた）
                 return false;
             }
+        }
+
+        /// <summary>RSA の鍵が、求められる長さ（JwsFactory.MinRsaKeyBits）を満たすか（#828）</summary>
+        /// <param name="rsa">RSA（null は、ここでは断らない。CheckSignature に任せる）</param>
+        /// <returns>満たすなら true</returns>
+        private static bool HasAcceptableKey(RSA rsa)
+        {
+            return rsa == null || JwsFactory.HasAcceptableKeyLength(rsa.ExportParameters(false));
         }
     }
 }

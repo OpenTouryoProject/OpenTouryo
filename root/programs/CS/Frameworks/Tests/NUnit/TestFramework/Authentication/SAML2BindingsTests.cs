@@ -34,6 +34,7 @@
 //*  2026/12/01  玄人 幸道         ASCII 以外の文字を含む XML の Redirect・POST の往復と、正しくない UTF-8・対になっていないサロゲートのテストを足した（#736）
 //*  2026/12/12  玄人 幸道         CreateRequest の issuer・CreateMetadata の値が、XML の特殊な文字を含んでも、そのままの値で入ることのテストを足した（#787）
 //*  2026/12/13  玄人 幸道         メタデータの根の要素に cacheDuration（既定 PT1H・渡した期間）が入ること、0 以下を断ることのテストを足した（#793）
+//*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、Redirect・POST の署名が ArgumentException、Redirect の検証が false になるテストを足した（#828）
 //**********************************************************************************
 
 using System;
@@ -920,5 +921,67 @@ namespace TestFramework.Authentication
             Assert.That(keys[1].SelectSingleNode(SAML2Const.XPathX509CertificateInKeyDescriptor, ns).InnerText, Is.EqualTo("CURRENT"));
             Assert.That(keys[2].SelectSingleNode(SAML2Const.XPathX509CertificateInKeyDescriptor, ns).InnerText, Is.EqualTo("OLD"));
         }
+
+        #region 鍵の長さ（#828）
+
+        /// <summary>
+        /// **RSA の鍵が 2048 ビットより短ければ、署名を作らずに ArgumentException**（Redirect の DigitalSign 版・POST・Assertion。#828）。
+        /// 2026/12/16 までは、1024 ビットの鍵でも署名していた。
+        /// </summary>
+        [Test]
+        [Basis("NIST SP 800-131A Rev. 2 3 節 Table 2（2048 ビット未満の RSA で署名を作るのは Disallowed）")]
+        [Basis("#828")]
+        public void ShortRsaKey_Sign_Throws()
+        {
+            XmlDocument res = CreateResponse(SAML2Enum.StatusCode.Success, true);
+            string id = SAML2Bindings.GetIdInResponse(res, SAML2Bindings.CreateNamespaceManager(res));
+
+            using (RSA rsa = RSA.Create(1024))
+            {
+                DigitalSignParam ds = new DigitalSignParam(rsa.ExportParameters(true), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                Assert.That(() => SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, res.OuterXml, "", ds),
+                    Throws.ArgumentException.With.Property("ParamName").EqualTo("ds"), "Redirect");
+
+                Assert.That(() => SAML2Bindings.EncodeAndSignPost(res.OuterXml, id, rsa), Throws.ArgumentException, "POST");
+
+                string assertionId;
+                Assert.That(() => SAML2Bindings.CreateAssertion(
+                    InResponseTo, Issuer, NameID, SAML2Enum.NameIDFormat.EmailAddress, SAML2Enum.AuthnContextClassRef.X509,
+                    3600, Recipient, out assertionId, rsa), Throws.ArgumentException, "Assertion");
+            }
+        }
+
+        /// <summary>
+        /// **RSA の鍵が 2048 ビットより短ければ、Redirect の正しい署名でも false**（RSA 版・DigitalSign 版の両方。#828）。
+        /// 署名は、EncodeAndSignRedirect と同じ形（SAMLResponse・SigAlg を連ねた文字列）で、RSA で直接作る（EncodeAndSignRedirect は短い鍵で断るため）。
+        /// 2026/12/16 までは、true を返していた。
+        /// </summary>
+        [Test]
+        [Basis("NIST SP 800-131A Rev. 2 3 節 Table 2（2048 ビット未満の RSA の検証は Legacy use。SAML のメッセージは保存した署名ではないので断る）")]
+        [Basis("SAML 2.0 Bindings 3.4.4.1（SAMLResponse・RelayState・SigAlg を連ねた文字列に署名する）")]
+        [Basis("#828")]
+        public void ShortRsaKey_VerifyRedirect_False()
+        {
+            string saml = CreateResponse(SAML2Enum.StatusCode.Success, true).OuterXml;
+
+            using (RSA rsa = RSA.Create(1024))
+            {
+                string signedPart = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, saml, "")
+                    + "&SigAlg=" + CustomEncode.UrlEncode(SAML2Const.RSAwithSHA256);
+                byte[] sign = rsa.SignData(
+                    CustomEncode.StringToByte(signedPart, CustomEncode.us_ascii), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                string query = signedPart + "&Signature=" + CustomEncode.UrlEncode(CustomEncode.ToBase64String(sign));
+
+                // 署名そのものは正しい（鍵の長さだけで断ることを確かめる）
+                Assert.That(rsa.VerifyData(CustomEncode.StringToByte(signedPart, CustomEncode.us_ascii), sign,
+                    HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1), Is.True, "署名は正しい");
+
+                DigitalSignParam ds = new DigitalSignParam(rsa.ExportParameters(false), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                Assert.That(SAML2Bindings.VerifyRedirect(query, rsa), Is.False, "RSA 版");
+                Assert.That(SAML2Bindings.VerifyRedirect(query, ds), Is.False, "DigitalSign 版");
+            }
+        }
+
+        #endregion
     }
 }

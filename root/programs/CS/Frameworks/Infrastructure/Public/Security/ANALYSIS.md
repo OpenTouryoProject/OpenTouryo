@@ -245,6 +245,10 @@ net48 はこのパッケージを参照しない（BCL を使う）。
 11. **`SignedXml2.Create` の正規化は、`SignedInfo` も Exclusive C14N にする**（SAML 2.0 Core 5.4.3。#763）。`SignedXml` の既定は Inclusive C14N で、
     以前は参照の変換だけが Exclusive だった。**Exclusive C14N しか受けない SAML の SP（`ITfoxtec.Identity.Saml2`）が、MPAS の応答を検証できなかった**
     （Open棟梁 の部品どうしでは気付けない。#762 で別の実装を相手にして見つけた）。検証は署名に書かれた方式に従うので、以前の署名も検証できる
+12. **`SignedXml2` は、RSA の鍵が 2048 ビットより短ければ、`Create` を `ArgumentException`、`Verify` を `false` にする**
+    （NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。判定は JWS・JWE と同じ `JwsFactory.HasAcceptableKeyLength`（#816）。
+    検証は Legacy use（保存した署名を確かめるとき）なら許されるが、SAML のメッセージはその場で作られたものなので断る。
+    **net48 の `RSA.Create()`・`new RSACryptoServiceProvider()` は 1024 ビット**なので、大きさを指定せずに作った鍵では署名できない
 
 ---
 

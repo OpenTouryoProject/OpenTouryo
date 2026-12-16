@@ -30,6 +30,7 @@
 //*  2026/10/18  玄人 幸道         DSA の X509 を直したので、コメントを改めた（#626。出力は変えない）
 //*  2026/10/19  玄人 幸道         Linux の ECDSA（OpenSSL）の Param を、DSA で検証していたのを修正（#632）
 //*  2026/12/15  玄人 幸道         HS384・HS512 の例の鍵を 72 バイトにした（36 バイトでは、ハッシュの出力より短く例外になる。RFC 7518 3.2。#816）
+//*  2026/12/16  玄人 幸道         SignedXml の例の鍵を 2048 ビットにした（RSACryptoServiceProvider の既定の 1024 ビットでは、署名を作れない。#828）
 //**********************************************************************************
 
 using System;
@@ -1564,7 +1565,7 @@ namespace EncAndDecUtilCUI
                 + "</xml>";
 
             // SignedXml2
-            SignedXml2 signedXml = new SignedXml2(new RSACryptoServiceProvider());
+            SignedXml2 signedXml = new SignedXml2(new RSACryptoServiceProvider(2048)); // 2048 ビット以上（既定の 1024 ビットは断る。#828）
 
             // XmlWriterSettings
             XmlWriterSettings xmlWriterSettings = new XmlWriterSettings()
