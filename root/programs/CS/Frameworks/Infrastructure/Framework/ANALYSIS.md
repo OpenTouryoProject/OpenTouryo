@@ -379,9 +379,12 @@ DCR の口の認可、クライアント登録の持ち方。
 - **認可サーバ兼クライアントで相手（OP）の `id_token` を検証するなら、
   `IdToken.Verify` の `jws` / `iss` / `aud` を受けるオーバーロードを使う**（#601）。`ResponseObject.Verify`・`AccessToken.Verify` にも同じ形の版がある。
   **この版で見ないのは `iss`・`aud` の設定だけで、`jws` が null なら、鍵は設定から選ぶ**（#786）。
-  `aud` は文字列か文字列の配列だけを受け、それ以外（オブジェクト・数値）は例外にせず `false`（RFC 7519 4.1.3。#786）
+  `aud` は文字列か文字列の配列だけを受け、それ以外（オブジェクト・数値）は例外にせず `false`（RFC 7519 4.1.3。#786）。
+  **`IdToken.Verify` は、`aud` の値がすべて自分（渡した `aud`・設定を読む版は `OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs`）でなければ断る**
+  （信頼しない相手が配列に並んだ ID トークン。OpenID Connect Core 1.0 3.1.3.7 の 3。2026/12/17 までは含めば通していた。#804）。
+  `ResponseObject`・`AccessToken` は、従来どおり含めば通す（JARM 2.4・RFC 9068 4 は含むことを求める）
 - 設定で判定する既存の版（`IdToken` / `ResponseObject`）も、**`JwkSetFilePath` の有無によらず `aud` を確認する**
-  （`OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs` のいずれかを含むこと。#603）。
+  （`OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs` のいずれかを含むこと。#603。`IdToken` は、値がすべてそのいずれかであること。#804）。
   **認可サーバ兼クライアントの自己テストでは、テスト用クライアントの `client_id` を `OAuth2AndOidcClientIDs` に並べる。**
   鍵の選び方（`JwkSetFilePath` の有無）は変えていない
 - **`IdToken.Verify` は、`at_hash`・`c_hash`・`s_hash` を在るときだけ照合し、無ければ通す**（部品は応答の形を知らないため）。

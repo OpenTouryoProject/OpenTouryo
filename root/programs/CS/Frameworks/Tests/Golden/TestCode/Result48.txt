@@ -2977,7 +2977,8 @@ IdToken.Verify（jws / iss / aud）
 別の鍵 : False（期待値と一致 : True）
 iss が違う : False（期待値と一致 : True）
 aud が違う : False（期待値と一致 : True）
-aud が array（含まれる） : True（期待値と一致 : True）、sub : user01
+aud が array（自分だけ） : True（期待値と一致 : True）、sub : user01
+aud が array（自分と、信頼しない相手） : False（期待値と一致 : True）
 aud が array（含まれない） : False（期待値と一致 : True）
 iss が空（例外になること） : 例外 System.ArgumentNullException
 aud が空（例外になること） : 例外 System.ArgumentNullException
@@ -2986,7 +2987,8 @@ IdToken.Verify（設定で判定する版。JwkSetFilePath が在る配備）
 aud が ClientID : True（期待値と一致 : True）
 aud が ClientIDs に在る : True（期待値と一致 : True）
 aud が設定に無い : False（期待値と一致 : True）
-aud が array（ClientID を含む） : True（期待値と一致 : True）
+aud が array（ClientID・ClientIDs だけ） : True（期待値と一致 : True）
+aud が array（ClientID と、設定に無い相手） : False（期待値と一致 : True）
 aud が array（設定の値を含まない） : False（期待値と一致 : True）
 iss が SpRp_Isser と違う : False（期待値と一致 : True）
 ----------------------------------------------------------------------------------------------------

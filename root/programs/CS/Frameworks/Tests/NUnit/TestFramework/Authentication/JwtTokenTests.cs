@@ -44,6 +44,7 @@
 //*  2026/12/13  玄人 幸道         CreateJtiClaim のテストを足し、aud が文字列でない（オブジェクト・数値）ときに、IdToken・ResponseObject・AccessToken の Verify が
 //*                                例外ではなく false になることのテストを足した（#786）
 //*  2026/12/15  玄人 幸道         Verify（jwe を渡さない）が、DecryptionAlg の 1 つの JWE の alg だけを受けることのテストを足した（#819）
+//*  2026/12/17  玄人 幸道         IdToken.Verify が、aud に信頼しない相手が並んだ ID トークンを断ることにしたので、期待値を変え、テストを足した（#804）
 //**********************************************************************************
 
 using System;
@@ -919,9 +920,11 @@ namespace TestFramework.Authentication
             Assert.That(IdToken.Verify(idToken, "", "", "", this._opPublic, "https://other/", Aud, out sub, out nonce, out jobj), Is.False, "iss");
             Assert.That(IdToken.Verify(idToken, "", "", "", this._opPublic, Iss, "client02", out sub, out nonce, out jobj), Is.False, "aud");
 
-            // aud が配列
-            p[OAuth2AndOIDCConst.aud] = new JArray("other", Aud);
+            // aud が配列：値がすべて自分なら通す。信頼しない相手が並べば断る（OIDC Core 3.1.3.7 の 3。#804）
+            p[OAuth2AndOIDCConst.aud] = new JArray(Aud);
             Assert.That(IdToken.Verify(this.Sign(p), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True);
+            p[OAuth2AndOIDCConst.aud] = new JArray("other", Aud);
+            Assert.That(IdToken.Verify(this.Sign(p), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "信頼しない相手が並ぶ（#804）");
 
             Assert.That(IdToken.Verify(this.Sign(p, true), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "exp");
 
@@ -1044,6 +1047,42 @@ namespace TestFramework.Authentication
 
         #endregion
 
+        #region ID トークンの aud に、信頼しない相手（#804）
+
+        /// <summary>
+        /// IdToken.Verify（jws / iss / aud）：**aud の値は、すべて渡した aud でなければならない。**
+        /// 信頼しない相手が並んだもの（配列）は断る。1 要素の配列・同じ値の繰り返しは通す（#804）。
+        /// 2026/12/17 までは、aud を含めば通していた。ResponseObject・AccessToken は、含めば通す（仕様が含むことだけを求める）。
+        /// </summary>
+        [Test]
+        [Basis("OIDC Core 3.1.3.7 の 3（aud が client_id を含まない、または信頼しない相手を含むなら、ID トークンを断る）")]
+        [Basis("OTR-REQ-OIDC-CORE-3.1.3.7-3")]
+        [Basis("#804")]
+        public void IdToken_UntrustedAudInArray_Rejects()
+        {
+            string sub, nonce; JObject jobj; List<string> roles, scopes;
+            Func<JToken, string> sign = aud => this.Sign(new JObject
+            {
+                [OAuth2AndOIDCConst.iss] = Iss,
+                [OAuth2AndOIDCConst.aud] = aud,
+                [OAuth2AndOIDCConst.sub] = "user01"
+            });
+
+            Assert.That(IdToken.Verify(sign(Aud), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True, "文字列");
+            Assert.That(IdToken.Verify(sign(new JArray(Aud)), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True, "1 要素の配列");
+            Assert.That(IdToken.Verify(sign(new JArray(Aud, Aud)), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True, "同じ値の繰り返し");
+            Assert.That(IdToken.Verify(sign(new JArray(Aud, "other")), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "信頼しない相手が後ろに並ぶ");
+            Assert.That(IdToken.Verify(sign(new JArray("other", Aud)), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "信頼しない相手が前に並ぶ");
+            Assert.That(IdToken.Verify(sign(new JArray()), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "空の配列");
+
+            // ResponseObject・AccessToken は、含めば通す（JARM 2.4・RFC 9068 4 は含むことを求める）
+            string mixed = sign(new JArray("other", Aud));
+            Assert.That(ResponseObject.Verify(mixed, this._opPublic, Iss, Aud, out jobj), Is.True, "ResponseObject");
+            Assert.That(AccessToken.Verify(mixed, this._opPublic, Iss, new[] { Aud }, out sub, out roles, out scopes, out jobj), Is.True, "AccessToken");
+        }
+
+        #endregion
+
         #region aud が文字列でない（#786）
 
         /// <summary>
@@ -1084,6 +1123,7 @@ namespace TestFramework.Authentication
             }
 
             // 文字列・文字列の配列は、今までどおり照合する
+            // （ID トークンは、aud の値がすべて自分でなければならない。ほかは含めば通す。#804）
             JObject ok = new JObject
             {
                 [OAuth2AndOIDCConst.iss] = Iss,
@@ -1091,9 +1131,11 @@ namespace TestFramework.Authentication
                 [OAuth2AndOIDCConst.sub] = "user01"
             };
             string okToken = this.Sign(ok);
+            ok[OAuth2AndOIDCConst.aud] = new JArray(Aud);
+            string okIdToken = this.Sign(ok);
             {
                 string sub, nonce; JObject jobj; List<string> roles, scopes;
-                Assert.That(IdToken.Verify(okToken, "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True);
+                Assert.That(IdToken.Verify(okIdToken, "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True);
                 Assert.That(ResponseObject.Verify(okToken, this._opPublic, Iss, Aud, out jobj), Is.True);
                 Assert.That(AccessToken.Verify(okToken, this._opPublic, Iss, new[] { Aud }, out sub, out roles, out scopes, out jobj), Is.True);
             }

@@ -38,6 +38,7 @@
 //*  2026/12/12  玄人 幸道         設定を読む Verify（IdToken・ResponseObject・AccessToken）が、期待する iss が空なら断ることのテストを足した（#779）
 //*  2026/12/15  玄人 幸道         設定を読む Verify（IdToken・ResponseObject・AccessToken）も、nbf が在れば確かめることのテストを足した（#803）
 //*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
+//*  2026/12/17  玄人 幸道         設定を読む IdToken.Verify が、aud の値がすべて設定の client_id でなければ断ることのテストを足した（ResponseObject は含めば通す。#804）
 //**********************************************************************************
 
 using System;
@@ -766,6 +767,7 @@ namespace TestFramework.Authentication
         [Basis("RFC 7519 4.1.3（aud は StringOrURI か、その配列）")]
         [Basis("設計：CmnJwtToken.VerifyAudByClientIDs の remarks（文字列でない aud は false。例外にしない）")]
         [Basis("#655")]
+        [Basis("OIDC Core 3.1.3.7 の 3（ID トークンの aud に信頼しない相手が並べば断る。#804）")]
         public void IdTokenAndResponseObject_VerifyAudByClientIDs()
         {
             const string iss = "https://as.example.com";
@@ -802,7 +804,15 @@ namespace TestFramework.Authentication
                     bool actual = true;
                     Assert.DoesNotThrow(() => actual = v.Value(new JObject { ["x"] = "client01" }), v.Key + "：オブジェクトの aud で例外にしない");
                     Assert.That(actual, Is.False, v.Key + "：オブジェクトの aud");
+
+                    Assert.That(v.Value(new JArray("123", "client01")), Is.True, v.Key + "：配列の値がすべて ClientIDs");
+                    Assert.That(v.Value(new JArray("client01", "123")), Is.True, v.Key + "：並びが設定と逆でも通す（集合として照合する。#804）");
                 }
+
+                // ID トークンは、aud の値がすべて設定の client_id でなければ断る（OIDC Core 3.1.3.7 の 3。#804）。
+                // ResponseObject（JARM）は、含めば通す（JARM 2.4）
+                Assert.That(idToken(new JArray("client01", "other")), Is.False, "IdToken：信頼しない相手が並ぶ（#804）");
+                Assert.That(responseObject(new JArray("client01", "other")), Is.True, "ResponseObject：含めば通す");
             });
         }
 
