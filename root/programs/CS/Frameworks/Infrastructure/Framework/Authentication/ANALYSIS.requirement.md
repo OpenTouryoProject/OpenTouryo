@@ -337,8 +337,8 @@ ID の `<仕様>` は `RFC6749`・`RFC6750`・`RFC7617`・`RFC7636`・`RFC7009`�
 | OTR-REQ-RFC6749-5.1-1 | 応答の知らない値は無視する。分からない種類のアクセス トークンは使わない（7.1） | — | — | 測らない（**使う側**。部品は応答の JSON を文字列で返す） |
 | OTR-REQ-RFC6749-6-1 | 新しいリフレッシュ トークンが返れば、古いものを捨てて差し替える | — | — | 測らない（**使う側**） |
 | OTR-REQ-RFC6749-10.9-1 | 認可サーバの TLS のサーバ証明書を確かめる（RFC 6750 5.3・RFC 7662 4 も同じ） | `HttpClient`（.NET） | — | 測らない（.NET の既定が確かめる。確かめない `HttpClient` を渡すのは使う側） |
-| OTR-REQ-RFC7009-2-1 | 取り消しのエンドポイントの URL が HTTPS であることを、クライアントが確かめる | `RevokeTokenAsync` | — | **不適合（#806）**（`http` の URL にも送る） |
-| OTR-REQ-RFC6750-5.3-1 | Bearer トークンを送る要求は、常に TLS（https）を使う（RFC 6749 10.3・10.8 も同じ） | 各要求 | — | **不適合（#806）**（`http` の URL にも、トークン・資格情報を送る） |
+| OTR-REQ-RFC7009-2-1 | 取り消しのエンドポイントの URL が HTTPS であることを、クライアントが確かめる | `RevokeTokenAsync` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`CmnClientParamsTests.OAuth2AndOIDCClient_RequireHttpsBySettings` | 測る（#806。`https` でなければ送らずに `ArgumentException`。ループバックの `http` は通す。設定 `OAuth2AndOidcRequireHttps` を `false` にすると確かめない） |
+| OTR-REQ-RFC6750-5.3-1 | Bearer トークンを送る要求は、常に TLS（https）を使う（RFC 6749 10.3・10.8 も同じ） | 各要求 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`RequiresHttps_RelativeUri` | 測る（#806。各口で、`https` でなければ送らない。ループバックの `http` は通す。汎用の `SendAsync` は確かめない） |
 | OTR-REQ-RFC6750-2-1 | 1 つの要求で、トークンを 2 つ以上の方法で送らない | `GetUserInfoAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 測る（Authorization ヘッダだけ。GET で本文が無い） |
 | OTR-REQ-RFC7636-4.2-1 | S256 を使えるクライアントは、S256 を使う | `OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod` | `IdPSideTests.VerifyPkce`（RFC 7636 付録 B の値） | 測る（部品は S256 だけを作る） |
 | OTR-REQ-RFC7636-4.5-1 | トークン要求に `code_verifier` を入れる | `OAuth2AndOIDCClient.GetAccessTokenByCodeWithPkceAsync`（秘密の版と `client_assertion` の版） | `OAuth2AndOIDCClientRequestsTests.Code_Pkce`・`Code_Pkce_PublicClient`・`Code_PrivateKeyJwtWithPkce` | 測る（#670。ANALYSIS.md の注意書きから足した） |
@@ -364,14 +364,14 @@ ID の `<仕様>` は `RFC6749`・`RFC6750`・`RFC7617`・`RFC7636`・`RFC7009`�
 | OTR-REQ-RFC6749-3.1.2-1 | リダイレクト URI のクエリは、パラメタを足すときに残す | `OAuth2AndOIDCSpec.BuildRedirectUrl` | `OAuth2AndOIDCSpecTests.BuildRedirectUrl` | 測る（値は URL エンコードする） |
 | OTR-REQ-RFC9207-2-1 | 認可応答（エラーの応答も）に `iss` を入れる | `OAuth2AndOIDCSpec.BuildRedirectUrl` | `OAuth2AndOIDCSpecTests.BuildRedirectUrl` | 測る（JARM の `response` のときは入れない。JWT の中に在る） |
 
-### 3.3 集計（2026-12-14）
+### 3.3 集計（2026-12-17）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| クライアントの役 | 24 | 12 | 0 | 0 | 0 | 2 | 10 |
+| クライアントの役 | 24 | 14 | 0 | 0 | 0 | 0 | 10 |
 | 認可サーバ・リソース サーバの役を助ける関数 | 9 | 8 | 0 | 0 | 0 | 0 | 1 |
 
-- 不適合は、#806（送り先の URL が `https` かを確かめない）
+- 不適合は無い（#806（送り先の URL が `https` かを確かめない）は 2026/12/17 に直した）
 - **次は DPoP・CIBA・デバイス グラント**（4 節）。動的登録・メタデータと `RemoteJwkSetStore` は、その後の段
 
 ---
@@ -391,7 +391,7 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-RFC9449-2-1 | DPoP は安全な転送の代わりではない。常に HTTPS と一緒に使う | 各 DPoP の版 | — | **不適合（#806）**（`http` の URL にも、証明とトークンを送る） |
+| OTR-REQ-RFC9449-2-1 | DPoP は安全な転送の代わりではない。常に HTTPS と一緒に使う | 各 DPoP の版 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（#806。`https` でなければ送らない。ループバックの `http` は通す） |
 | OTR-REQ-RFC9449-4.2-1 | 証明のヘッダは、`typ`（`dpop+jwt`）・`alg`・`jwk`（秘密鍵を含めない）を持つ | `DPoPProof.Create` | `DPoPProofTests.CreateAndVerify`・`Create_RejectsBadArguments` | 測る（秘密鍵の `jwk` は `ArgumentException`） |
 | OTR-REQ-RFC9449-4.2-2 | `alg` は非対称の署名のアルゴリズムで、`none`・MAC ではない | `DPoPProof.Create` | `DPoPProofTests.Create_RejectsMacSigner`・`Create_RejectsMismatchedPublicJwk` | 測る（#807。署名器の `alg` が非対称の署名でなければ、`ArgumentException`。`jwk` の種類が `alg` と合わない・署名器の鍵と組でないものも断る） |
 | OTR-REQ-RFC9449-4.2-3 | `jti` は、同じ文脈のほかの証明と同じ値になる確率が無視できる値（96 ビット以上の擬似乱数か UUID v4） | `DPoPProof.Create`（`CmnJwtToken.CreateJtiClaim`） | `DPoPAndGrantsRequirementTests.DPoP_JtiIsUnique` | 測る（UUID v4。122 ビットの乱数） |
@@ -437,7 +437,7 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-CIBA-7-1 | バックチャネル認証エンドポイントとの通信は TLS を使う | `CibaAuthZRequestAsync` | — | **不適合（#806）**（`http` の URL にも送る） |
+| OTR-REQ-CIBA-7-1 | バックチャネル認証エンドポイントとの通信は TLS を使う | `CibaAuthZRequestAsync` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（#806。`https` でなければ送らない。ループバックの `http` は通す） |
 | OTR-REQ-CIBA-7.1-1 | 認証要求は HTTP POST で送る | `CibaAuthZRequestAsync` | `DPoPAndGrantsRequirementTests.Grants_UsePost` | 測る |
 | OTR-REQ-CIBA-7.1-2 | バックチャネル認証エンドポイントで、登録した方式でクライアント認証する | `CibaAuthZRequestAsync`（`SetClientAuthentication`） | `OAuth2AndOIDCClientRequestsTests.CibaAuthZRequest_RequestObject` | 測る（どの方式で登録したかは使う側が渡す） |
 | OTR-REQ-CIBA-7.1-3 | `scope` に `openid` を入れる | `RequestObject.CreateCiba`（`scopes` を受ける） | — | 測らない（**使う側**が `scopes` に入れる） |
@@ -469,7 +469,7 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
 | OTR-REQ-RFC8628-3.1-1 | デバイスの認可要求は POST で送る（トークン要求は RFC 6749 3.2） | 両方 | `DPoPAndGrantsRequirementTests.Grants_UsePost` | 測る |
-| OTR-REQ-RFC8628-3.1-2 | デバイスからの要求は、すべて TLS を使う | 両方 | — | **不適合（#806）**（`http` の URL にも送る） |
+| OTR-REQ-RFC8628-3.1-2 | デバイスからの要求は、すべて TLS を使う | 両方 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（#806。`https` でなければ送らない。ループバックの `http` は通す） |
 | OTR-REQ-RFC8628-3.1-3 | 認証しないクライアントは、認可要求で `client_id` を送る | `DeviceAuthZRequestAsync` | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ`・`OldOverloads_EmptyClientId_NotSent` | 測る（#784。空なら送らずに例外） |
 | OTR-REQ-RFC8628-3.1-4 | 認可要求にも、RFC 6749 3.2.1 のクライアント認証の要求が掛かる（秘密を持つクライアントは認証する） | `DeviceAuthZRequestAsync`（`authMethod` を受ける版） | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ_ClientAuthentication`・`DeviceAuthZ_ClientAuthentication_Invalid` | 測る（#810。2026/12/17 までは、クライアント認証の情報を受ける版が無かった） |
 | OTR-REQ-RFC8628-3.4-1 | トークン要求は、`grant_type`（`urn:ietf:params:oauth:grant-type:device_code`）・`device_code` と、認証しないなら `client_id` を持つ | `GetAccessTokenByDeviceAuthZAsync` | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ` | 測る |
@@ -482,13 +482,13 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| DPoP：クライアントの役 | 15 | 10 | 0 | 0 | 0 | 1 | 4 |
+| DPoP：クライアントの役 | 15 | 11 | 0 | 0 | 0 | 0 | 4 |
 | DPoP：認可サーバ・リソース サーバの役 | 21 | 12 | 0 | 0 | 0 | 0 | 9 |
-| CIBA：クライアントの役 | 14 | 6 | 0 | 0 | 0 | 1 | 7 |
+| CIBA：クライアントの役 | 14 | 7 | 0 | 0 | 0 | 0 | 7 |
 | CIBA：OP の役 | 7 | 4 | 0 | 0 | 0 | 0 | 3 |
-| デバイス グラント：クライアントの役 | 9 | 5 | 0 | 0 | 0 | 1 | 3 |
+| デバイス グラント：クライアントの役 | 9 | 6 | 0 | 0 | 0 | 0 | 3 |
 
-- 不適合は、#806（送り先の URL が `https` かを確かめない）。#808（DPoP のチャレンジのパラメタを読まない）・#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）は 2026/12/17 に直した
+- 不適合は無い（#806（送り先の URL が `https` かを確かめない）・#808（DPoP のチャレンジのパラメタを読まない）・#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）は 2026/12/17 に直した）
 - **次は動的登録・メタデータと `RemoteJwkSetStore`**（5 節）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---
@@ -509,7 +509,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
 | OTR-REQ-RFC7591-3-1 | 登録の要求は、`application/json` の本文の POST で送る | `RegisterClientAsync` | `RemoteJwkSetStoreTests.DynamicClientRegistration` | 測る |
-| OTR-REQ-RFC7591-3-2 | 登録の口（RFC 7592 2 の設定の口も）は、TLS で守る | 登録の版 | — | **不適合（#806）**（`http` の URL にも、initial access token・registration access token を送る） |
+| OTR-REQ-RFC7591-3-2 | 登録の口（RFC 7592 2 の設定の口も）は、TLS で守る | 登録の版 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（#806。`https` でなければ送らない。ループバックの `http` は通す） |
 | OTR-REQ-RFC7591-5-1 | TLS では、クライアントがサーバの証明書を確かめる（RFC 7592 5・RFC 8414 6.1・OIDC Discovery 7.1 も同じ） | `HttpClient`（.NET） | — | 測らない（.NET の既定が確かめる。確かめない `HttpClient` を渡すのは使う側） |
 | OTR-REQ-RFC7591-2-1 | リダイレクトを使うクライアントは `redirect_uris` を登録する。`jwks_uri` と `jwks` を両方入れない。`grant_types` と `response_types` を合わせる（2.1） | `RegisterClientAsync` | — | 測らない（**使う側**。部品は受けた JSON をそのまま送る） |
 | OTR-REQ-RFC7591-2.3-1 | ソフトウェア ステートメントは JWS で署名し、`iss` を持つ | — | — | 測らない（**使う側**。受けた文字列を、メタデータに入れて送るだけ） |
@@ -533,14 +533,14 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | OTR-REQ-OIDCDISC-3-1 | JWK Set は、秘密鍵・共通鍵の値を含まない | — | — | 測らない（公開する OP の役。読む側の扱いは JOSE の節に書く） |
 | OTR-REQ-RFC8414-2.1-1 | 署名したメタデータは JWS で署名し `iss` を持ち、その値を優先する | — | — | 測らない（部品は署名したメタデータを扱わない） |
 
-### 5.3 集計（2026-12-14）
+### 5.3 集計（2026-12-17）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 動的登録：クライアントの役 | 10 | 3 | 0 | 0 | 0 | 1 | 6 |
+| 動的登録：クライアントの役 | 10 | 4 | 0 | 0 | 0 | 0 | 6 |
 | メタデータと鍵の取得：クライアントの役 | 9 | 2 | 1 | 0 | 0 | 3 | 3 |
 
-- 不適合は、#806（送り先の URL が `https` かを確かめない）・#811（鍵・メタデータを `http` からも取る）・#812（メタデータの `issuer` の照合が、取得の URL の元の Issuer に届かない）
+- 不適合は、#811（鍵・メタデータを `http` からも取る）・#812（メタデータの `issuer` の照合が、取得の URL の元の Issuer に届かない）。#806（送り先の URL が `https` かを確かめない）は 2026/12/17 に直した
 - **OAuth 2.0・OIDC の部品の行は、ここまでで #756 の本文の表を一巡した。** 次は JOSE（`Public/Security/ANALYSIS.requirement.md`）
 
 ---

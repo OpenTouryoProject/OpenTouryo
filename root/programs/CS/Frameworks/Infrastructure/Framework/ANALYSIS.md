@@ -232,6 +232,12 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   付け方は CIBA・PAR と同じ `SetClientAuthentication` で、`client_id` は方式が要求するとき（`client_secret_post`・`tls_client_auth`）だけ本文に載せる。
   `authMethod` に既定値は無い。`client_id` だけを送る既存の版は、パブリック クライアントの版として残した（振る舞いは変えていない）。
   2026/12/17 までは、秘密を持つクライアントが部品で認証して送る口が無かった
+- **各口（トークン要求・UserInfo・取り消し・イントロスペクション・PAR・JAR・CIBA・デバイス・DPoP・動的登録）は、送り先の URL が `https` でなければ、送らずに `ArgumentException` にする**
+  （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2 など。#806）。**ループバックの `http`**（localhost・127.0.0.0/8・[::1]）は、開発と試験のために通す（`UriOperator.IsHttpsOrLoopback`。鍵の出どころの判定と同じ）。
+  確かめるのは送信の共通の場所（`SendCoreAsync`）で、相対の URL は `HttpClient.BaseAddress` と合わせて見る。
+  **TLS を前段で終える構成などで `http` の送り先にしか届かないなら、設定 `OAuth2AndOidcRequireHttps` を `false` にする**（無ければ `true`。それ以外の値は `FrameworkException`。net10.0 で構成を初期化していなければ `true`）。
+  **汎用の `SendAsync` は確かめない**（利用者が組み立てた要求の中身を、部品は知らない）。鍵・メタデータの取得（`GetJwkSetAsync`・`GetDiscoveryDocumentAsync`・`RemoteJwkSetStore`）は #811 で扱う。
+  2026/12/17 までは、`http` の URL にも資格情報・トークンを送っていた
 - `OAuth2AndOIDCConst` / `OAuth2AndOIDCEnum` / `OAuth2AndOIDCParams` / `CmnClientParams` / `CmnServerParams`（#634）
 - `JwkSetStore` … JWK Set のキャッシュ（**設定の `SpRp_JwkSetUri` 1 本**＝この配備が信頼する認可サーバ。改名前の `JwkSetUri` は読まない。#666）
 

@@ -40,6 +40,7 @@
 //*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //*  2026/12/17  玄人 幸道         設定を読む IdToken.Verify が、aud の値がすべて設定の client_id でなければ断ることのテストを足した（ResponseObject は含めば通す。#804）
 //*  2026/12/17  玄人 幸道         AccessToken.Verify（設定を読む版）が、OAuth2AndOidcRequireAtJwt で typ（at+jwt）を確かめるテストを足した（#805）
+//*  2026/12/17  玄人 幸道         OAuth2AndOIDCClient が、OAuth2AndOidcRequireHttps で送り先の URL が https かを確かめるテストを足した（#806）
 //**********************************************************************************
 
 using System;
@@ -476,6 +477,86 @@ namespace TestFramework.Authentication
             {
                 Assert.Throws<FrameworkException>(() => verify(create(JwtConst.AT_JWT)), "true / false でない");
             });
+        }
+
+        /// <summary>
+        /// OAuth2AndOIDCClient の各口：OAuth2AndOidcRequireHttps が無い・true なら、http の送り先に送らずに ArgumentException。
+        /// false なら確かめずに送る。true / false 以外は FrameworkException。構成を初期化していなければ、無いものとして確かめる（#806）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7009 2（取り消しのエンドポイントの URL が HTTPS であることを、クライアントが確かめる）")]
+        [Basis("設計：OAuth2AndOIDCParams.RequireHttps の remarks（無ければ true。false なら確かめない。true / false 以外は FrameworkException。構成が無ければ true。#806）")]
+        public void OAuth2AndOIDCClient_RequireHttpsBySettings()
+        {
+            Uri plain = new Uri("http://as.example.com/revoke");
+
+            Func<StubHttp, Exception> revoke = http =>
+            {
+                try
+                {
+                    OAuth2AndOIDCClient.RevokeTokenAsync(plain, "cid", "sec", "tok", "access_token",
+                        OAuth2AndOIDCEnum.AuthMethods.client_secret_basic).Wait();
+                    return null;
+                }
+                catch (AggregateException ex)
+                {
+                    return ex.InnerException;
+                }
+            };
+
+            foreach (string require in new string[] { null, "true", "TRUE" })
+            {
+                Dictionary<string, string> c = new Dictionary<string, string>();
+                if (require != null)
+                {
+                    c["OAuth2AndOidcRequireHttps"] = require;
+                }
+
+                WithConfig(c, () =>
+                {
+                    using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+                    {
+                        Assert.That(revoke(http), Is.InstanceOf<ArgumentException>(), "確かめる：" + (require ?? "(なし)"));
+                        Assert.That(http.Requests.Count, Is.EqualTo(0), "送らない：" + (require ?? "(なし)"));
+                    }
+                });
+            }
+
+            WithConfig(new Dictionary<string, string> { { "OAuth2AndOidcRequireHttps", "false" } }, () =>
+            {
+                using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+                {
+                    Assert.That(revoke(http), Is.Null, "false なら確かめない");
+                    Assert.That(http.Requests.Count, Is.EqualTo(1), "送る");
+                }
+            });
+
+            WithConfig(new Dictionary<string, string> { { "OAuth2AndOidcRequireHttps", "no" } }, () =>
+            {
+                using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+                {
+                    Assert.That(revoke(http), Is.InstanceOf<FrameworkException>(), "true / false でない");
+                    Assert.That(http.Requests.Count, Is.EqualTo(0), "送らない");
+                }
+            });
+
+            // 構成を初期化していない（InitConfiguration を呼んでいない）アプリ：無いものとして確かめる（構成が無いことで例外にしない）
+            try
+            {
+                GetConfigParameter.InitConfiguration((IConfiguration)null);
+                Assert.That(OAuth2AndOIDCParams.RequireHttps, Is.True, "構成が無い");
+
+                using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+                {
+                    Assert.That(revoke(http), Is.InstanceOf<ArgumentException>(), "構成が無い：確かめる");
+                    Assert.That(http.Requests.Count, Is.EqualTo(0), "構成が無い：送らない");
+                }
+            }
+            finally
+            {
+                GetConfigParameter.InitConfiguration(
+                    new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string>()).Build());
+            }
         }
 
         /// <summary>
