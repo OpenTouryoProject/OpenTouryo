@@ -38,6 +38,7 @@
 //*                                （以前は NotBefore と NotOnOrAfter が同じ・逆の Assertion を作っていた。SAML Core 2.0 §2.5.1.2。#800）
 //*  2026/12/16  玄人 幸道         CreateResponse・CreateAssertion の ID を、Guid（乱数 122 ビット）から暗号論的な乱数 160 ビットにした（SAML Core 2.0 §1.3.4。#799）
 //*  2026/12/17  玄人 幸道         CreateMetadata の remarks を、SP の側（SAML2Metadata）が cacheDuration を読むようになったことに合わせた（#802）
+//*  2026/12/18  玄人 幸道         CreateAssertion に、AuthnInstant に認証した時刻を渡せる版を追加（SAML Core 2.7.2。#824）
 //**********************************************************************************
 
 using System;
@@ -192,7 +193,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             out string id, RSA rsa = null)
         {
             return SAML2Bindings.CreateAssertionCore(inResponseTo, issuer, nameID, nameIDFormat,
-                authnContextClassRef, expiresFromSecond, recipient, null, out id, rsa);
+                authnContextClassRef, expiresFromSecond, recipient, null, null, out id, rsa);
         }
 
         /// <summary>CreateAssertion（Audience を指定する版）</summary>
@@ -224,7 +225,44 @@ namespace Touryo.Infrastructure.Framework.Authentication
             out string id, RSA rsa = null)
         {
             return SAML2Bindings.CreateAssertionCore(inResponseTo, issuer, nameID, nameIDFormat,
-                authnContextClassRef, expiresFromSecond, recipient, audience, out id, rsa);
+                authnContextClassRef, expiresFromSecond, recipient, audience, null, out id, rsa);
+        }
+
+        /// <summary>CreateAssertion（Audience を指定し、AuthnInstant に認証した時刻を渡す版。#824）</summary>
+        /// <param name="inResponseTo">string</param>
+        /// <param name="issuer">string</param>
+        /// <param name="nameID">string</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
+        /// <param name="expiresFromSecond">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**。#800）</param>
+        /// <param name="recipient">string（ACS URL。Recipient になる）</param>
+        /// <param name="audience">string（Audience に入れる値。SP の entityID。null・空なら、従来どおり recipient）</param>
+        /// <param name="authnInstant">
+        /// DateTime（利用者を認証した時刻。AuthnStatement の AuthnInstant になる。SAML Core 2.0 2.7.2）。
+        /// DateTimeKind.Local は UTC に直し、Unspecified は UTC として扱う。**今より後の時刻は ArgumentOutOfRangeException**
+        /// </param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。#799）</param>
+        /// <param name="rsa">RSA</param>
+        /// <returns>SAMLAssertion</returns>
+        /// <remarks>
+        /// 自由に利用できる。authnInstant のほかは、受けない版と同じ（remarks を参照）。
+        /// **受けない版は、AuthnInstant に今の時刻（IssueInstant と同じ）を入れる**ので、IdP のセッションが古くても、SP には「今、認証した」と伝わる。
+        /// SP が認証の古さで再認証を求める（OIDC の auth_time・max_age に当たる判定）なら、この版で、IdP のセッションを作った時刻を渡す。
+        /// IssueInstant・NotBefore・NotOnOrAfter は、受けない版と同じく今の時刻から作る。
+        /// **今より後の時刻は断る**（時計のずれの猶予は無い。SAML Core 2.7.2 が求めるものではなく、この部品の設計）。
+        /// IdP を複数台で動かし、別の台の時計で記録した時刻を渡すなら、台の時計を合わせるか、今より後なら今に丸めてから渡す。
+        /// 時刻は、ほかの時刻と同じく秒で切り捨てて書く。
+        /// 既定値付きの引数ではなく版を足したのは、受けない版に対してビルドした DLL を壊さないため（#823 と同じ）。
+        /// </remarks>
+        public static XmlDocument CreateAssertion(
+            string inResponseTo, string issuer, string nameID,
+            SAML2Enum.NameIDFormat nameIDFormat,
+            SAML2Enum.AuthnContextClassRef authnContextClassRef,
+            double expiresFromSecond, string recipient, string audience,
+            DateTime authnInstant, out string id, RSA rsa = null)
+        {
+            return SAML2Bindings.CreateAssertionCore(inResponseTo, issuer, nameID, nameIDFormat,
+                authnContextClassRef, expiresFromSecond, recipient, audience, authnInstant, out id, rsa);
         }
 
         /// <summary>CreateAssertion の本体</summary>
@@ -236,6 +274,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="expiresFromSecond">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**。#800）</param>
         /// <param name="recipient">string</param>
         /// <param name="audience">string（null・空なら recipient）</param>
+        /// <param name="authnInstant">DateTime?（認証した時刻。null なら今の時刻。今より後は ArgumentOutOfRangeException。#824）</param>
         /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。2026/12/16 までは s2 ＋ 32 文字。#799）</param>
         /// <param name="rsa">RSA</param>
         /// <returns>SAMLAssertion</returns>
@@ -249,13 +288,29 @@ namespace Touryo.Infrastructure.Framework.Authentication
             SAML2Enum.NameIDFormat nameIDFormat,
             SAML2Enum.AuthnContextClassRef authnContextClassRef,
             double expiresFromSecond, string recipient, string audience,
-            out string id, RSA rsa)
+            DateTime? authnInstant, out string id, RSA rsa)
         {
             // **有効期間は 1 秒以上**（SAML Core 2.0 §2.5.1.2：NotBefore は NotOnOrAfter より前でなければならない。#800）。
             //   時刻は秒で切り捨てて書くので、1 秒未満なら同じ時刻、負なら NotOnOrAfter が前になる。NaN も断る（比べると false）
             if (!(expiresFromSecond >= 1))
             {
                 throw new ArgumentOutOfRangeException(nameof(expiresFromSecond), expiresFromSecond, PublicExceptionMessage.ARGUMENT_INCORRECT);
+            }
+
+            DateTime now = DateTime.UtcNow;
+            DateTime authnInstantUtc = now;
+
+            if (authnInstant.HasValue)
+            {
+                // Local は UTC に直し、Unspecified は UTC として扱う（#824）
+                authnInstantUtc = (authnInstant.Value.Kind == DateTimeKind.Local)
+                    ? authnInstant.Value.ToUniversalTime() : DateTime.SpecifyKind(authnInstant.Value, DateTimeKind.Utc);
+
+                // 認証は済んだもの。今より後の時刻は、SP の認証の古さの判定を狂わせる（SAML Core 2.0 2.7.2。#824）
+                if (authnInstantUtc > now)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(authnInstant), authnInstant.Value, PublicExceptionMessage.ARGUMENT_INCORRECT);
+                }
             }
 
             // ID は s2 ＋暗号論的な乱数 160 ビット（SAML Core 2.0 §1.3.4。#799）
@@ -282,12 +337,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             xmlString = xmlString.Replace("{UrnAuthnContextClassRef}", urnAuthnContextClassRefString);
 
             // - 時間関連
-            string utcNow = FormatConverter.ToW3cTimestamp(DateTime.UtcNow);
+            string utcNow = FormatConverter.ToW3cTimestamp(now);
             xmlString = xmlString.Replace("{IssueInstant}", utcNow);
-            xmlString = xmlString.Replace("{AuthnInstant}", utcNow);
+            // AuthnInstant は認証した時刻（渡されなければ今の時刻。SAML Core 2.0 2.7.2。#824）
+            xmlString = xmlString.Replace("{AuthnInstant}", FormatConverter.ToW3cTimestamp(authnInstantUtc));
             xmlString = xmlString.Replace("{NotBefore}", utcNow);
 
-            string utcExpires = FormatConverter.ToW3cTimestamp(DateTime.UtcNow.AddSeconds(expiresFromSecond));
+            string utcExpires = FormatConverter.ToW3cTimestamp(now.AddSeconds(expiresFromSecond));
             xmlString = xmlString.Replace("{NotOnOrAfter}", utcExpires);
 
             // 呼び出し側の値（inResponseTo・issuer・nameID・recipient・audience）は、文字列の置換では入れない（#700）。

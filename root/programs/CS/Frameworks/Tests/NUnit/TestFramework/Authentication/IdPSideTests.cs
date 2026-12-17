@@ -39,6 +39,7 @@
 //*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を書く版と、SP の側で読む値のテストを足した（#794）
 //*  2026/12/16  玄人 幸道         設定の Assertion の有効期間が負・1 秒未満（0.01 分）でも FrameworkException になることのテストを足した（#800）
 //*  2026/12/17  玄人 幸道         ResponseObject.Create が expires_in を JSON の数値で入れること、値の型を持つ Create のテストを足した（#797）
+//*  2026/12/18  玄人 幸道         AuthnInstant に認証した時刻を渡す CreateAssertion・CreatePostResponse のテストを足した（#824）
 //**********************************************************************************
 
 using System;
@@ -1156,6 +1157,154 @@ namespace TestFramework.Authentication
             {
                 File.Delete(path);
             }
+        }
+
+        #endregion
+
+        #region 認証した時刻（AuthnInstant。#824）
+
+        /// <summary>Assertion の AuthnStatement の AuthnInstant と、Assertion の IssueInstant を読む</summary>
+        private static Tuple<string, string> AuthnAndIssueInstant(XmlDocument doc)
+        {
+            XmlElement assertion = (XmlElement)doc.GetElementsByTagName(SAML2Const.ElementAssertion, SAML2Const.UrnAssertion)[0];
+            XmlElement statement = (XmlElement)assertion.GetElementsByTagName("AuthnStatement", SAML2Const.UrnAssertion)[0];
+            return Tuple.Create(statement.GetAttribute("AuthnInstant"), assertion.GetAttribute("IssueInstant"));
+        }
+
+        /// <summary>
+        /// CreateAssertion（authnInstant を受ける版）：AuthnInstant に渡した時刻を入れ、IssueInstant は今の時刻のまま。
+        /// Local は UTC に直し、Unspecified は UTC として扱う。受けない版は、AuthnInstant に今の時刻（IssueInstant と同じ）を入れる。
+        /// </summary>
+        [Test]
+        [Basis("SAML Core 2.0 2.7.2（AuthnInstant：the time at which the authentication took place）")]
+        [Basis("設計：SAML2Bindings.CreateAssertion（authnInstant を受ける版）の remarks（Local は UTC に、Unspecified は UTC として扱う）")]
+        [Basis("#824")]
+        public void CreateAssertion_AuthnInstant()
+        {
+            string id;
+            DateTime authnUtc = new DateTime(2026, 12, 1, 3, 4, 5, DateTimeKind.Utc);
+
+            XmlDocument doc = SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, authnUtc, out id);
+            Tuple<string, string> t = AuthnAndIssueInstant(doc);
+            Assert.That(t.Item1, Is.EqualTo("2026-12-01T03:04:05Z"));
+            Assert.That(t.Item2, Is.Not.EqualTo(t.Item1), "IssueInstant は今の時刻");
+            Assert.That(doc.DocumentElement.GetAttribute("ID"), Is.EqualTo(id));
+
+            doc = SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, authnUtc.ToLocalTime(), out id);
+            Assert.That(AuthnAndIssueInstant(doc).Item1, Is.EqualTo("2026-12-01T03:04:05Z"), "Local は UTC に直す");
+
+            doc = SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, new DateTime(2026, 12, 1, 3, 4, 5, DateTimeKind.Unspecified), out id);
+            Assert.That(AuthnAndIssueInstant(doc).Item1, Is.EqualTo("2026-12-01T03:04:05Z"), "Unspecified は UTC として扱う");
+
+            doc = SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, new DateTime(2026, 12, 1, 3, 4, 5, 999, DateTimeKind.Utc), out id);
+            Assert.That(AuthnAndIssueInstant(doc).Item1, Is.EqualTo("2026-12-01T03:04:05Z"), "秒未満は切り捨てる（IssueInstant などと同じ書き方）");
+
+            doc = SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Local), out id);
+            Assert.That(AuthnAndIssueInstant(doc).Item1, Does.StartWith("0001-01-01T"), "Local の最小値も、UTC に直して書ける");
+
+            // 署名しても、AuthnInstant は渡した時刻
+            doc = SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, authnUtc, out id, TestCertificates.RsaPrivateKey());
+            Assert.That(AuthnAndIssueInstant(doc).Item1, Is.EqualTo("2026-12-01T03:04:05Z"));
+
+            // 受けない版は、AuthnInstant に今の時刻（IssueInstant と同じ）
+            doc = SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, out id);
+            t = AuthnAndIssueInstant(doc);
+            Assert.That(t.Item1, Is.EqualTo(t.Item2), "受けない版は従来どおり");
+        }
+
+        /// <summary>CreateAssertion（authnInstant を受ける版）：今より後の時刻は ArgumentOutOfRangeException。今より前・今は受ける。</summary>
+        [Test]
+        [Basis("SAML Core 2.0 2.7.2（AuthnInstant は認証した時刻。認証は済んだもの）")]
+        [Basis("設計：SAML2Bindings.CreateAssertion（authnInstant を受ける版）の remarks（今より後の時刻は ArgumentOutOfRangeException）")]
+        [Basis("#824")]
+        public void CreateAssertion_AuthnInstant_Future_Throws()
+        {
+            string id;
+            Assert.That(Assert.Throws<ArgumentOutOfRangeException>(() => SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, DateTime.UtcNow.AddMinutes(1), out id)).ParamName, Is.EqualTo("authnInstant"));
+            Assert.Throws<ArgumentOutOfRangeException>(() => SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, DateTime.Now.AddMinutes(1), out id), "Local の未来も");
+
+            Assert.That(SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, DateTime.UtcNow, out id), Is.Not.Null, "今");
+            Assert.That(SAML2Bindings.CreateAssertion("req01", IdPEntityId, "user01",
+                SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, Acs, SpEntityId, DateTime.MinValue, out id), Is.Not.Null, "過去（どれだけ古くても、判断は SP がする）");
+        }
+
+        /// <summary>
+        /// CreatePostResponse（authnInstant を受ける版）：署名を確かめられ、Assertion の AuthnInstant が渡した時刻になる。
+        /// エラーの応答は Assertion を作らないので、時刻を使わない（未来の時刻でも例外にしない）。
+        /// </summary>
+        [Test]
+        [Basis("SAML Core 2.0 2.7.2（AuthnInstant）")]
+        [Basis("設計：SAML2Client.CreatePostResponse（authnInstant を受ける版）の remarks（エラーの応答は Assertion を作らないので、authnInstant を使わない）")]
+        [Basis("#824")]
+        public void CreatePostResponse_AuthnInstant()
+        {
+            RSA idp = TestCertificates.RsaPrivateKey();
+            RSA[] idpPublic = new RSA[] { TestCertificates.RsaPublicKey() };
+            DateTime authnUtc = DateTime.UtcNow.AddHours(-2);
+            string expected = FormatConverter.ToW3cTimestamp(authnUtc);
+
+            string post = SAML2Client.CreatePostResponse(IdPEntityId, Acs, SpEntityId, "req01",
+                SAML2Enum.StatusCode.Success, null,
+                "user01", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, null, authnUtc, idp);
+
+            SAML2VerifyResult r = SAML2Client.VerifyResponseWithReason(null, post, idpPublic,
+                IdPEntityId, SpEntityId, Acs, "req01", null, null, null);
+            Assert.That(r.IsValid, Is.True, r.ReasonDescription);
+
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(SAML2Bindings.DecodePost(post));
+            Assert.That(AuthnAndIssueInstant(doc).Item1, Is.EqualTo(expected));
+
+            // 受けない版は、今の時刻
+            post = SAML2Client.CreatePostResponse(IdPEntityId, Acs, SpEntityId, "req01",
+                SAML2Enum.StatusCode.Success, null,
+                "user01", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, null, idp);
+            doc = new XmlDocument();
+            doc.LoadXml(SAML2Bindings.DecodePost(post));
+            Tuple<string, string> t = AuthnAndIssueInstant(doc);
+            Assert.That(t.Item1, Is.EqualTo(t.Item2));
+
+            // エラーの応答は Assertion を作らない（未来の時刻でも例外にしない）
+            post = SAML2Client.CreatePostResponse(IdPEntityId, Acs, SpEntityId, "req01",
+                SAML2Enum.StatusCode.Responder, SAML2Enum.SecondLevelStatusCode.NoPassive,
+                "", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                3600, null, DateTime.UtcNow.AddHours(1), idp);
+            doc = new XmlDocument();
+            doc.LoadXml(SAML2Bindings.DecodePost(post));
+            Assert.That(doc.GetElementsByTagName(SAML2Const.ElementAssertion, SAML2Const.UrnAssertion).Count, Is.EqualTo(0));
+
+            // 成功の応答で未来の時刻は ArgumentOutOfRangeException、鍵の null は ArgumentNullException
+            Assert.Throws<ArgumentOutOfRangeException>(() => SAML2Client.CreatePostResponse(IdPEntityId, Acs, SpEntityId, "req01",
+                SAML2Enum.StatusCode.Success, null,
+                "user01", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, null, DateTime.UtcNow.AddHours(1), idp));
+            Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostResponse(IdPEntityId, Acs, SpEntityId, "req01",
+                SAML2Enum.StatusCode.Success, null,
+                "user01", SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.PasswordProtectedTransport,
+                3600, null, authnUtc, null)).ParamName, Is.EqualTo("rsa"));
         }
 
         #endregion

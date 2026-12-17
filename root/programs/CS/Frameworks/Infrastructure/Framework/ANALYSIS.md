@@ -581,6 +581,13 @@ XML 署名は `Public.Security` の `SignedXml2`（正規化は Exclusive C14N�
 - **`CreateAssertion` の有効期間（`expiresFromSecond`。`SAML2Client` の応答を作る版の `expiresInSeconds`）は 1 秒以上**。1 秒未満（0・端数・負・NaN）は `ArgumentOutOfRangeException`
   （SAML Core 2.0 §2.5.1.2：`NotBefore` は `NotOnOrAfter` より前。時刻は秒で切り捨てて書く。#800）。2026/12/16 までは、同じ時刻・逆の Assertion を作っていた。
   設定を読む版（`Saml2AssertionExpireTimeSpanFromMinutes`）は、1 秒（1/60 分）未満を `FrameworkException`（設定の誤り。以前は 0 以下だけを断っていた）
+- **Assertion の `AuthnInstant` に、利用者を認証した時刻を渡せる版を足した**（SAML Core 2.0 2.7.2。#824）。
+  `SAML2Bindings.CreateAssertion`（Audience を受ける版の隣。`…, audience, DateTime authnInstant, out id, rsa`）と、
+  `SAML2Client.CreatePostResponse`（鍵・Audience・2 段目の状態コードを受ける版の隣。`…, attributes, DateTime authnInstant, rsa`）。
+  **受けない版は、従来どおり `AuthnInstant` に今の時刻（`IssueInstant` と同じ）を入れる**ので、IdP のセッションが古くても、SP には「今、認証した」と伝わる。
+  SP が認証の古さで再認証を求める（OIDC の `auth_time`・`max_age` に当たる判定）なら、この版で IdP のセッションを作った時刻を渡す。
+  `Local` は UTC に直し、`Unspecified` は UTC として扱う。**今より後の時刻は `ArgumentOutOfRangeException`**（エラーの応答は Assertion を作らないので見ない）。
+  既定値付きの引数ではなく版を足したのは、受けない版に対してビルドした DLL を壊さないため（#823 と同じ）
 
 - **IdP 側の要求の検証（`VerifyByXPath` の Request）は、`NameIDPolicy` を任意とする**（無いか 1 つ。SAML 2.0 Core 3.4.1。#763）。
   以前は必須で、`NameIDPolicy` を付けない SP（`ITfoxtec.Identity.Saml2` の既定など）の要求を、署名が正しくても断っていた。
