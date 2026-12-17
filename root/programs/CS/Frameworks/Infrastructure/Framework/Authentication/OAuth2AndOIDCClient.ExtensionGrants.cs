@@ -32,6 +32,7 @@
 //*  2026/12/12  玄人 幸道         デバイス フローの 2 つと、authMethod を受ける古い CIBA のトークン要求で、client_id が空なら送らずに ArgumentNullException にした（#784）
 //*  2026/12/13  玄人 幸道         request_uri だけを送り、クライアント認証を付けない CibaAuthZRequestAsync（2 つ）を消した
 //*                                （CIBA Core 1.0 に無い独自の形で、認証を求める相手には使えない。request と資格情報を受ける版を使う。#788）
+//*  2026/12/17  玄人 幸道         デバイス フローの 2 つに、クライアント認証の方式を受ける版を追加した（RFC 8628 3.1・3.4。#810）
 //**********************************************************************************
 
 using System;
@@ -108,6 +109,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>結果のJSON文字列</returns>
         /// <remarks>
         /// scope を送らない（client_id だけ）。scope を送るなら、scope を受ける版を使う（#650）。
+        ///
+        /// **クライアント認証を付けない（パブリック クライアントの版）。** 秘密を持つクライアントは、authMethod を受ける版を使う（RFC 8628 3.1。#810）。
         ///
         /// clientId が空（null も）なら、送らずに ArgumentNullException（RFC 8628 3.1。#784）。2026/12/12 まで、空の client_id を送っていた。
         /// </remarks>
@@ -189,6 +192,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>結果のJSON文字列</returns>
         /// <remarks>
         /// client_id が空（null も）なら、送らずに ArgumentNullException（RFC 8628 3.4。#784）。2026/12/12 まで、空の client_id を送っていた。
+        ///
+        /// **クライアント認証を付けない（パブリック クライアントの版）。** 秘密を持つクライアントは、authMethod を受ける版を使う（RFC 8628 3.4。#810）。
         /// </remarks>
         public static Task<string> GetAccessTokenByDeviceAuthZAsync(
             Uri tokenEndpointUri, string client_id, string device_code)
@@ -226,7 +231,160 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 { OAuth2AndOIDCConst.device_code, device_code }
             };
 
-            // 認証情報の付加（不要
+            // 認証情報は付けない（パブリック クライアントの版。秘密を持つクライアントは、authMethod を受ける版を使う。#810）
+
+            httpRequestMessage.Content = new FormUrlEncodedContent(body);
+
+            // HttpResponseMessage
+            httpResponseMessage = await OAuth2AndOIDCClient.SendCoreAsync(httpRequestMessage, httpClient).ConfigureAwait(false);
+            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>Device AuthZの認可リクエスト（WebAPI。クライアント認証の方式を受ける版。#810）</summary>
+        /// <param name="deviceAuthZUri">Uri</param>
+        /// <param name="client_id">client_id</param>
+        /// <param name="client_secret">client_secret（client_secret_basic / client_secret_postで使用）</param>
+        /// <param name="client_assertion">client_assertion（private_key_jwt / client_secret_jwtで使用）</param>
+        /// <param name="scope">scope（空白区切り。null・空なら送らない）</param>
+        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
+        /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// **秘密を持つクライアント（client_secret・private_key_jwt・tls_client_auth などで登録したもの）は、この版で認証して送る**
+        /// （RFC 8628 3.1 : RFC 6749 3.2.1 のクライアント認証を、Token エンドポイントと同じ形で行う）。
+        /// client_id だけを送る版は、パブリック クライアントの版として残している（振る舞いは変えていない）。
+        ///
+        /// 認証の付け方は SetClientAuthentication（PAR・CIBA と同じ）。
+        /// client_id は、認証方式が要求するときだけ本文に載せる（client_secret_post / tls_client_auth。
+        /// RFC 8628 3.1 は、認証するクライアントに client_id を求めていない）。
+        /// tls_client_auth では、クライアント証明書を載せた HttpClient を HttpClient プロパティに設定しておく。
+        /// scope の扱いは、scope を受ける版と同じ（null・空なら送らない）。
+        /// 方式に必要な値が空なら、送らずに ArgumentNullException（jwt 系は client_assertion、client_secret_* と tls_client_auth は client_id。client_secret は検査しない）。
+        /// 知らない方式は ArgumentException。
+        /// authMethod に既定値は無い（パブリック クライアントの版と取り違えないよう、方式を明示する）。
+        /// </remarks>
+        public static Task<string> DeviceAuthZRequestAsync(
+            Uri deviceAuthZUri, string client_id, string client_secret, string client_assertion,
+            string scope, OAuth2AndOIDCEnum.AuthMethods authMethod)
+        {
+            return OAuth2AndOIDCClient.DeviceAuthZRequestAsync(
+                deviceAuthZUri, client_id, client_secret, client_assertion, scope, authMethod, null);
+        }
+
+        /// <summary>Device AuthZの認可リクエスト（WebAPI。クライアント認証の方式を受ける版。使う HttpClient を指定する版。#810）</summary>
+        /// <param name="deviceAuthZUri">Uri</param>
+        /// <param name="client_id">client_id</param>
+        /// <param name="client_secret">client_secret（client_secret_basic / client_secret_postで使用）</param>
+        /// <param name="client_assertion">client_assertion（private_key_jwt / client_secret_jwtで使用）</param>
+        /// <param name="scope">scope（空白区切り。null・空なら送らない）</param>
+        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
+        /// <param name="httpClient">HttpClient（この呼び出しで送るもの。null なら HttpClient プロパティの共有のもの）</param>
+        /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// 自由に利用できる。動作は、HttpClient を受けない同じ引数の版と同じ。
+        /// tls_client_auth では、クライアント証明書を載せた HttpClient を、この引数か HttpClient プロパティに渡す。
+        /// </remarks>
+        public static async Task<string> DeviceAuthZRequestAsync(
+            Uri deviceAuthZUri, string client_id, string client_secret, string client_assertion,
+            string scope, OAuth2AndOIDCEnum.AuthMethods authMethod, HttpClient httpClient)
+        {
+            // 通信用の変数
+            HttpRequestMessage httpRequestMessage = null;
+            HttpResponseMessage httpResponseMessage = null;
+
+            // HttpRequestMessage (Method & RequestUri)
+            httpRequestMessage = new HttpRequestMessage
+            {
+                Method = HttpMethod.Post,
+                RequestUri = deviceAuthZUri,
+            };
+
+            // body
+            Dictionary<string, string> body = new Dictionary<string, string>();
+
+            // scope は任意（RFC 8628 3.1）。無ければ載せない
+            if (!string.IsNullOrEmpty(scope))
+            {
+                body.Add(OAuth2AndOIDCConst.scope, scope);
+            }
+
+            // 認証情報の付加（RFC 8628 3.1 : RFC 6749 3.2.1 のクライアント認証。#810）
+            OAuth2AndOIDCClient.SetClientAuthentication(
+                httpRequestMessage, body, client_id, client_secret, client_assertion, authMethod, false);
+
+            httpRequestMessage.Content = new FormUrlEncodedContent(body);
+
+            // HttpResponseMessage
+            httpResponseMessage = await OAuth2AndOIDCClient.SendCoreAsync(httpRequestMessage, httpClient).ConfigureAwait(false);
+            return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>Device AuthZのTokenリクエスト（クライアント認証の方式を受ける版。#810）</summary>
+        /// <param name="tokenEndpointUri">Uri</param>
+        /// <param name="client_id">client_id</param>
+        /// <param name="client_secret">client_secret（client_secret_basic / client_secret_postで使用）</param>
+        /// <param name="client_assertion">client_assertion（private_key_jwt / client_secret_jwtで使用）</param>
+        /// <param name="device_code">string</param>
+        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
+        /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// **秘密を持つクライアントは、この版で認証して送る**（RFC 8628 3.4 : client credentials を発行されたクライアントは、
+        /// RFC 6749 3.2.1 のとおり認証しなければならない（MUST））。
+        /// client_id だけを送る版は、パブリック クライアントの版として残している（振る舞いは変えていない）。
+        ///
+        /// 本文は grant_type・device_code と、認証方式が要求するもの（SetClientAuthentication。CIBA の Token 要求と同じ）。
+        /// client_id は、認証方式が要求するときだけ本文に載せる（client_secret_post / tls_client_auth）。
+        /// tls_client_auth では、クライアント証明書を載せた HttpClient を HttpClient プロパティに設定しておく。
+        /// 方式に必要な値が空なら、送らずに ArgumentNullException（jwt 系は client_assertion、client_secret_* と tls_client_auth は client_id。client_secret は検査しない）。
+        /// 知らない方式は ArgumentException。authMethod に既定値は無い。
+        /// </remarks>
+        public static Task<string> GetAccessTokenByDeviceAuthZAsync(
+            Uri tokenEndpointUri, string client_id, string client_secret, string client_assertion,
+            string device_code, OAuth2AndOIDCEnum.AuthMethods authMethod)
+        {
+            return OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
+                tokenEndpointUri, client_id, client_secret, client_assertion, device_code, authMethod, null);
+        }
+
+        /// <summary>Device AuthZのTokenリクエスト（クライアント認証の方式を受ける版。使う HttpClient を指定する版。#810）</summary>
+        /// <param name="tokenEndpointUri">Uri</param>
+        /// <param name="client_id">client_id</param>
+        /// <param name="client_secret">client_secret（client_secret_basic / client_secret_postで使用）</param>
+        /// <param name="client_assertion">client_assertion（private_key_jwt / client_secret_jwtで使用）</param>
+        /// <param name="device_code">string</param>
+        /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
+        /// <param name="httpClient">HttpClient（この呼び出しで送るもの。null なら HttpClient プロパティの共有のもの）</param>
+        /// <returns>結果のJSON文字列</returns>
+        /// <remarks>
+        /// 自由に利用できる。動作は、HttpClient を受けない同じ引数の版と同じ。
+        /// tls_client_auth では、クライアント証明書を載せた HttpClient を、この引数か HttpClient プロパティに渡す。
+        /// </remarks>
+        public static async Task<string> GetAccessTokenByDeviceAuthZAsync(
+            Uri tokenEndpointUri, string client_id, string client_secret, string client_assertion,
+            string device_code, OAuth2AndOIDCEnum.AuthMethods authMethod, HttpClient httpClient)
+        {
+            // 通信用の変数
+            HttpRequestMessage httpRequestMessage = null;
+            HttpResponseMessage httpResponseMessage = null;
+
+            // HttpRequestMessage (Method & RequestUri)
+            httpRequestMessage = new HttpRequestMessage
+            {
+                Method = HttpMethod.Post,
+                RequestUri = tokenEndpointUri,
+            };
+
+            // body
+            Dictionary<string, string> body = new Dictionary<string, string>
+            {
+                { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.DeviceAuthZGrantType },
+                { OAuth2AndOIDCConst.device_code, device_code }
+            };
+
+            // 認証情報の付加（RFC 8628 3.4 : RFC 6749 3.2.1 のクライアント認証。#810）
+            OAuth2AndOIDCClient.SetClientAuthentication(
+                httpRequestMessage, body, client_id, client_secret, client_assertion, authMethod, false);
 
             httpRequestMessage.Content = new FormUrlEncodedContent(body);
 

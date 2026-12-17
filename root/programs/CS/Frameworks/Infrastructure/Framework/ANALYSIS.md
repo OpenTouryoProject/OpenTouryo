@@ -228,6 +228,10 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   クライアント認証を確かめる OP（Keycloak など）に `invalid_client` で断られていた。MPAS は `token_endpoint_auth_method` を明示しないクライアントに PKCE だけの引き換えを許すので、MPAS 同士では気付けなかった
 - **CIBA の Token 要求で `private_key_jwt` / `client_secret_jwt` / `tls_client_auth` を使うなら、`client_assertion` を受ける `GetAccessTokenByCibaAsync` を使う。**
   受けない既存の版は Basic / post だけで、それ以外は従来どおり `ArgumentException`
+- **デバイス グラント（RFC 8628）で秘密を持つクライアントは、`authMethod` を受ける `DeviceAuthZRequestAsync`・`GetAccessTokenByDeviceAuthZAsync` を使う**（RFC 8628 3.1・3.4。#810）。
+  付け方は CIBA・PAR と同じ `SetClientAuthentication` で、`client_id` は方式が要求するとき（`client_secret_post`・`tls_client_auth`）だけ本文に載せる。
+  `authMethod` に既定値は無い。`client_id` だけを送る既存の版は、パブリック クライアントの版として残した（振る舞いは変えていない）。
+  2026/12/17 までは、秘密を持つクライアントが部品で認証して送る口が無かった
 - `OAuth2AndOIDCConst` / `OAuth2AndOIDCEnum` / `OAuth2AndOIDCParams` / `CmnClientParams` / `CmnServerParams`（#634）
 - `JwkSetStore` … JWK Set のキャッシュ（**設定の `SpRp_JwkSetUri` 1 本**＝この配備が信頼する認可サーバ。改名前の `JwkSetUri` は読まない。#666）
 

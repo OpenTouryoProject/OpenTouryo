@@ -471,9 +471,9 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | OTR-REQ-RFC8628-3.1-1 | デバイスの認可要求は POST で送る（トークン要求は RFC 6749 3.2） | 両方 | `DPoPAndGrantsRequirementTests.Grants_UsePost` | 測る |
 | OTR-REQ-RFC8628-3.1-2 | デバイスからの要求は、すべて TLS を使う | 両方 | — | **不適合（#806）**（`http` の URL にも送る） |
 | OTR-REQ-RFC8628-3.1-3 | 認証しないクライアントは、認可要求で `client_id` を送る | `DeviceAuthZRequestAsync` | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ`・`OldOverloads_EmptyClientId_NotSent` | 測る（#784。空なら送らずに例外） |
-| OTR-REQ-RFC8628-3.1-4 | 認可要求にも、RFC 6749 3.2.1 のクライアント認証の要求が掛かる（秘密を持つクライアントは認証する） | `DeviceAuthZRequestAsync` | — | **不適合（#810）**（クライアント認証の情報を受ける版が無い） |
+| OTR-REQ-RFC8628-3.1-4 | 認可要求にも、RFC 6749 3.2.1 のクライアント認証の要求が掛かる（秘密を持つクライアントは認証する） | `DeviceAuthZRequestAsync`（`authMethod` を受ける版） | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ_ClientAuthentication`・`DeviceAuthZ_ClientAuthentication_Invalid` | 測る（#810。2026/12/17 までは、クライアント認証の情報を受ける版が無かった） |
 | OTR-REQ-RFC8628-3.4-1 | トークン要求は、`grant_type`（`urn:ietf:params:oauth:grant-type:device_code`）・`device_code` と、認証しないなら `client_id` を持つ | `GetAccessTokenByDeviceAuthZAsync` | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ` | 測る |
-| OTR-REQ-RFC8628-3.4-2 | 資格情報を持つクライアントは、トークン要求で認証する | `GetAccessTokenByDeviceAuthZAsync` | — | **不適合（#810）**（クライアント認証の情報を受ける版が無い） |
+| OTR-REQ-RFC8628-3.4-2 | 資格情報を持つクライアントは、トークン要求で認証する | `GetAccessTokenByDeviceAuthZAsync`（`authMethod` を受ける版） | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ_ClientAuthentication`・`DeviceAuthZ_ClientAuthentication_Invalid` | 測る（#810。2026/12/17 までは、クライアント認証の情報を受ける版が無かった） |
 | OTR-REQ-RFC8628-3.3-1 | `user_code` を利用者に表示する | — | — | 測らない（**使う側**） |
 | OTR-REQ-RFC8628-3.5-1 | `interval`（無ければ 5 秒）だけ待ってポーリングし、`slow_down` なら 5 秒延ばし、ほかの誤りなら止め、接続のタイムアウトでは頻度を下げる（3.2 も同じ） | — | — | 測らない（**使う側**。部品は 1 回送る） |
 | OTR-REQ-RFC8628-3.1-5 | 値の無いパラメタは無いものとし、知らないパラメタは無視する。認可サーバは、`verification_uri` から始まる利用者とのやり取りを持つ（3.3） | — | — | 測らない（部品は認可サーバの役を持たない。**使う側**） |
@@ -486,9 +486,9 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | DPoP：認可サーバ・リソース サーバの役 | 21 | 12 | 0 | 0 | 0 | 0 | 9 |
 | CIBA：クライアントの役 | 14 | 6 | 0 | 0 | 0 | 1 | 7 |
 | CIBA：OP の役 | 7 | 4 | 0 | 0 | 0 | 0 | 3 |
-| デバイス グラント：クライアントの役 | 9 | 3 | 0 | 0 | 0 | 3 | 3 |
+| デバイス グラント：クライアントの役 | 9 | 5 | 0 | 0 | 0 | 1 | 3 |
 
-- 不適合は、#806（送り先の URL が `https` かを確かめない）・#808（DPoP のチャレンジのパラメタを読まない）・#810（デバイス グラントでクライアント認証できない）。#809（CIBA の署名した認証要求の時刻が文字列）は 2026/12/17 に直した
+- 不適合は、#806（送り先の URL が `https` かを確かめない）・#808（DPoP のチャレンジのパラメタを読まない）。#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）は 2026/12/17 に直した
 - **次は動的登録・メタデータと `RemoteJwkSetStore`**（5 節）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---

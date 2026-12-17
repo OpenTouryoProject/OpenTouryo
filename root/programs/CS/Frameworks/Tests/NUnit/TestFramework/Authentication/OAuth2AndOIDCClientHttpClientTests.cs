@@ -29,6 +29,7 @@
 //*  2026/11/20  玄人 幸道         DPoP の nonce の送り直し・Device AuthZ の scope が null のテストを追加（#719 のレビュー）
 //*  2026/12/02  玄人 幸道         続きを実行しない同期コンテキストの上で同期で待っても、各口が終わることのテストを追加（#727）
 //*  2026/12/13  玄人 幸道         アサーションを受ける GetAccessTokenByCodeAsync の、authMethod を受けない版を Cases に足し、CIBA の request_uri の版を外した（#788）
+//*  2026/12/17  玄人 幸道         デバイス フローの、クライアント認証の方式を受ける版を Cases に足した（#810）
 //**********************************************************************************
 
 using System;
@@ -170,6 +171,10 @@ namespace TestFramework.Authentication
                 Endpoint, "cid", "scope", c));
             yield return Case("GetAccessTokenByDeviceAuthZAsync", c => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
                 Endpoint, "cid", "device_code", c));
+            yield return Case("DeviceAuthZRequestAsync(any method)", c => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(
+                Endpoint, "cid", "sec", "assertion", "scope", Post, c));
+            yield return Case("GetAccessTokenByDeviceAuthZAsync(any method)", c => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
+                Endpoint, "cid", "sec", "assertion", "device_code", Post, c));
             yield return Case("CibaAuthZRequestAsync(secret)", c => OAuth2AndOIDCClient.CibaAuthZRequestAsync(
                 Endpoint, "jwt", "cid", "sec", Basic, c));
             yield return Case("CibaAuthZRequestAsync(any method)", c => OAuth2AndOIDCClient.CibaAuthZRequestAsync(
