@@ -402,7 +402,7 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | OTR-REQ-RFC9449-5-2 | 応答の `token_type` が `DPoP` でなければ、保護が要るアプリは応答を捨てる | — | — | 測らない（**使う側**。部品は応答の JSON を文字列で返す） |
 | OTR-REQ-RFC9449-5-3 | パブリック クライアントは、リフレッシュ トークンを使うたびに、それを得たときと同じ鍵の証明を出す | `TokenRequestWithDPoPAsync` | — | 測らない（**使う側**が同じ鍵を渡す） |
 | OTR-REQ-RFC9449-7-1 | DPoP で守られたリソースへの要求は、証明とアクセス トークン（`Authorization: DPoP`）の両方を送る | `SendWithDPoPAsync`・`GetUserInfoAsync`（DPoP の版） | `DPoPProofTests.SendWithDPoP_NonceRetry` | 測る |
-| OTR-REQ-RFC9449-7.1-1 | チャレンジ（`WWW-Authenticate`）の知らない認証パラメタは無視する | `SendWithDPoPAsync` | `DPoPAndGrantsRequirementTests.DPoP_Challenge_WithOtherParameters` | **不適合（#808）**（パラメタを読まずに `use_dpop_nonce` の文字を探すので、知らないパラメタや `error_description` の値に在っても送り直す。テストは、ほかのパラメタが並んでも `error` を読めることだけを見る） |
+| OTR-REQ-RFC9449-7.1-1 | チャレンジ（`WWW-Authenticate`）の知らない認証パラメタは無視する | `SendWithDPoPAsync` | `DPoPAndGrantsRequirementTests.DPoP_Challenge_WithOtherParameters`・`DPoP_Challenge_AuthParams` | 測る（#808。チャレンジを認証パラメタとして読み、`DPoP` の方式の `error` だけを見る。2026/12/17 までは、`use_dpop_nonce` の文字を探していた） |
 | OTR-REQ-RFC9449-7.1-2 | DPoP の方式は、`Proxy-Authenticate`・`Proxy-Authorization` で使わない | — | — | 測らない（部品は `Proxy-*` のヘッダを作らない・読まない） |
 | OTR-REQ-RFC9449-8.2-1 | 200 の応答の `DPoP-Nonce` で新しい nonce を渡されたら、次のトークン要求から、その値を使う | `SendWithDPoPAsync` | `DPoPAndGrantsRequirementTests.DPoP_NonceFromSuccessResponse` | 測る（送り直さずに覚える） |
 | OTR-REQ-RFC9449-10.1-1 | PAR で `dpop_jkt` を使うなら、PAR の本文に入れる | `PushAuthorizationRequestAsync` | — | 測らない（**使う側**。PAR のパラメタは、受けた `Dictionary` をそのまま送る） |
@@ -482,13 +482,13 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| DPoP：クライアントの役 | 15 | 9 | 0 | 0 | 0 | 2 | 4 |
+| DPoP：クライアントの役 | 15 | 10 | 0 | 0 | 0 | 1 | 4 |
 | DPoP：認可サーバ・リソース サーバの役 | 21 | 12 | 0 | 0 | 0 | 0 | 9 |
 | CIBA：クライアントの役 | 14 | 6 | 0 | 0 | 0 | 1 | 7 |
 | CIBA：OP の役 | 7 | 4 | 0 | 0 | 0 | 0 | 3 |
 | デバイス グラント：クライアントの役 | 9 | 5 | 0 | 0 | 0 | 1 | 3 |
 
-- 不適合は、#806（送り先の URL が `https` かを確かめない）・#808（DPoP のチャレンジのパラメタを読まない）。#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）は 2026/12/17 に直した
+- 不適合は、#806（送り先の URL が `https` かを確かめない）。#808（DPoP のチャレンジのパラメタを読まない）・#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）は 2026/12/17 に直した
 - **次は動的登録・メタデータと `RemoteJwkSetStore`**（5 節）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---

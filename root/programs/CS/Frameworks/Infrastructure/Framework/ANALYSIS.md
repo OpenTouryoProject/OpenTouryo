@@ -295,6 +295,9 @@ DCR の口の認可、クライアント登録の持ち方。
 - `DPoPProof.Create` は `iat` を**数値**で入れる（`CmnJwtToken.CreateIatClaim` は文字列を返すので使わない）。`Verify` は文字列の `iat` を断る。
   **小数の `iat` は受ける**（RFC 7519 2 の NumericDate。#647。2026/11/05 までは整数でなければ断っていた）
 - `SendWithDPoPAsync` の `DPoP-Nonce` の記憶は `static`（オリジンごと）で、プロセス全体に効く
+- **`SendWithDPoPAsync` は、リソースの 401 のチャレンジ（`WWW-Authenticate`）を認証パラメタとして読み、方式が `DPoP` で `error` が `use_dpop_nonce` のときだけ送り直す**（RFC 9449 7.1・RFC 9110 11.2。#808）。
+  ほかのパラメタは無視し、読めないチャレンジでは送り直さない。2026/12/17 までは、パラメタを読まずに `use_dpop_nonce` の文字を探していたので、
+  `error` 以外のパラメタ（`error_description` など）の値に在っても、ほかの方式（`Bearer`）のチャレンジでも送り直していた
 
 **`CmnClientParams`（`SpRp_*`）と `SpRp_JwkSetUri` は、クライアント役が読む設定である**（#602）。
 

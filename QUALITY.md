@@ -148,6 +148,7 @@
 - [ ] SAML2：**応答の最上位の `StatusCode` に、`Success`・`Requester`・`Responder`・`VersionMismatch` 以外の値を書いていないか**（SAML Core 2.0 §3.2.2.2 の MUST）。
       `AuthnFailed`・`NoPassive`・`UnknownPrincipal` などは 2 段目の値で、最上位の中に入れ子で書く（#794。汎用認証サイトの `IsPassive` の対応で見つかった）
 - [ ] OIDC / OAuth2：`state`・`nonce`、`redirect_uri` の完全一致、PKCE、トークンの紐付け（mTLS・DPoP）、`alg` の固定（`none` を受けない）
+- [ ] **受けたチャレンジ（`WWW-Authenticate`）を、認証パラメタとして読んでいるか**（方式と `error` の値で判断する。文字を探すと、`error_description`・知らないパラメタの値や、ほかの方式のチャレンジを取り違える。RFC 9449 7.1・RFC 9110 11.2。#808）
 - [ ] **証明・アサーションを作る口**（`DPoPProof.Create` など）が、渡された署名器の `alg` と鍵を確かめているか（DPoP は非対称の署名だけ。ヘッダに入れる公開鍵が、署名器の鍵と組であること。RFC 9449 4.2。#807）。受ける側が断るので、部品どうしの E2E では気付けない
 - [ ] **ID トークンの `aud` の値が、すべて自分の `client_id` か**（含むだけでなく、信頼しない相手が並べば断る。OpenID Connect Core 1.0 3.1.3.7 の 3。アクセス トークン・JARM は含めばよい。`CmnJwtToken.AllAudsTrusted`・`ContainsAud` を取り違えない。#804）
 - [ ] **アクセス トークンを受ける口で、ID トークンなど別の種類の JWT を取り違えて受けないか**（RFC 9068 4 は `typ` が `at+jwt` であることを MUST とする。RFC 8725 2.8・3.11）。

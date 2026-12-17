@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
+//*  2026/12/17  玄人 幸道         チャレンジを認証パラメタとして読むことのテストを追加した（#808）
 //**********************************************************************************
 
 using System;
@@ -31,6 +32,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -216,8 +218,7 @@ namespace TestFramework.Authentication
         /// 受け取った nonce を入れて 1 回だけ送り直す。
         /// </summary>
         /// <remarks>
-        /// 知らないパラメタを無視すること（RFC 9449 7.1 の MUST）は、ここでは測らない。
-        /// 部品はパラメタを読まずに文字を探すので、知らないパラメタの値に use_dpop_nonce が在っても送り直す（要求の一覧の OTR-REQ-RFC9449-7.1-1。不適合）。
+        /// 知らないパラメタを無視すること（RFC 9449 7.1 の MUST）は、DPoP_Challenge_AuthParams で測る（#808）。
         /// </remarks>
         [Test]
         [Basis("RFC 9449 7.1（チャレンジには realm・algs などの認証パラメタが並ぶ。error に use_dpop_nonce を使える）")]
@@ -249,6 +250,107 @@ namespace TestFramework.Authentication
 
                 Assert.That(json, Does.Contain("user01"));
                 Assert.That(http.Requests.Count, Is.EqualTo(2), "1 回だけ送り直す");
+            }
+        }
+
+        /// <summary>
+        /// リソースの 401 のチャレンジを認証パラメタとして読み、DPoP の方式で error が use_dpop_nonce のときだけ送り直す（#808）。
+        /// 知らないパラメタ・error_description の値に use_dpop_nonce が在っても、ほかの方式のチャレンジでも、読めないチャレンジでも、送り直さない。
+        /// </summary>
+        /// <param name="wwwAuthenticate">WWW-Authenticate の値</param>
+        /// <param name="expectedRequests">送った回数（送り直せば 2）</param>
+        /// <remarks>
+        /// 送り直した 2 回目も同じ nonce で断られるので、それ以上は送らない（SendWithDPoPAsync の「1 回だけ」）。
+        /// 読めないチャレンジは、.NET の WWW-Authenticate の解析が外すものもある（その場合も、送り直さないことは同じ）。
+        /// 部品の側の読み方は、TryParseAuthParams で直接確かめる。
+        /// 1 つのヘッダに並んだ複数のチャレンジ（RFC 9110 11.6.1）は、.NET の解析が方式ごとに分ける。
+        /// </remarks>
+        [TestCase("DPoP error=\"use_dpop_nonce\"", 2, TestName = "DPoP_Challenge_AuthParams(quoted)")]
+        [TestCase("DPoP error=use_dpop_nonce", 2, TestName = "DPoP_Challenge_AuthParams(token)")]
+        [TestCase("dpop ERROR = \"use_dpop_nonce\"", 2, TestName = "DPoP_Challenge_AuthParams(case-insensitive scheme and name, BWS)")]
+        [TestCase("DPoP realm=\"api\", unknown_param=\"x\", error=\"use_dpop_nonce\", algs=\"ES256 PS256\"", 2, TestName = "DPoP_Challenge_AuthParams(other params)")]
+        [TestCase("DPoP error_description=\"a \\\"quoted\\\", text\", error=\"use_dpop_nonce\"", 2, TestName = "DPoP_Challenge_AuthParams(quoted-pair and comma in value)")]
+        [TestCase("DPoP error=\"invalid_token\", unknown_param=\"use_dpop_nonce\"", 1, TestName = "DPoP_Challenge_AuthParams(unknown param value)")]
+        [TestCase("DPoP error=\"invalid_token\", error_description=\"try use_dpop_nonce\"", 1, TestName = "DPoP_Challenge_AuthParams(error_description value)")]
+        [TestCase("DPoP use_dpop_nonce=\"x\"", 1, TestName = "DPoP_Challenge_AuthParams(param name)")]
+        [TestCase("Bearer error=\"use_dpop_nonce\"", 1, TestName = "DPoP_Challenge_AuthParams(Bearer scheme)")]
+        [TestCase("DPoP error=\"use_dpop_nonce\", error=\"invalid_token\"", 1, TestName = "DPoP_Challenge_AuthParams(duplicate name)")]
+        [TestCase("DPoP error=\"use_dpop_nonce\", foo=1, foo=2", 2, TestName = "DPoP_Challenge_AuthParams(duplicate unknown param)")]
+        [TestCase("Bearer realm=\"x\", DPoP error=\"use_dpop_nonce\"", 2, TestName = "DPoP_Challenge_AuthParams(two challenges, DPoP second)")]
+        [TestCase("DPoP error=\"use_dpop_nonce\", Bearer realm=\"x\"", 2, TestName = "DPoP_Challenge_AuthParams(two challenges, DPoP first)")]
+        [TestCase("DPoP error=\"use_dpop_nonce", 1, TestName = "DPoP_Challenge_AuthParams(unterminated quote)")]
+        [TestCase("DPoP use_dpop_nonce", 1, TestName = "DPoP_Challenge_AuthParams(token68)")]
+        [Basis("RFC 9449 7.1（チャレンジの知らない認証パラメタは無視しなければならない。error に use_dpop_nonce を使える）")]
+        [Basis("RFC 9449 9（リソース サーバは 401 と WWW-Authenticate: DPoP の error=\"use_dpop_nonce\"、DPoP-Nonce で nonce を求める）")]
+        [Basis("RFC 9110 11.1・11.2（方式と、パラメタの名前は大文字・小文字を区別しない。auth-param は token BWS \"=\" BWS ( token / quoted-string )。同じ名前は 1 度だけ）")]
+        [Basis("#808")]
+        public void DPoP_Challenge_AuthParams(string wwwAuthenticate, int expectedRequests)
+        {
+            JWS signer;
+            JObject publicJwk;
+            DPoPAndGrantsRequirementTests.CreateKey(out signer, out publicJwk);
+
+            // nonce の記憶はオリジンごとで、プロセス全体に効くので、ケースごとにホストを変える。
+            string url = "https://" + Guid.NewGuid().ToString("N") + ".example.com/userinfo";
+
+            using (StubHttp http = new StubHttp((req, b) =>
+            {
+                HttpResponseMessage challenge = StubHttp.Json(HttpStatusCode.Unauthorized, "");
+                challenge.Headers.TryAddWithoutValidation("WWW-Authenticate", wwwAuthenticate);
+                challenge.Headers.Add("DPoP-Nonce", "n-808");
+                return challenge;
+            }))
+            {
+                HttpResponseMessage res = OAuth2AndOIDCClient.SendWithDPoPAsync(
+                    () => new HttpRequestMessage(HttpMethod.Get, url), signer, publicJwk, "at01").Result;
+
+                Assert.That(res.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+                Assert.That(http.Requests.Count, Is.EqualTo(expectedRequests));
+            }
+        }
+
+        /// <summary>
+        /// チャレンジの認証パラメタの読み方（OAuth2AndOIDCClient.TryParseAuthParams。private なのでリフレクションで呼ぶ。#808）。
+        /// .NET の WWW-Authenticate の解析が外す形（引用符が閉じていない・token68）も、部品の側で読めないと判断することを確かめる。
+        /// </summary>
+        /// <param name="parameter">方式の後ろの文字列</param>
+        /// <param name="expectedParsed">読めるか</param>
+        /// <param name="expectedError">error の値（無ければ null）</param>
+        [TestCase(null, true, null, TestName = "TryParseAuthParams(null)")]
+        [TestCase("", true, null, TestName = "TryParseAuthParams(empty)")]
+        [TestCase("error=\"use_dpop_nonce\"", true, "use_dpop_nonce", TestName = "TryParseAuthParams(quoted)")]
+        [TestCase("ERROR = use_dpop_nonce", true, "use_dpop_nonce", TestName = "TryParseAuthParams(token, BWS, case-insensitive name)")]
+        [TestCase(" , error=\"a\" ,, realm=\"r\" , ", true, "a", TestName = "TryParseAuthParams(empty elements and OWS)")]
+        [TestCase("error_description=\"a \\\"q\\\", t\", error=use_dpop_nonce", true, "use_dpop_nonce", TestName = "TryParseAuthParams(quoted-pair and comma)")]
+        [TestCase("error=a, error=b", true, null, TestName = "TryParseAuthParams(duplicate error is dropped)")]
+        [TestCase("error=a, foo=1, FOO=2", true, "a", TestName = "TryParseAuthParams(duplicate other is dropped)")]
+        [TestCase("error=\"use_dpop_nonce", false, null, TestName = "TryParseAuthParams(unterminated quote)")]
+        [TestCase("error=\"a\\", false, null, TestName = "TryParseAuthParams(trailing backslash)")]
+        [TestCase("use_dpop_nonce", false, null, TestName = "TryParseAuthParams(token68)")]
+        [TestCase("abc==", false, null, TestName = "TryParseAuthParams(token68 with padding)")]
+        [TestCase("error=", false, null, TestName = "TryParseAuthParams(empty value)")]
+        [TestCase("=x", false, null, TestName = "TryParseAuthParams(empty name)")]
+        [TestCase("error=\"a\" realm=\"r\"", false, null, TestName = "TryParseAuthParams(missing comma)")]
+        [Basis("RFC 9110 11.2（auth-param は token BWS \"=\" BWS ( token / quoted-string )。名前は大文字・小文字を区別しない。同じ名前は 1 度だけ）")]
+        [Basis("RFC 9110 5.6.1（並びの空の要素は数えない）・5.6.4（quoted-string と quoted-pair）")]
+        [Basis("#808")]
+        public void TryParseAuthParams(string parameter, bool expectedParsed, string expectedError)
+        {
+            MethodInfo method = typeof(OAuth2AndOIDCClient).GetMethod(
+                "TryParseAuthParams", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.That(method, Is.Not.Null);
+
+            object[] args = new object[] { parameter, null };
+            bool parsed = (bool)method.Invoke(null, args);
+            Dictionary<string, string> authParams = (Dictionary<string, string>)args[1];
+
+            Assert.That(parsed, Is.EqualTo(expectedParsed));
+
+            if (parsed)
+            {
+                string error = null;
+                authParams.TryGetValue("error", out error);
+                Assert.That(error, Is.EqualTo(expectedError));
             }
         }
 
