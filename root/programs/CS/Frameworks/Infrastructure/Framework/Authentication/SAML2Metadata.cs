@@ -30,6 +30,7 @@
 //*  2026/10/30  玄人 幸道         remarks に、use の無い KeyDescriptor の根拠（Errata E62）を書き足した（#640）
 //*  2026/11/20  玄人 幸道         GetAsync に、取りに行く HttpClient を指定できる版を追加（#719）
 //*  2026/12/17  玄人 幸道         GetAsync が、https（かループバックの http）でない URL からは取らなくなったことを remarks に書いた（SAML Metadata 4。#811）
+//*  2026/12/17  玄人 幸道         メタデータの署名を確かめる GetSignedAsync・ParseSigned を追加（SAML Metadata 4.3.3.2。#801）
 //**********************************************************************************
 
 using System;
@@ -41,6 +42,8 @@ using System.Security.Cryptography.X509Certificates;
 using System.Threading.Tasks;
 using System.Xml;
 
+using Touryo.Infrastructure.Public.Security.Xml;
+
 namespace Touryo.Infrastructure.Framework.Authentication
 {
     /// <summary>相手（IdP）の SAML2 メタデータを読む</summary>
@@ -50,7 +53,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
     ///
     /// **期待する entityID を必ず受け取る。** メタデータの entityID と違えば、何も返さない。
     /// どこから引いた値かを、期待する相手に結び付けるためである。
-    /// メタデータの署名は検証しない（信頼の根拠は TLS と、この entityID の照合だけ）。
+    /// GetAsync・Parse は、メタデータの署名を検証しない（信頼の根拠は TLS と、この entityID の照合だけ）。
+    /// **署名を確かめるなら、署名者の鍵を受ける GetSignedAsync・ParseSigned を使う**（SAML Metadata 4.3.3.2。#801）。
     ///
     /// 引けなければ null を返し、例外にしない（呼び出し側が設定の値に倒せるように）。
     /// 取得は OAuth2AndOIDCClient の HttpClient で行い、URL を鍵にしてキャッシュする。
@@ -184,13 +188,72 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// （メタデータは公開情報だが、「絞った HttpClient では、その URL の内容を読めない」とは言えない）。
         /// 引数の HttpClient が失敗しても、共有には倒さない（前に取れたものが在れば、それを使い続ける）。
         /// **2026/12/17 から、metadataUrl が https（かループバックの http）でなければ、取りに行かない**（取れなかったときと同じ扱い。
-        /// SAML Metadata 4 は取得を TLS で守ることを SHOULD とし、この部品はメタデータの署名をまだ確かめないため。
+        /// SAML Metadata 4 は取得を TLS で守ることを SHOULD とし、この版はメタデータの署名を確かめないため（確かめるなら GetSignedAsync。#801）。
         /// 設定 OAuth2AndOidcRequireHttps が false なら取る。#811）。
         /// </remarks>
-        public static async Task<SAML2Metadata> GetAsync(string metadataUrl, string expectedEntityId, HttpClient httpClient)
+        public static Task<SAML2Metadata> GetAsync(string metadataUrl, string expectedEntityId, HttpClient httpClient)
+        {
+            return SAML2Metadata.GetCoreAsync(metadataUrl, expectedEntityId, null, httpClient);
+        }
+
+        /// <summary>メタデータを読み、署名を確かめる（キャッシュを使う。#801）</summary>
+        /// <param name="metadataUrl">string（相手のメタデータの URL）</param>
+        /// <param name="expectedEntityId">string（期待する entityID。メタデータの entityID と違えば null を返す）</param>
+        /// <param name="signingKey">RSA（メタデータの署名者の公開鍵。メタデータの外から受けた、信頼の根拠）</param>
+        /// <returns>SAML2Metadata（引けない・署名が無い・署名が正しくなければ null）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// **署名を確かめる**（SAML Metadata 2.0 4.3.3.2：Metadata consumers MUST validate signatures, when present）。
+        /// 確かめ方は ParseSigned(xml, signingKey) の remarks。**署名の無いメタデータは null**（鍵を渡すのは、署名で守りたいときなので、署名を外した書き換えを通さない）。
+        /// キャッシュは、URL と鍵（公開鍵の値）の組ごとで、署名を確かめない GetAsync のキャッシュとは分ける
+        /// （確かめずに取ったもの・別の鍵で確かめたものを返さない）。
+        /// 取り直しに失敗したとき・取得元が https でないとき（#811）の扱いは GetAsync(metadataUrl, expectedEntityId) と同じ。
+        /// </remarks>
+        public static Task<SAML2Metadata> GetSignedAsync(string metadataUrl, string expectedEntityId, RSA signingKey)
+        {
+            return SAML2Metadata.GetSignedAsync(metadataUrl, expectedEntityId, signingKey, null);
+        }
+
+        /// <summary>メタデータを読み、署名を確かめる（キャッシュを使う。取りに行く HttpClient を指定する版。#801）</summary>
+        /// <param name="metadataUrl">string（相手のメタデータの URL）</param>
+        /// <param name="expectedEntityId">string（期待する entityID。メタデータの entityID と違えば null を返す）</param>
+        /// <param name="signingKey">RSA（メタデータの署名者の公開鍵。メタデータの外から受けた、信頼の根拠）</param>
+        /// <param name="httpClient">HttpClient（この呼び出しで取りに行くもの。null なら共有の OAuth2AndOIDCClient.HttpClient）</param>
+        /// <returns>SAML2Metadata（引けない・署名が無い・署名が正しくなければ null）</returns>
+        /// <remarks>自由に利用できる。動作は GetSignedAsync(metadataUrl, expectedEntityId, signingKey) と同じ。</remarks>
+        public static Task<SAML2Metadata> GetSignedAsync(string metadataUrl, string expectedEntityId, RSA signingKey, HttpClient httpClient)
+        {
+            if (signingKey == null)
+            {
+                return Task.FromResult<SAML2Metadata>(null);
+            }
+
+            return SAML2Metadata.GetCoreAsync(metadataUrl, expectedEntityId, signingKey, httpClient);
+        }
+
+        /// <summary>メタデータを読む（キャッシュを使う。signingKey が在れば署名を確かめる）</summary>
+        /// <param name="metadataUrl">string</param>
+        /// <param name="expectedEntityId">string</param>
+        /// <param name="signingKey">RSA（null なら確かめない）</param>
+        /// <param name="httpClient">HttpClient</param>
+        /// <returns>SAML2Metadata（引けなければ null）</returns>
+        private static async Task<SAML2Metadata> GetCoreAsync(
+            string metadataUrl, string expectedEntityId, RSA signingKey, HttpClient httpClient)
         {
             if (string.IsNullOrEmpty(metadataUrl) || string.IsNullOrEmpty(expectedEntityId))
             {
+                return null;
+            }
+
+            string cacheKey;
+
+            try
+            {
+                cacheKey = SAML2Metadata.CacheKey(metadataUrl, signingKey);
+            }
+            catch (CryptographicException)
+            {
+                // 公開鍵を取り出せない鍵では、確かめられない
                 return null;
             }
 
@@ -198,7 +261,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             lock (SAML2Metadata._lock)
             {
-                SAML2Metadata._cache.TryGetValue(metadataUrl, out cached);
+                SAML2Metadata._cache.TryGetValue(cacheKey, out cached);
             }
 
             if (cached != null
@@ -213,7 +276,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             try
             {
                 string xml = await OAuth2AndOIDCClient.GetStringAsync(new Uri(metadataUrl), httpClient).ConfigureAwait(false);
-                fetched = SAML2Metadata.Parse(xml);
+                fetched = (signingKey == null) ? SAML2Metadata.Parse(xml) : SAML2Metadata.ParseSigned(xml, signingKey);
             }
             catch (Exception ex)
             {
@@ -235,7 +298,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             lock (SAML2Metadata._lock)
             {
-                SAML2Metadata._cache[metadataUrl] = fetched;
+                SAML2Metadata._cache[cacheKey] = fetched;
             }
 
             return fetched;
@@ -322,9 +385,165 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
         }
 
+        /// <summary>メタデータの XML の署名を確かめ、解析する（#801）</summary>
+        /// <param name="xml">string（EntityDescriptor）</param>
+        /// <param name="signingKey">RSA（メタデータの署名者の公開鍵。メタデータの外から受けた、信頼の根拠）</param>
+        /// <returns>SAML2Metadata（読めない・署名が無い・署名が正しくなければ null）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// **署名を確かめる**（SAML Metadata 2.0 4.3.3.2：Metadata consumers MUST validate signatures, when present, on the metadata document as described by [XMLSig]）。
+        /// 求めるのは、次のすべて（どれかが欠ければ null）。
+        /// - 根の EntityDescriptor が ID 属性を持ち、その ID を持つ要素が文書の中で 1 つだけ
+        /// - 根の直下に XML 署名（Signature）が在り、その Reference が根の ID だけを指す（読む値は、すべて根の中なので、署名の範囲に入る）
+        /// - 署名の方式は rsa-sha256・384・512（ダイジェストも、それに当たるもの。SAML2Bindings.VerifyPost の既定と同じ。#822）
+        /// - signingKey の RSA が 2048 ビット以上（#828）
+        /// - DTD を含まない（#770）
+        /// - Reference の変換は、enveloped を含み、enveloped と Exclusive C14N（コメントの有無を問わない）だけ
+        ///   （SAML Metadata 2.0 3.1.1 は enveloped の署名を求め、3.1.4 は、ほかの変換を断ってよいとする。断らないなら、署名から中身が外れていないことを確かめる必要がある）
+        /// rsa-sha1 の署名は受けない（SAML Metadata 2.0 3.1.1 は rsa-sha1 への対応を SHOULD とするが、#822 で SAML の署名の既定から外した方針に揃える）。
+        /// **署名の無いメタデータは null**（鍵を渡すのは、署名で守りたいときなので、署名を外した書き換えを通さない）。
+        /// 空白は保ったまま確かめる（XML 署名の正規化は、空白のテキストも対象にする。SAML2Bindings.VerifyPost は保たない）。
+        /// 確かめた後の値の読み方は Parse(xml) と同じ。
+        /// **保持の期間（validUntil・cacheDuration）は見ない**。署名が正しければ、期限の過ぎた古いメタデータも受ける（#802 で扱う）。
+        /// </remarks>
+        public static SAML2Metadata ParseSigned(string xml, RSA signingKey)
+        {
+            if (string.IsNullOrEmpty(xml) || signingKey == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                XmlDocument doc = new XmlDocument();
+                doc.PreserveWhitespace = true;
+                doc.XmlResolver = null;
+
+                using (XmlReader reader = XmlReader.Create(
+                    new System.IO.StringReader(xml),
+                    new XmlReaderSettings() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null }))
+                {
+                    doc.Load(reader);
+                }
+
+                XmlElement root = doc.DocumentElement;
+
+                if (root == null
+                    || root.LocalName != SAML2Metadata.EntityDescriptor
+                    || root.NamespaceURI != SAML2Const.UrnMetadata)
+                {
+                    Debug.WriteLine("SAML2Metadata: the root is not an EntityDescriptor.");
+                    return null;
+                }
+
+                string id = root.GetAttribute(SAML2Const.AttrID);
+
+                if (string.IsNullOrEmpty(id))
+                {
+                    // ID が無ければ、署名の対象にできない（署名が無いのと同じ扱い）
+                    Debug.WriteLine("SAML2Metadata: the EntityDescriptor has no ID.");
+                    return null;
+                }
+
+                if (!SAML2Metadata.HasOnlyAllowedTransforms(root))
+                {
+                    // enveloped・Exclusive C14N 以外の変換は断る（署名から中身を外せないように。SAML Metadata 2.0 3.1.4）
+                    Debug.WriteLine("SAML2Metadata: the signature of the metadata has a transform that is not allowed.");
+                    return null;
+                }
+
+                SignedXml2 signedXml2 = new SignedXml2(signingKey);
+
+                if (!signedXml2.Verify(xml, id, SAML2Metadata.SignatureMethods, true))
+                {
+                    Debug.WriteLine("SAML2Metadata: the signature of the metadata could not be verified.");
+                    return null;
+                }
+            }
+            catch (Exception)
+            {
+                // 外から来た XML なので、例外にしない。
+                return null;
+            }
+
+            return SAML2Metadata.Parse(xml);
+        }
+
         #endregion
 
         #region private
+
+        /// <summary>根の要素の局所名（SAML Metadata 2.0 2.3.2）</summary>
+        private const string EntityDescriptor = "EntityDescriptor";
+
+        /// <summary>XML 署名の要素の局所名（XML Signature 4.1）</summary>
+        private const string Signature = "Signature";
+
+        /// <summary>受ける署名の方式（SAML2Bindings.VerifyPost の既定と同じ。#822）</summary>
+        private static readonly string[] SignatureMethods = new string[]
+        {
+            SAML2Const.RSAwithSHA256, SAML2Const.RSAwithSHA384, SAML2Const.RSAwithSHA512
+        };
+
+        /// <summary>受ける変換（SAML Metadata 2.0 3.1.4。先頭は enveloped で、必須）</summary>
+        private static readonly string[] AllowedTransforms = new string[]
+        {
+            "http://www.w3.org/2000/09/xmldsig#enveloped-signature",
+            "http://www.w3.org/2001/10/xml-exc-c14n#",
+            "http://www.w3.org/2001/10/xml-exc-c14n#WithComments"
+        };
+
+        /// <summary>根の直下の署名の Reference の変換が、受ける変換だけか（SAML Metadata 2.0 3.1.4）</summary>
+        /// <param name="root">XmlElement（根の EntityDescriptor）</param>
+        /// <returns>enveloped を含み、受ける変換だけなら true（署名が無い・変換が無いなら false）</returns>
+        /// <remarks>署名・Reference の数と、Reference が根を指すことは、SignedXml2.Verify が確かめる。</remarks>
+        private static bool HasOnlyAllowedTransforms(XmlElement root)
+        {
+            XmlElement signature = root[SAML2Metadata.Signature, SAML2Const.UrnDSig];
+
+            if (signature == null)
+            {
+                return false;
+            }
+
+            XmlNamespaceManager ns = new XmlNamespaceManager(root.OwnerDocument.NameTable);
+            ns.AddNamespace(SAML2Const.PrefixDSig, SAML2Const.UrnDSig);
+
+            bool enveloped = false;
+
+            foreach (XmlNode transform in signature.SelectNodes(
+                SAML2Const.PrefixDSig + ":SignedInfo/" + SAML2Const.PrefixDSig + ":Reference/"
+                + SAML2Const.PrefixDSig + ":Transforms/" + SAML2Const.PrefixDSig + ":Transform", ns))
+            {
+                string algorithm = SAML2Metadata.Attr(transform, "Algorithm");
+
+                if (Array.IndexOf(SAML2Metadata.AllowedTransforms, algorithm) == -1)
+                {
+                    return false;
+                }
+
+                enveloped |= (algorithm == SAML2Metadata.AllowedTransforms[0]);
+            }
+
+            // enveloped の署名であること（SAML Metadata 2.0 3.1.1）。変換が無い Reference も断る
+            return enveloped;
+        }
+
+        /// <summary>キャッシュの鍵（署名を確かめるなら、URL と公開鍵の値の組。確かめないなら URL）</summary>
+        /// <param name="metadataUrl">string</param>
+        /// <param name="signingKey">RSA（null なら確かめない）</param>
+        /// <returns>キャッシュの鍵</returns>
+        /// <remarks>公開鍵を取り出せない鍵は CryptographicException。</remarks>
+        private static string CacheKey(string metadataUrl, RSA signingKey)
+        {
+            if (signingKey == null)
+            {
+                return metadataUrl;
+            }
+
+            RSAParameters p = signingKey.ExportParameters(false);
+            return "signed\n" + Convert.ToBase64String(p.Modulus) + "." + Convert.ToBase64String(p.Exponent) + "\n" + metadataUrl;
+        }
 
         /// <summary>SingleSignOnService の Location を読む</summary>
         /// <param name="doc">XmlDocument</param>

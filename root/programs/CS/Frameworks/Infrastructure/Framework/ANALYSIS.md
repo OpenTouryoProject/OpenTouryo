@@ -242,8 +242,15 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   取得元の URL が `https`（かループバックの `http`）でなければ、取りに行かない**（OIDC Discovery 7.1・3、RFC 8414 2・6.1、SAML Metadata 4。#811）。
   確かめるのは取得の共通の場所（`GetStringAsync`。internal）で、判定と設定（`OAuth2AndOidcRequireHttps`）は上と同じ。
   **例外にはせず、取れなかったときと同じく空・`null` を返す**（取得の口の従来の約束）。そのため、`http` の取得元を設定した配備では、
-  鍵が引けずに署名の検証に失敗する形で表れる。SAML2 のメタデータは、部品が署名をまだ確かめない（#801）ので、TLS が唯一の守りである。
+  鍵が引けずに署名の検証に失敗する形で表れる。SAML2 のメタデータは、署名者の鍵を渡さない口（`GetAsync`・`Parse`）では署名を確かめないので、TLS が守りである（鍵を受ける口は #801）。
   2026/12/17 までは、`http` からも取っていた
+- **SAML2 のメタデータの署名を確かめる口（`SAML2Metadata.ParseSigned`・`GetSignedAsync`）を足した**（SAML Metadata 2.0 4.3.3.2。#801）。
+  署名者の公開鍵（`RSA`）を、メタデータの外から受ける。**鍵を渡したら署名は必須**（署名を外した書き換えを通さない）。
+  根の `EntityDescriptor` の `ID` を指す、根の直下の enveloped の署名だけを受け、変換は enveloped（必須。3.1.1）と Exclusive C14N だけ（3.1.4）。
+  方式は rsa-sha256・384・512、鍵は 2048 ビット以上、DTD を処理しない（`SignedXml2.Verify`。#822・#828・#770）。空白は保って確かめる。
+  キャッシュは URL と鍵の組ごとで、署名を確かめない `GetAsync` のキャッシュとは分ける。
+  **鍵を受けない `GetAsync`・`Parse` は、従来どおり署名を見ない**（信頼の根拠が無いと確かめようが無い）。設定から鍵を読む口は足していない。
+  保持の期間（`validUntil`・`cacheDuration`）は見ないので、署名が正しければ期限の過ぎたメタデータも受ける（#802）
 - **discovery から鍵を引く口（`RemoteJwkSetStore.GetJwkByDiscoveryAsync`・`ResolveJwksUriAsync`）は、discovery の URL が期待する Issuer から作った形でなければ、取りに行かない**（OIDC Discovery 4.3、RFC 8414 3.3・6.2。#812）。
   受ける形は、OIDC Discovery 4.1（Issuer の末尾の `/` を除き、後ろに `/.well-known/openid-configuration`）と、RFC 8414 3.1・5（ホストとパスの間に `/.well-known/oauth-authorization-server` か `/.well-known/openid-configuration`）。
   比べるのは `Uri.AbsoluteUri` どうしで、非 ASCII の文字は UTF-8 で % 符号化してから比べる（NFC と NFD は別の Issuer のまま）。

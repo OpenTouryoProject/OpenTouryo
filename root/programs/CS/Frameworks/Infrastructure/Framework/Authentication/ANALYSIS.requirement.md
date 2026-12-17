@@ -151,7 +151,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 | OTR-REQ-SAML-META-2.4.3-1 | IdP（作る） | `IDPSSODescriptor` は `SingleSignOnService` を 1 つ以上持ち、その `ResponseLocation` は省く | `SAML2Bindings.CreateMetadata` | `SAML2RequirementTests.IdP_MetadataShape` | 測る |
 | OTR-REQ-SAML-META-4.3.1-1 | SP（読む） | メタデータを保持する期間は、`validUntil`・`cacheDuration` を越えない。期限が来たら取り直す | `SAML2Metadata.GetAsync`（`CacheLifetime`） | `SAML2MetadataTests.GetAsync_FailedRefetch` | **不適合（#802）**（`validUntil`・`cacheDuration` を読まず、`CacheLifetime`（既定 1 時間）で保持する。取り直しに失敗したら、前のものを使い続ける。どちらも remarks に書いてある） |
 | OTR-REQ-SAML-META-4-1 | SP（読む） | ネットワークで取るなら、サーバ認証と完全性を守る仕組み（HTTP なら TLS）で守る（SHOULD。4.3.3.3 は TLS の URL を STRONGLY RECOMMENDED） | `SAML2Metadata.GetAsync`（`OAuth2AndOIDCClient.GetStringAsync`） | `OAuth2AndOIDCClientHttpClientTests.FetchRequiresHttps`・`FetchRequiresHttps_ReturnsEmpty` | 測る（#811。`https` でなければ取りに行かない。ループバックの `http` は取る。設定 `OAuth2AndOidcRequireHttps` を `false` にすると確かめない。2026/12/17 までは `http` からも取っていた） |
-| OTR-REQ-SAML-META-4.3.3.2-1 | SP（読む） | メタデータに署名が在れば、確かめる | `SAML2Metadata` | — | **不適合（#801）**（署名を確かめない。信頼の根拠は TLS と entityID の照合だけ（remarks）） |
+| OTR-REQ-SAML-META-4.3.3.2-1 | SP（読む） | メタデータに署名が在れば、確かめる | `SAML2Metadata.ParseSigned`・`GetSignedAsync` | `SAML2MetadataTests.ParseSigned_Valid`・`ParseSigned_TamperedAfterSigning`・`ParseSigned_Rejects`・`ParseSigned_MethodsKeyLengthAndTransforms`・`GetSignedAsync_VerifiesAndSeparatesCache` | 一部（#801。署名者の鍵を受ける版は、署名を確かめる（鍵を渡したら署名は必須）。**鍵を受けない `Parse`・`GetAsync` は、従来どおり確かめない**（信頼の根拠が無いと確かめようが無い。根拠は TLS と entityID の照合）。rsa-sha1 は受けない（3.1.1 の SHOULD と違う。#822 の方針）） |
 
 - **§4（よく知られた場所・DNS による公開と解決）を、`SAML2Metadata.GetAsync`（設定した URL から取る）に当てた**。設定した URL は §4.1 のよく知られた場所に当たると読んだ（推測。§4 は、そう取る実装に当たる）
 - メタデータの `entityID` を、期待する値と照らす（`SAML2MetadataTests.GetAsync_ChecksEntityId`。部品の設計で、MUST ではない）。DTD を処理しない（`SAML2XmlParsingTests.Xxe_Metadata_Null`・`Bomb_Metadata_Null`。#770）
@@ -185,10 +185,10 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 | SP（要求を送る） | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
 | IdP（要求を受ける） | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
 | IdP（応答を作る） | 15 | 12 | 0 | 0 | 0 | 0 | 3 |
-| メタデータ | 7 | 5 | 0 | 0 | 0 | 2 | 0 |
+| メタデータ | 7 | 5 | 1 | 0 | 0 | 1 | 0 |
 | 共通（ID） | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
 
-- 不適合は、#801（メタデータの署名）・#802（メタデータの保持の期間）。#799（ID の乱数）・#800（`NotBefore` と `NotOnOrAfter`）は 2026/12/16 に直した
+- 不適合は、#802（メタデータの保持の期間）。#799（ID の乱数）・#800（`NotBefore` と `NotOnOrAfter`）は 2026/12/16 に、#801（メタデータの署名。鍵を受ける版を足したので「一部」）は 2026/12/17 に直した
 
 ---
 
