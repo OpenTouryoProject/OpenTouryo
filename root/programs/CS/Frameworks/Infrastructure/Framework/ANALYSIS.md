@@ -250,7 +250,13 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   方式は rsa-sha256・384・512、鍵は 2048 ビット以上、DTD を処理しない（`SignedXml2.Verify`。#822・#828・#770）。空白は保って確かめる。
   キャッシュは URL と鍵の組ごとで、署名を確かめない `GetAsync` のキャッシュとは分ける。
   **鍵を受けない `GetAsync`・`Parse` は、従来どおり署名を見ない**（信頼の根拠が無いと確かめようが無い）。設定から鍵を読む口は足していない。
-  保持の期間（`validUntil`・`cacheDuration`）は見ないので、署名が正しければ期限の過ぎたメタデータも受ける（#802）
+  `validUntil` の過ぎたメタデータは、署名が正しくても読まない（#802）
+- **SAML2 のメタデータ（`SAML2Metadata`）は、`validUntil`・`cacheDuration` に従って保持する**（SAML Metadata 2.0 4.3.1。#802）。
+  `Parse` は、根の `EntityDescriptor` と `IDPSSODescriptor` の値を読み（早い方・短い方。`ValidUntil`・`CacheDuration`）、`validUntil` の過ぎたもの・値が読めないものは null にする。`cacheDuration` の月は 28 日、年は 365 日として数える（暦の長さを超えない）。
+  `GetAsync` は、`CacheLifetime`・取得した時刻 ＋ `cacheDuration`・`validUntil` のうち最も早く来たときに取り直し、
+  **取り直しに失敗したら、メタデータ自身の期限（`cacheDuration`・`validUntil` の早い方）までは前のものを使い、過ぎたら null を返す**。
+  どちらの属性も無いメタデータ（根の要素には、どちらかが要る。2.3.2）は、従来どおり期限なく使い続ける（後方互換）。
+  2026/12/17 までは、どちらも読まず、`CacheLifetime` だけで取り直し、取り直しに失敗したら期限なく使い続けていた
 - **discovery から鍵を引く口（`RemoteJwkSetStore.GetJwkByDiscoveryAsync`・`ResolveJwksUriAsync`）は、discovery の URL が期待する Issuer から作った形でなければ、取りに行かない**（OIDC Discovery 4.3、RFC 8414 3.3・6.2。#812）。
   受ける形は、OIDC Discovery 4.1（Issuer の末尾の `/` を除き、後ろに `/.well-known/openid-configuration`）と、RFC 8414 3.1・5（ホストとパスの間に `/.well-known/oauth-authorization-server` か `/.well-known/openid-configuration`）。
   比べるのは `Uri.AbsoluteUri` どうしで、非 ASCII の文字は UTF-8 で % 符号化してから比べる（NFC と NFD は別の Issuer のまま）。

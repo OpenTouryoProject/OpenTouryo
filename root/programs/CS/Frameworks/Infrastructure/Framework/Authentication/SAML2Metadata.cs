@@ -31,6 +31,7 @@
 //*  2026/11/20  玄人 幸道         GetAsync に、取りに行く HttpClient を指定できる版を追加（#719）
 //*  2026/12/17  玄人 幸道         GetAsync が、https（かループバックの http）でない URL からは取らなくなったことを remarks に書いた（SAML Metadata 4。#811）
 //*  2026/12/17  玄人 幸道         メタデータの署名を確かめる GetSignedAsync・ParseSigned を追加（SAML Metadata 4.3.3.2。#801）
+//*  2026/12/17  玄人 幸道         validUntil・cacheDuration に従って保持し、validUntil の過ぎたメタデータを読まないようにした（SAML Metadata 4.3.1。#802）
 //**********************************************************************************
 
 using System;
@@ -82,6 +83,51 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>取得した時刻（UTC）</summary>
         public DateTime FetchedAt { get; private set; }
 
+        /// <summary>メタデータの validUntil（UTC。無ければ null）</summary>
+        /// <remarks>
+        /// 根の EntityDescriptor と IDPSSODescriptor に在るもののうち、最も早いもの（SAML Metadata 2.0 2.3.2・2.4.1。#802）。
+        /// これが過ぎたメタデータは、Parse・ParseSigned が読まない（null）。
+        /// </remarks>
+        public DateTime? ValidUntil { get; private set; }
+
+        /// <summary>メタデータの cacheDuration（無ければ null）</summary>
+        /// <remarks>
+        /// 根の EntityDescriptor と IDPSSODescriptor に在るもののうち、最も短いもの（SAML Metadata 2.0 2.3.2・2.4.1。#802）。
+        /// 月は 28 日、年は 365 日として数える（暦の長さを超えないよう、短い側に倒す）。
+        /// FetchedAt からこの長さを過ぎたら、キャッシュを使わない（SAML Metadata 2.0 4.3.1）。
+        /// </remarks>
+        public TimeSpan? CacheDuration { get; private set; }
+
+        /// <summary>メタデータ自身が決める、保持してよい期限（UTC）</summary>
+        /// <returns>FetchedAt ＋ CacheDuration と ValidUntil の早い方（どちらも無ければ null）</returns>
+        private DateTime? Expiry()
+        {
+            DateTime? expiry = this.ValidUntil;
+
+            if (this.CacheDuration.HasValue)
+            {
+                // 長すぎる cacheDuration は、DateTime の上限で止める
+                DateTime byDuration = (DateTime.MaxValue - this.FetchedAt <= this.CacheDuration.Value)
+                    ? DateTime.MaxValue : this.FetchedAt + this.CacheDuration.Value;
+
+                if (!expiry.HasValue || byDuration < expiry.Value)
+                {
+                    expiry = byDuration;
+                }
+            }
+
+            return expiry;
+        }
+
+        /// <summary>メタデータ自身が決める期限を過ぎたか（SAML Metadata 2.0 4.3.1）</summary>
+        /// <param name="now">DateTime（UTC）</param>
+        /// <returns>過ぎたら true（期限が無ければ false）</returns>
+        private bool IsExpired(DateTime now)
+        {
+            DateTime? expiry = this.Expiry();
+            return expiry.HasValue && expiry.Value <= now;
+        }
+
         /// <summary>署名用の証明書から、検証鍵（RSA）を全部作る</summary>
         /// <returns>RSA の一覧（並んでいる順。読めないものは飛ばす）</returns>
         /// <remarks>
@@ -131,8 +177,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>キャッシュの有効期間（既定 1 時間）</summary>
         /// <remarks>
-        /// 自由に利用できる。これを過ぎたら取り直す。プロセス全体に効く。
-        /// 取り直しに失敗したときは、前に取れたものを使い続ける。
+        /// 自由に利用できる。プロセス全体に効く。
+        /// **これと、メタデータの cacheDuration（取得した時刻から）・validUntil のうち、最も早く来たときに取り直す**（SAML Metadata 2.0 4.3.1。#802）。
+        /// 取り直しに失敗したときは、**メタデータ自身の期限（cacheDuration・validUntil の早い方）までは**、前に取れたものを使い続ける。過ぎたら null。
+        /// メタデータに cacheDuration も validUntil も無ければ（根の要素には、どちらかが要る。2.3.2）、期限なく使い続ける（従来どおり）。
+        /// 2026/12/17 までは、メタデータの cacheDuration・validUntil を読まず、取り直しに失敗したら期限なく使い続けていた（#802）。
         /// </remarks>
         public static TimeSpan CacheLifetime
         {
@@ -264,9 +313,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 SAML2Metadata._cache.TryGetValue(cacheKey, out cached);
             }
 
+            DateTime now = DateTime.UtcNow;
+
             if (cached != null
                 && cached.EntityId == expectedEntityId
-                && (DateTime.UtcNow - cached.FetchedAt) <= SAML2Metadata._cacheLifetime)
+                && (now - cached.FetchedAt) <= SAML2Metadata._cacheLifetime
+                && !cached.IsExpired(now))
             {
                 return cached;
             }
@@ -285,9 +337,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             if (fetched == null)
             {
-                // 取り直しに失敗した。前に取れたものが在れば、それを使い続ける。
+                // 取り直しに失敗した。前に取れたものが在れば、メタデータ自身の期限までは、それを使い続ける（SAML Metadata 2.0 4.3.1。#802）。
                 Debug.WriteLine("SAML2Metadata: the metadata could not be read.");
-                return (cached != null && cached.EntityId == expectedEntityId) ? cached : null;
+                return (cached != null && cached.EntityId == expectedEntityId && !cached.IsExpired(DateTime.UtcNow)) ? cached : null;
             }
 
             if (fetched.EntityId != expectedEntityId)
@@ -311,6 +363,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 自由に利用できる。
         /// IDPSSODescriptor の SingleSignOnService と KeyDescriptor を読む。
         /// DTD は処理しない（外から来た XML を読むため）。
+        /// **根の EntityDescriptor と IDPSSODescriptor の validUntil・cacheDuration を読み**（ValidUntil・CacheDuration）、
+        /// **validUntil が過ぎたもの・値が読めない（xs:dateTime・xs:duration の形でない、cacheDuration が負）ものは null**（SAML Metadata 2.0 2.3.2・4.3.1。#802）。
+        /// 2026/12/17 までは、validUntil の過ぎたメタデータも読んでいた。
         /// </remarks>
         public static SAML2Metadata Parse(string xml)
         {
@@ -343,13 +398,40 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     return null;
                 }
 
+                DateTime? validUntil = null;
+                TimeSpan? cacheDuration = null;
+
+                if (!SAML2Metadata.ReadCachePolicy(entity, ref validUntil, ref cacheDuration))
+                {
+                    return null;
+                }
+
+                foreach (XmlNode idpsso in doc.SelectNodes(SAML2Const.XPathIDPSSODescriptorInMetadata, ns))
+                {
+                    if (!SAML2Metadata.ReadCachePolicy(idpsso, ref validUntil, ref cacheDuration))
+                    {
+                        return null;
+                    }
+                }
+
+                DateTime now = DateTime.UtcNow;
+
+                if (validUntil.HasValue && validUntil.Value <= now)
+                {
+                    // 期限の過ぎたメタデータは使わない（SAML Metadata 2.0 2.3.2・4.3.1）
+                    Debug.WriteLine("SAML2Metadata: the metadata has expired (validUntil).");
+                    return null;
+                }
+
                 SAML2Metadata ret = new SAML2Metadata()
                 {
                     EntityId = SAML2Metadata.Attr(entity, SAML2Const.AttrEntityID),
                     SsoRedirectLocation = SAML2Metadata.SsoLocation(doc, ns, SAML2Const.UrnBindingsRedirect),
                     SsoPostLocation = SAML2Metadata.SsoLocation(doc, ns, SAML2Const.UrnBindingsPost),
                     SigningCertificates = new List<string>(),
-                    FetchedAt = DateTime.UtcNow
+                    FetchedAt = now,
+                    ValidUntil = validUntil,
+                    CacheDuration = cacheDuration
                 };
 
                 XmlNodeList keys = doc.SelectNodes(SAML2Const.XPathKeyDescriptorInMetadata, ns);
@@ -404,7 +486,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **署名の無いメタデータは null**（鍵を渡すのは、署名で守りたいときなので、署名を外した書き換えを通さない）。
         /// 空白は保ったまま確かめる（XML 署名の正規化は、空白のテキストも対象にする。SAML2Bindings.VerifyPost は保たない）。
         /// 確かめた後の値の読み方は Parse(xml) と同じ。
-        /// **保持の期間（validUntil・cacheDuration）は見ない**。署名が正しければ、期限の過ぎた古いメタデータも受ける（#802 で扱う）。
+        /// validUntil の過ぎたメタデータは、署名が正しくても読まない（Parse と同じ。#802）。
         /// </remarks>
         public static SAML2Metadata ParseSigned(string xml, RSA signingKey)
         {
@@ -561,6 +643,79 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
 
             return "";
+        }
+
+        /// <summary>要素の validUntil・cacheDuration を読み、早い方・短い方に寄せる（SAML Metadata 2.0 2.3.2・2.4.1・4.3.1）</summary>
+        /// <param name="node">XmlNode（EntityDescriptor・IDPSSODescriptor）</param>
+        /// <param name="validUntil">DateTime?（UTC。これまでで最も早いもの）</param>
+        /// <param name="cacheDuration">TimeSpan?（これまでで最も短いもの）</param>
+        /// <returns>読めたら（属性が無いときも）true、値が読めなければ false</returns>
+        /// <remarks>
+        /// 4.3.1 は親の要素を優先するとするが、早い方・短い方を採れば、どちらの期限も超えない。
+        /// cacheDuration の月は 28 日、年は 365 日として数える（暦の長さを超えないよう、短い側に倒す）。
+        /// </remarks>
+        private static bool ReadCachePolicy(XmlNode node, ref DateTime? validUntil, ref TimeSpan? cacheDuration)
+        {
+            XmlElement element = node as XmlElement;
+
+            if (element == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                if (element.HasAttribute(SAML2Const.AttrValidUntil))
+                {
+                    DateTime value = XmlConvert.ToDateTime(
+                        element.GetAttribute(SAML2Const.AttrValidUntil), XmlDateTimeSerializationMode.RoundtripKind);
+
+                    // 時差の無い値は UTC として読む
+                    value = (value.Kind == DateTimeKind.Unspecified)
+                        ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime();
+
+                    if (!validUntil.HasValue || value < validUntil.Value)
+                    {
+                        validUntil = value;
+                    }
+                }
+
+                if (element.HasAttribute(SAML2Const.AttrCacheDuration))
+                {
+                    string text = element.GetAttribute(SAML2Const.AttrCacheDuration);
+                    TimeSpan value = XmlConvert.ToTimeSpan(text);
+
+                    if (value < TimeSpan.Zero)
+                    {
+                        return false;
+                    }
+
+                    // XmlConvert.ToTimeSpan は 1 か月を 30 日に換算する。暦の 1 か月（最も短くて 28 日）を超えないよう、28 日に直す
+                    // （1 年は 365 日で、暦の 1 年を超えない）
+                    System.Text.RegularExpressions.Match ym = System.Text.RegularExpressions.Regex.Match(
+                        text.Trim(), @"\AP(?:[0-9]+Y)?(?<m>[0-9]+)M", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+                    if (ym.Success)
+                    {
+                        value -= TimeSpan.FromDays(2 * long.Parse(ym.Groups["m"].Value, System.Globalization.CultureInfo.InvariantCulture));
+                    }
+
+                    if (!cacheDuration.HasValue || value < cacheDuration.Value)
+                    {
+                        cacheDuration = value;
+                    }
+                }
+
+                return true;
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+            catch (OverflowException)
+            {
+                return false;
+            }
         }
 
         /// <summary>属性値を読む（無ければ空文字）</summary>

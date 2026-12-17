@@ -37,6 +37,7 @@
 //*  2026/12/16  玄人 幸道         CreateAssertion が、有効期間（expiresFromSecond）が 1 秒未満なら ArgumentOutOfRangeException を投げるようにした
 //*                                （以前は NotBefore と NotOnOrAfter が同じ・逆の Assertion を作っていた。SAML Core 2.0 §2.5.1.2。#800）
 //*  2026/12/16  玄人 幸道         CreateResponse・CreateAssertion の ID を、Guid（乱数 122 ビット）から暗号論的な乱数 160 ビットにした（SAML Core 2.0 §1.3.4。#799）
+//*  2026/12/17  玄人 幸道         CreateMetadata の remarks を、SP の側（SAML2Metadata）が cacheDuration を読むようになったことに合わせた（#802）
 //**********************************************************************************
 
 using System;
@@ -356,7 +357,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         }
 
         /// <summary>メタデータの cacheDuration の既定（1 時間。#793）</summary>
-        /// <remarks>SAML2Metadata.CacheLifetime（SP の側のキャッシュ）の既定と同じ長さ。**既定値どうしが同じだけで、連動はしない**（CacheLifetime を変えても、この値は変わらない）。</remarks>
+        /// <remarks>SAML2Metadata.CacheLifetime（SP の側のキャッシュ）の既定と同じ長さ。**既定値どうしが同じだけで、連動はしない**（CacheLifetime を変えても、この値は変わらない。SP の側は、この値と CacheLifetime の短い方で取り直す。#802）。</remarks>
         public static readonly TimeSpan DefaultMetadataCacheDuration = TimeSpan.FromHours(1);
 
         /// <summary>CreateMetadata</summary>
@@ -401,7 +402,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// - SAML Metadata 2.0 2.3.2：根の要素は validUntil か cacheDuration を持たなければならない。こちらは cacheDuration を入れる
         /// - **鍵の入れ替え（AppendSigningCertificates）の間は、短くするとよい**。読む側が長く保持するほど、新しい鍵を読むのが遅れる
-        /// - Open棟梁 の SP の側（SAML2Metadata）は、cacheDuration を読まず、SAML2Metadata.CacheLifetime（既定 1 時間）で保持する
+        /// - Open棟梁 の SP の側（SAML2Metadata）は、cacheDuration と SAML2Metadata.CacheLifetime（既定 1 時間）の短い方で取り直す（#802）
         /// </remarks>
         public static XmlDocument CreateMetadata(
             string entityID, string pemString,

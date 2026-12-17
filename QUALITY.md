@@ -144,6 +144,8 @@
       POST の XML 署名は、.NET の `SignedXml.CheckSignature` に任せると方式を限らず、`rsa-sha1` も受ける（#822）
 - [ ] SAML2：**メタデータの署名を確かめる口で、信頼の根拠（署名者の鍵）をメタデータの外から受けているか**（メタデータの中の鍵で確かめても、鍵ごと差し替えれば通る）。
       **鍵を受けたら署名を必須にし、署名の対象が根の要素であること、変換が enveloped・Exclusive C14N だけであることを確かめているか**（SAML Metadata 2.0 3.1.2・3.1.4・4.3.3.2。`SAML2Metadata.ParseSigned`。#801）
+- [ ] SAML2：**読んだメタデータを、`validUntil`・`cacheDuration` を超えて使っていないか**（取り直しに失敗したときの、前のものの使い回しを含む。`validUntil` の過ぎたものを読まない。SAML Metadata 2.0 4.3.1。#802）。
+      Open棟梁 の IdP の部品と SP の部品は、既定の長さ（1 時間）が同じなので、部品どうしでは気付けない
 - [ ] SAML2：**作るメッセージ（要求・応答・Assertion）の ID を、暗号論的な乱数の 160 ビット以上で作っているか**（SAML Core 2.0 §1.3.4：偶然一致する確率は 2^-128 以下、2^-160 以下が SHOULD。`Guid` の乱数は 122 ビットで届かない。#799）
 - [ ] SAML2：**作る Assertion の時刻の組（`NotBefore` が `NotOnOrAfter` より前）を、引数の値（0・負・端数の秒数）で崩していないか**（SAML Core 2.0 §2.5.1.2。時刻を秒で切り捨てて書くと、1 秒未満は同じ時刻になる。#800）
 - [ ] SAML2：**作るメタデータの根の `EntityDescriptor` に、`validUntil` か `cacheDuration` があるか**（SAML Metadata 2.0 2.3.2 の MUST。読む側が寛容だと気付けない。#793）
