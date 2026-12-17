@@ -637,6 +637,11 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
   80 バイト以下にし、改ざんされていないことをチェックサムや推測できない値などで確かめる（3.5.3）。
   対になる `CreatePostResponse` も `relayState` を受けない。Redirect（`CreateRedirectRequest`）は、RelayState をクエリ文字列に入れて署名する（3.4.4.1）。
   **同じ名前にしなかったのは**、`relayState` を外すと、公開済みの `CreatePostRequest(…, iss, acs, relayState, out id)` と引数の型の並びが同じになり、宣言できないため
+- **要求に `ForceAuthn="true"` を付けられる版を足した**（SAML Core 3.4.1。#823）。`CreateRedirectRequest`（Destination を受ける 2 つ）と `CreatePostRequest2`（2 つ）の、
+  `out id` の後ろに `bool forceAuthn` を受ける版（設定の鍵の Redirect は、その後ろに `hashAlgorithmName` の既定値付きの引数）。
+  true なら、IdP に前の認証（セッション）に頼らず利用者を認証し直させる（ID 連携で、RP が OIDC の `prompt=login`・`max_age` を求めたときに、上流へ伝える）。
+  false と、受けない版は入れない（従来どおり）。低水準の `SAML2Bindings.CreateRequest` にも、`forceAuthn` を受ける版を足した。
+  **既定値付きの引数にしなかったのは**、受けない版に対してビルドした DLL を壊さないため（次の項目と同じ）。`IsPassive` は、使う人が出たら足す
 - 省略可能な引数ではなくオーバーロードにしたのは、既存の版のシグネチャを変えると、
   **ビルド済みの呼び出し元が `MissingMethodException` で落ちる**ため
 - Redirect の `SigAlg` は、`EncodeAndSignRedirect` に渡した `DigitalSign` のアルゴリズムで書く

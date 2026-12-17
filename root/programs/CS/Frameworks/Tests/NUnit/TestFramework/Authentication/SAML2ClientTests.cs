@@ -37,6 +37,7 @@
 //*  2026/12/13  玄人 幸道         Redirect の応答の Destination の照合のテストを足した（#792）
 //*  2026/12/15  玄人 幸道         bearer の確認が無い Assertion・評価できない条件の付いた Assertion を断るテストを足した（#798）
 //*  2026/12/16  玄人 幸道         POST の応答・要求の rsa-sha1 の署名を、既定で断り、sigAlgs に RSAwithSHA1 を並べれば受けることのテストを足した（#822）
+//*  2026/12/17  玄人 幸道         要求に ForceAuthn を付けられる版のテストを足した（#823）
 //**********************************************************************************
 
 using System;
@@ -992,6 +993,174 @@ namespace TestFramework.Authentication
                 Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest2(
                     SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
                     "https://sp.example.com/", SAML2BindingsTests.Recipient, "", out id)).ParamName, Is.EqualTo("destination"));
+            }
+            finally
+            {
+                Touryo.Infrastructure.Public.Util.GetConfigParameter.InitConfiguration(
+                    new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                        .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string>()).Build());
+            }
+        }
+#endif
+
+        #endregion
+
+        #region 要求の ForceAuthn（#823）
+
+        /// <summary>Redirect の要求を復号し、要求の要素を返す</summary>
+        private static XmlElement RedirectRequestElement(string query)
+        {
+            XmlDocument req = new XmlDocument();
+            req.LoadXml(SAML2Bindings.DecodeRedirect(query));
+            return req.DocumentElement;
+        }
+
+        /// <summary>POST の要求を復号し、要求の要素を返す</summary>
+        private static XmlElement PostRequestElement(string encoded)
+        {
+            XmlDocument req = new XmlDocument();
+            req.LoadXml(SAML2Bindings.DecodePost(encoded));
+            return req.DocumentElement;
+        }
+
+        /// <summary>
+        /// 鍵を受ける版：forceAuthn が true なら、要求に ForceAuthn="true" を入れ、署名を確かめられる。
+        /// false と、forceAuthn を受けない版は、ForceAuthn を入れない（従来どおり）。Redirect・POST の両方。
+        /// </summary>
+        [Test]
+        [Basis("SAML Core 2.0 3.4.1（ForceAuthn：true なら、IdP は前の認証に頼らず、利用者を直接認証しなければならない。無ければ false）")]
+        [Basis("#823")]
+        public void ForceAuthn_KeyOverloads()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                DigitalSignParam ds = new DigitalSignParam(rsa.ExportParameters(true), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                string id;
+                const string sso = "https://idp.example.com/sso";
+
+                // Redirect
+                string query = SAML2Client.CreateRedirectRequest(
+                    SAML2Enum.RequestOrResponse.Request, SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, "relay01", ds, out id, true);
+                Assert.That(SAML2Bindings.VerifyRedirect(query, rsa), Is.True);
+                XmlElement req = RedirectRequestElement(query);
+                Assert.That(req.GetAttribute(SAML2Const.AttrForceAuthn), Is.EqualTo("true"));
+                Assert.That(req.GetAttribute(SAML2Const.AttrDestination), Is.EqualTo(sso), "Destination も入る");
+                Assert.That(req.GetAttribute("ID"), Is.EqualTo(id));
+
+                query = SAML2Client.CreateRedirectRequest(
+                    SAML2Enum.RequestOrResponse.Request, SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, "relay01", ds, out id, false);
+                Assert.That(RedirectRequestElement(query).HasAttribute(SAML2Const.AttrForceAuthn), Is.False, "false は入れない");
+
+                query = SAML2Client.CreateRedirectRequest(
+                    SAML2Enum.RequestOrResponse.Request, SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, "relay01", ds, out id);
+                Assert.That(RedirectRequestElement(query).HasAttribute(SAML2Const.AttrForceAuthn), Is.False, "受けない版は入れない");
+
+                // POST
+                string encoded = SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, rsa, out id, true);
+                Assert.That(SAML2Bindings.VerifyPost(SAML2Bindings.DecodePost(encoded), id, rsa), Is.True);
+                req = PostRequestElement(encoded);
+                Assert.That(req.GetAttribute(SAML2Const.AttrForceAuthn), Is.EqualTo("true"));
+                Assert.That(req.GetAttribute(SAML2Const.AttrDestination), Is.EqualTo(sso));
+
+                encoded = SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, rsa, out id, false);
+                Assert.That(PostRequestElement(encoded).HasAttribute(SAML2Const.AttrForceAuthn), Is.False, "false は入れない");
+
+                encoded = SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, rsa, out id);
+                Assert.That(PostRequestElement(encoded).HasAttribute(SAML2Const.AttrForceAuthn), Is.False, "受けない版は入れない");
+
+                // 引数の確かめは、受けない版と同じ
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreateRedirectRequest(
+                    SAML2Enum.RequestOrResponse.Request, SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, "", "relay01", ds, out id, true)).ParamName, Is.EqualTo("destination"));
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreateRedirectRequest(
+                    SAML2Enum.RequestOrResponse.Request, SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, "relay01", null, out id, true)).ParamName, Is.EqualTo("digitalSign"));
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, null, rsa, out id, true)).ParamName, Is.EqualTo("destination"));
+                Assert.That(Assert.Throws<ArgumentNullException>(() => SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, null, out id, true)).ParamName, Is.EqualTo("rsa"));
+            }
+        }
+
+        /// <summary>SAML2Bindings.CreateRequest（forceAuthn を受ける版）：true なら ForceAuthn="true"、false なら入れない。</summary>
+        [Test]
+        [Basis("SAML Core 2.0 3.4.1（ForceAuthn は任意の属性で、無ければ false）")]
+        [Basis("#823")]
+        public void ForceAuthn_CreateRequest()
+        {
+            string id;
+            XmlDocument req = SAML2Bindings.CreateRequest("https://sp.example.com/",
+                SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified, SAML2BindingsTests.Recipient, null, out id, true);
+            Assert.That(req.DocumentElement.GetAttribute(SAML2Const.AttrForceAuthn), Is.EqualTo("true"));
+            Assert.That(req.DocumentElement.HasAttribute(SAML2Const.AttrDestination), Is.False, "destination が null なら入れない（従来どおり）");
+
+            req = SAML2Bindings.CreateRequest("https://sp.example.com/",
+                SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified, SAML2BindingsTests.Recipient, null, out id, false);
+            Assert.That(req.DocumentElement.HasAttribute(SAML2Const.AttrForceAuthn), Is.False);
+        }
+
+#if NETCOREAPP
+        /// <summary>設定の鍵を使う版：forceAuthn が true なら、要求に ForceAuthn="true" を入れ、設定の鍵で署名する（Redirect・POST）。</summary>
+        [Test]
+        [Basis("SAML Core 2.0 3.4.1（ForceAuthn）")]
+        [Basis("設計：SAML2Client.CreateRedirectRequest・CreatePostRequest2（設定の鍵を使い、forceAuthn を受ける版）の remarks（forceAuthn のほかは、受けない版と同じ）")]
+        [Basis("#823")]
+        public void ForceAuthn_ConfigOverloads()
+        {
+            const string sso = "https://idp.example.com/sso";
+            System.Collections.Generic.Dictionary<string, string> values = new System.Collections.Generic.Dictionary<string, string>
+            {
+                { "appSettings:SpRp_RsaPfxFilePath", TestCertificates.RsaPfx },
+                { "appSettings:SpRp_RsaPfxPassword", TestCertificates.Password }
+            };
+
+            try
+            {
+                Touryo.Infrastructure.Public.Util.GetConfigParameter.InitConfiguration(
+                    new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(values).Build());
+
+                string id;
+                RSA pub = TestCertificates.RsaPublicKey();
+
+                string query = SAML2Client.CreateRedirectRequest(
+                    SAML2Enum.RequestOrResponse.Request, SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, "relay01", out id, true);
+                Assert.That(SAML2Bindings.VerifyRedirect(query, pub), Is.True);
+                Assert.That(RedirectRequestElement(query).GetAttribute(SAML2Const.AttrForceAuthn), Is.EqualTo("true"));
+                Assert.That(query, Does.Contain(System.Uri.EscapeDataString(SAML2Const.RSAwithSHA256)), "既定の SHA256");
+
+                query = SAML2Client.CreateRedirectRequest(
+                    SAML2Enum.RequestOrResponse.Request, SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, "relay01", out id, true, HashAlgorithmName.SHA512);
+                Assert.That(SAML2Bindings.VerifyRedirect(query, pub), Is.True);
+                Assert.That(query, Does.Contain(System.Uri.EscapeDataString(SAML2Const.RSAwithSHA512)), "hashAlgorithmName を渡せる");
+
+                query = SAML2Client.CreateRedirectRequest(
+                    SAML2Enum.RequestOrResponse.Request, SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, "relay01", out id, false);
+                Assert.That(RedirectRequestElement(query).HasAttribute(SAML2Const.AttrForceAuthn), Is.False);
+
+                string encoded = SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, out id, true);
+                Assert.That(SAML2Bindings.VerifyPost(SAML2Bindings.DecodePost(encoded), id, pub), Is.True);
+                Assert.That(PostRequestElement(encoded).GetAttribute(SAML2Const.AttrForceAuthn), Is.EqualTo("true"));
+
+                encoded = SAML2Client.CreatePostRequest2(
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified,
+                    "https://sp.example.com/", SAML2BindingsTests.Recipient, sso, out id, false);
+                Assert.That(PostRequestElement(encoded).HasAttribute(SAML2Const.AttrForceAuthn), Is.False);
             }
             finally
             {

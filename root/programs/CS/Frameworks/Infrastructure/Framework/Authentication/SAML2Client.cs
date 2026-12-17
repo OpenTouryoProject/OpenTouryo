@@ -50,6 +50,7 @@
 //*  2026/12/12  玄人 幸道         CreatePostRequest（4 つ）は relayState を受けるが使わないので（HTTP-POST では RelayState は
 //*                                フォームの別の項目で、呼び出し側が入れる）、relayState を受けない CreatePostRequest2 を足し、
 //*                                CreatePostRequest の 4 つを Obsolete（警告）にした。4.0 で消す。振る舞いは変えていない（#785）
+//*  2026/12/17  玄人 幸道         CreateRedirectRequest・CreatePostRequest2（Destination を入れる版）に、ForceAuthn を付けられる版を追加（SAML Core 3.4.1。#823）
 //**********************************************************************************
 
 using System;
@@ -185,13 +186,41 @@ namespace Touryo.Infrastructure.Framework.Authentication
             string iss, string assertionConsumerService, string destination, string relayState, out string id,
             HashAlgorithmName? hashAlgorithmName = null)
         {
+            return SAML2Client.CreateRedirectRequest(
+                createRoR, protocolBinding, nameIDFormat,
+                iss, assertionConsumerService, destination, relayState, out id, false, hashAlgorithmName);
+        }
+
+        /// <summary>CreateRedirectRequest（Destination を入れ、ForceAuthn を付けられる版。#823）</summary>
+        /// <param name="createRoR">SAML2Enum.RequestOrResponse</param>
+        /// <param name="protocolBinding">SAML2Enum.ProtocolBinding</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="iss">string</param>
+        /// <param name="assertionConsumerService">string</param>
+        /// <param name="destination">string（送り先。IdP の SSO の口（HTTP-Redirect）。null・空は受けない）</param>
+        /// <param name="relayState">string</param>
+        /// <param name="id">out string</param>
+        /// <param name="forceAuthn">bool（true なら、要求に ForceAuthn="true" を入れ、IdP に利用者を認証し直させる。SAML Core 3.4.1。#823）</param>
+        /// <param name="hashAlgorithmName">HashAlgorithmName</param>
+        /// <returns>queryString</returns>
+        /// <remarks>
+        /// 自由に利用できる。forceAuthn のほかは、受けない版と同じ（remarks を参照）。
+        /// 既定値付きの引数ではなく版を足したのは、受けない版に対してビルドした DLL を壊さないため（#823）。
+        /// </remarks>
+        public static string CreateRedirectRequest(
+            SAML2Enum.RequestOrResponse createRoR,
+            SAML2Enum.ProtocolBinding protocolBinding,
+            SAML2Enum.NameIDFormat nameIDFormat,
+            string iss, string assertionConsumerService, string destination, string relayState, out string id,
+            bool forceAuthn, HashAlgorithmName? hashAlgorithmName = null)
+        {
             HashAlgorithmName han = hashAlgorithmName ?? HashAlgorithmName.SHA256;
             DigitalSignX509 dsX509 = new DigitalSignX509(
                 CmnClientParams.RsaPfxFilePath, CmnClientParams.RsaPfxPassword, han);
 
             return SAML2Client.CreateRedirectRequest(
                 createRoR, protocolBinding, nameIDFormat,
-                iss, assertionConsumerService, destination, relayState, dsX509, out id);
+                iss, assertionConsumerService, destination, relayState, dsX509, out id, forceAuthn);
         }
 
         /// <summary>CreatePostRequest（Destination を入れる版）</summary>
@@ -262,6 +291,28 @@ namespace Touryo.Infrastructure.Framework.Authentication
             SAML2Enum.NameIDFormat nameIDFormat,
             string iss, string assertionConsumerService, string destination, out string id)
         {
+            return SAML2Client.CreatePostRequest2(
+                protocolBinding, nameIDFormat,
+                iss, assertionConsumerService, destination, out id, false);
+        }
+
+        /// <summary>CreatePostRequest2（ForceAuthn を付けられる版。#823）</summary>
+        /// <param name="protocolBinding">SAML2Enum.ProtocolBinding</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="iss">string</param>
+        /// <param name="assertionConsumerService">string</param>
+        /// <param name="destination">string（送り先。IdP の SSO の口（HTTP-POST）。null・空は受けない）</param>
+        /// <param name="id">out string</param>
+        /// <param name="forceAuthn">bool（true なら、要求に ForceAuthn="true" を入れ、IdP に利用者を認証し直させる。SAML Core 3.4.1。#823）</param>
+        /// <returns>samlRequest（XML 署名して Base64 にしたもの。フォームの SAMLRequest の値）</returns>
+        /// <remarks>
+        /// 自由に利用できる。forceAuthn のほかは、受けない版と同じ（remarks を参照）。
+        /// </remarks>
+        public static string CreatePostRequest2(
+            SAML2Enum.ProtocolBinding protocolBinding,
+            SAML2Enum.NameIDFormat nameIDFormat,
+            string iss, string assertionConsumerService, string destination, out string id, bool forceAuthn)
+        {
 #if NETSTD
             X509Certificate2 x509 = X509CertificateLoader.LoadPkcs12FromFile(CmnClientParams.RsaPfxFilePath, CmnClientParams.RsaPfxPassword);
 #else
@@ -269,7 +320,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 #endif
             return SAML2Client.CreatePostRequest2(
                 protocolBinding, nameIDFormat,
-                iss, assertionConsumerService, destination, x509.GetRSAPrivateKey(), out id);
+                iss, assertionConsumerService, destination, x509.GetRSAPrivateKey(), out id, forceAuthn);
         }
 
         #endregion
@@ -401,6 +452,36 @@ namespace Touryo.Infrastructure.Framework.Authentication
             string iss, string assertionConsumerService, string destination, string relayState,
             DigitalSign digitalSign, out string id)
         {
+            return SAML2Client.CreateRedirectRequest(
+                createRoR, protocolBinding, nameIDFormat,
+                iss, assertionConsumerService, destination, relayState, digitalSign, out id, false);
+        }
+
+        /// <summary>CreateRedirectRequest（Destination を入れ、ForceAuthn を付けられる版。#823）</summary>
+        /// <param name="createRoR">SAML2Enum.RequestOrResponse</param>
+        /// <param name="protocolBinding">SAML2Enum.ProtocolBinding</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="iss">string</param>
+        /// <param name="assertionConsumerService">string</param>
+        /// <param name="destination">string（送り先。IdP の SSO の口（HTTP-Redirect）。null・空は受けない）</param>
+        /// <param name="relayState">string</param>
+        /// <param name="digitalSign">
+        /// 署名に使う DigitalSign（自分の秘密鍵）。SigAlg も、この DigitalSign のアルゴリズムから決まる。
+        /// null は受けない（ArgumentNullException）。
+        /// </param>
+        /// <param name="id">out string</param>
+        /// <param name="forceAuthn">bool（true なら、要求に ForceAuthn="true" を入れ、IdP に利用者を認証し直させる。SAML Core 3.4.1。#823）</param>
+        /// <returns>queryString</returns>
+        /// <remarks>
+        /// 自由に利用できる。forceAuthn のほかは、受けない版と同じ（remarks を参照）。
+        /// </remarks>
+        public static string CreateRedirectRequest(
+            SAML2Enum.RequestOrResponse createRoR,
+            SAML2Enum.ProtocolBinding protocolBinding,
+            SAML2Enum.NameIDFormat nameIDFormat,
+            string iss, string assertionConsumerService, string destination, string relayState,
+            DigitalSign digitalSign, out string id, bool forceAuthn)
+        {
             if (string.IsNullOrEmpty(destination))
             {
                 throw new ArgumentNullException(nameof(destination));
@@ -411,10 +492,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentNullException(nameof(digitalSign));
             }
 
-            // SamlRequestの生成（Destination を入れる）
+            // SamlRequestの生成（Destination を入れる。ForceAuthn は true のときだけ。#823）
             string samlRequest = SAML2Bindings.CreateRequest(
                 iss, protocolBinding, nameIDFormat,
-                assertionConsumerService, destination, out id).OuterXml;
+                assertionConsumerService, destination, out id, forceAuthn).OuterXml;
 
             // SamlRequestのエンコと、QueryStringを生成（ + 署名）
             return SAML2Bindings.EncodeAndSignRedirect(
@@ -490,6 +571,33 @@ namespace Touryo.Infrastructure.Framework.Authentication
             string iss, string assertionConsumerService, string destination,
             RSA rsa, out string id)
         {
+            return SAML2Client.CreatePostRequest2(
+                protocolBinding, nameIDFormat,
+                iss, assertionConsumerService, destination, rsa, out id, false);
+        }
+
+        /// <summary>CreatePostRequest2（ForceAuthn を付けられる版。#823）</summary>
+        /// <param name="protocolBinding">SAML2Enum.ProtocolBinding</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="iss">string</param>
+        /// <param name="assertionConsumerService">string</param>
+        /// <param name="destination">string（送り先。IdP の SSO の口（HTTP-POST）。null・空は受けない）</param>
+        /// <param name="rsa">
+        /// 署名に使う RSA（自分の秘密鍵）。
+        /// null は受けない（ArgumentNullException）。
+        /// </param>
+        /// <param name="id">out string</param>
+        /// <param name="forceAuthn">bool（true なら、要求に ForceAuthn="true" を入れ、IdP に利用者を認証し直させる。SAML Core 3.4.1。#823）</param>
+        /// <returns>samlRequest（XML 署名して Base64 にしたもの。フォームの SAMLRequest の値）</returns>
+        /// <remarks>
+        /// 自由に利用できる。forceAuthn のほかは、受けない版と同じ（remarks を参照）。
+        /// </remarks>
+        public static string CreatePostRequest2(
+            SAML2Enum.ProtocolBinding protocolBinding,
+            SAML2Enum.NameIDFormat nameIDFormat,
+            string iss, string assertionConsumerService, string destination,
+            RSA rsa, out string id, bool forceAuthn)
+        {
             if (string.IsNullOrEmpty(destination))
             {
                 throw new ArgumentNullException(nameof(destination));
@@ -500,10 +608,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentNullException(nameof(rsa));
             }
 
-            // SamlRequestの生成（Destination を入れる）
+            // SamlRequestの生成（Destination を入れる。ForceAuthn は true のときだけ。#823）
             string samlRequest = SAML2Bindings.CreateRequest(
                 iss, protocolBinding, nameIDFormat,
-                assertionConsumerService, destination, out id).OuterXml;
+                assertionConsumerService, destination, out id, forceAuthn).OuterXml;
 
             // SamlRequestのエンコと署名
             return SAML2Bindings.EncodeAndSignPost(samlRequest, id, rsa);

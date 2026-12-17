@@ -46,6 +46,7 @@
 //*  2026/12/13  玄人 幸道         2 段目の状態コードの URI、2 段目の StatusCode の XPath、要素名 StatusCode を追加（#794）
 //*  2026/12/15  玄人 幸道         要素名 AudienceRestriction・OneTimeUse・ProxyRestriction を追加（Conditions の中の、SAML Core 2.5.1 が定める条件。#798）
 //*  2026/12/17  玄人 幸道         属性名 validUntil を追加（#802）
+//*  2026/12/17  玄人 幸道         属性名 ForceAuthn を追加（#823）
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -307,6 +308,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>属性名：Format（NameIDPolicy / NameID）</summary>
         public const string AttrFormat = "Format";
+
+        /// <summary>属性名：ForceAuthn（AuthnRequest。true なら、IdP に利用者を認証し直させる。SAML Core 3.4.1。#823）</summary>
+        public const string AttrForceAuthn = "ForceAuthn";
 
         /// <summary>属性名：ProtocolBinding（AuthnRequest）</summary>
         public const string AttrProtocolBinding = "ProtocolBinding";
