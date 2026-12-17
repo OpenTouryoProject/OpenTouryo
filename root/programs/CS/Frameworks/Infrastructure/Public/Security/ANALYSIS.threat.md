@@ -77,7 +77,7 @@ Framework.Authentication の箇所（PKCE・`jti`・SAML の ID など）は、[
 | OTR-THR-CT-2 | 同上を、メッセージ認証コード（`MsgAuthCode`）で行う | 同上 | `MsgAuthCode.VerifyMAC`（`FixedTimeComparer.AreEqual`） | `MsgAuthCodeTests.VerifyMAC`・`VerifyMAC_TamperedOrNullMac_False` | 一部（同上。#735） | `OTR-THR-CT-1` |
 | OTR-THR-CT-3 | 同上を、JWE の `A*CBC-HS*` の認証タグで行う | 定数時間で比べる（QUALITY.md 4 節。#735。RFC 7518 5.2.2.2 は、合わなければ失敗とする手順だけを書き、比べ方は定めない） | `AeadAesCbc.Decrypt`（`FixedTimeComparer.AreEqual`） | `AeadAesCbcTests.Decrypt_TagTampered_Null`・`Decrypt_NullTag_Null` | 一部（同上。#735） | `OTR-REQ-RFC7518-5.2.2.2-1`・RFC 7516 11.5（5.2.2.2 が、タイミング攻撃への対処として参照する） |
 | OTR-THR-CT-4 | 同上を、JWE の `A*GCM` の認証タグで行う | 同上 | `AeadAesGcm.Decrypt`（BouncyCastle の `GcmBlockCipher` がタグを確かめる） | `JweRequirementTests.Tampered_Rejected` | 測らない（部品の外。タグを比べるのは暗号のライブラリ） | `OTR-THR-CT-3` |
-| OTR-THR-CT-5 | パスワードのハッシュの比べにかかる時間の差から、ハッシュの値を当てる | 定数時間で比べる（QUALITY.md 4 節） | `GetPasswordHashV1.EqualSaltedPassword`・`GetPasswordHashV2.EqualSaltedPassword`（`FixedTimeComparer.AreEqual`） | `FixedTimeComparerTests.AreEqual_String_SameAsOrdinalEquals` | 一部（同上。#735） | — |
+| OTR-THR-CT-5 | パスワードのハッシュの比べにかかる時間の差から、ハッシュの値を当てる | 定数時間で比べる（QUALITY.md 4 節） | `GetPasswordHashV1.EqualSaltedPassword`・`GetPasswordHashV2.EqualSaltedPassword`・`GetPasswordHashV3.EqualSaltedPassword`・`IndexOfSaltedPassword`（`FixedTimeComparer.AreEqual`。V3 は #830） | `FixedTimeComparerTests.AreEqual_String_SameAsOrdinalEquals` | 一部（同上。#735） | — |
 | OTR-THR-CT-6 | RSA・ECDSA の署名の検証、RSA の復号にかかる時間の差から、鍵の手がかりを得る（RFC 7515 10.9・RFC 7516 11.5） | 時間の差を作らない | `JWS_RS*`・`JWS_ES*`・`JWE_*`（.NET の `RSA`・`ECDsa`） | — | 測らない（部品の外。.NET の暗号の実装。RSA1_5 の鍵の誤りの区別は、1 節の `OTR-THR-RFC8725-3.2-1`） | `OTR-THR-RFC8725-3.2-1` |
 
 ### 2.2 乱数

@@ -30,6 +30,7 @@
 //*  2018/10/31  西野 大介         クラスの再編（GetKeyedHash -> GetKeyedHash, GetPasswordHashVn, MsgAuthCode）
 //*  2026/10/19  玄人 幸道         キー付き版の GetSaltedPassword に、ストレッチのかかり方を remarks で書いた
 //*  2026/11/30  玄人 幸道         EqualSaltedPassword のハッシュの比較を、定数時間（FixedTimeComparer）にした（#735）
+//*  2026/12/18  玄人 幸道         総当たりへの耐性が要るなら GetPasswordHashV3 を使うよう、remarks に書いた（#830）
 //**********************************************************************************
 
 using System.Security.Cryptography;
@@ -39,6 +40,13 @@ using Touryo.Infrastructure.Public.Str;
 namespace Touryo.Infrastructure.Public.Security.Pwd
 {
     /// <summary>Password Hashを取得するクラス（v2</summary>
+    /// <remarks>
+    /// **パスワード・回復コードのような、エントロピーの低い秘密を保管するなら、GetPasswordHashV3 を使う**（#830）。
+    /// V2 の鍵無し版は、ソルトと秘密を連ねたものに、ハッシュを自前でくり返しかける（PBKDF2 などの KDF ではない）。
+    /// 鍵付き版は、秘密に HMAC を 1 回かけるだけで、ストレッチは HMAC の鍵にだけかかる（キー付き版の GetSaltedPassword の remarks）。
+    /// どちらも OWASP ASVS 5.0.0 11.4.2 の「承認された、計算量の大きい KDF」に当たらない。
+    /// V2 の文字列は、V3 では照合できない（形が違う）。V2 で保管した値は、ログインに成功したときに V3 で作り直して置き換える。
+    /// </remarks>
     public class GetPasswordHashV2 : GetKeyedHash
     {
         #region Hash
@@ -126,7 +134,7 @@ namespace Touryo.Infrastructure.Public.Security.Pwd
         /// **キー付き版のストレッチ（stretchCount）は、HMAC の鍵（key と salt から PBKDF2 で導出）にだけかかる。**
         /// パスワードには HMAC が 1 回かかるだけで、また key は結果の文字列に含まれる。
         /// このため stretchCount を増やしても、パスワードの総当たりに対する耐性は上がらない。
-        /// 総当たりへの耐性が要るなら、キー無し版（EnumHashAlgorithm を受ける GetSaltedPassword）で stretchCount を指定する。
+        /// 総当たりへの耐性が要るなら、GetPasswordHashV3（秘密そのものに PBKDF2 をかける。#830）を使う。
         /// </remarks>
         /// <returns>Salted and hashed password.</returns>
         public static string GetSaltedPassword(string rawPassword,
@@ -151,7 +159,7 @@ namespace Touryo.Infrastructure.Public.Security.Pwd
         /// **キー付き版のストレッチ（stretchCount）は、HMAC の鍵（key と salt から PBKDF2 で導出）にだけかかる。**
         /// パスワードには HMAC が 1 回かかるだけで、また key は結果の文字列に含まれる。
         /// このため stretchCount を増やしても、パスワードの総当たりに対する耐性は上がらない。
-        /// 総当たりへの耐性が要るなら、キー無し版（EnumHashAlgorithm を受ける GetSaltedPassword）で stretchCount を指定する。
+        /// 総当たりへの耐性が要るなら、GetPasswordHashV3（秘密そのものに PBKDF2 をかける。#830）を使う。
         /// </remarks>
         /// <returns>Salted and hashed password.</returns>
         public static string GetSaltedPassword(string rawPassword,

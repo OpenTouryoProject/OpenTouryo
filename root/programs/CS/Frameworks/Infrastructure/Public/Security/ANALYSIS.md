@@ -30,7 +30,7 @@ JOSE（JWS・JWE・JWK・JWA）の**要求の一覧**（仕様の MUST と、受
 | `Aead/` | `AuthEncrypt` → `AeadAesCbc` / `AeadAesGcm` → `AeadA128CbcHS256` … `AeadA256Gcm` | 認証付き暗号（JWE の内容暗号化に使う） |
 | `Jwt/` | `JWS` / `JWE` / `JwkSet`、鍵コンバータ（`RsaPublicKeyConverter` など）、`JwtConst` | 4 節 |
 | `KeyExg/` | `BaseKeyExchange` → `RsaKeyExchange`（`RsaOaep*` / `RsaPkcs1*`）/ `EcdhKeyExchange`（`EcdhCng*`） | 鍵交換（Alice / Bob の対） |
-| `Pwd/` | `GetPassword` `GetPasswordHashV1` `GetPasswordHashV2` | パスワードの生成と、ソルト付きハッシュ（5 節） |
+| `Pwd/` | `GetPassword` `GetPasswordHashV1` `GetPasswordHashV2` `GetPasswordHashV3` | パスワードの生成と、ソルト付きハッシュ（5 節） |
 | `Xml/` | `SignedXml2` | XML 署名（SAML2 が使う） |
 
 ---
@@ -171,11 +171,24 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
 | クラス | 形式 | 備考 |
 |---|---|---|
 | `GetPasswordHashV1` | 固定のソルト（`Salt` プロパティ）とストレッチ回数を**静的に**持つ | 旧形式 |
-| `GetPasswordHashV2` | ソルトとストレッチ回数を**結果の文字列に含める**（`.` 区切り）。`EnumHashAlgorithm` / `EnumKeyedHashAlgorithm` を選べる | 現行 |
+| `GetPasswordHashV2` | ソルトとストレッチ回数を**結果の文字列に含める**（`.` 区切り）。`EnumHashAlgorithm` / `EnumKeyedHashAlgorithm` を選べる | 秘密そのものに KDF をかけない |
+| `GetPasswordHashV3` | **秘密そのものに PBKDF2**（HMAC-SHA256・384・512）をかける。PHC string format（`$pbkdf2-sha512$i=210000$<ソルト>$<ハッシュ>`） | 推奨（#830） |
 
 **V1 と V2 は、同じ入力でも結果が違う。これは仕様である。**
 V2 はハッシュの生成を一般化したもので、**V1 で作ったハッシュを V2 で照合すると `False` になる**
 （`EncAndDecUtilCUI` の `GetPasswordHashV2.EqualSaltedPassword (old) > False` は期待どおり）。
+
+**パスワード・2FA の回復コードのような、エントロピーの低い秘密を保管するなら、V3 を使う**（#830）。
+V2 の鍵無し版は、ソルトと秘密を連ねたものにハッシュを自前でくり返しかけるだけで、鍵付き版は秘密に HMAC を 1 回かけるだけである
+（ストレッチは HMAC の鍵にだけかかる）。どちらも OWASP ASVS 5.0.0 11.4.2 の「承認された、計算量の大きい KDF」に当たらない。
+
+- **既定は PBKDF2-HMAC-SHA512・210,000 回・ソルト 16 バイト**（OWASP Password Storage Cheat Sheet）。1 回の導出に 0.5 秒ほどかかる
+- **作る口は、回数 1,000 未満・ソルト 16 バイト未満を `ArgumentOutOfRangeException`**（NIST SP 800-132 5.1・5.2）。方式は SHA-256・384・512 だけ
+- **照らす口は、読めない保管値で例外を投げず `false`（`IndexOfSaltedPassword` は -1）。** 回数の下限は見ない（前の設定で作った値も照らせる）。ソルトは 8 バイト以上（net48 の `Rfc2898DeriveBytes` の下限に揃えた）
+- **1 つの秘密を複数の保管値と照らす**（回復コードを、保管した最大 10 件と照らす）なら、利用者ごとに 1 つのソルトを作り、ソルトを渡す版で作る。
+  `IndexOfSaltedPassword` は、方式・回数・ソルトの組ごとに 1 回だけ導出するので、件数によらず 1 回の導出で済む
+- V2 の文字列は「`$`」で始まらないので、V3 と見分けられる（V3 の照合は `false`）。V2 で保管した値は、ログインに成功したときに V3 で作り直して置き換える
+- passlib の `pbkdf2_sha*` とは、回数の書き方と Base64 の字が違い、同じ形ではない
 
 ---
 

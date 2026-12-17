@@ -190,6 +190,7 @@
     <Compile Include="Pwd\GetPassword.cs" />
     <Compile Include="Pwd\GetPasswordHashV1.cs" />
     <Compile Include="Pwd\GetPasswordHashV2.cs" />
+    <Compile Include="Pwd\GetPasswordHashV3.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />
