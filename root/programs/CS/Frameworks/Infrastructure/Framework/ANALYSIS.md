@@ -244,6 +244,13 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   **例外にはせず、取れなかったときと同じく空・`null` を返す**（取得の口の従来の約束）。そのため、`http` の取得元を設定した配備では、
   鍵が引けずに署名の検証に失敗する形で表れる。SAML2 のメタデータは、部品が署名をまだ確かめない（#801）ので、TLS が唯一の守りである。
   2026/12/17 までは、`http` からも取っていた
+- **discovery から鍵を引く口（`RemoteJwkSetStore.GetJwkByDiscoveryAsync`・`ResolveJwksUriAsync`）は、discovery の URL が期待する Issuer から作った形でなければ、取りに行かない**（OIDC Discovery 4.3、RFC 8414 3.3・6.2。#812）。
+  受ける形は、OIDC Discovery 4.1（Issuer の末尾の `/` を除き、後ろに `/.well-known/openid-configuration`）と、RFC 8414 3.1・5（ホストとパスの間に `/.well-known/oauth-authorization-server` か `/.well-known/openid-configuration`）。
+  比べるのは `Uri.AbsoluteUri` どうしで、非 ASCII の文字は UTF-8 で % 符号化してから比べる（NFC と NFD は別の Issuer のまま）。
+  **Issuer だけを受ける口（`GetJwkByIssuerAsync`・`ResolveJwksUriByIssuerAsync`・`DiscoveryUrlOfIssuer`）を足した**（URL と Issuer の食い違いが起きない。パスを持つ Issuer にも使える）。
+  登録の口は、`issuer` を照合する `GetRegistrationEndpointByIssuerAsync` を足し、照合しない `GetRegistrationEndpointAsync` を `[Obsolete]` にした（振る舞いは変えていない）。
+  仕様の外の場所に discovery を置く相手には、jwks_uri を直に受ける `GetJwkAsync(jwkSetUrl, kid)`（設定 `SpRp_JwkSetUri`）を使う。
+  2026/12/17 までは、URL と Issuer の組を見ず、返った `issuer` だけを照合していた
 - `OAuth2AndOIDCConst` / `OAuth2AndOIDCEnum` / `OAuth2AndOIDCParams` / `CmnClientParams` / `CmnServerParams`（#634）
 - `JwkSetStore` … JWK Set のキャッシュ（**設定の `SpRp_JwkSetUri` 1 本**＝この配備が信頼する認可サーバ。改名前の `JwkSetUri` は読まない。#666）
 

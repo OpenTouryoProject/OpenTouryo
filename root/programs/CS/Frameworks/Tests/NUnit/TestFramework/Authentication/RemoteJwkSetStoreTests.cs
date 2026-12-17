@@ -34,6 +34,7 @@
 //*  2026/12/13  玄人 幸道         ResolveJwksUriAsync が、期待する Issuer の空で取りに行かないことのテストを足した。
 //*                                WarmUpAsync が、取り直しに失敗したら、前の鍵が残っていても false を返すことにした（#786）
 //*  2026/12/17  玄人 幸道         http（ループバックでない）の JWK Set・discovery からは取らないことのテストを足した（#811）
+//*  2026/12/17  玄人 幸道         #715 の、別の Issuer の呼び出しのテストを、同じ discovery の URL を作る Issuer に替えた。[Obsolete] にした GetRegistrationEndpointAsync の警告を抑えた（#812）
 //**********************************************************************************
 
 using System;
@@ -311,7 +312,9 @@ namespace TestFramework.Authentication
                     "\"registration_client_uri\":\"https://op.example.com/register/c1\"}");
             }))
             {
+#pragma warning disable CS0618 // [Obsolete] にした版の、振る舞いを変えていないことを確かめる（#812）
                 string endpoint = OAuth2AndOIDCClient.GetRegistrationEndpointAsync(new Uri(Discovery)).Result;
+#pragma warning restore CS0618
                 Assert.That(endpoint, Is.EqualTo("https://op.example.com/register"));
 
                 JObject reg = JObject.Parse(OAuth2AndOIDCClient.RegisterClientAsync(
@@ -342,7 +345,9 @@ namespace TestFramework.Authentication
         {
             using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
             {
+#pragma warning disable CS0618 // [Obsolete] にした版の、振る舞いを変えていないことを確かめる（#812）
                 Assert.That(OAuth2AndOIDCClient.GetRegistrationEndpointAsync(new Uri(Discovery)).Result, Is.Empty);
+#pragma warning restore CS0618
 
                 OAuth2AndOIDCClient.RegisterClientAsync(new Uri("https://op.example.com/register"), "{}", null).Wait();
                 Assert.That(http.Requests[1].Item1.Headers.Authorization, Is.Null);
@@ -884,9 +889,11 @@ namespace TestFramework.Authentication
 
             // 相手の issuer が変わった（別の発行者になった）。新しい Issuer の呼び出しは、キャッシュを使わず、
             // 取り直して照合が通り、引ける。
-            using (StubHttp http = this.Server("https://new.example.com"))
+            // 同じ discovery の URL を作る別の Issuer として、末尾に "/" の付いたものを使う（OIDC Discovery 4.1 は末尾の "/" を除いて作る。
+            // 2026/12/17 までは https://new.example.com を使っていたが、URL と Issuer の組の確かめ（#812）に外れる）。
+            using (StubHttp http = this.Server(Issuer + "/"))
             {
-                Assert.That(RemoteJwkSetStore.GetJwkByDiscoveryAsync(Discovery, "https://new.example.com", kid).Result, Is.Not.Null);
+                Assert.That(RemoteJwkSetStore.GetJwkByDiscoveryAsync(Discovery, Issuer + "/", kid).Result, Is.Not.Null);
                 Assert.That(http.Requests.Count, Is.EqualTo(2), "discovery と jwks_uri を取り直した");
 
                 // 古い Issuer の呼び出しは、いまのキャッシュ（新しい Issuer のもの）を使わず、取り直して照合し、断られる。

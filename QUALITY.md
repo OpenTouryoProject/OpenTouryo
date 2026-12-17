@@ -161,6 +161,8 @@
       MPAS は PKCE だけの引き換えを許すことがあるので、MPAS 同士の E2E では気付けない。単体テストで本文・ヘッダを確かめる（#758）
       **秘密を持つクライアントが認証して送る口が、すべてのグラントの要求に在るか**（デバイス グラントの認可要求・Token 要求にも RFC 6749 3.2.1 の認証が掛かる。RFC 8628 3.1・3.4。#810）
 - [ ] **作る JWT（JARM の応答・CIBA の署名した認証要求など）に、数値のパラメタ（`expires_in`・`exp`・`iat`・`nbf`）を JSON の文字列で入れていないか**（JARM 2.1・RFC 7519 4.1.4〜4.1.6。`ResponseObject.Create` は `expires_in` を数値にし、ほかの数値は値の型を持つ版で入れる。`RequestObject.CreateCiba` は時刻を数値にする。受ける側が寛容なので、部品どうしでは気付けない。#797・#809）
+- [ ] **discovery（メタデータ）を読む口を足したなら、取得の URL を期待する Issuer から作っているか**（URL と Issuer を別々に受けると、別のホストが期待する Issuer を名乗れる。
+      作る形は OIDC Discovery 4.1・RFC 8414 3.1。返った `issuer` が、その Issuer と同じでなければ使わない。OIDC Discovery 4.3・RFC 8414 3.3。`RemoteJwkSetStore.DiscoveryUrlOfIssuer`・`IsDiscoveryUrlOf`。#812）
 - [ ] 署名付きの応答（JARM など）で、**エラーの応答だけ検証を省いていないか**。エラーの応答も `iss`・`aud`・`exp` を確かめる（#644）
 - [ ] 外部ログイン（サンプル・利用者のアプリ）で、**途中の状態（`state`・`nonce`・RelayState・要求の ID）をセッションに置いていないか**。
       IdP が別のサイトにあると、戻り（認可応答の GET・HTTP-POST Binding の POST）でセッションの Cookie が送られない。

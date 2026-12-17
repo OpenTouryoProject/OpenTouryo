@@ -526,8 +526,8 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 |---|---|---|---|---|
 | OTR-REQ-OIDCDISC-4.1-1 | メタデータは HTTP の GET で取る（RFC 8414 3.1 も同じ） | `GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`RemoteJwkSetStore` | `MetadataAndRegistrationRequirementTests.Metadata_FetchedWithGet` | 測る |
 | OTR-REQ-OIDCDISC-4-1 | メタデータの URL は、Issuer の後ろに `/.well-known/openid-configuration` を付けて作る（パスを持つ Issuer は、末尾の `/` を除いてから付ける：4.1。RFC 8414 3.1 は、ホストとパスの間に `/.well-known/oauth-authorization-server` を入れる） | `RemoteJwkSetStore.DiscoveryUrlOf` | `RemoteJwkSetStoreTests.Urls`・`DiscoveryUrlOf_NotHttpAbsolute` | 一部（パスを持たない Issuer だけ。`DiscoveryUrlOf` は口の URL のホストから作るので、パスを持つ Issuer には使えない：remarks。RFC 8414 の形は作らない） |
-| OTR-REQ-OIDCDISC-4.3-1 | 返った `issuer` は、取得の URL の元にした Issuer と同じ。違えば、メタデータを使わない（RFC 8414 3.3・6.2 も同じ） | `RemoteJwkSetStore.GetJwkByDiscoveryAsync`・`ResolveJwksUriAsync` | `RemoteJwkSetStoreTests.GetJwkByDiscoveryAsync_ChecksIssuer`・`GetJwkByDiscoveryAsync_CachedKey_ChecksIssuer`・`ResolveJwksUriAsync_EmptyExpectedIssuer` | **不適合（#812）**（`issuer` は期待する Issuer と照合するが、取得の URL がその Issuer から作ったものかは見ない。discovery の URL と期待する Issuer を別々に受ける） |
-| OTR-REQ-OIDCDISC-4.3-2 | `registration_endpoint` を使う前に、同じ照合をする | `GetRegistrationEndpointAsync` | — | **不適合（#812）**（期待する Issuer を受ける版が無く、`issuer` を見ずに `registration_endpoint` を返す。`GetDiscoveryDocumentAsync` と違い、照合を呼び出し側に任せるとも remarks に書いていない） |
+| OTR-REQ-OIDCDISC-4.3-1 | 返った `issuer` は、取得の URL の元にした Issuer と同じ。違えば、メタデータを使わない（RFC 8414 3.3・6.2 も同じ） | `RemoteJwkSetStore.GetJwkByDiscoveryAsync`・`ResolveJwksUriAsync` | `RemoteJwkSetStoreTests.GetJwkByDiscoveryAsync_ChecksIssuer`・`GetJwkByDiscoveryAsync_CachedKey_ChecksIssuer`・`ResolveJwksUriAsync_EmptyExpectedIssuer`、`MetadataAndRegistrationRequirementTests.Discovery_UrlNotFormedFromIssuer_NotUsed`・`Discovery_UrlFormedFromIssuer_Used`・`Discovery_UrlNotFormedFromIssuer_Rejected`・`ByIssuer_FetchesDiscoveryFormedFromIssuer` | 測る（#812。discovery の URL が期待する Issuer から作った形（OIDC Discovery 4.1、RFC 8414 3.1・5）でなければ、取りに行かない。Issuer だけを受ける `GetJwkByIssuerAsync`・`ResolveJwksUriByIssuerAsync` も足した） |
+| OTR-REQ-OIDCDISC-4.3-2 | `registration_endpoint` を使う前に、同じ照合をする | `GetRegistrationEndpointByIssuerAsync` | `MetadataAndRegistrationRequirementTests.RegistrationEndpointByIssuer_ChecksIssuer` | 測る（#812。Issuer から discovery の URL を作り、返った `issuer` が違えば空文字。照合しない `GetRegistrationEndpointAsync` は `[Obsolete]`） |
 | OTR-REQ-OIDCDISC-4.3-3 | `GetDiscoveryDocumentAsync` で取ったメタデータも、使う前に同じ照合をする | `GetDiscoveryDocumentAsync` | — | 測らない（**使う側**。部品は本文を返し、照合は呼び出し側がすると remarks に書いてある） |
 | OTR-REQ-OIDCDISC-5-1 | `issuer` などの文字列の比較は、Unicode の正規化をせず、符号位置ごとの一致で行う（RFC 8414 4 も同じ） | `RemoteJwkSetStore`（`issuer` の照合） | `MetadataAndRegistrationRequirementTests.Issuer_ComparedCodePointByCodePoint` | 測る（大文字小文字・NFC と NFD・末尾の `/` の違いは別の値） |
 | OTR-REQ-OIDCDISC-7.1-1 | メタデータと JWK Set は、TLS で取る（`jwks_uri` は https：3。RFC 8414 2・6.1 も同じ） | `GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`GetJwkSetAsync`・`RemoteJwkSetStore` | `RemoteJwkSetStoreTests.GetJwk_RequiresHttps`・`Urls`、`OAuth2AndOIDCClientHttpClientTests.FetchRequiresHttps`・`FetchRequiresHttps_ReturnsEmpty`、`CmnClientParamsTests.OAuth2AndOIDCClient_RequireHttpsBySettings` | 測る（#811。取得の口は、`https` でなければ取りに行かずに空・`null` を返す（例外にしない）。ループバックの `http` は取る。設定 `OAuth2AndOidcRequireHttps`（#806 と共有）を `false` にすると確かめない。2026/12/17 までは `http` からも取っていた） |
@@ -539,9 +539,9 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 動的登録：クライアントの役 | 10 | 4 | 0 | 0 | 0 | 0 | 6 |
-| メタデータと鍵の取得：クライアントの役 | 9 | 3 | 1 | 0 | 0 | 2 | 3 |
+| メタデータと鍵の取得：クライアントの役 | 9 | 5 | 1 | 0 | 0 | 0 | 3 |
 
-- 不適合は、#812（メタデータの `issuer` の照合が、取得の URL の元の Issuer に届かない）。#806（送り先の URL が `https` かを確かめない）・#811（鍵・メタデータを `http` からも取る）は 2026/12/17 に直した
+- 不適合は無い。#806（送り先の URL が `https` かを確かめない）・#811（鍵・メタデータを `http` からも取る）・#812（メタデータの `issuer` の照合が、取得の URL の元の Issuer に届かない）は 2026/12/17 に直した
 - **OAuth 2.0・OIDC の部品の行は、ここまでで #756 の本文の表を一巡した。** 次は JOSE（`Public/Security/ANALYSIS.requirement.md`）
 
 ---

@@ -36,6 +36,7 @@
 //*  2026/12/13  玄人 幸道         CIBA の request_uri の版を消したので、CibaAuthZRequest_RequestUri を消した。
 //*                                アサーションを受ける GetAccessTokenByCodeAsync の、authMethod を受ける古い版（Obsolete）が、受けない版と同じ本文を送ることのテストを足した（#788）
 //*  2026/12/17  玄人 幸道         デバイス フローの、クライアント認証の方式を受ける版のテストを追加した（#810）
+//*  2026/12/17  玄人 幸道         [Obsolete] にした GetRegistrationEndpointAsync の呼び出しで、警告を抑えた（#812）
 //**********************************************************************************
 
 using System;
@@ -1108,8 +1109,10 @@ namespace TestFramework.Authentication
         {
             using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, discovery)))
             {
+#pragma warning disable CS0618 // [Obsolete] にした版の、振る舞いを変えていないことを確かめる（#812）
                 return OAuth2AndOIDCClient.GetRegistrationEndpointAsync(
                     new Uri("https://op.example.com/.well-known/openid-configuration")).Result;
+#pragma warning restore CS0618
             }
         }
 

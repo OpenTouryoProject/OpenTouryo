@@ -35,11 +35,13 @@
 //*  2026/12/13  玄人 幸道         ResolveJwksUriAsync：期待する Issuer が空なら、取りに行かずに空文字を返すようにした（GetJwkByDiscoveryAsync と同じ）。
 //*                                WarmUpAsync：戻り値を、キャッシュに鍵が在るかではなく、今回の取得で読めたかにした（#786）
 //*  2026/12/17  玄人 幸道         取得（OAuth2AndOIDCClient.GetStringAsync）が、https（かループバックの http）でない URL から取らなくなったことを、IsUsableKeySource の remarks に書いた（#811）
+//*  2026/12/17  玄人 幸道         GetJwkByDiscoveryAsync・ResolveJwksUriAsync が、discovery の URL が期待する Issuer から作った形かを確かめるようにした。GetJwkByIssuerAsync・ResolveJwksUriByIssuerAsync・DiscoveryUrlOfIssuer を追加（OIDC Discovery 4.1・4.3、RFC 8414 3.1・3.3。#812）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Text;
 using System.Threading.Tasks;
 
 using System.Net.Http;
@@ -242,6 +244,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 自由に利用できる。GetJwkByDiscoveryAsync(discoveryUrl, expectedIssuer, kid) に、
         /// CmnClientParams.SpRp_DiscoveryUri と CmnClientParams.Isser（SpRp_Issuer）を渡す。
         /// 相手が 1 つの配備向け。相手が複数なら、URL と Issuer を受ける版を使う。
+        /// **2026/12/17 から、SpRp_DiscoveryUri が SpRp_Issuer から作った形でなければ null**（#812。受ける形は GetJwkByDiscoveryAsync(discoveryUrl, expectedIssuer, kid) の remarks）。
         /// </remarks>
         public static Task<JObject> GetJwkByDiscoveryAsync(string kid)
         {
@@ -307,6 +310,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **キャッシュから引くときも照合する**（#715）。キャッシュの 1 件は、取ったときに照合した Issuer を持つ。
         /// 同じ discoveryUrl を別の expectedIssuer で呼んだときは、その鍵を使わない
         /// （下限を過ぎていれば discovery を取り直し、そこで照合する。内側なら取りに行かず null）。
+        ///
+        /// **discoveryUrl は、expectedIssuer から作った形でなければならない**（OIDC Discovery 4.3、RFC 8414 3.3。#812）。
+        /// 外れれば、取りに行かずに null。受ける形は、OIDC Discovery 4.1（Issuer の後ろに /.well-known/openid-configuration）と、
+        /// RFC 8414 3.1・5（ホストとパスの間に /.well-known/oauth-authorization-server か /.well-known/openid-configuration）。
+        /// 2026/12/17 までは、discoveryUrl と expectedIssuer の組を見ず、返った issuer だけを照合していた。
+        /// 仕様の外の場所に discovery を置く相手には、jwks_uri を直に受ける GetJwkAsync(jwkSetUrl, kid) を使う。
+        /// Issuer だけを受ける GetJwkByIssuerAsync(issuer, kid) もある。
         /// </remarks>
         public static Task<JObject> GetJwkByDiscoveryAsync(
             string discoveryUrl, string expectedIssuer, string kid)
@@ -333,6 +343,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 || string.IsNullOrEmpty(expectedIssuer)
                 || string.IsNullOrEmpty(kid))
             {
+                return null;
+            }
+
+            if (!RemoteJwkSetStore.IsDiscoveryUrlOf(discoveryUrl, expectedIssuer))
+            {
+                // discovery の URL が、期待する Issuer から作った形でない（OIDC Discovery 4.3・RFC 8414 3.3。#812）
+                Debug.WriteLine("RemoteJwkSetStore: the discovery URL was not formed from the expected issuer.");
                 return null;
             }
 
@@ -370,6 +387,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>jwks_uri（issuer が違う・読めない・期待する Issuer が空なら空文字）</returns>
         /// <remarks>
         /// 自由に利用できる。キャッシュしない。
+        /// **discoveryUrl が expectedIssuer から作った形でなければ、取りに行かずに空文字**（OIDC Discovery 4.3、RFC 8414 3.3。#812）。
+        /// 受ける形は GetJwkByDiscoveryAsync(discoveryUrl, expectedIssuer, kid) の remarks。Issuer だけを受ける ResolveJwksUriByIssuerAsync(issuer) もある。
         /// **期待する Issuer が null・空なら、取りに行かずに空文字を返す**（GetJwkByDiscoveryAsync と同じ。#786）。
         /// 2026/12/13 まで、discovery に issuer も無いと、空どうしが一致して jwks_uri を返していた。
         /// </remarks>
@@ -403,6 +422,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             if (string.IsNullOrEmpty(expectedIssuer))
             {
                 Debug.WriteLine("RemoteJwkSetStore: the expected issuer is empty.");
+                return "";
+            }
+
+            // discovery の URL が、期待する Issuer から作った形でなければ、取りに行かない（OIDC Discovery 4.3・RFC 8414 3.3。#812）
+            if (!RemoteJwkSetStore.IsDiscoveryUrlOf(discoveryUrl, expectedIssuer))
+            {
+                Debug.WriteLine("RemoteJwkSetStore: the discovery URL was not formed from the expected issuer.");
                 return "";
             }
 
@@ -653,9 +679,191 @@ namespace Touryo.Infrastructure.Framework.Authentication
             return uri.GetLeftPart(UriPartial.Authority) + OAuth2AndOIDCConst.WellKnownOpenIdConfiguration;
         }
 
+        /// <summary>Issuer から、discovery の URL を作る（OIDC Discovery 4.1。#812）</summary>
+        /// <param name="issuer">string（Issuer。http / https の絶対 URL で、クエリ・フラグメントを持たない）</param>
+        /// <returns>discovery の URL（作れなければ空文字）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// Issuer の末尾の "/" を除き、後ろに /.well-known/openid-configuration を付ける（OIDC Discovery 4.1）。
+        /// パスを持つ Issuer（例 : https://host/realms/x）にも使える（DiscoveryUrlOf はホストから作るので使えない）。
+        /// </remarks>
+        public static string DiscoveryUrlOfIssuer(string issuer)
+        {
+            if (!RemoteJwkSetStore.TrySplitIssuer(issuer, out string authority, out string path))
+            {
+                return "";
+            }
+
+            return authority + path + OAuth2AndOIDCConst.WellKnownOpenIdConfiguration;
+        }
+
+        /// <summary>Issuer から discovery の URL を作り、jwks_uri を引き、kid の JWK を引く（#812）</summary>
+        /// <param name="issuer">string（Issuer。discovery の issuer と違えば、鍵を使わない）</param>
+        /// <param name="kid">string（JWT のヘッダの kid）</param>
+        /// <returns>JWK（引けなければ null。Issuer から URL を作れなくても null）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// GetJwkByDiscoveryAsync(DiscoveryUrlOfIssuer(issuer), issuer, kid) と同じ。
+        /// discovery の URL を別に設定しないので、URL と Issuer の食い違いが起きない（OIDC Discovery 4.1・4.3）。
+        /// </remarks>
+        public static Task<JObject> GetJwkByIssuerAsync(string issuer, string kid)
+        {
+            return RemoteJwkSetStore.GetJwkByIssuerAsync(issuer, kid, null);
+        }
+
+        /// <summary>Issuer から discovery の URL を作り、jwks_uri を引き、kid の JWK を引く（取りに行く HttpClient を指定する版。#812）</summary>
+        /// <param name="issuer">string（Issuer。discovery の issuer と違えば、鍵を使わない）</param>
+        /// <param name="kid">string（JWT のヘッダの kid）</param>
+        /// <param name="httpClient">HttpClient（この呼び出しで取りに行くもの。null なら HttpClient プロパティ、それも null なら共有の OAuth2AndOIDCClient.HttpClient）</param>
+        /// <returns>JWK（引けなければ null。Issuer から URL を作れなくても null）</returns>
+        /// <remarks>自由に利用できる。GetJwkByDiscoveryAsync(DiscoveryUrlOfIssuer(issuer), issuer, kid, httpClient) と同じ。</remarks>
+        public static Task<JObject> GetJwkByIssuerAsync(string issuer, string kid, HttpClient httpClient)
+        {
+            return RemoteJwkSetStore.GetJwkByDiscoveryAsync(
+                RemoteJwkSetStore.DiscoveryUrlOfIssuer(issuer), issuer, kid, httpClient);
+        }
+
+        /// <summary>Issuer から discovery の URL を作り、jwks_uri を返す（#812）</summary>
+        /// <param name="issuer">string（Issuer。discovery の issuer と違えば空文字）</param>
+        /// <returns>jwks_uri（issuer が違う・読めない・Issuer から URL を作れなければ空文字）</returns>
+        /// <remarks>自由に利用できる。キャッシュしない。ResolveJwksUriAsync(DiscoveryUrlOfIssuer(issuer), issuer) と同じ。</remarks>
+        public static Task<string> ResolveJwksUriByIssuerAsync(string issuer)
+        {
+            return RemoteJwkSetStore.ResolveJwksUriByIssuerAsync(issuer, null);
+        }
+
+        /// <summary>Issuer から discovery の URL を作り、jwks_uri を返す（取りに行く HttpClient を指定する版。#812）</summary>
+        /// <param name="issuer">string（Issuer。discovery の issuer と違えば空文字）</param>
+        /// <param name="httpClient">HttpClient（この呼び出しで取りに行くもの。null なら HttpClient プロパティ、それも null なら共有の OAuth2AndOIDCClient.HttpClient）</param>
+        /// <returns>jwks_uri（issuer が違う・読めない・Issuer から URL を作れなければ空文字）</returns>
+        /// <remarks>自由に利用できる。キャッシュしない。ResolveJwksUriAsync(DiscoveryUrlOfIssuer(issuer), issuer, httpClient) と同じ。</remarks>
+        public static Task<string> ResolveJwksUriByIssuerAsync(string issuer, HttpClient httpClient)
+        {
+            return RemoteJwkSetStore.ResolveJwksUriAsync(
+                RemoteJwkSetStore.DiscoveryUrlOfIssuer(issuer), issuer, httpClient);
+        }
+
+        /// <summary>discovery の URL が、Issuer から作った形かを確かめる（OIDC Discovery 4.3、RFC 8414 3.3。#812）</summary>
+        /// <param name="discoveryUrl">string（discovery の URL）</param>
+        /// <param name="issuer">string（Issuer）</param>
+        /// <returns>Issuer から作った形なら true（どちらかが読めなければ false）</returns>
+        /// <remarks>
+        /// 受ける形は次の 3 つ（パスの無い Issuer では、どれも同じ）。
+        /// ・OIDC Discovery 4.1：Issuer の末尾の "/" を除き、後ろに /.well-known/openid-configuration を付ける
+        /// ・RFC 8414 3.1：ホストとパスの間に /.well-known/oauth-authorization-server を挟む
+        /// ・RFC 8414 5：ホストとパスの間に /.well-known/openid-configuration を挟む（5 節の例：https://example.com/.well-known/openid-configuration/issuer1）
+        /// 比べるのは Uri.AbsoluteUri どうし（scheme・ホストの大文字と小文字、既定のポートの違いを吸収する）。
+        /// OAuth2AndOIDCClient.GetRegistrationEndpointByIssuerAsync も使う。
+        /// </remarks>
+        internal static bool IsDiscoveryUrlOf(string discoveryUrl, string issuer)
+        {
+            if (!RemoteJwkSetStore.TrySplitIssuer(issuer, out string authority, out string path)
+                || !UriOperator.TryCreateAbsoluteUri(
+                    RemoteJwkSetStore.EncodeNonAscii(discoveryUrl), out Uri discovery, Uri.UriSchemeHttps, Uri.UriSchemeHttp))
+            {
+                return false;
+            }
+
+            string[] candidates = new string[]
+            {
+                authority + path + OAuth2AndOIDCConst.WellKnownOpenIdConfiguration,
+                authority + RemoteJwkSetStore.WellKnownOAuthAuthorizationServer + path,
+                authority + OAuth2AndOIDCConst.WellKnownOpenIdConfiguration + path
+            };
+
+            foreach (string candidate in candidates)
+            {
+                if (UriOperator.TryCreateAbsoluteUri(candidate, out Uri uri, Uri.UriSchemeHttps, Uri.UriSchemeHttp)
+                    && string.Equals(uri.AbsoluteUri, discovery.AbsoluteUri, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         #endregion
 
         #region private
+
+        /// <summary>RFC 8414 3.1 の well-known のパス</summary>
+        private const string WellKnownOAuthAuthorizationServer = "/.well-known/oauth-authorization-server";
+
+        /// <summary>Issuer を、ホストまでとパス（末尾の "/" を除く）に分ける</summary>
+        /// <param name="issuer">string</param>
+        /// <param name="authority">out string（scheme://host[:port]）</param>
+        /// <param name="path">out string（末尾の "/" を除いたパス。無ければ空文字）</param>
+        /// <returns>http / https の絶対 URL で、クエリ・フラグメントを持たなければ true（OIDC Core 1.0 2 の Issuer Identifier）</returns>
+        /// <remarks>非 ASCII の文字は、UTF-8 で % 符号化してから読む（EncodeNonAscii。パスは符号化した形で返る）。</remarks>
+        private static bool TrySplitIssuer(string issuer, out string authority, out string path)
+        {
+            authority = "";
+            path = "";
+
+            if (!UriOperator.TryCreateAbsoluteUri(
+                    RemoteJwkSetStore.EncodeNonAscii(issuer), out Uri uri, Uri.UriSchemeHttps, Uri.UriSchemeHttp)
+                || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment)
+                || issuer.IndexOf('?') >= 0 || issuer.IndexOf('#') >= 0)
+            {
+                return false;
+            }
+
+            authority = uri.GetLeftPart(UriPartial.Authority);
+            path = uri.AbsolutePath.TrimEnd('/');
+            return true;
+        }
+
+        /// <summary>非 ASCII の文字（0x80 以上）を、UTF-8 で % 符号化する（RFC 3987 3.1 の IRI から URI への写し方）</summary>
+        /// <param name="value">string</param>
+        /// <returns>符号化した文字列（null なら null。UTF-8 にできない文字（対になっていないサロゲート）を含めば null）</returns>
+        /// <remarks>
+        /// UriOperator.TryCreateAbsoluteUri は、OS・TFM の違いを避けるため、ASCII の印字できる文字だけを受ける（#728）。
+        /// パスに非 ASCII を含む Issuer（例 : https://op.example.com/café）も、これまでどおり受けるために使う（#812）。
+        /// NFC と NFD は別の符号化になるので、別の Issuer のまま（OIDC Discovery 5 の符号位置ごとの比較と合う）。
+        /// ASCII の制御文字（DEL を含む）は符号化しない（TryCreateAbsoluteUri が断る）。
+        /// </remarks>
+        private static string EncodeNonAscii(string value)
+        {
+            if (value == null)
+            {
+                return null;
+            }
+
+            UTF8Encoding utf8 = new UTF8Encoding(false, true);
+            StringBuilder sb = new StringBuilder();
+            int i = 0;
+
+            while (i < value.Length)
+            {
+                if (value[i] < 0x80)
+                {
+                    sb.Append(value[i]);
+                    i++;
+                    continue;
+                }
+
+                int start = i;
+                while (i < value.Length && 0x80 <= value[i])
+                {
+                    i++;
+                }
+
+                try
+                {
+                    foreach (byte b in utf8.GetBytes(value.Substring(start, i - start)))
+                    {
+                        sb.Append('%').Append(b.ToString("X2"));
+                    }
+                }
+                catch (ArgumentException)
+                {
+                    return null;
+                }
+            }
+
+            return sb.ToString();
+        }
 
         /// <summary>キャッシュから kid の JWK を 1 本引く</summary>
         /// <param name="key">string（キャッシュの鍵）</param>

@@ -32,6 +32,7 @@
 //*  2026/12/17  玄人 幸道         デバイス フローの、クライアント認証の方式を受ける版を Cases に足した（#810）
 //*  2026/12/17  玄人 幸道         Cases を、呼ぶ URL を渡せる Calls から作るようにし、送り先の URL が https かを確かめるテストを足した（#806）
 //*  2026/12/17  玄人 幸道         鍵・メタデータを取る口が、http の URL からは取らないことのテストを足し、DoesNotCheckHttps を SendAsync だけにした（#811）
+//*  2026/12/17  玄人 幸道         [Obsolete] にした GetRegistrationEndpointAsync の呼び出しで、警告を抑えた（#812）
 //**********************************************************************************
 
 using System;
@@ -102,7 +103,9 @@ namespace TestFramework.Authentication
             yield return Call("GetUserInfoAsync", (u, c) => OAuth2AndOIDCClient.GetUserInfoAsync(u, "token", c));
             yield return Call("GetJwkSetAsync", (u, c) => OAuth2AndOIDCClient.GetJwkSetAsync(u, c));
             yield return Call("GetDiscoveryDocumentAsync", (u, c) => OAuth2AndOIDCClient.GetDiscoveryDocumentAsync(u, c));
+#pragma warning disable CS0618 // [Obsolete] にした版の、振る舞いを変えていないことを確かめる（#812）
             yield return Call("GetRegistrationEndpointAsync", (u, c) => OAuth2AndOIDCClient.GetRegistrationEndpointAsync(u, c));
+#pragma warning restore CS0618
             yield return Call("SAML2Metadata.GetAsync", (u, c) => SAML2Metadata.GetAsync(u.AbsoluteUri, "https://op.example.com", c));
 
             // ph2：ClientRegistration（DCR）
@@ -444,7 +447,9 @@ namespace TestFramework.Authentication
 
             Assert.That(OAuth2AndOIDCClient.GetJwkSetAsync(plain, client).Result, Is.Empty);
             Assert.That(OAuth2AndOIDCClient.GetDiscoveryDocumentAsync(plain, client).Result, Is.Empty);
+#pragma warning disable CS0618 // [Obsolete] にした版の、振る舞いを変えていないことを確かめる（#812）
             Assert.That(OAuth2AndOIDCClient.GetRegistrationEndpointAsync(plain, client).Result, Is.Empty);
+#pragma warning restore CS0618
             Assert.That(SAML2Metadata.GetAsync(plain.AbsoluteUri, "https://op.example.com", client).Result, Is.Null);
             Assert.That(arg.Count, Is.EqualTo(0));
         }
