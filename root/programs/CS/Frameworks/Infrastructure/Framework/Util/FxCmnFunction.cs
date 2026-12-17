@@ -59,6 +59,8 @@
 //*  2026/08/16  玄人 幸道         リバース プロキシで TLS を終端すると上記が効かないため、
 //*                                その旨と対処をコメントに追記（#549。挙動は変えていない）
 //*  2026/10/03  玄人 幸道         Cookie名に接頭辞（FxCookieNamePrefix）を付けられるようにした（#594）
+//*  2026/12/18  玄人 幸道         接頭辞が __Host- なら Path=/・Secure、__Secure- なら Secure で、セッションタイムアウト検出用Cookieを書くようにした（#831）
+//*  2026/12/18  玄人 幸道         net10.0 のセッションタイムアウト検出用Cookieを、先に Delete を送らず Append だけで書くようにした（#831）
 //**********************************************************************************
 
 using Touryo.Infrastructure.Framework.Exceptions;
@@ -952,6 +954,9 @@ namespace Touryo.Infrastructure.Framework.Util
         ///
         /// FxHttpCookieIndex.BACK_BUTTON_CONTROL には使わない。
         /// クライアントの JavaScript（common.js）が固定の名前で読み書きしているため。
+        ///
+        /// 接頭辞を __Host- で始めると、セッションタイムアウト検出用Cookieは Path=/・Secure で書く。
+        /// __Secure- で始めると Secure で書く（RFC 6265bis 4.1.3。#831）。
         /// </remarks>
         public static string GetCookieName(string name)
         {
@@ -967,6 +972,49 @@ namespace Touryo.Infrastructure.Framework.Util
             }
         }
 
+        /// <summary>セッションタイムアウト検出用Cookieの Path・Secure 属性を決める（#831）</summary>
+        /// <param name="cookieName">string（Cookie名。GetCookieName の戻り）</param>
+        /// <param name="applicationPath">string（アプリのパス。PathBase / ApplicationPath）</param>
+        /// <param name="isSecureRequest">bool（要求が HTTPS か。IsHttps / IsSecureConnection）</param>
+        /// <param name="path">string（Path 属性）</param>
+        /// <param name="secure">bool（Secure 属性）</param>
+        /// <remarks>
+        /// - 名前が __Host- で始まる：Path=/、Secure=true（RFC 6265bis 4.1.3.2。Domain は付けない。今も付けていない）。
+        ///   仮想パスに配備しても Path は / になるので、同じホストのアプリどうしは、接頭辞の残り（__Host-app1_ など）で分ける
+        /// - 名前が __Secure- で始まる：Secure=true（RFC 6265bis 4.1.3.1）。Path はアプリのパスのまま
+        /// - それ以外：Path はアプリのパス、Secure は要求のスキーム（従来どおり）
+        /// 接頭辞は、大文字・小文字を区別せずに見る。RFC 6265bis は、サーバの側（4.1.3）は区別して書き、ブラウザ（5.4）は区別せずに照らすと決めている。
+        /// ブラウザは __host- なども __Host- として扱って断るので、それに合わせる（区別する古いブラウザにも、余分に Secure を付けるだけで害は無い）。
+        ///
+        /// Secure を要求のスキームで決めるのは、無条件に true にすると、HTTP で動かす開発環境やサンプルで
+        /// ブラウザが Cookie を保存しなくなるため（CodeQL: Cookie 'Secure' attribute is not set to true）。
+        /// **リバース プロキシで TLS を終端すると、要求のスキームは HTTP になり、Secure は付かない**（#549）。
+        /// net10.0 は、アプリ側で UseForwardedHeaders を設定し、X-Forwarded-Proto を取り込む（Samples4NetCore の Startup.cs に例がある）か、
+        /// CookiePolicy の CookieSecurePolicy.Always を使う（全ての Set-Cookie を後段で上書きする）。
+        /// net48 は、IsSecureConnection をコードから変えられないので、IIS 側で X-Forwarded-Proto を見て HTTPS サーバ変数を立てる
+        /// （Samples/WebApp_sample/MVC_Sample の Web.config に例がある）か、forms 要素の requireSSL="true" を使う。
+        /// 接頭辞を __Host-・__Secure- にすれば、スキームによらず Secure が付く。
+        /// </remarks>
+        private static void GetSessionTimeoutCookieAttributes(
+            string cookieName, string applicationPath, bool isSecureRequest, out string path, out bool secure)
+        {
+            if (cookieName != null && cookieName.StartsWith("__Host-", StringComparison.OrdinalIgnoreCase))
+            {
+                path = "/";
+                secure = true;
+                return;
+            }
+
+            // 例えば「/WebForms_Sample」+「/」＝「/WebForms_Sample/」となる。
+            // 「/」のときは「//」になってしまうので、「/」にする。
+            // ※ ApplicationPath（PathBase）は、URLのホスト名以上のパス情報を含まず、
+            //   アプリケーション・ディレクトリより下のパス情報を含まない。
+            path = (string.IsNullOrEmpty(applicationPath) || applicationPath == "/") ? "/" : applicationPath + "/";
+
+            secure = isSecureRequest
+                || (cookieName != null && cookieName.StartsWith("__Secure-", StringComparison.OrdinalIgnoreCase));
+        }
+
 #if (NETSTD || NETCOREAPP)
         /// <summary>セッションタイムアウト検出用Cookieを生成</summary>
         /// <returns>セッションタイムアウト検出用Cookie（データ有）</returns>
@@ -976,39 +1024,22 @@ namespace Touryo.Infrastructure.Framework.Util
             IResponseCookies responseCookies = MyHttpContext.Current.Response.Cookies;
             CookieOptions cookieOptions = new CookieOptions();
 
-            // Path属性を設定
-            string applicationPath = MyHttpContext.Current.Request.PathBase;
-            if (applicationPath == "/")
-            {
-                // 「//」になってしまうので、「/」になるよう修正
-                cookieOptions.Path = "/";
-            }
-            else
-            {
-                // 例えば「/WebForms_Sample」+「/」＝「/WebForms_Sample/」となる。
-                cookieOptions.Path = applicationPath + "/";
-            }
-
-            // ※ Request.ApplicationPathは、URLのホスト名以上のパス情報を含まず、
-            // アプリケーション・ディレクトリより下のパス情報を含まない。
+            // Path・Secure属性を設定（Cookie名の接頭辞 __Host-・__Secure- に合わせる。#831）
+            string path;
+            bool secure;
+            FxCmnFunction.GetSessionTimeoutCookieAttributes(
+                FxCmnFunction.GetCookieName(FxHttpCookieIndex.SESSION_TIMEOUT),
+                MyHttpContext.Current.Request.PathBase, MyHttpContext.Current.Request.IsHttps, out path, out secure);
+            cookieOptions.Path = path;
+            cookieOptions.Secure = secure;
 
             // HttpOnly属性を設定
             cookieOptions.HttpOnly = true;
 
-            // Secure属性を設定（CodeQL: Cookie 'Secure' attribute is not set to true）
-            // HTTPSのときだけ立てる。無条件にtrueにすると、HTTPで動かす
-            // 開発環境やサンプルでブラウザがCookieを保存しなくなるため。
-            //
-            // **リバース プロキシでTLSを終端すると、ここはfalseになる。**（#549）
-            //   利用者のブラウザはHTTPSでも、アプリから見た接続はHTTPのため。
-            //   アプリ側でUseForwardedHeadersを設定し、X-Forwarded-Protoを
-            //   取り込むこと（Samples4NetCoreのStartup.csに例がある）。
-            //   確実に立てたいなら、CookiePolicyのCookieSecurePolicy.Alwaysを使う。
-            //   あちらは全てのSet-Cookieを後段で上書きするため、ここの判断に依存しない。
-            cookieOptions.Secure = MyHttpContext.Current.Request.IsHttps;
-
             // 設定
-            responseCookies.Set(
+            // CookieExtensions.Set は、先に Delete（path=/、Secure 無し）を送る。__Host- の名前ではブラウザがその行を捨て、
+            // 仮想パスの配備では同じホストの別のアプリの Cookie（path=/）を消しうるので、Append だけで書く（#831）
+            responseCookies.Append(
                 FxCmnFunction.GetCookieName(FxHttpCookieIndex.SESSION_TIMEOUT),
                 Environment.TickCount.ToString(),
                 cookieOptions);
@@ -1022,39 +1053,20 @@ namespace Touryo.Infrastructure.Framework.Util
             IResponseCookies responseCookies = MyHttpContext.Current.Response.Cookies;
             CookieOptions cookieOptions = new CookieOptions();
 
-            // Path属性を設定
-            string applicationPath = MyHttpContext.Current.Request.PathBase;
-            if (applicationPath == "/")
-            {
-                // 「//」になってしまうので、「/」になるよう修正
-                cookieOptions.Path = "/";
-            }
-            else
-            {
-                // 例えば「/WebForms_Sample」+「/」＝「/WebForms_Sample/」となる。
-                cookieOptions.Path = applicationPath + "/";
-            }
-
-            // ※ Request.ApplicationPathは、URLのホスト名以上のパス情報を含まず、
-            // アプリケーション・ディレクトリより下のパス情報を含まない。
+            // Path・Secure属性を設定（Cookie名の接頭辞 __Host-・__Secure- に合わせる。#831）
+            string path;
+            bool secure;
+            FxCmnFunction.GetSessionTimeoutCookieAttributes(
+                FxCmnFunction.GetCookieName(FxHttpCookieIndex.SESSION_TIMEOUT),
+                MyHttpContext.Current.Request.PathBase, MyHttpContext.Current.Request.IsHttps, out path, out secure);
+            cookieOptions.Path = path;
+            cookieOptions.Secure = secure;
 
             // HttpOnly属性を設定
             cookieOptions.HttpOnly = true;
 
-            // Secure属性を設定（CodeQL: Cookie 'Secure' attribute is not set to true）
-            // HTTPSのときだけ立てる。無条件にtrueにすると、HTTPで動かす
-            // 開発環境やサンプルでブラウザがCookieを保存しなくなるため。
-            //
-            // **リバース プロキシでTLSを終端すると、ここはfalseになる。**（#549）
-            //   利用者のブラウザはHTTPSでも、アプリから見た接続はHTTPのため。
-            //   アプリ側でUseForwardedHeadersを設定し、X-Forwarded-Protoを
-            //   取り込むこと（Samples4NetCoreのStartup.csに例がある）。
-            //   確実に立てたいなら、CookiePolicyのCookieSecurePolicy.Alwaysを使う。
-            //   あちらは全てのSet-Cookieを後段で上書きするため、ここの判断に依存しない。
-            cookieOptions.Secure = MyHttpContext.Current.Request.IsHttps;
-
-            // 設定
-            responseCookies.Set(FxCmnFunction.GetCookieName(FxHttpCookieIndex.SESSION_TIMEOUT), "", cookieOptions);
+            // 設定（Append だけで書く。CreateCookieForSessionTimeoutDetection を参照。#831）
+            responseCookies.Append(FxCmnFunction.GetCookieName(FxHttpCookieIndex.SESSION_TIMEOUT), "", cookieOptions);
         }
 #else
         /// <summary>セッションタイムアウト検出用Cookieを生成</summary>
@@ -1069,35 +1081,16 @@ namespace Touryo.Infrastructure.Framework.Util
             HttpCookie newCookie
                 = new HttpCookie(FxCmnFunction.GetCookieName(FxHttpCookieIndex.SESSION_TIMEOUT), Environment.TickCount.ToString());
 
-            // Path属性を設定
-            if (HttpContext.Current.Request.ApplicationPath == "/")
-            {
-                // 「//」になってしまうので、「/」になるよう修正
-                newCookie.Path = "/";
-            }
-            else
-            {
-                // 例えば「/WebForms_Sample」+「/」＝「/WebForms_Sample/」となる。
-                newCookie.Path = HttpContext.Current.Request.ApplicationPath + "/";
-            }
-
-            // ※ Request.ApplicationPathは、URLのホスト名以上のパス情報を含まず、
-            // アプリケーション・ディレクトリより下のパス情報を含まない。
+            // Path・Secure属性を設定（Cookie名の接頭辞 __Host-・__Secure- に合わせる。#831）
+            string path;
+            bool secure;
+            FxCmnFunction.GetSessionTimeoutCookieAttributes(newCookie.Name,
+                HttpContext.Current.Request.ApplicationPath, HttpContext.Current.Request.IsSecureConnection, out path, out secure);
+            newCookie.Path = path;
+            newCookie.Secure = secure;
 
             // HttpOnly属性を設定
             newCookie.HttpOnly = true;
-
-            // Secure属性を設定（CodeQL: Cookie 'Secure' attribute is not set to true）
-            // HTTPSのときだけ立てる。無条件にtrueにすると、HTTPで動かす
-            // 開発環境やサンプルでブラウザがCookieを保存しなくなるため。
-            //
-            // **リバース プロキシでTLSを終端すると、ここはfalseになる。**（#549）
-            //   利用者のブラウザはHTTPSでも、IISから見た接続はHTTPのため。
-            //   IsSecureConnectionはコードから変えられないので、IIS側で
-            //   X-Forwarded-Protoを見てHTTPSサーバ変数を立てる
-            //   （Samples/WebApp_sample/MVC_SampleのWeb.configに例がある）。
-            //   確実に立てたいなら、forms要素のrequireSSL="true"を使う。
-            newCookie.Secure = HttpContext.Current.Request.IsSecureConnection;
 
             // セッションタイムアウト検出用Cookie（データ有）
             return newCookie;
@@ -1115,35 +1108,16 @@ namespace Touryo.Infrastructure.Framework.Util
             HttpCookie newCookie
                 = new HttpCookie(FxCmnFunction.GetCookieName(FxHttpCookieIndex.SESSION_TIMEOUT), "");
 
-            // Path属性を設定
-            if (HttpContext.Current.Request.ApplicationPath == "/")
-            {
-                // 「//」になってしまうので、「/」になるよう修正
-                newCookie.Path = "/";
-            }
-            else
-            {
-                // 例えば「/WebForms_Sample」+「/」＝「/WebForms_Sample/」となる。
-                newCookie.Path = HttpContext.Current.Request.ApplicationPath + "/";
-            }
-
-            // ※ Request.ApplicationPathは、URLのホスト名以上のパス情報を含まず、
-            // アプリケーション・ディレクトリより下のパス情報を含まない。
+            // Path・Secure属性を設定（Cookie名の接頭辞 __Host-・__Secure- に合わせる。#831）
+            string path;
+            bool secure;
+            FxCmnFunction.GetSessionTimeoutCookieAttributes(newCookie.Name,
+                HttpContext.Current.Request.ApplicationPath, HttpContext.Current.Request.IsSecureConnection, out path, out secure);
+            newCookie.Path = path;
+            newCookie.Secure = secure;
 
             // HttpOnly属性を設定
             newCookie.HttpOnly = true;
-
-            // Secure属性を設定（CodeQL: Cookie 'Secure' attribute is not set to true）
-            // HTTPSのときだけ立てる。無条件にtrueにすると、HTTPで動かす
-            // 開発環境やサンプルでブラウザがCookieを保存しなくなるため。
-            //
-            // **リバース プロキシでTLSを終端すると、ここはfalseになる。**（#549）
-            //   利用者のブラウザはHTTPSでも、IISから見た接続はHTTPのため。
-            //   IsSecureConnectionはコードから変えられないので、IIS側で
-            //   X-Forwarded-Protoを見てHTTPSサーバ変数を立てる
-            //   （Samples/WebApp_sample/MVC_SampleのWeb.configに例がある）。
-            //   確実に立てたいなら、forms要素のrequireSSL="true"を使う。
-            newCookie.Secure = HttpContext.Current.Request.IsSecureConnection;
 
             // セッションタイムアウト検出用Cookie（データ空）
             return newCookie;

@@ -140,6 +140,9 @@ CallController.Invoke(serviceName, parameterValue)
 画面遷移の制御（`FxScreenTransitionMode` / `SCDefinition.xml`）、二重送信の防止、セッション タイムアウトの検出も `BaseController` が持つ。
 **セッション タイムアウトの検出**（`BaseMVController`・`BaseMVControllerCore` も同じ）は、**別のサイトから始まる要求で、タイムアウトと誤検出しうる**
 （検出用の Cookie `SessionTimeOut` に `SameSite` を付けておらず、セッションの Cookie と揃わないことがある。仕組みと、アプリ側の対処は [`13_CONFIGURATION.md`](../../../../13_CONFIGURATION.md) 8 節。#740）。
+検出用の Cookie の `Path`・`Secure` は、`FxCmnFunction.GetSessionTimeoutCookieAttributes`（private）の 1 か所で決める。
+**名前の接頭辞（`FxCookieNamePrefix`）が `__Host-` なら `Path=/`・`Secure`、`__Secure-` なら `Secure`**、それ以外は従来どおり（アプリのパス・要求のスキーム）。#831
+net10.0 は、この Cookie を `IResponseCookies.Append` だけで書く。2026/12/18 までは拡張メソッド `CookieExtensions.Set` で書いており、先に `Delete`（`path=/`、`Secure` 無し）の行を送っていた（`__Host-` の名前ではブラウザがその行を捨てる。仮想パスの配備では、同じホストの別のアプリの `path=/` の同名の Cookie を消しうる）。`CookieExtensions.Set` 自体は変えていない
 **約 4800 行と巨大**なので、変更は該当の `#region` に閉じる。
 
 ### 4.2 `StdMigration`（net10.0 のみ）
