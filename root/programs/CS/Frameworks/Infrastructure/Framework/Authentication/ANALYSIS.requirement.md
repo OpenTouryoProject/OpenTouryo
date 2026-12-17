@@ -150,6 +150,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 | OTR-REQ-SAML-META-2.4.1-1 | IdP（作る） | `protocolSupportEnumeration` は、SAML 2.0 の protocol の名前空間を含む | `SAML2Bindings.CreateMetadata` | `SAML2RequirementTests.IdP_MetadataShape` | 測る |
 | OTR-REQ-SAML-META-2.4.3-1 | IdP（作る） | `IDPSSODescriptor` は `SingleSignOnService` を 1 つ以上持ち、その `ResponseLocation` は省く | `SAML2Bindings.CreateMetadata` | `SAML2RequirementTests.IdP_MetadataShape` | 測る |
 | OTR-REQ-SAML-META-4.3.1-1 | SP（読む） | メタデータを保持する期間は、`validUntil`・`cacheDuration` を越えない。期限が来たら取り直す | `SAML2Metadata.GetAsync`（`CacheLifetime`） | `SAML2MetadataTests.GetAsync_FailedRefetch` | **不適合（#802）**（`validUntil`・`cacheDuration` を読まず、`CacheLifetime`（既定 1 時間）で保持する。取り直しに失敗したら、前のものを使い続ける。どちらも remarks に書いてある） |
+| OTR-REQ-SAML-META-4-1 | SP（読む） | ネットワークで取るなら、サーバ認証と完全性を守る仕組み（HTTP なら TLS）で守る（SHOULD。4.3.3.3 は TLS の URL を STRONGLY RECOMMENDED） | `SAML2Metadata.GetAsync`（`OAuth2AndOIDCClient.GetStringAsync`） | `OAuth2AndOIDCClientHttpClientTests.FetchRequiresHttps`・`FetchRequiresHttps_ReturnsEmpty` | 測る（#811。`https` でなければ取りに行かない。ループバックの `http` は取る。設定 `OAuth2AndOidcRequireHttps` を `false` にすると確かめない。2026/12/17 までは `http` からも取っていた） |
 | OTR-REQ-SAML-META-4.3.3.2-1 | SP（読む） | メタデータに署名が在れば、確かめる | `SAML2Metadata` | — | **不適合（#801）**（署名を確かめない。信頼の根拠は TLS と entityID の照合だけ（remarks）） |
 
 - **§4（よく知られた場所・DNS による公開と解決）を、`SAML2Metadata.GetAsync`（設定した URL から取る）に当てた**。設定した URL は §4.1 のよく知られた場所に当たると読んだ（推測。§4 は、そう取る実装に当たる）
@@ -176,7 +177,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 
 **作る側**（署名した要求・応答を作る）：`SAML2ClientTests.CreateRedirectRequest_Signed`・`CreatePostRequest_Signed`・`KeyOverloads_RejectNull`・`SAML2RequirementTests.IdP_SignatureShape`。
 
-### 1.8 集計（2026-12-16）
+### 1.8 集計（2026-12-17）
 
 | 役 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -184,7 +185,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 | SP（要求を送る） | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
 | IdP（要求を受ける） | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
 | IdP（応答を作る） | 15 | 12 | 0 | 0 | 0 | 0 | 3 |
-| メタデータ | 6 | 4 | 0 | 0 | 0 | 2 | 0 |
+| メタデータ | 7 | 5 | 0 | 0 | 0 | 2 | 0 |
 | 共通（ID） | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
 
 - 不適合は、#801（メタデータの署名）・#802（メタデータの保持の期間）。#799（ID の乱数）・#800（`NotBefore` と `NotOnOrAfter`）は 2026/12/16 に直した
@@ -529,7 +530,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | OTR-REQ-OIDCDISC-4.3-2 | `registration_endpoint` を使う前に、同じ照合をする | `GetRegistrationEndpointAsync` | — | **不適合（#812）**（期待する Issuer を受ける版が無く、`issuer` を見ずに `registration_endpoint` を返す。`GetDiscoveryDocumentAsync` と違い、照合を呼び出し側に任せるとも remarks に書いていない） |
 | OTR-REQ-OIDCDISC-4.3-3 | `GetDiscoveryDocumentAsync` で取ったメタデータも、使う前に同じ照合をする | `GetDiscoveryDocumentAsync` | — | 測らない（**使う側**。部品は本文を返し、照合は呼び出し側がすると remarks に書いてある） |
 | OTR-REQ-OIDCDISC-5-1 | `issuer` などの文字列の比較は、Unicode の正規化をせず、符号位置ごとの一致で行う（RFC 8414 4 も同じ） | `RemoteJwkSetStore`（`issuer` の照合） | `MetadataAndRegistrationRequirementTests.Issuer_ComparedCodePointByCodePoint` | 測る（大文字小文字・NFC と NFD・末尾の `/` の違いは別の値） |
-| OTR-REQ-OIDCDISC-7.1-1 | メタデータと JWK Set は、TLS で取る（`jwks_uri` は https：3。RFC 8414 2・6.1 も同じ） | `GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`GetJwkSetAsync`・`RemoteJwkSetStore` | `RemoteJwkSetStoreTests.Urls`（`IsUsableKeySource` が `http` を断る） | **不適合（#811）**（取得の口は `http` の URL からも取る。`IsUsableKeySource` は、登録の検査など、URL を受け付ける所で使う判定で、取得は見ない） |
+| OTR-REQ-OIDCDISC-7.1-1 | メタデータと JWK Set は、TLS で取る（`jwks_uri` は https：3。RFC 8414 2・6.1 も同じ） | `GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`GetJwkSetAsync`・`RemoteJwkSetStore` | `RemoteJwkSetStoreTests.GetJwk_RequiresHttps`・`Urls`、`OAuth2AndOIDCClientHttpClientTests.FetchRequiresHttps`・`FetchRequiresHttps_ReturnsEmpty`、`CmnClientParamsTests.OAuth2AndOIDCClient_RequireHttpsBySettings` | 測る（#811。取得の口は、`https` でなければ取りに行かずに空・`null` を返す（例外にしない）。ループバックの `http` は取る。設定 `OAuth2AndOidcRequireHttps`（#806 と共有）を `false` にすると確かめない。2026/12/17 までは `http` からも取っていた） |
 | OTR-REQ-OIDCDISC-3-1 | JWK Set は、秘密鍵・共通鍵の値を含まない | — | — | 測らない（公開する OP の役。読む側の扱いは JOSE の節に書く） |
 | OTR-REQ-RFC8414-2.1-1 | 署名したメタデータは JWS で署名し `iss` を持ち、その値を優先する | — | — | 測らない（部品は署名したメタデータを扱わない） |
 
@@ -538,9 +539,9 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 動的登録：クライアントの役 | 10 | 4 | 0 | 0 | 0 | 0 | 6 |
-| メタデータと鍵の取得：クライアントの役 | 9 | 2 | 1 | 0 | 0 | 3 | 3 |
+| メタデータと鍵の取得：クライアントの役 | 9 | 3 | 1 | 0 | 0 | 2 | 3 |
 
-- 不適合は、#811（鍵・メタデータを `http` からも取る）・#812（メタデータの `issuer` の照合が、取得の URL の元の Issuer に届かない）。#806（送り先の URL が `https` かを確かめない）は 2026/12/17 に直した
+- 不適合は、#812（メタデータの `issuer` の照合が、取得の URL の元の Issuer に届かない）。#806（送り先の URL が `https` かを確かめない）・#811（鍵・メタデータを `http` からも取る）は 2026/12/17 に直した
 - **OAuth 2.0・OIDC の部品の行は、ここまでで #756 の本文の表を一巡した。** 次は JOSE（`Public/Security/ANALYSIS.requirement.md`）
 
 ---

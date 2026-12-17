@@ -37,6 +37,7 @@
 //*                                改名前の名前は、汎用認証サイトが認可サーバ自身の口のパスとして使うので読まない。#666）
 //*  2026/12/17  玄人 幸道         RequireAtJwt（設定 OAuth2AndOidcRequireAtJwt。アクセス トークンの typ が at+jwt であることを求めるか）を足した（RFC 9068 4。#805）
 //*  2026/12/17  玄人 幸道         RequireHttps（設定 OAuth2AndOidcRequireHttps。送り先の URL が https かを確かめるか）を足した（RFC 6749 10.8 など。#806）
+//*  2026/12/17  玄人 幸道         RequireHttps が、鍵・メタデータの取得にも掛かることを remarks に書いた（#811）
 //**********************************************************************************
 
 using System;
@@ -136,12 +137,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
         }
 
-        /// <summary>RequireHttps（OAuth2AndOIDCClient が、資格情報・トークンを送る前に、送り先の URL が https かを確かめるか）</summary>
+        /// <summary>RequireHttps（OAuth2AndOIDCClient が、資格情報・トークンを送る前と、鍵・メタデータを取る前に、URL が https かを確かめるか）</summary>
         /// <remarks>
         /// 設定のキーは OAuth2AndOidcRequireHttps。無ければ true（確かめる。#806）。true / false 以外は FrameworkException。
+        /// 鍵・メタデータの取得（JWK Set・discovery・SAML2 のメタデータ）にも掛かる（#811。名前は OAuth2AndOidc だが、SAML2Metadata.GetAsync も含む）。
+        /// 送る口は ArgumentException、取る口は取りに行かずに空（取れなかったとき）を返す。
         /// 確かめるときも、ループバックの http（localhost・127.0.0.0/8・[::1]）は通す（UriOperator.IsHttpsOrLoopback。開発と試験のため）。
         /// false は、TLS を前段で終える構成などで、http の送り先にしか届かない配備のためのもの
-        /// （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2 の TLS の MUST から外れる）。
+        /// （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2、OIDC Discovery 7.1 の TLS の MUST、SAML Metadata 4 の SHOULD から外れる）。
         /// net10.0 で構成を初期化していない（InitConfiguration を呼んでいない）ときも、無いものとして true を返す
         /// （OAuth2AndOIDCClient は、#806 まで設定を読まなかったので、構成を持たないアプリからも使われる）。
         /// </remarks>

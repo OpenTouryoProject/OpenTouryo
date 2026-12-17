@@ -236,8 +236,14 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2 など。#806）。**ループバックの `http`**（localhost・127.0.0.0/8・[::1]）は、開発と試験のために通す（`UriOperator.IsHttpsOrLoopback`。鍵の出どころの判定と同じ）。
   確かめるのは送信の共通の場所（`SendCoreAsync`）で、相対の URL は `HttpClient.BaseAddress` と合わせて見る。
   **TLS を前段で終える構成などで `http` の送り先にしか届かないなら、設定 `OAuth2AndOidcRequireHttps` を `false` にする**（無ければ `true`。それ以外の値は `FrameworkException`。net10.0 で構成を初期化していなければ `true`）。
-  **汎用の `SendAsync` は確かめない**（利用者が組み立てた要求の中身を、部品は知らない）。鍵・メタデータの取得（`GetJwkSetAsync`・`GetDiscoveryDocumentAsync`・`RemoteJwkSetStore`）は #811 で扱う。
+  **汎用の `SendAsync` は確かめない**（利用者が組み立てた要求の中身を、部品は知らない）。
   2026/12/17 までは、`http` の URL にも資格情報・トークンを送っていた
+- **鍵・メタデータの取得（`GetJwkSetAsync`・`GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`RemoteJwkSetStore`・`JwkSetStore`・`SAML2Metadata.GetAsync`）も、
+  取得元の URL が `https`（かループバックの `http`）でなければ、取りに行かない**（OIDC Discovery 7.1・3、RFC 8414 2・6.1、SAML Metadata 4。#811）。
+  確かめるのは取得の共通の場所（`GetStringAsync`。internal）で、判定と設定（`OAuth2AndOidcRequireHttps`）は上と同じ。
+  **例外にはせず、取れなかったときと同じく空・`null` を返す**（取得の口の従来の約束）。そのため、`http` の取得元を設定した配備では、
+  鍵が引けずに署名の検証に失敗する形で表れる。SAML2 のメタデータは、部品が署名をまだ確かめない（#801）ので、TLS が唯一の守りである。
+  2026/12/17 までは、`http` からも取っていた
 - `OAuth2AndOIDCConst` / `OAuth2AndOIDCEnum` / `OAuth2AndOIDCParams` / `CmnClientParams` / `CmnServerParams`（#634）
 - `JwkSetStore` … JWK Set のキャッシュ（**設定の `SpRp_JwkSetUri` 1 本**＝この配備が信頼する認可サーバ。改名前の `JwkSetUri` は読まない。#666）
 

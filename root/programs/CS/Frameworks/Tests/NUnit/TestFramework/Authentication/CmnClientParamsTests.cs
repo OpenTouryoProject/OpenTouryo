@@ -41,6 +41,7 @@
 //*  2026/12/17  玄人 幸道         設定を読む IdToken.Verify が、aud の値がすべて設定の client_id でなければ断ることのテストを足した（ResponseObject は含めば通す。#804）
 //*  2026/12/17  玄人 幸道         AccessToken.Verify（設定を読む版）が、OAuth2AndOidcRequireAtJwt で typ（at+jwt）を確かめるテストを足した（#805）
 //*  2026/12/17  玄人 幸道         OAuth2AndOIDCClient が、OAuth2AndOidcRequireHttps で送り先の URL が https かを確かめるテストを足した（#806）
+//*  2026/12/17  玄人 幸道         同じ設定で、鍵の取得（GetJwkSetAsync）も確かめることを足した（#811）
 //**********************************************************************************
 
 using System;
@@ -482,6 +483,7 @@ namespace TestFramework.Authentication
         /// <summary>
         /// OAuth2AndOIDCClient の各口：OAuth2AndOidcRequireHttps が無い・true なら、http の送り先に送らずに ArgumentException。
         /// false なら確かめずに送る。true / false 以外は FrameworkException。構成を初期化していなければ、無いものとして確かめる（#806）。
+        /// 鍵・メタデータの取得（GetJwkSetAsync・RemoteJwkSetStore・SAML2Metadata）も、同じ設定で、http からは取らない・false なら取る（#811）。
         /// </summary>
         [Test]
         [Basis("RFC 7009 2（取り消しのエンドポイントの URL が HTTPS であることを、クライアントが確かめる）")]
@@ -517,7 +519,13 @@ namespace TestFramework.Authentication
                     using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
                     {
                         Assert.That(revoke(http), Is.InstanceOf<ArgumentException>(), "確かめる：" + (require ?? "(なし)"));
-                        Assert.That(http.Requests.Count, Is.EqualTo(0), "送らない：" + (require ?? "(なし)"));
+                        Assert.That(OAuth2AndOIDCClient.GetJwkSetAsync(new Uri("http://as.example.com/jwks")).Result, Is.Empty,
+                            "取得も確かめる（#811）：" + (require ?? "(なし)"));
+                        RemoteJwkSetStore.Clear();
+                        SAML2Metadata.Clear();
+                        Assert.That(RemoteJwkSetStore.GetJwkAsync("http://as.example.com/jwks", "kid").Result, Is.Null);
+                        Assert.That(SAML2Metadata.GetAsync("http://as.example.com/metadata", "https://as.example.com").Result, Is.Null);
+                        Assert.That(http.Requests.Count, Is.EqualTo(0), "送らない・取らない：" + (require ?? "(なし)"));
                     }
                 });
             }
@@ -527,7 +535,13 @@ namespace TestFramework.Authentication
                 using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
                 {
                     Assert.That(revoke(http), Is.Null, "false なら確かめない");
-                    Assert.That(http.Requests.Count, Is.EqualTo(1), "送る");
+                    Assert.That(OAuth2AndOIDCClient.GetJwkSetAsync(new Uri("http://as.example.com/jwks")).Result, Is.EqualTo("{}"),
+                        "false なら取得も確かめない（#811）");
+                    RemoteJwkSetStore.Clear();
+                    SAML2Metadata.Clear();
+                    RemoteJwkSetStore.GetJwkAsync("http://as.example.com/jwks", "kid").Wait();
+                    SAML2Metadata.GetAsync("http://as.example.com/metadata", "https://as.example.com").Wait();
+                    Assert.That(http.Requests.Count, Is.EqualTo(4), "送る・取る（RemoteJwkSetStore・SAML2Metadata も取りに行く）");
                 }
             });
 

@@ -29,6 +29,7 @@
 //*  2026/10/22  玄人 幸道         設定（SpRp_Saml2MetadataUri / SpRp_Saml2EntityId）を読む版を追加
 //*  2026/10/30  玄人 幸道         remarks に、use の無い KeyDescriptor の根拠（Errata E62）を書き足した（#640）
 //*  2026/11/20  玄人 幸道         GetAsync に、取りに行く HttpClient を指定できる版を追加（#719）
+//*  2026/12/17  玄人 幸道         GetAsync が、https（かループバックの http）でない URL からは取らなくなったことを remarks に書いた（SAML Metadata 4。#811）
 //**********************************************************************************
 
 using System;
@@ -182,6 +183,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// そのため、ある HttpClient で取れたメタデータを、同じ URL を別の HttpClient で呼んだ呼び出しも、取りに行かずに引ける
         /// （メタデータは公開情報だが、「絞った HttpClient では、その URL の内容を読めない」とは言えない）。
         /// 引数の HttpClient が失敗しても、共有には倒さない（前に取れたものが在れば、それを使い続ける）。
+        /// **2026/12/17 から、metadataUrl が https（かループバックの http）でなければ、取りに行かない**（取れなかったときと同じ扱い。
+        /// SAML Metadata 4 は取得を TLS で守ることを SHOULD とし、この部品はメタデータの署名をまだ確かめないため。
+        /// 設定 OAuth2AndOidcRequireHttps が false なら取る。#811）。
         /// </remarks>
         public static async Task<SAML2Metadata> GetAsync(string metadataUrl, string expectedEntityId, HttpClient httpClient)
         {

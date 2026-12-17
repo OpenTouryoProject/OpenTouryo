@@ -26,6 +26,7 @@
 //*  2026/10/22  玄人 幸道         新規作成（OAuth2AndOIDCClient.cs から処理区分ごとに分割した）
 //*  2026/10/22  玄人 幸道         GetJwkSetAsyncの取得をGetStringAsyncへ寄せ、GetDiscoveryDocumentAsyncを追加
 //*  2026/11/20  玄人 幸道         GetUserInfoAsync・GetJwkSetAsync・GetDiscoveryDocumentAsync・GetRegistrationEndpointAsyncに、使う HttpClient を指定できる版を追加（#719）
+//*  2026/12/17  玄人 幸道         GetJwkSetAsync・GetDiscoveryDocumentAsync・GetRegistrationEndpointAsync が、https でない URL からは取らないことを remarks に書いた（#811）
 //**********************************************************************************
 
 using System;
@@ -87,6 +88,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>JwkSetのJSON文字列</returns>
         /// <remarks>
         /// 取得は GetStringAsync（共有基盤）に委ねる。失敗しても例外にせず、空文字を返す（従来どおり）。
+        /// **2026/12/17 から、URL が https（かループバックの http）でなければ、取りに行かずに空文字を返す**
+        /// （OIDC Discovery 7.1・3、RFC 8414 2・6.1。#811）。設定 OAuth2AndOidcRequireHttps を false にすると取る。
+        /// その設定の値が true / false 以外なら FrameworkException（通信の失敗と違い、設定の誤りは例外で知らせる）。
         /// </remarks>
         public static Task<string> GetJwkSetAsync(Uri jwkSetEndpointUri)
         {
@@ -115,6 +119,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 以前は口が無く、GetJwkSetAsync を「URL を GET する」代わりに使っていた。
         /// 失敗しても例外にせず、空文字を返す（GetJwkSetAsync と同じ）。
         /// issuer が期待値と一致するかは、呼び出し側で照合すること（OIDC Discovery 4.3）。
+        /// **2026/12/17 から、URL が https（かループバックの http）でなければ、取りに行かずに空文字を返す**
+        /// （OIDC Discovery 7.1・3、RFC 8414 2・6.1。#811）。設定 OAuth2AndOidcRequireHttps を false にすると取る。
+        /// その設定の値が true / false 以外なら FrameworkException（通信の失敗と違い、設定の誤りは例外で知らせる）。
         /// </remarks>
         public static Task<string> GetDiscoveryDocumentAsync(Uri discoveryUri)
         {
@@ -137,6 +144,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// 自由に利用できる（#634 の F-1）。
         /// RegisterRequestObjectAsync は /ros（RFC 9101 の Request Object）で、DCR ではない。
+        /// **2026/12/17 から、discoveryUri が https（かループバックの http）でなければ、取りに行かずに空文字を返す**
+        /// （OIDC Discovery 7.1、RFC 8414 6.1。#811）。設定 OAuth2AndOidcRequireHttps を false にすると取る。
         /// </remarks>
         public static Task<string> GetRegistrationEndpointAsync(Uri discoveryUri)
         {

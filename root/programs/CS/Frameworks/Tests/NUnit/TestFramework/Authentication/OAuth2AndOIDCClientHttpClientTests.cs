@@ -31,6 +31,7 @@
 //*  2026/12/13  玄人 幸道         アサーションを受ける GetAccessTokenByCodeAsync の、authMethod を受けない版を Cases に足し、CIBA の request_uri の版を外した（#788）
 //*  2026/12/17  玄人 幸道         デバイス フローの、クライアント認証の方式を受ける版を Cases に足した（#810）
 //*  2026/12/17  玄人 幸道         Cases を、呼ぶ URL を渡せる Calls から作るようにし、送り先の URL が https かを確かめるテストを足した（#806）
+//*  2026/12/17  玄人 幸道         鍵・メタデータを取る口が、http の URL からは取らないことのテストを足し、DoesNotCheckHttps を SendAsync だけにした（#811）
 //**********************************************************************************
 
 using System;
@@ -225,34 +226,47 @@ namespace TestFramework.Authentication
             }
         }
 
+        /// <summary>送り先の URL が https かを確かめない口（汎用の SendAsync。利用者が組み立てた要求を送る。#806）</summary>
+        private static readonly HashSet<string> NotCheckingHttps = new HashSet<string> { "SendAsync" };
+
         /// <summary>
-        /// 送り先の URL が https かを確かめない口（#806）。
-        /// SendAsync は利用者が組み立てた要求を送る汎用の口、ほかは鍵・メタデータの取得（GetStringAsync。#811 で扱う）。
+        /// 鍵・メタデータを取る口（GetStringAsync）。取得元の URL が https でなければ、例外にせず、取りに行かずに空を返す（#811）。
         /// </summary>
-        private static readonly HashSet<string> NotCheckingHttps = new HashSet<string>
+        private static readonly HashSet<string> FetchingPorts = new HashSet<string>
         {
-            "SendAsync", "GetJwkSetAsync", "GetDiscoveryDocumentAsync", "GetRegistrationEndpointAsync", "SAML2Metadata.GetAsync",
+            "GetJwkSetAsync", "GetDiscoveryDocumentAsync", "GetRegistrationEndpointAsync", "SAML2Metadata.GetAsync",
         };
 
-        /// <summary>送り先の URL を確かめる口と、確かめない口（http の URL で呼ぶ）</summary>
-        private static IEnumerable<TestCaseData> HttpsCases(bool checking, string prefix)
+        /// <summary>口の一覧から、条件に合う口を選ぶ</summary>
+        private static IEnumerable<TestCaseData> HttpsCases(Func<string, bool> filter, string prefix)
         {
             foreach (KeyValuePair<string, Func<Uri, HttpClient, Task>> kv in Calls())
             {
-                if (NotCheckingHttps.Contains(kv.Key) != checking)
+                if (filter(kv.Key))
                 {
                     yield return new TestCaseData(kv.Value).SetName(prefix + kv.Key);
                 }
             }
         }
 
-        private static IEnumerable<TestCaseData> CheckingHttpsCases() { return HttpsCases(true, "RequiresHttps_"); }
+        /// <summary>送る口（資格情報・トークンを送る。http なら ArgumentException。#806）か</summary>
+        private static bool IsSendingPort(string name)
+        {
+            return !NotCheckingHttps.Contains(name) && !FetchingPorts.Contains(name);
+        }
 
-        private static IEnumerable<TestCaseData> AllowingHttpsCases() { return HttpsCases(true, "AllowsHttpsAndLoopback_"); }
+        private static IEnumerable<TestCaseData> CheckingHttpsCases() { return HttpsCases(IsSendingPort, "RequiresHttps_"); }
 
-        private static IEnumerable<TestCaseData> SharedHttpClientCases() { return HttpsCases(true, "RequiresHttps_SharedHttpClient_"); }
+        private static IEnumerable<TestCaseData> FetchingHttpsCases() { return HttpsCases(FetchingPorts.Contains, "FetchRequiresHttps_"); }
 
-        private static IEnumerable<TestCaseData> NotCheckingHttpsCases() { return HttpsCases(false, "DoesNotCheckHttps_"); }
+        private static IEnumerable<TestCaseData> AllowingHttpsCases()
+        {
+            return HttpsCases(name => !NotCheckingHttps.Contains(name), "AllowsHttpsAndLoopback_");
+        }
+
+        private static IEnumerable<TestCaseData> SharedHttpClientCases() { return HttpsCases(IsSendingPort, "RequiresHttps_SharedHttpClient_"); }
+
+        private static IEnumerable<TestCaseData> NotCheckingHttpsCases() { return HttpsCases(NotCheckingHttps.Contains, "DoesNotCheckHttps_"); }
 
         /// <summary>口を呼んで待つ。投げた例外（同期でも、Task の失敗でも）を返す。投げなければ null</summary>
         private static Exception Run(Func<Uri, HttpClient, Task> call, Uri uri, HttpClient client)
@@ -363,6 +377,7 @@ namespace TestFramework.Authentication
 
         /// <summary>
         /// 確かめる口も、https と、ループバックの http（localhost・127.0.0.0/8・[::1]）には送る（開発と試験のため。#806）。
+        /// 鍵・メタデータを取る口も、同じ URL からは取る（#811）。
         /// </summary>
         [Test, TestCaseSource(nameof(AllowingHttpsCases))]
         [Basis("設計：OAuth2AndOIDCParams.RequireHttps の remarks（ループバックの http は通す。UriOperator.IsHttpsOrLoopback）")]
@@ -385,7 +400,57 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
-        /// 汎用の SendAsync と、鍵・メタデータの取得の口は、http の URL でも送る（#806 では確かめない。取得の口は #811）。
+        /// 鍵・メタデータを取る口は、取得元の URL が https でなければ、取りに行かない（#811）。
+        /// 例外にはしない（取得の口は、取れなくても例外にしない約束。取れなかったときと同じ、空・null を返す）。
+        /// 引数の HttpClient でも、共有の HttpClient（引数が null）でも同じ。
+        /// 2026/12/17（#806）までは、http の URL からも取っていた（DoesNotCheckHttps に入れていた）。
+        /// </summary>
+        [Test, TestCaseSource(nameof(FetchingHttpsCases))]
+        [Basis("OIDC Discovery 7.1（メタデータの取得は TLS で守る MUST）・3（jwks_uri は https の MUST）")]
+        [Basis("RFC 8414 2（jwks_uri は https の MUST）・6.1（7.1 と同じ）")]
+        [Basis("SAML Metadata 2.0 4（メタデータの取得は、サーバ認証と完全性を守る仕組み（TLS）で守る SHOULD）")]
+        [Basis("#811")]
+        public void FetchRequiresHttps(Func<Uri, HttpClient, Task> call)
+        {
+            foreach (string url in new string[]
+            {
+                "http://op.example.com/endpoint", "HTTP://op.example.com/endpoint", "http://localhost.example.com/endpoint",
+            })
+            {
+                CountingHandler arg = new CountingHandler(false);
+                Exception ex = Run(call, new Uri(url), new HttpClient(arg, false));
+
+                Assert.That(ex, Is.Null, "例外にしない：" + url);
+                Assert.That(arg.Count, Is.EqualTo(0), "取りに行かない：" + url);
+            }
+
+            using (StubHttp shared = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                Assert.That(Run(call, new Uri("http://op.example.com/endpoint"), null), Is.Null, "共有：例外にしない");
+                Assert.That(shared.Requests.Count, Is.EqualTo(0), "共有：取りに行かない");
+            }
+        }
+
+        /// <summary>
+        /// 鍵・メタデータを取る口は、http の URL では、空の本文・null を返す（取れなかったときと同じ。#811）。
+        /// </summary>
+        [Test]
+        [Basis("設計：OAuth2AndOIDCClient.GetStringAsync の remarks（取得元が https でなければ、取りに行かずに空文字を返す。#811）")]
+        public void FetchRequiresHttps_ReturnsEmpty()
+        {
+            Uri plain = new Uri("http://op.example.com/endpoint");
+            CountingHandler arg = new CountingHandler(false);
+            HttpClient client = new HttpClient(arg, false);
+
+            Assert.That(OAuth2AndOIDCClient.GetJwkSetAsync(plain, client).Result, Is.Empty);
+            Assert.That(OAuth2AndOIDCClient.GetDiscoveryDocumentAsync(plain, client).Result, Is.Empty);
+            Assert.That(OAuth2AndOIDCClient.GetRegistrationEndpointAsync(plain, client).Result, Is.Empty);
+            Assert.That(SAML2Metadata.GetAsync(plain.AbsoluteUri, "https://op.example.com", client).Result, Is.Null);
+            Assert.That(arg.Count, Is.EqualTo(0));
+        }
+
+        /// <summary>
+        /// 汎用の SendAsync は、http の URL でも送る（#806 では確かめない）。
         /// </summary>
         [Test, TestCaseSource(nameof(NotCheckingHttpsCases))]
         [Basis("設計：OAuth2AndOIDCClient.SendAsync(HttpRequestMessage, HttpClient) の remarks（送り先の URL が https かは確かめない。#806）")]

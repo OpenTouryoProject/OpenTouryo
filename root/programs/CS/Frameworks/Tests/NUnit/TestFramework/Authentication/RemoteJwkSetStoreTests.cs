@@ -33,6 +33,7 @@
 //*  2026/12/02  玄人 幸道         DiscoveryUrlOf が、パス・file・http / https 以外を空文字にすることのテストを追加（#728）
 //*  2026/12/13  玄人 幸道         ResolveJwksUriAsync が、期待する Issuer の空で取りに行かないことのテストを足した。
 //*                                WarmUpAsync が、取り直しに失敗したら、前の鍵が残っていても false を返すことにした（#786）
+//*  2026/12/17  玄人 幸道         http（ループバックでない）の JWK Set・discovery からは取らないことのテストを足した（#811）
 //**********************************************************************************
 
 using System;
@@ -204,6 +205,44 @@ namespace TestFramework.Authentication
             {
                 Assert.That(RemoteJwkSetStore.GetJwkByDiscoveryAsync(Discovery, Issuer, kid).Result, Is.Null);
                 Assert.That(http.Requests.Count, Is.EqualTo(1), "jwks_uri へは行かない");
+            }
+        }
+
+        /// <summary>
+        /// 取得：http（ループバックでない）の JWK Set・discovery からは、取りに行かずに null（取れなかったときと同じ。#811）。
+        /// https の discovery が http の jwks_uri を返したときも、jwks_uri へは行かない（OIDC Discovery 3）。
+        /// ループバックの http・https からは取る。2026/12/17 までは、http からも取って鍵を返していた。
+        /// </summary>
+        [Test]
+        [Basis("OIDC Discovery 7.1（メタデータと JWK Set の取得は TLS で守る MUST）・3（jwks_uri は https の MUST）")]
+        [Basis("RFC 8414 2（jwks_uri は https の MUST）・6.1")]
+        [Basis("設計：RemoteJwkSetStore.IsUsableKeySource の remarks（取得も同じ判定に外れる URL からは取らない。#811）")]
+        [Basis("#811")]
+        public void GetJwk_RequiresHttps()
+        {
+            string kid = (string)this._jwk["kid"];
+            string jwks = new JObject(new JProperty("keys", new JArray(this._jwk))).ToString();
+
+            using (StubHttp http = new StubHttp((req, body) => req.RequestUri.AbsolutePath.EndsWith("/.well-known/openid-configuration")
+                ? StubHttp.Json(HttpStatusCode.OK, new JObject(
+                    new JProperty("issuer", req.RequestUri.GetLeftPart(UriPartial.Authority)),
+                    new JProperty("jwks_uri", "http://" + req.RequestUri.Authority + "/jwks")).ToString())
+                : StubHttp.Json(HttpStatusCode.OK, jwks)))
+            {
+                Assert.That(RemoteJwkSetStore.GetJwkAsync("http://plain.example.com/jwks", kid).Result, Is.Null, "http の JWK Set");
+                Assert.That(RemoteJwkSetStore.GetJwkByDiscoveryAsync(
+                    "http://plain.example.com/.well-known/openid-configuration", "http://plain.example.com", kid).Result, Is.Null, "http の discovery");
+                Assert.That(http.Requests.Count, Is.EqualTo(0), "取りに行かない");
+
+                Assert.That(RemoteJwkSetStore.GetJwkByDiscoveryAsync(
+                    "https://tls.example.com/.well-known/openid-configuration", "https://tls.example.com", kid).Result, Is.Null,
+                    "https の discovery が返した、http の jwks_uri");
+                Assert.That(http.Requests.Count, Is.EqualTo(1), "discovery だけを取り、http の jwks_uri へは行かない");
+                Assert.That(http.Requests[0].Item1.RequestUri.Scheme, Is.EqualTo("https"));
+
+                Assert.That(RemoteJwkSetStore.GetJwkAsync("http://127.0.0.1:5000/jwks", kid).Result, Is.Not.Null, "ループバックの http");
+                Assert.That(RemoteJwkSetStore.GetJwkAsync(JwksUri, kid).Result, Is.Not.Null, "https");
+                Assert.That(http.Requests.Count, Is.EqualTo(3));
             }
         }
 
