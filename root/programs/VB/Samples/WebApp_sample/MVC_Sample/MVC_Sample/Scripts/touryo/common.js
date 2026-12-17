@@ -50,6 +50,7 @@
 //*  2019/03/04  西野 大介         リネーム（ResolveServerUrl -> Fx_ResolveServerUrl）
 //*  2019/03/04  西野 大介         二重送信防止のブラウザ判定処理を修正
 //*  2019/03/04  西野 大介         WebForms版とMVC版のDiffを取り易く修正。
+//*  2026/12/18  玄人 幸道         setTimeout に文字列でなく関数を渡すようにした（CSP の unsafe-eval を許さないサイトで動くように。#832）
 //**********************************************************************************
 
 // ---------------------------------------------------------------
@@ -60,7 +61,7 @@
 // ---------------------------------------------------------------
 function Fx_Document_OnLoad() {
     // OnLoad処理を別スレッドで実行
-    setTimeout("Fx_Document_OnLoad2()", 1);
+    setTimeout(Fx_Document_OnLoad2, 1);
 }
 
 // Form submission flag, to suppress double transmission
@@ -440,7 +441,7 @@ function Fx_SetProgressDialog() {
         // ダウンロードでない場合
 
         // Dialog表示（２秒後）
-        Fx_ProgressDialogTimer = setTimeout("Fx_DisplayProgressDialog()", 2000);
+        Fx_ProgressDialogTimer = setTimeout(Fx_DisplayProgressDialog, 2000);
     }
 }
 
