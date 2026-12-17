@@ -403,11 +403,14 @@ DCR の口の認可、クライアント登録の持ち方。
 - **`ResponseObject.Verify` は、`error` の応答も `iss`・`aud`・`exp` を確認する**（JARM 2.1・2.4。#644）。
   2026/10/30 までは、`error` の応答は署名だけを確かめて `true` を返していた。
   **認可サーバ側は、`error` の応答にも `iss`・`aud`・`exp` を入れること**（`ResponseObject.Create` は入れる）。
+  入れない認可サーバの `error` の応答は、`false`（検証の失敗）として届く。署名が正しければ、`false` でも `jobj` は返る（検証されていない値）
 - **`ResponseObject.Create` は、`expires_in` を JSON の数値で入れる**（JARM 2.1。#797）。0 以上の整数の文字列でなければ `ArgumentException`。
   2026/12/17 までは文字列（`"3600"`）で入れていた。受ける側は、`(string)jobj["expires_in"]` で読めば以前と同じ値になる。
   ほかの数値の（拡張の）パラメタは、値の型を持つ版（`Dictionary<string, object>`。値は string・null・整数だけ）で入れる。
   **第 1 引数に `null` のリテラルを書くと、2 つの版を区別できず、コンパイル エラーになる**（型を付けて `(Dictionary<string, string>)null` と書く）
-  入れない認可サーバの `error` の応答は、`false`（検証の失敗）として届く。署名が正しければ、`false` でも `jobj` は返る（検証されていない値）
+- **`RequestObject.CreateCiba` は、`exp`・`iat`・`nbf` を JSON の数値で入れる**（RFC 7519 4.1.4〜4.1.6・CIBA Core 7.1.1。#809）。
+  引数の `exp`・`nbf`（`string`）は 0 以上の整数の文字列でなければ `ArgumentException`（`CmnJwtToken.CreateExpClaim`・`CreateIatClaim` の値は通る）。
+  2026/12/17 までは文字列（`"exp":"1797223605"`）で入れていた。`requested_expiry` は、従来どおり文字列で入れる（CIBA Core 7.1.1 は、どちらでもよい）
 - **`AccessToken.Verify` の設定を読む版は、設定の `client_id`（`OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs`）が在れば、
   `aud` がそのいずれかを含むことを確かめる**（#655。`IdToken` の設定を読む版（#603）と同じ `VerifyAudByClientIDs`）。
   基盤の Web API（`MyBaseAsyncApiController`・`FxController`・`WCFTCPSvcForFx`）は、この版を使う。
@@ -485,7 +488,7 @@ DCR の口の認可、クライアント登録の持ち方。
   `RSAParameters`・`ECParameters` の鍵なら、`new JWS_RS256_Param(rsaPublicKey)`・`new JWS_ES256_Param(ecPublicKey, false)` で検証鍵を作って渡す
   （`JWS` を受ける版は RSA の鍵の長さを見ないので、`JwsFactory.HasAcceptableKeyLength` で確かめてから渡す。#754）。
 - **`RequestObject.Create` で `exp`・`nbf` を入れるなら、有効期間（`TimeSpan`）を受ける版を使う**（#660）。
-  `nbf`・`iat` に今の時刻（UTC）、`exp` に `nbf` + 有効期間を、**JSON の数値**で入れる（RFC 7519 2。`CreateCiba` は文字列）。
+  `nbf`・`iat` に今の時刻（UTC）、`exp` に `nbf` + 有効期間を、**JSON の数値**で入れる（RFC 7519 2。`CreateCiba` も 2026/12/17 から数値。#809）。
   FAPI（1.0 Advanced 5.2.3-11・14）はクライアントに `exp`・`nbf` を求めるので、**受けない版で作った要求オブジェクトは、
   FAPI の認可サーバに断られる。** 受けない版は従来どおりどれも入れない（振る舞いは変えていない）。
   **有効期間の上限は見ない**（FAPI の 60 分は呼び出し側が守る）。1 秒未満は `ArgumentOutOfRangeException`。

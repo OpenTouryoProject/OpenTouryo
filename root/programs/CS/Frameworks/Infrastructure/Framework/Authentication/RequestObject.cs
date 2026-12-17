@@ -51,10 +51,12 @@
 //*  2026/12/12  玄人 幸道         Verify・VerifyCiba に、期待する client_id を受ける版を追加（Verify はペイロードの client_id、VerifyCiba は iss と照合する。
 //*                                RFC 9101 6.3・CIBA Core 7.1.1）。今の版の remarks に、照合は呼び出し側で行うことを書いた（#780）
 //*  2026/12/13  玄人 幸道         jti を、綴りの違う CreateJitClaim ではなく CreateJtiClaim で作るようにした（#786）
+//*  2026/12/17  玄人 幸道         CreateCiba が exp・iat・nbf を JSON の数値で入れるようにした（RFC 7519 4.1.4〜4.1.6・CIBA Core 7.1.1。#809）
 //**********************************************************************************
 
 using System;
 using System.Text;
+using System.Globalization;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 
@@ -207,7 +209,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///   FAPI（1.0 Advanced 5.2.3-11・14）は、クライアントに exp・nbf を送ることを求めている。
         ///   有効期間を受けない版は、どれも入れない（従来どおり）
         /// - 値は **JSON の数値**（秒。小数は切り捨て）で入れる（RFC 7519 2 の NumericDate）。
-        ///   CreateCiba・CmnJwtToken.CreateExpClaim は文字列で入れているが、こちらは数値にした
+        ///   CmnJwtToken.CreateExpClaim は文字列を返すが、こちらは数値にした（CreateCiba も 2026/12/17 から数値。#809）
         /// - **有効期間の上限は見ない。** FAPI の「60 分以内」はプロファイルの制約なので、呼び出し側が決める。
         ///   TimeSpan.MaxValue（約 9.2 × 10^11 秒）でも long は溢れない
         /// - **nbf は今の時刻ちょうどで、時計のずれの余裕を取らない。** 認可サーバの時計がクライアントより遅れていて、
@@ -730,8 +732,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>CreateCiba</summary>
         /// <param name="iss">string</param>
         /// <param name="aud">string</param>
-        /// <param name="exp">string</param>
-        /// <param name="nbf">string</param>
+        /// <param name="exp">exp（UNIX 時刻の秒。0 以上の整数の文字列。CmnJwtToken.CreateExpClaim で作れる）</param>
+        /// <param name="nbf">nbf（UNIX 時刻の秒。0 以上の整数の文字列。CmnJwtToken.CreateIatClaim で作れる）</param>
         /// <param name="scopes">string</param>
         /// <param name="client_notification_token">string</param>
         /// <param name="binding_message">string</param>
@@ -742,6 +744,19 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="ecdsaX509FilePath">ES256用の X.509秘密鍵 の File Path</param>
         /// <param name="ecdsaX509Password">ES256用の X.509秘密鍵 の Password</param>
         /// <returns>RequestObject</returns>
+        /// <remarks>
+        /// - **exp・iat・nbf を JSON の数値（NumericDate）で入れる**（RFC 7519 4.1.4〜4.1.6・CIBA Core 7.1.1）。
+        ///   2026/12/17 より前は、JSON の文字列（"exp":"1797223605"）で入れていた（#809）。
+        ///   受ける側が (string) で読めば、以前と同じ値になる
+        /// - **exp・nbf は、0 以上の整数の文字列**（符号・空白・小数点・全角の数字を含まない。先頭の 0 は受ける）。
+        ///   そうでなければ ArgumentException。以前は、どんな文字列もそのまま入れていた（数値として読めない値なら、VerifyCiba が断る JWT になった）。
+        ///   RFC 7519 2 の NumericDate は小数の秒も許すが、この版は整数の秒だけを受ける（小数の文字列も ArgumentException）
+        /// - iat は、今の時刻（CmnJwtToken.CreateIatClaim）を数値で入れる
+        /// - **requested_expiry は、渡された文字列のまま入れる**（CIBA Core 7.1.1 は、文字列でも数値でもよいとする）
+        /// - client_notification_token・binding_message・login_hint は、従来どおり渡された値のまま入れる（空の文字列は空の文字列、null は JSON の null）
+        /// - exp・nbf と、requestContextAndIntent の値とを、合わせて見ることはしない
+        ///   （requestContextAndIntent に同じ名前のキーがあれば、従来どおり ArgumentException（Dictionary.Add の重複））
+        /// </remarks>
         public static string CreateCiba(
             string iss, string aud, string exp, string nbf, string scopes,
             string client_notification_token, string binding_message,
@@ -753,15 +768,19 @@ namespace Touryo.Infrastructure.Framework.Authentication
         {
             string json = "";
 
+            // exp・nbf は JSON の数値で入れる（RFC 7519 4.1.4・4.1.5。#809）。読めなければ、作る前に断る
+            long expValue = RequestObject.ToNumericDate(exp, nameof(exp));
+            long nbfValue = RequestObject.ToNumericDate(nbf, nameof(nbf));
+
             #region ClaimSetの生成
 
             Dictionary<string, object> requestObjectClaimSet = new Dictionary<string, object>();
 
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.iss, iss); // client_id
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.aud, aud); // ROS EndPointのuri。
-            requestObjectClaimSet.Add(OAuth2AndOIDCConst.exp, exp);
-            requestObjectClaimSet.Add(OAuth2AndOIDCConst.iat, CmnJwtToken.CreateIatClaim());
-            requestObjectClaimSet.Add(OAuth2AndOIDCConst.nbf, nbf);
+            requestObjectClaimSet.Add(OAuth2AndOIDCConst.exp, expValue);
+            requestObjectClaimSet.Add(OAuth2AndOIDCConst.iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds()); // RFC 7519 4.1.6
+            requestObjectClaimSet.Add(OAuth2AndOIDCConst.nbf, nbfValue);
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.jti, CmnJwtToken.CreateJtiClaim());
             
             requestObjectClaimSet.Add(OAuth2AndOIDCConst.scope, scopes);
@@ -793,6 +812,25 @@ namespace Touryo.Infrastructure.Framework.Authentication
             return jwtES256.Create(json);
 
             #endregion
+        }
+
+        /// <summary>CreateCiba の exp・nbf（文字列）を、NumericDate（0 以上の整数の秒）に読む</summary>
+        /// <param name="value">0 以上の整数の文字列</param>
+        /// <param name="paramName">引数の名前</param>
+        /// <returns>秒</returns>
+        /// <remarks>
+        /// 符号・空白・小数点・桁区切り・全角の数字は受けない（NumberStyles.None）。long に収まらなければ断る（#809）
+        /// </remarks>
+        private static long ToNumericDate(string value, string paramName)
+        {
+            long seconds;
+            if (string.IsNullOrEmpty(value)
+                || !long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out seconds))
+            {
+                throw new ArgumentException(
+                    "The value of '" + paramName + "' must be a non-negative integer of seconds (RFC 7519 2 NumericDate).", paramName);
+            }
+            return seconds;
         }
         #endregion
 

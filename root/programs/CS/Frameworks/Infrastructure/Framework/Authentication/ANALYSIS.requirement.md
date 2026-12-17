@@ -444,7 +444,7 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | OTR-REQ-CIBA-7.1-4 | `client_notification_token` は 1024 文字以下で、RFC 6750 2.1 の形 | — | — | 測らない（**使う側**が作る） |
 | OTR-REQ-CIBA-7.1-5 | ヒント（`login_hint_token`・`id_token_hint`・`login_hint`）をちょうど 1 つ入れる | `RequestObject.CreateCiba` | — | 測らない（**使う側**。`CreateCiba` は `login_hint` を受け、ほかのヒントは `requestContextAndIntent` で足す） |
 | OTR-REQ-CIBA-7.1.1-1 | 署名した認証要求の JWT に、認証要求のパラメタをすべて入れ、非対称の署名をする | `RequestObject.CreateCiba` | `RequestObjectTests.Ciba` | 測る（ES256。証明書の鍵で署名する） |
-| OTR-REQ-CIBA-7.1.1-2 | JWT は、RFC 7519 の登録クレームとして `aud`・`iss`・`exp`・`iat`・`nbf`・`jti` を持つ | `RequestObject.CreateCiba` | `RequestObjectTests.Ciba` | **不適合（#809）**（`exp`・`iat`・`nbf` を文字列で入れる。RFC 7519 4.1.4〜4.1.6 は数値） |
+| OTR-REQ-CIBA-7.1.1-2 | JWT は、RFC 7519 の登録クレームとして `aud`・`iss`・`exp`・`iat`・`nbf`・`jti` を持つ | `RequestObject.CreateCiba` | `RequestObjectTests.Ciba`・`Ciba_NumericDates` | 測る（`exp`・`iat`・`nbf` は JSON の数値。2026/12/17 までは文字列だった。#809） |
 | OTR-REQ-CIBA-7.1.1-3 | 認証要求のパラメタを JWT の外に置かない。クライアント認証の方式が求めるパラメタは本文に置く | `CibaAuthZRequestAsync` | `OAuth2AndOIDCClientRequestsTests.CibaAuthZRequest_RequestObject` | 測る（本文は `request` と認証のパラメタだけ） |
 | OTR-REQ-CIBA-7.1.2-1 | user code を保存しない | — | — | 測らない（**使う側**） |
 | OTR-REQ-CIBA-7.4-1 | 200 の応答で、必須のパラメタを確かめ、知らないパラメタを無視し（7.3）、`auth_req_id` を保つ | — | — | 測らない（**使う側**。部品は応答の JSON を文字列で返す） |
@@ -478,17 +478,17 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | OTR-REQ-RFC8628-3.5-1 | `interval`（無ければ 5 秒）だけ待ってポーリングし、`slow_down` なら 5 秒延ばし、ほかの誤りなら止め、接続のタイムアウトでは頻度を下げる（3.2 も同じ） | — | — | 測らない（**使う側**。部品は 1 回送る） |
 | OTR-REQ-RFC8628-3.1-5 | 値の無いパラメタは無いものとし、知らないパラメタは無視する。認可サーバは、`verification_uri` から始まる利用者とのやり取りを持つ（3.3） | — | — | 測らない（部品は認可サーバの役を持たない。**使う側**） |
 
-### 4.6 集計（2026-12-15）
+### 4.6 集計（2026-12-17）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | DPoP：クライアントの役 | 15 | 9 | 0 | 0 | 0 | 2 | 4 |
 | DPoP：認可サーバ・リソース サーバの役 | 21 | 12 | 0 | 0 | 0 | 0 | 9 |
-| CIBA：クライアントの役 | 14 | 5 | 0 | 0 | 0 | 2 | 7 |
+| CIBA：クライアントの役 | 14 | 6 | 0 | 0 | 0 | 1 | 7 |
 | CIBA：OP の役 | 7 | 4 | 0 | 0 | 0 | 0 | 3 |
 | デバイス グラント：クライアントの役 | 9 | 3 | 0 | 0 | 0 | 3 | 3 |
 
-- 不適合は、#806（送り先の URL が `https` かを確かめない）・#808（DPoP のチャレンジのパラメタを読まない）・#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）
+- 不適合は、#806（送り先の URL が `https` かを確かめない）・#808（DPoP のチャレンジのパラメタを読まない）・#810（デバイス グラントでクライアント認証できない）。#809（CIBA の署名した認証要求の時刻が文字列）は 2026/12/17 に直した
 - **次は動的登録・メタデータと `RemoteJwkSetStore`**（5 節）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---
