@@ -431,9 +431,10 @@ Actions が PR を承認できると、`master` のレビュー必須が形骸�
 - PR は `dependabot-retarget.yml` が `deps` へ向け直す
 - `deps` で CI を通してから `develop` へまとめてマージする
 
-> **`dependabot.yml` を置けば `target-branch: deps` を直接指定でき、
-> retarget ワークフローが不要になる可能性がある。**
-> ただし retarget の実挙動が未検証のため保留（#517）。
+> **`dependabot.yml` の `target-branch: deps` では、retarget ワークフローを置き換えられない。**
+> `target-branch` が効くのはバージョン更新だけで、セキュリティ アップデートは既定ブランチへ出るため
+> （[`12_BUILDING.md`](root/programs/12_BUILDING.md) 9 節）。
+> 振り替えが Dependabot の PR で実際に動くことは確認済み（#517）。
 
 ---
 
@@ -737,7 +738,7 @@ gh api -H "X-GitHub-Api-Version: 2026-03-10" repos/OpenTouryoProject/OpenTouryo/
 | | 内容 |
 |---|---|
 | **`allowed_actions` を絞る / SHA 固定** | 現在 `all` / 強制なし。**方針としては厳し目に倒す**（下記） |
-| `.github/dependabot.yml` | #517 の決着後 |
+| `.github/dependabot.yml` | 置いていない。Actions の SHA 固定とセットで検討する（下記） |
 
 ### `allowed_actions` と SHA 固定について
 
@@ -785,7 +786,7 @@ expectation-change.yml・publish-wiki-site.yml は SHA で固定済み（3 節�
 
 **`.github/dependabot.yml` とセットにするのが合理的。**
 `github-actions` エコシステムを有効にすると、**Dependabot が SHA を自動更新する**ため、
-固定の運用コストがほぼ消える（`dependabot.yml` は #517 の決着後）。
+固定の運用コストがほぼ消える（置くときは、別の Issue で検討する）。
 
 ### 覚書
 > **`develop` を必須チェックの対象にはしない。**
