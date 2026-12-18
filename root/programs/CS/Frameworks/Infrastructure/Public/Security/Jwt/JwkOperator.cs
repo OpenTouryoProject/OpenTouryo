@@ -25,9 +25,11 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634 の A-4）
 //*  2026/10/22  玄人 幸道         指紋の JSON のキー名の直書きを JwtConst に寄せた
+//*  2026/12/16  玄人 幸道         ToStringMembers を足し、GetString を internal にした（分からないメンバを値の型を問わず無視して読む。RFC 7517 4。#817）
 //**********************************************************************************
 
 using System;
+using System.Collections.Generic;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -221,13 +223,46 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         #endregion
 
-        #region private
+        #region internal
+
+        /// <summary>JWK の文字列を読み、値が文字列のメンバだけを辞書にする（#817）</summary>
+        /// <param name="jwkString">JWK の JSON</param>
+        /// <returns>メンバの名前と値（値が文字列のものだけ）</returns>
+        /// <remarks>
+        /// **分からないメンバは、値の型（配列・オブジェクト・数）を問わず無視する**（RFC 7517 4）。
+        /// 変換器の Dictionary を受ける口に渡すために使う。
+        /// JsonConvert.DeserializeObject&lt;Dictionary&lt;string, string&gt;&gt; で読むと、値が配列・オブジェクトのメンバ（key_ops など）で JsonReaderException になる。
+        /// 名前が重なれば、最後の値を使う（JObject の既定。RFC 7517 4）。
+        /// JSON のオブジェクトでなければ ArgumentException、JSON として読めなければ JsonReaderException。
+        /// **値が文字列でない必須のメンバ（数・配列の crv・x など）も、無いメンバと同じく落とす。**
+        /// 使う側（変換器の Dictionary を受ける口）は、無いメンバとして断る（KeyNotFoundException など）。
+        /// 以前（Dictionary&lt;string, string&gt; で読んでいたとき）は、値が配列・オブジェクトなら JsonReaderException、数なら文字列にして読んでいた（#817）。
+        /// </remarks>
+        internal static Dictionary<string, string> ToStringMembers(string jwkString)
+        {
+            JObject jwk = JToken.Parse(jwkString) as JObject;
+            if (jwk == null)
+            {
+                throw new ArgumentException("The JWK is not a JSON object.", nameof(jwkString));
+            }
+
+            Dictionary<string, string> ret = new Dictionary<string, string>();
+            foreach (JProperty member in jwk.Properties())
+            {
+                if (member.Value.Type == JTokenType.String)
+                {
+                    ret[member.Name] = (string)member.Value;
+                }
+            }
+            return ret;
+        }
 
         /// <summary>文字列の項目を読む（文字列でなければ null）</summary>
         /// <param name="jwk">JWK</param>
         /// <param name="name">項目名</param>
         /// <returns>値</returns>
-        private static string GetString(JObject jwk, string name)
+        /// <remarks>JWS_HS* の Init(jwkString) も使う（#817）。</remarks>
+        internal static string GetString(JObject jwk, string name)
         {
             JToken token = jwk[name];
             return (token != null && token.Type == JTokenType.String) ? (string)token : null;

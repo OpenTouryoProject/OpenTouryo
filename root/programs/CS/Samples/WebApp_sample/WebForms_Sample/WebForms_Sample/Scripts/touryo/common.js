@@ -48,6 +48,7 @@
 //*  2026/08/10  玄人 幸道         擬似DialogのiframeへURLを設定する前に検証を追加（CodeQL対応、#536）
 //*                                （unloadイベントがブラウザ側で無効化されたため、
 //*                                　window.closedのポーリングによる終了検知を併用する）
+//*  2026/12/18  玄人 幸道         setTimeout に文字列でなく関数を渡すようにした（CSP の unsafe-eval を許さないサイトで動くように。#832）
 //**********************************************************************************
 
 // ---------------------------------------------------------------
@@ -58,7 +59,7 @@
 // ---------------------------------------------------------------
 function Fx_Document_OnLoad() {
     // OnLoad処理を別スレッドで実行
-    setTimeout("Fx_Document_OnLoad2()", 1);
+    setTimeout(Fx_Document_OnLoad2, 1);
 }
 
 // Form submission flag, to suppress double transmission
@@ -486,7 +487,7 @@ function Fx_SetProgressDialog() {
         // ダウンロードでない場合
 
         // Dialog表示（２秒後）
-        Fx_ProgressDialogTimer = setTimeout("Fx_DisplayProgressDialog()", 2000);
+        Fx_ProgressDialogTimer = setTimeout(Fx_DisplayProgressDialog, 2000);
     }
 }
 

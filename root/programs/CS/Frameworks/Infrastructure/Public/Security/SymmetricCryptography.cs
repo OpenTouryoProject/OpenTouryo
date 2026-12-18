@@ -18,6 +18,8 @@
 //
 #endregion
 
+//*  2026/12/17  玄人 幸道         既定のソルト・ストレッチングを使うコンストラクタ（引数なし・algorithm だけ・algorithm と salt）を [Obsolete] にし、
+//*                                安全な使い方（乱数のソルトと十分なストレッチングを渡し、ソルトを暗号文と一緒に保存する）を remarks に書いた（#821）
 //**********************************************************************************
 //* クラス名        ：SymmetricCryptography
 //* クラス日本語名  ：対称アルゴリズムによる暗号化・復号化
@@ -61,6 +63,18 @@ namespace Touryo.Infrastructure.Public.Security
     /// <remarks>
     /// 自由に利用できる。
     /// http://dobon.net/vb/dotnet/string/encryptstring.html
+    ///
+    /// **共有キーと初期化ベクタ（IV）は、どちらもパスワードとソルトから導出する**（PBKDF2-HMAC-SHA1。既存の暗号文のため変えない。#608）。
+    /// そのため、**同じパスワード・同じソルトなら、鍵と IV は毎回同じ**になり、同じ平文は同じ暗号文になる（IV の使い回し。#821）。
+    ///
+    /// **安全に使うには、3 引数のコンストラクタ（algorithm, salt, stretching）で、次のように渡す**（#821）。
+    /// ・ソルト：暗号化のたびに、暗号論的な乱数で作る（16 バイト以上。GetPassword.RandomByte など。NIST SP 800-132 5.1）。
+    ///   鍵と IV も、暗号化のたびに変わる
+    /// ・ストレッチング：1,000 以上で、できるだけ大きく（NIST SP 800-132 5.2）
+    /// ・**ソルトとストレッチングは、暗号文と一緒に保存し、復号のときに同じ値で作る**（秘密にしなくてよい）
+    ///
+    /// 改ざんの検知が要る・新しく作るなら、認証付き暗号（Aead 名前空間の AeadA256Gcm など。IV は暗号化のたびに乱数で作る）を使う。
+    /// 既定のソルト（固定の文字列）・ストレッチング（1 回）を使うコンストラクタは [Obsolete]（既存の暗号文を復号するために残す）。
     /// </remarks>
     public class SymmetricCryptography
     {
@@ -83,23 +97,29 @@ namespace Touryo.Infrastructure.Public.Security
         private int Stretching = 0;
 
         /// <summary>Constructor</summary>
+        /// <remarks>AES、既定のソルト（固定）・ストレッチング（1 回）。**鍵と IV を使い回す**ので非推奨（クラスの remarks。#821）。</remarks>
+        [Obsolete("The default salt and stretching are fixed. Use SymmetricCryptography(algorithm, salt, stretching) with a random salt per encryption and a large stretching (store the salt with the ciphertext), or the Aead classes. (#821)")]
         public SymmetricCryptography() :
-            this(EnumSymmetricAlgorithm.AES) { }
+            this(EnumSymmetricAlgorithm.AES, SymmetricCryptography.DefaultSalt, SymmetricCryptography.DefaultStretching) { }
 
         /// <summary>Constructor</summary>
         /// <param name="algorithm">対称アルゴリズム</param>
+        /// <remarks>既定のソルト（固定）・ストレッチング（1 回）。**鍵と IV を使い回す**ので非推奨（クラスの remarks。#821）。</remarks>
+        [Obsolete("The default salt and stretching are fixed. Use SymmetricCryptography(algorithm, salt, stretching) with a random salt per encryption and a large stretching (store the salt with the ciphertext), or the Aead classes. (#821)")]
         public SymmetricCryptography(EnumSymmetricAlgorithm algorithm) :
-            this(algorithm, SymmetricCryptography.DefaultSalt) { }
+            this(algorithm, SymmetricCryptography.DefaultSalt, SymmetricCryptography.DefaultStretching) { }
         /// <summary>Constructor</summary>
         /// <param name="algorithm">対称アルゴリズム</param>
         /// <param name="salt">ソルト</param>
+        /// <remarks>既定のストレッチング（1 回）。鍵の導出が弱いので非推奨（クラスの remarks。#821）。</remarks>
+        [Obsolete("The default salt and stretching are fixed. Use SymmetricCryptography(algorithm, salt, stretching) with a random salt per encryption and a large stretching (store the salt with the ciphertext), or the Aead classes. (#821)")]
         public SymmetricCryptography(EnumSymmetricAlgorithm algorithm, byte[] salt) :
             this(algorithm, salt, SymmetricCryptography.DefaultStretching) { }
 
         /// <summary>Constructor</summary>
         /// <param name="algorithm">対称アルゴリズム</param>
-        /// <param name="salt">ソルト</param>
-        /// <param name="stretching">ストレッチング</param>
+        /// <param name="salt">ソルト（暗号化のたびに乱数で作り、暗号文と一緒に保存する。#821）</param>
+        /// <param name="stretching">ストレッチング（PBKDF2 の反復。1,000 以上で、できるだけ大きく。#821）</param>
         public SymmetricCryptography(EnumSymmetricAlgorithm algorithm, byte[] salt, int stretching)
         {
             this.Algorithm = algorithm;

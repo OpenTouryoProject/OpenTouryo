@@ -30,6 +30,8 @@
 //*  2026/12/01  玄人 幸道         Conditions と SubjectConfirmationData の NotBefore を読む GetConditionsNotBeforeInAssertion・GetSubjectConfirmationDataNotBeforeInAssertion を追加（#733）
 //*  2026/12/12  玄人 幸道         CreateRequest の issuer を、文字列の置換ではなく DOM の API で入れるようにした（特殊な文字のエスケープ。#787）
 //*  2026/12/15  玄人 幸道         GetSubjectConfirmationMethodInAssertion の remarks に、最初の SubjectConfirmation を返すことを書いた（#798）
+//*  2026/12/16  玄人 幸道         CreateRequest の ID を、Guid（乱数 122 ビット）から暗号論的な乱数 160 ビットにした（SAML Core 2.0 §1.3.4。#799）
+//*  2026/12/17  玄人 幸道         CreateRequest に、ForceAuthn を付けられる版を追加（SAML Core 3.4.1。#823）
 //**********************************************************************************
 
 using System;
@@ -51,7 +53,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="protocolBinding">SAML2Enum.ProtocolBinding</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="assertionConsumerServiceURL">string</param>
-        /// <param name="id">string</param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。2026/12/16 までは s2 ＋ 32 文字。#799）</param>
         /// <returns>SAMLRequest</returns>
         public static XmlDocument CreateRequest(string issuer,
             SAML2Enum.ProtocolBinding protocolBinding,
@@ -68,7 +70,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="assertionConsumerServiceURL">string</param>
         /// <param name="destination">string（送り先。IdP の SSO の口。null・空なら Destination を入れない）</param>
-        /// <param name="id">string</param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。2026/12/16 までは s2 ＋ 32 文字。#799）</param>
         /// <returns>SAMLRequest</returns>
         /// <remarks>
         /// **署名した要求には、Destination に送り先の URL を入れなければならない**
@@ -84,8 +86,33 @@ namespace Touryo.Infrastructure.Framework.Authentication
             SAML2Enum.NameIDFormat nameIDFormat,
             string assertionConsumerServiceURL, string destination, out string id)
         {
-            // idの先頭は[A-Za-z]のみで、s2とするのが慣例っぽい。
-            id = SAML2Const.IdPrefix + Guid.NewGuid().ToString("N");
+            return SAML2Bindings.CreateRequest(issuer, protocolBinding, nameIDFormat,
+                assertionConsumerServiceURL, destination, out id, false);
+        }
+
+        /// <summary>CreateRequest（Destination を入れ、ForceAuthn を付けられる版。#823）</summary>
+        /// <param name="issuer">string</param>
+        /// <param name="protocolBinding">SAML2Enum.ProtocolBinding</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="assertionConsumerServiceURL">string</param>
+        /// <param name="destination">string（送り先。IdP の SSO の口。null・空なら Destination を入れない）</param>
+        /// <param name="id">string（作った ID。s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字 40 文字。#799）</param>
+        /// <param name="forceAuthn">
+        /// bool（true なら ForceAuthn="true" を入れ、IdP に、前の認証（セッション）に頼らず利用者を認証し直させる。
+        /// false なら入れない（既定の false と同じ意味。SAML Core 3.4.1）
+        /// </param>
+        /// <returns>SAMLRequest</returns>
+        /// <remarks>
+        /// 自由に利用できる。forceAuthn のほかは、受けない版と同じ（remarks を参照）。
+        /// 再認証を求めるのは、RP が OIDC の prompt=login・max_age で求めたときなど（ID 連携の上流に伝える）。
+        /// </remarks>
+        public static XmlDocument CreateRequest(string issuer,
+            SAML2Enum.ProtocolBinding protocolBinding,
+            SAML2Enum.NameIDFormat nameIDFormat,
+            string assertionConsumerServiceURL, string destination, out string id, bool forceAuthn)
+        {
+            // ID は s2 ＋暗号論的な乱数 160 ビット（SAML Core 2.0 §1.3.4。#799）
+            id = SAML2Bindings.NewId();
             string xmlString = SAML2Const.RequestTemplate;
 
             #region enum 2 string
@@ -140,6 +167,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 attr = xmlDoc.CreateAttribute(SAML2Const.AttrDestination);
                 attr.Value = destination;
+                node.Attributes.Append(attr);
+            }
+            // - ForceAuthn属性（SAML Core 3.4.1。false は既定と同じなので入れない。#823）
+            if (forceAuthn)
+            {
+                attr = xmlDoc.CreateAttribute(SAML2Const.AttrForceAuthn);
+                attr.Value = "true";
                 node.Attributes.Append(attr);
             }
             #endregion

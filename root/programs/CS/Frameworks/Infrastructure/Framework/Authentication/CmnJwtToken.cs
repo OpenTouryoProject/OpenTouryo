@@ -18,6 +18,7 @@
 //
 #endregion
 
+//*  2026/12/17  玄人 幸道         aud の値がすべて信頼する相手かを見る AllAudsTrusted・VerifyAllAudsByClientIDs を足した（ID トークン用。OpenID Connect Core 1.0 3.1.3.7 の 3。#804）
 //**********************************************************************************
 //* クラス名        ：CmnJwtToken
 //* クラス日本語名  ：CmnJwtTokenクラス
@@ -989,6 +990,75 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             string text = (string)value;
             return string.IsNullOrEmpty(text) ? null : text;
+        }
+
+        /// <summary>aud の値が、すべて信頼する相手か（文字列、または文字列の配列。RFC 7519 4.1.3）</summary>
+        /// <param name="aud">aud のクレーム</param>
+        /// <param name="trustedAuds">信頼する aud の集合（自分の client_id）</param>
+        /// <returns>
+        /// 文字列なら、それが trustedAuds のいずれかと一致すれば true。
+        /// 配列なら、空でなく、要素がすべて文字列で、すべて trustedAuds のいずれかと一致すれば true（大文字・小文字を区別する完全一致）。
+        /// それ以外（null・数値・オブジェクト・空の配列）は false
+        /// </returns>
+        /// <remarks>
+        /// ID トークンの aud の照合に使う：OpenID Connect Core 1.0 3.1.3.7 の 3
+        /// 「aud が自分の client_id を含まない、または**信頼しない相手を含む**なら断る」（#804）。
+        /// ContainsAud（含めば通す）は、アクセス トークン・JARM など、含むことだけを求める仕様の照合に使う。
+        /// </remarks>
+        internal static bool AllAudsTrusted(JToken aud, IEnumerable<string> trustedAuds)
+        {
+            if (aud == null || trustedAuds == null)
+            {
+                return false;
+            }
+            else if (aud.Type == JTokenType.String)
+            {
+                return CmnJwtToken.ContainsAud(aud, trustedAuds);
+            }
+            else if (aud.Type == JTokenType.Array)
+            {
+                JArray values = (JArray)aud;
+                if (values.Count == 0)
+                {
+                    return false;
+                }
+
+                foreach (JToken item in values)
+                {
+                    // 文字列でない要素・信頼しない値が 1 つでもあれば断る
+                    if (item.Type != JTokenType.String || !CmnJwtToken.ContainsAud(item, trustedAuds))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// aud の値が、すべて設定の client_id（OAuth2AndOIDCParams.ClientID / ClientIDs）か（ID トークン用。#804）
+        /// </summary>
+        /// <param name="aud">aud のクレーム</param>
+        /// <returns>検証結果</returns>
+        /// <remarks>
+        /// 設定で判定する IdToken.Verify が使う。設定の読み方は VerifyAudByClientIDs と同じ（ReadConfiguredClientIDs）。
+        /// ClientIDs を自分の client_id として扱うのは、認可サーバを兼ねる配備の自己テストのため（#603）。
+        /// </remarks>
+        internal static bool VerifyAllAudsByClientIDs(JToken aud)
+        {
+            List<string> clientIDs = CmnJwtToken.ReadConfiguredClientIDs();
+
+            if (clientIDs == null)
+            {
+                // 設定の誤り（JSON が壊れている）
+                return false;
+            }
+
+            return CmnJwtToken.AllAudsTrusted(aud, clientIDs);
         }
 
         /// <summary>aud が在るか（文字列、または文字列の配列。RFC 7519 4.1.3）。期待する値があれば照合する</summary>

@@ -35,6 +35,8 @@
 //*  2026/12/12  玄人 幸道         SetClientAuthentication を通らない版とデバイス フローが、client_id が空なら送らずに ArgumentNullException にすることのテストを追加した（#784）
 //*  2026/12/13  玄人 幸道         CIBA の request_uri の版を消したので、CibaAuthZRequest_RequestUri を消した。
 //*                                アサーションを受ける GetAccessTokenByCodeAsync の、authMethod を受ける古い版（Obsolete）が、受けない版と同じ本文を送ることのテストを足した（#788）
+//*  2026/12/17  玄人 幸道         デバイス フローの、クライアント認証の方式を受ける版のテストを追加した（#810）
+//*  2026/12/17  玄人 幸道         [Obsolete] にした GetRegistrationEndpointAsync の呼び出しで、警告を抑えた（#812）
 //**********************************************************************************
 
 using System;
@@ -845,6 +847,140 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
+        /// Device（RFC 8628）：クライアント認証の方式を受ける版は、認可要求・Token 要求の両方で、方式どおりに認証する（#810）。
+        /// client_id は、方式が要求するとき（client_secret_post・tls_client_auth）だけ本文に載せる。
+        /// </summary>
+        [Test]
+        [Basis("RFC 8628 3.1（認可要求は、RFC 6749 3.2.1 のクライアント認証を Token エンドポイントと同じ形で行う）")]
+        [Basis("RFC 8628 3.4（client credentials を発行されたクライアントは、Token 要求で認証しなければならない）")]
+        [Basis("RFC 6749 2.3.1（Basic・本文の client_id / client_secret）・RFC 7523 2.2（client_assertion）・RFC 8705 2（tls_client_auth は client_id）")]
+        [Basis("#810")]
+        public void DeviceAuthZ_ClientAuthentication()
+        {
+            Uri device = new Uri("https://as.example.com/device");
+
+            // client_secret_basic：Authorization ヘッダ。本文に client_id を載せない
+            Tuple<HttpRequestMessage, string> r = Send(() => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(
+                device, "client01", "secret01", null, "openid", OAuth2AndOIDCEnum.AuthMethods.client_secret_basic).Result);
+            AssertBasic(r.Item1);
+            Assert.That(Form(r.Item2), Is.EqualTo(new Dictionary<string, string> { { OAuth2AndOIDCConst.scope, "openid" } }));
+
+            r = Send(() => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
+                TokenEndpoint, "client01", "secret01", null, "device01", OAuth2AndOIDCEnum.AuthMethods.client_secret_basic).Result);
+            AssertBasic(r.Item1);
+            Assert.That(Form(r.Item2), Is.EqualTo(new Dictionary<string, string>
+            {
+                { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.DeviceAuthZGrantType },
+                { OAuth2AndOIDCConst.device_code, "device01" }
+            }));
+
+            // client_secret_post：本文に client_id・client_secret。scope が空なら載せない
+            r = Send(() => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(
+                device, "client01", "secret01", null, "", OAuth2AndOIDCEnum.AuthMethods.client_secret_post).Result);
+            Assert.That(r.Item1.Headers.Authorization, Is.Null);
+            Assert.That(Form(r.Item2), Is.EqualTo(new Dictionary<string, string>
+            {
+                { OAuth2AndOIDCConst.client_id, "client01" },
+                { OAuth2AndOIDCConst.client_secret, "secret01" }
+            }));
+
+            r = Send(() => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
+                TokenEndpoint, "client01", "secret01", null, "device01", OAuth2AndOIDCEnum.AuthMethods.client_secret_post).Result);
+            Assert.That(r.Item1.Headers.Authorization, Is.Null);
+            Assert.That(Form(r.Item2), Is.EqualTo(new Dictionary<string, string>
+            {
+                { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.DeviceAuthZGrantType },
+                { OAuth2AndOIDCConst.device_code, "device01" },
+                { OAuth2AndOIDCConst.client_id, "client01" },
+                { OAuth2AndOIDCConst.client_secret, "secret01" }
+            }));
+
+            // private_key_jwt（client_secret_jwt も送り方は同じ）：client_assertion_type・client_assertion。client_id は載せない
+            foreach (OAuth2AndOIDCEnum.AuthMethods m in new OAuth2AndOIDCEnum.AuthMethods[] {
+                OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, OAuth2AndOIDCEnum.AuthMethods.client_secret_jwt })
+            {
+                r = Send(() => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(
+                    device, "client01", null, "assertion01", "openid", m).Result);
+                Assert.That(r.Item1.Headers.Authorization, Is.Null, m.ToString());
+                Assert.That(Form(r.Item2), Is.EqualTo(new Dictionary<string, string>
+                {
+                    { OAuth2AndOIDCConst.scope, "openid" },
+                    { OAuth2AndOIDCConst.client_assertion_type, OAuth2AndOIDCConst.JwtBearerClientAssertionType },
+                    { OAuth2AndOIDCConst.client_assertion, "assertion01" }
+                }), m.ToString());
+
+                r = Send(() => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
+                    TokenEndpoint, "client01", null, "assertion01", "device01", m).Result);
+                Assert.That(r.Item1.Headers.Authorization, Is.Null, m.ToString());
+                Assert.That(Form(r.Item2), Is.EqualTo(new Dictionary<string, string>
+                {
+                    { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.DeviceAuthZGrantType },
+                    { OAuth2AndOIDCConst.device_code, "device01" },
+                    { OAuth2AndOIDCConst.client_assertion_type, OAuth2AndOIDCConst.JwtBearerClientAssertionType },
+                    { OAuth2AndOIDCConst.client_assertion, "assertion01" }
+                }), m.ToString());
+            }
+
+            // tls_client_auth：本文は client_id だけ（証明書は TLS の層）
+            r = Send(() => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(
+                device, "client01", null, null, null, OAuth2AndOIDCEnum.AuthMethods.tls_client_auth).Result);
+            Assert.That(r.Item1.Headers.Authorization, Is.Null);
+            Assert.That(Form(r.Item2), Is.EqualTo(new Dictionary<string, string> { { OAuth2AndOIDCConst.client_id, "client01" } }));
+
+            r = Send(() => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
+                TokenEndpoint, "client01", null, null, "device01", OAuth2AndOIDCEnum.AuthMethods.tls_client_auth).Result);
+            Assert.That(r.Item1.Headers.Authorization, Is.Null);
+            Assert.That(Form(r.Item2), Is.EqualTo(new Dictionary<string, string>
+            {
+                { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.DeviceAuthZGrantType },
+                { OAuth2AndOIDCConst.device_code, "device01" },
+                { OAuth2AndOIDCConst.client_id, "client01" }
+            }));
+        }
+
+        /// <summary>
+        /// Device（RFC 8628）：クライアント認証の方式を受ける版で、方式に必要な値が空なら送らずに ArgumentNullException、
+        /// 知らない方式は ArgumentException（SetClientAuthentication の約束。#810）。
+        /// </summary>
+        [Test]
+        [Basis("設計：OAuth2AndOIDCClient.SetClientAuthentication の remarks（空では認証として成り立たない値は、送る前に ArgumentNullException。知らない方式は ArgumentException）")]
+        [Basis("#810")]
+        public void DeviceAuthZ_ClientAuthentication_Invalid()
+        {
+            Uri device = new Uri("https://as.example.com/device");
+
+            using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                Dictionary<string, Tuple<Action, string>> calls = new Dictionary<string, Tuple<Action, string>>
+                {
+                    { "認可（Basic・client_id が空）", Tuple.Create<Action, string>(() => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(device, "", "secret01", null, null, OAuth2AndOIDCEnum.AuthMethods.client_secret_basic).Wait(), "client_id") },
+                    { "認可（post・client_id が null）", Tuple.Create<Action, string>(() => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(device, null, "secret01", null, null, OAuth2AndOIDCEnum.AuthMethods.client_secret_post).Wait(), "client_id") },
+                    { "認可（tls・client_id が空）", Tuple.Create<Action, string>(() => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(device, "", null, null, null, OAuth2AndOIDCEnum.AuthMethods.tls_client_auth).Wait(), "client_id") },
+                    { "認可（private_key_jwt・client_assertion が空）", Tuple.Create<Action, string>(() => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(device, "client01", null, "", null, OAuth2AndOIDCEnum.AuthMethods.private_key_jwt).Wait(), "client_assertion") },
+                    { "Token（Basic・client_id が空）", Tuple.Create<Action, string>(() => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(TokenEndpoint, "", "secret01", null, "dc01", OAuth2AndOIDCEnum.AuthMethods.client_secret_basic).Wait(), "client_id") },
+                    { "Token（client_secret_jwt・client_assertion が null）", Tuple.Create<Action, string>(() => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(TokenEndpoint, "client01", null, null, "dc01", OAuth2AndOIDCEnum.AuthMethods.client_secret_jwt).Wait(), "client_assertion") },
+                };
+
+                foreach (KeyValuePair<string, Tuple<Action, string>> call in calls)
+                {
+                    AggregateException ex = Assert.Throws<AggregateException>(() => call.Value.Item1(), call.Key);
+                    Assert.That(ex.InnerException, Is.InstanceOf<ArgumentNullException>(), call.Key);
+                    Assert.That(((ArgumentNullException)ex.InnerException).ParamName, Is.EqualTo(call.Value.Item2), call.Key);
+                }
+
+                OAuth2AndOIDCEnum.AuthMethods unknown = (OAuth2AndOIDCEnum.AuthMethods)999;
+                AggregateException ex1 = Assert.Throws<AggregateException>(() => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(
+                    device, "client01", "secret01", "assertion01", null, unknown).Wait());
+                Assert.That(ex1.InnerException, Is.TypeOf<ArgumentException>());
+                AggregateException ex2 = Assert.Throws<AggregateException>(() => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
+                    TokenEndpoint, "client01", "secret01", "assertion01", "dc01", unknown).Wait());
+                Assert.That(ex2.InnerException, Is.TypeOf<ArgumentException>());
+
+                Assert.That(http.Requests, Is.Empty, "送らない");
+            }
+        }
+
+        /// <summary>
         /// CIBA の認可要求（Request Object を送る版）：client_secret_post は本文に client_id / client_secret を載せ、
         /// Basic（既定）は client_id を本文に載せない（CIBA Core 7.1.1）。
         /// </summary>
@@ -973,8 +1109,10 @@ namespace TestFramework.Authentication
         {
             using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, discovery)))
             {
+#pragma warning disable CS0618 // [Obsolete] にした版の、振る舞いを変えていないことを確かめる（#812）
                 return OAuth2AndOIDCClient.GetRegistrationEndpointAsync(
                     new Uri("https://op.example.com/.well-known/openid-configuration")).Result;
+#pragma warning restore CS0618
             }
         }
 

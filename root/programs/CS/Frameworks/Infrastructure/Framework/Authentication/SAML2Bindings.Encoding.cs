@@ -34,6 +34,10 @@
 //*                                正しくない UTF-8 は例外（読めない応答・要求）にする（#736）
 //*  2026/12/11  玄人 幸道         VerifyPost：DTD を含む・読めない XML で false を返す（SignedXml2.Verify が例外を投げなくなった。#770）
 //*  2026/12/12  玄人 幸道         EncodeAndSignPost・VerifyPost の XML ドキュメントを振る舞いに合わせた（rsa が null なら署名しない。#787）
+//*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、EncodeAndSignRedirect は ArgumentException、VerifyRedirect（RSA・DigitalSign の両方）は false にした
+//*                                （EncodeAndSignPost・VerifyPost は SignedXml2 が同じく断る。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）
+//*  2026/12/16  玄人 幸道         VerifyPost：受ける署名の方式を、Redirect の SigAlg と同じ一覧（既定は rsa-sha256・384・512）で限るようにし、
+//*                                一覧を受ける版を足した。ダイジェストも一覧の方式のハッシュだけを受ける（以前は rsa-sha1・sha1 も受けた。#822）
 //**********************************************************************************
 
 using System;
@@ -44,6 +48,7 @@ using System.Text;
 using Touryo.Infrastructure.Public.IO;
 using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Security;
+using Touryo.Infrastructure.Public.Security.Jwt;
 using Touryo.Infrastructure.Public.Security.Xml;
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -68,6 +73,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// RSA（PKCS#1 v1.5）の SHA1 / SHA256 / SHA384 / SHA512、RSA-PSS と ECDSA の SHA256 / SHA384 / SHA512、DSA を書く
         /// （RFC 9231 2.3.2〜2.3.4・2.3.10・2.3.6）。
         /// **それ以外のアルゴリズムは ArgumentException**（誤った SigAlg を出さない）。
+        /// **RSA の鍵が 2048 ビットより短くても ArgumentException**（NIST SP 800-131A Rev. 2 3 節 Table 2。2026/12/16 までは署名していた。#828）。
         /// 2026/10/30 まで、それ以外（RSA-PSS・ECDSA を含む）は rsa-sha1 と書いていた（#643）。
         /// **XML は UTF-8 で符号化する。正しくない文字（対になっていないサロゲート）は EncoderFallbackException**（#736）。
         /// 2026/12/01 まで us_ascii で、ASCII 以外の文字は "?" に潰して送っていた。
@@ -139,6 +145,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     {
                         throw new ArgumentException(
                             "The signature algorithm of the DigitalSign has no SigAlg URI (RFC 9231).", nameof(ds));
+                    }
+
+                    // **RSA の鍵は 2048 ビット以上**。短ければ、署名を作らずに ArgumentException
+                    //   （NIST SP 800-131A Rev. 2 3 節 Table 2：2048 ビット未満の RSA で署名を作るのは Disallowed。#828）
+                    if (!SAML2Bindings.HasAcceptableKey(ds.AsymmetricAlgorithm as RSA))
+                    {
+                        throw new ArgumentException(
+                            "The RSA key must be " + JwsFactory.MinRsaKeyBits + " bits or longer (NIST SP 800-131A Rev. 2).", nameof(ds));
                     }
 
                     queryStringTemplate += "&" + SAML2Const.QueryParamSigAlg + "=" + CustomEncode.UrlEncode(sigAlg);
@@ -241,6 +255,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// RSA-PSS・ECDSA は、2026/10/30 から RFC 9231 の URI と照合する。**それより前の版で作った**
         /// （rsa-sha1 と書いた）クエリは、ココで失敗する（#643）。
         /// SigAlg に従って検証するなら、RSA を受けるオーバーロードを使う（#604 の案 (3)）。
+        /// **RSA の鍵が 2048 ビットより短ければ false**（NIST SP 800-131A Rev. 2 3 節 Table 2。2026/12/16 までは検証していた。#828）。
         /// </remarks>
         public static bool VerifyRedirect(string queryString, DigitalSign ds)
         {
@@ -257,6 +272,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
             // SigAlgの確認（#604）
             string expectedSigAlg = SAML2Bindings.GetSigAlg(ds);
             if (string.IsNullOrEmpty(expectedSigAlg) || sigAlg != expectedSigAlg)
+            {
+                return false;
+            }
+
+            // **RSA の鍵は 2048 ビット以上**。短ければ、検証せずに false（#828）
+            if (!SAML2Bindings.HasAcceptableKey(ds.AsymmetricAlgorithm as RSA))
             {
                 return false;
             }
@@ -290,13 +311,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **RSA-PSS は、既定では受け入れない**。受けるなら sigAlgs に RSAPSSwithSHA256 などを並べる（#643）。
         /// SigAlg は署名の検証前に読む値なので、sigAlgs に無い値なら検証せずに失敗にする。
         /// 相手（IdP / SP）ごとにハッシュが違うときに使う。
+        /// **RSA の鍵が 2048 ビットより短ければ false**（NIST SP 800-131A Rev. 2 3 節 Table 2。2026/12/16 までは検証していた。#828）。
         /// </remarks>
         public static bool VerifyRedirect(string queryString, RSA rsa, string[] sigAlgs = null)
         {
             if (sigAlgs == null)
             {
-                sigAlgs = new string[] {
-                    SAML2Const.RSAwithSHA256, SAML2Const.RSAwithSHA384, SAML2Const.RSAwithSHA512 };
+                sigAlgs = SAML2Bindings.DefaultSigAlgs();
             }
 
             // 署名の対象・SigAlg・Signature を取り出す（SAML Bindings 3.4.4.1。#649）
@@ -309,6 +330,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             // SigAlgの確認
             if (Array.IndexOf(sigAlgs, sigAlg) == -1)
+            {
+                return false;
+            }
+
+            // **RSA の鍵は 2048 ビット以上**。短ければ、検証せずに false（#828）
+            if (!SAML2Bindings.HasAcceptableKey(rsa))
             {
                 return false;
             }
@@ -535,6 +562,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// **rsa が null（既定値）なら、署名せずに符号化だけする**（名前は「署名する」だが、黙って署名しない。#787）。
         /// 署名した要求・応答を作るなら、必ず rsa を渡す。SAML2Client の要求・応答を作る版は、鍵の null を ArgumentNullException にしている。
+        /// **RSA の鍵が 2048 ビットより短ければ ArgumentException**（SignedXml2.Create。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
         ///
         /// **XML は UTF-8 で符号化する（署名した後）。正しくない文字（対になっていないサロゲート）は EncoderFallbackException**（#736）。
         /// 2026/12/01 まで us_ascii で、ASCII 以外の文字は署名の後に "?" に潰れ、受け側の署名の検証で落ちていた。
@@ -581,11 +609,57 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// SignedXml2.Verify で確かめる。**DTD（&lt;!DOCTYPE ...&gt;）を含む XML・読めない XML は false**
         /// （DTD を処理しない。2026/12/11 までは、DTD を処理し、読めない XML で XmlException を投げていた。#770）。
+        /// **RSA の鍵が 2048 ビットより短ければ false**（SignedXml2.Verify。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
+        /// **受ける署名の方式は rsa-sha256・384・512 だけ**（sigAlgs を受ける版に null を渡したのと同じ。#822）。
+        /// 2026/12/16 までは、rsa-sha1（ダイジェストの sha1）の署名も受けていた。
         /// </remarks>
         public static bool VerifyPost(string saml, string referenceId, RSA rsa)
         {
+            return SAML2Bindings.VerifyPost(saml, referenceId, rsa, null);
+        }
+
+        /// <summary>VerifyPost（HTTP-POST Binding の XML 署名を、受ける署名の方式を指定して確かめる）</summary>
+        /// <param name="saml">デコードされたsaml</param>
+        /// <param name="referenceId">string</param>
+        /// <param name="rsa">RSA</param>
+        /// <param name="sigAlgs">
+        /// 受ける署名の方式（SignatureMethod。SAML2Const.RSAwithSHA1 / 256 / 384 / 512 から選ぶ。VerifyRedirect の SigAlg と同じ URI）。
+        /// null なら、RSAwithSHA256 / 384 / 512（SHA1 は受けない）。
+        /// </param>
+        /// <returns>bool</returns>
+        /// <remarks>
+        /// 自由に利用できる（#822）。ほかは sigAlgs を受けない版の remarks と同じ。
+        /// **Reference のダイジェストの方式も、sigAlgs の方式のハッシュに当たるものだけを受ける**（RSAwithSHA1 を並べたときだけ sha1。SignedXml2.Verify）。
+        /// SHA-1 で署名する IdP・SP と連携するなら、RSAwithSHA1 を並べる。
+        /// RSA-PSS（RSAPSSwithSHA256 など）は、XML 署名では検証できない（.NET の SignedXml が扱わない）。
+        /// </remarks>
+        public static bool VerifyPost(string saml, string referenceId, RSA rsa, string[] sigAlgs)
+        {
             SignedXml2 signedXml2 = new SignedXml2(rsa);
-            return signedXml2.Verify(saml, referenceId);
+            return signedXml2.Verify(saml, referenceId, sigAlgs ?? SAML2Bindings.DefaultSigAlgs());
+        }
+
+        /// <summary>既定で受ける署名の方式（Redirect の SigAlg・POST の SignatureMethod。#604・#822）</summary>
+        /// <returns>RSAwithSHA256 / 384 / 512（呼ぶたびに新しい配列）</returns>
+        private static string[] DefaultSigAlgs()
+        {
+            return new string[] { SAML2Const.RSAwithSHA256, SAML2Const.RSAwithSHA384, SAML2Const.RSAwithSHA512 };
+        }
+
+        #endregion
+
+        #region 鍵の長さ（#828）
+
+        /// <summary>RSA の鍵が、求められる長さ（JwsFactory.MinRsaKeyBits）を満たすか（#828）</summary>
+        /// <param name="rsa">RSA（null・RSA でない鍵（DigitalSign の EC・DSA）は、ここでは断らない）</param>
+        /// <returns>満たすなら true</returns>
+        /// <remarks>
+        /// NIST SP 800-131A Rev. 2 3 節 Table 2：2048 ビット未満の RSA で署名を作るのは Disallowed、検証は Legacy use（保存した署名を確かめるときだけ）。
+        /// SAML のメッセージは、その場で作られたものなので、検証でも断る。数え方は JwsFactory.HasAcceptableKeyLength（#816）と同じ。
+        /// </remarks>
+        private static bool HasAcceptableKey(RSA rsa)
+        {
+            return rsa == null || JwsFactory.HasAcceptableKeyLength(rsa.ExportParameters(false));
         }
 
         #endregion

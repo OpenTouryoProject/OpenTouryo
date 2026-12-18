@@ -33,6 +33,8 @@
 //*  2026/12/02  玄人 幸道         DiscoveryUrlOf が、パス・file・http / https 以外を空文字にすることのテストを追加（#728）
 //*  2026/12/13  玄人 幸道         ResolveJwksUriAsync が、期待する Issuer の空で取りに行かないことのテストを足した。
 //*                                WarmUpAsync が、取り直しに失敗したら、前の鍵が残っていても false を返すことにした（#786）
+//*  2026/12/17  玄人 幸道         http（ループバックでない）の JWK Set・discovery からは取らないことのテストを足した（#811）
+//*  2026/12/17  玄人 幸道         #715 の、別の Issuer の呼び出しのテストを、同じ discovery の URL を作る Issuer に替えた。[Obsolete] にした GetRegistrationEndpointAsync の警告を抑えた（#812）
 //**********************************************************************************
 
 using System;
@@ -207,6 +209,44 @@ namespace TestFramework.Authentication
             }
         }
 
+        /// <summary>
+        /// 取得：http（ループバックでない）の JWK Set・discovery からは、取りに行かずに null（取れなかったときと同じ。#811）。
+        /// https の discovery が http の jwks_uri を返したときも、jwks_uri へは行かない（OIDC Discovery 3）。
+        /// ループバックの http・https からは取る。2026/12/17 までは、http からも取って鍵を返していた。
+        /// </summary>
+        [Test]
+        [Basis("OIDC Discovery 7.1（メタデータと JWK Set の取得は TLS で守る MUST）・3（jwks_uri は https の MUST）")]
+        [Basis("RFC 8414 2（jwks_uri は https の MUST）・6.1")]
+        [Basis("設計：RemoteJwkSetStore.IsUsableKeySource の remarks（取得も同じ判定に外れる URL からは取らない。#811）")]
+        [Basis("#811")]
+        public void GetJwk_RequiresHttps()
+        {
+            string kid = (string)this._jwk["kid"];
+            string jwks = new JObject(new JProperty("keys", new JArray(this._jwk))).ToString();
+
+            using (StubHttp http = new StubHttp((req, body) => req.RequestUri.AbsolutePath.EndsWith("/.well-known/openid-configuration")
+                ? StubHttp.Json(HttpStatusCode.OK, new JObject(
+                    new JProperty("issuer", req.RequestUri.GetLeftPart(UriPartial.Authority)),
+                    new JProperty("jwks_uri", "http://" + req.RequestUri.Authority + "/jwks")).ToString())
+                : StubHttp.Json(HttpStatusCode.OK, jwks)))
+            {
+                Assert.That(RemoteJwkSetStore.GetJwkAsync("http://plain.example.com/jwks", kid).Result, Is.Null, "http の JWK Set");
+                Assert.That(RemoteJwkSetStore.GetJwkByDiscoveryAsync(
+                    "http://plain.example.com/.well-known/openid-configuration", "http://plain.example.com", kid).Result, Is.Null, "http の discovery");
+                Assert.That(http.Requests.Count, Is.EqualTo(0), "取りに行かない");
+
+                Assert.That(RemoteJwkSetStore.GetJwkByDiscoveryAsync(
+                    "https://tls.example.com/.well-known/openid-configuration", "https://tls.example.com", kid).Result, Is.Null,
+                    "https の discovery が返した、http の jwks_uri");
+                Assert.That(http.Requests.Count, Is.EqualTo(1), "discovery だけを取り、http の jwks_uri へは行かない");
+                Assert.That(http.Requests[0].Item1.RequestUri.Scheme, Is.EqualTo("https"));
+
+                Assert.That(RemoteJwkSetStore.GetJwkAsync("http://127.0.0.1:5000/jwks", kid).Result, Is.Not.Null, "ループバックの http");
+                Assert.That(RemoteJwkSetStore.GetJwkAsync(JwksUri, kid).Result, Is.Not.Null, "https");
+                Assert.That(http.Requests.Count, Is.EqualTo(3));
+            }
+        }
+
         /// <summary>URL の判定と、discovery の URL の組み立て。</summary>
         [Test]
         [Basis("OIDC Discovery 4（Issuer の後ろに /.well-known/openid-configuration を付ける）")]
@@ -272,7 +312,9 @@ namespace TestFramework.Authentication
                     "\"registration_client_uri\":\"https://op.example.com/register/c1\"}");
             }))
             {
+#pragma warning disable CS0618 // [Obsolete] にした版の、振る舞いを変えていないことを確かめる（#812）
                 string endpoint = OAuth2AndOIDCClient.GetRegistrationEndpointAsync(new Uri(Discovery)).Result;
+#pragma warning restore CS0618
                 Assert.That(endpoint, Is.EqualTo("https://op.example.com/register"));
 
                 JObject reg = JObject.Parse(OAuth2AndOIDCClient.RegisterClientAsync(
@@ -303,7 +345,9 @@ namespace TestFramework.Authentication
         {
             using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
             {
+#pragma warning disable CS0618 // [Obsolete] にした版の、振る舞いを変えていないことを確かめる（#812）
                 Assert.That(OAuth2AndOIDCClient.GetRegistrationEndpointAsync(new Uri(Discovery)).Result, Is.Empty);
+#pragma warning restore CS0618
 
                 OAuth2AndOIDCClient.RegisterClientAsync(new Uri("https://op.example.com/register"), "{}", null).Wait();
                 Assert.That(http.Requests[1].Item1.Headers.Authorization, Is.Null);
@@ -845,9 +889,11 @@ namespace TestFramework.Authentication
 
             // 相手の issuer が変わった（別の発行者になった）。新しい Issuer の呼び出しは、キャッシュを使わず、
             // 取り直して照合が通り、引ける。
-            using (StubHttp http = this.Server("https://new.example.com"))
+            // 同じ discovery の URL を作る別の Issuer として、末尾に "/" の付いたものを使う（OIDC Discovery 4.1 は末尾の "/" を除いて作る。
+            // 2026/12/17 までは https://new.example.com を使っていたが、URL と Issuer の組の確かめ（#812）に外れる）。
+            using (StubHttp http = this.Server(Issuer + "/"))
             {
-                Assert.That(RemoteJwkSetStore.GetJwkByDiscoveryAsync(Discovery, "https://new.example.com", kid).Result, Is.Not.Null);
+                Assert.That(RemoteJwkSetStore.GetJwkByDiscoveryAsync(Discovery, Issuer + "/", kid).Result, Is.Not.Null);
                 Assert.That(http.Requests.Count, Is.EqualTo(2), "discovery と jwks_uri を取り直した");
 
                 // 古い Issuer の呼び出しは、いまのキャッシュ（新しい Issuer のもの）を使わず、取り直して照合し、断られる。

@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Framework.Authentication の OAuth 2.0・OIDC・SAML 2.0）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-14（#756 で作成。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-16（#756 で作成。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md) / 対になる脅威の一覧: [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)（JOSE と JWT の確かめ。RFC 8725）
@@ -168,16 +168,17 @@
 | OTR-THR-XMLATK-4 | SP・IdP | XXE：外部の実体・外部の DTD で、外へ取りに行かせる・手元のファイルを読ませる（CWE-611） | 外部の実体を解決しない（`XmlResolver = null`）、DTD を処理しない | `XmlLib.LoadXmlWithoutDtd`・`SAML2Metadata` | `SAML2XmlParsingTests.Xxe_Url_NotFetched`・`Xxe_LocalFile_NotRead`・`Xxe_Metadata_Null`・`Xxe_Listener_CountsFetch_Control` | 測る（#753・#770） | — |
 | OTR-THR-XMLATK-5 | SP | 値の途中にコメントを入れ、署名を保ったまま、読む値を切り詰めさせる（CERT/CC VU#475445） | 値を、コメントで切れた一部ではなく、全体で読む | `SAML2Client.VerifyResponseWithReason` | `SAML2XmlParsingTests.CommentInjection_ReadsWholeValue` | 測る（#753） | — |
 | OTR-THR-XMLATK-6 | SP・IdP | 呼び出し側の値（issuer・entityID・URL・証明書など）に記号を混ぜ、作る XML の構造を変えさせる（XML の挿し込み。CWE-91） | 呼び出し側の値を、テンプレートの置換でなく、DOM の API で値として入れる（エスケープされる） | `SAML2Bindings.CreateRequest`・`CreateMetadata`・`CreateResponse`・`CreateAssertion` | `SAML2BindingsTests.CreateRequest_IssuerIsEscaped`・`CreateMetadata_ValuesAreEscaped` | 測る（#700・#787。ANALYSIS.md の注意書きから足した） | — |
-| OTR-THR-XMLATK-7 | SP・IdP | 弱い署名の方式（SHA-1 など）の署名を受けさせる。署名の方式の名前を、鍵の方式と違うものに替える | 受ける署名の方式を許可リストで限り、鍵の方式と一致を確かめる | `SAML2Bindings.VerifyRedirect`（既定の許可リストは SHA-256・384・512。`SigAlg` が鍵と合わなければ失敗） | `SAML2BindingsTests.Redirect_SigAlgByHash`・`Redirect_SigAlgMismatch` | 一部（HTTP-Redirect の `SigAlg` は、既定で SHA-1 を受けない。HTTP-POST の XML 署名（`SignedXml2.Verify`）は、方式を限らず SHA-1 も受ける：#822。#604・#643） | `OTR-REQ-SAML-BIND-3.4.4.1-4`・`OTR-THR-RFC8725-2.1-4` |
+| OTR-THR-XMLATK-7 | SP・IdP | 弱い署名の方式（SHA-1 など）の署名を受けさせる。署名の方式の名前を、鍵の方式と違うものに替える | 受ける署名の方式を許可リストで限り、鍵の方式と一致を確かめる | `SAML2Bindings.VerifyRedirect`（既定の許可リストは SHA-256・384・512。`SigAlg` が鍵と合わなければ失敗）・`SAML2Bindings.VerifyPost`（同じ許可リストで `SignatureMethod` を限り、`DigestMethod` もその方式のハッシュだけを受ける。`SignedXml2.Verify` の一覧を受ける版）。`SAML2Client` の検証の口は、どちらにも `sigAlgs` を渡す | `SAML2BindingsTests.Redirect_SigAlgByHash`・`Redirect_SigAlgMismatch`・`Post_Sha1Signature_DefaultRejected`・`Post_Sha256Signature_SigAlgs`・`SAML2ClientTests.VerifyResponse_Post_Sha1Signature`・`VerifyRequest_Post_Sha1Signature`・`SignedXml2Tests.Verify_SignatureMethods_Sha1`・`Verify_SignatureMethods_Digest` | 測る（#604・#643・#822。HTTP-POST の XML 署名は、2026/12/16 まで方式を限らず SHA-1 も受けていた。汎用の `SignedXml2.Verify`（一覧を渡さない版）は、今も限らない） | `OTR-REQ-SAML-BIND-3.4.4.1-4`・`OTR-THR-RFC8725-2.1-4` |
+| OTR-THR-XMLATK-8 | SP・IdP | 短い RSA の鍵（2048 ビット未満）で作った署名を受けさせる・作る（総当たりで鍵を割り出し、署名を偽造する） | 2048 ビット未満の RSA の鍵では、署名を作らず、検証もしない（NIST SP 800-131A Rev. 2 3 節 Table 2：作るのは Disallowed。検証は Legacy use で、保存した署名を確かめるときだけ。SAML のメッセージは当たらない） | `SignedXml2.Create`・`Verify`（`SAML2Bindings.EncodeAndSignPost`・`VerifyPost`・`CreateAssertion` が通る）・`SAML2Bindings.EncodeAndSignRedirect`・`VerifyRedirect`（RSA・`DigitalSign` の両方）。判定は `JwsFactory.HasAcceptableKeyLength`（#816 と同じ数え方） | `SignedXml2Tests.Create_ShortRsaKey_Throws`・`Verify_ShortRsaKey_False`・`SAML2BindingsTests.ShortRsaKey_Sign_Throws`・`ShortRsaKey_VerifyRedirect_False` | 測る（#828。作る口は `ArgumentException`、検証する口は `false`） | `OTR-THR-RFC8725-2.1-4` |
 
-- 6・7 は、#756 で `Framework/ANALYSIS.md` の注意書きから足した
+- 6・7 は、#756 で `Framework/ANALYSIS.md` の注意書きから足した。8 は #828 で足した（#816 の鍵の長さを、XML 署名・HTTP-Redirect の署名に広げた）
 
-### 4.3 集計（2026-12-15）
+### 4.3 集計（2026-12-16）
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 原典の節（4.1） | 14 | 3 | 1 | 0 | 0 | 0 | 10 |
-| 公開された攻撃の型（4.2） | 7 | 6 | 1 | 0 | 0 | 0 | 0 |
+| 公開された攻撃の型（4.2） | 8 | 8 | 0 | 0 | 0 | 0 | 0 |
 
 - 複数の `AudienceRestriction` は、仕様より厳しく 1 つに限っている（#693）
 
@@ -192,13 +193,13 @@ MAC・署名・パスワードのハッシュの比べ方と、鍵・CEK・IV �
 |---|---|---|---|---|---|---|---|
 | OTR-THR-CT-7 | AS・RS・クライアント | 照合にかかる時間の差から、照合する値を当てる | 秘密の値は定数時間で比べる（QUALITY.md 4 節） | `OAuth2AndOIDCSpec.VerifyPkce`（`code_challenge`）・`IdToken.Verify`（`at_hash`・`c_hash`）・`DPoPProof.VerifyForResource`（`ath`・`jkt`）・各 `Verify`（`iss`・`aud`）。どれも `string.Equals`（序数）か `==` で比べる | — | 測らない（設計。比べる片方が、相手も知っている値（`code_challenge`・トークンとそのハッシュ・鍵の指紋・発行者の識別子）で、時間の差から得る秘密が無い。PKCE の `code_verifier` は、ハッシュ（S256）にしてから比べる。秘密（`client_secret` など）を比べるのは使う側） | `OTR-THR-CT-1` |
 | OTR-THR-RND-5 | クライアント・AS | JWT の `jti`（DPoP の証明を含む）が重なり、再送の検知をすり抜ける・別の証明と取り違える | 重なる確率を無視できる値で作る（RFC 7519 4.1.7。RFC 9449 4.2 は 96 ビット以上の擬似乱数か UUID v4） | `CmnJwtToken.CreateJtiClaim`（`Guid.NewGuid`。UUID v4 で、乱数は 122 ビット） | `DPoPAndGrantsRequirementTests.DPoP_JtiIsUnique` | 測る | `OTR-REQ-RFC9449-4.2-3` |
-| OTR-THR-RND-6 | SP・IdP | SAML のメッセージの ID が重なる・予測される | 乱数で作るなら、偶然一致する確率を 2^-128 以下にする（MUST。SAML Core 1.3.4。2^-160 以下が SHOULD） | `SAML2Bindings.CreateRequest`・`CreateResponse`・`CreateAssertion`（`Guid.NewGuid`） | — | **不適合（#799）**（乱数は 122 ビット：`OTR-REQ-SAML-CORE-1.3.4-2`） | `OTR-REQ-SAML-CORE-1.3.4-2` |
+| OTR-THR-RND-6 | SP・IdP | SAML のメッセージの ID が重なる・予測される | 乱数で作るなら、偶然一致する確率を 2^-128 以下にする（MUST。SAML Core 1.3.4。2^-160 以下が SHOULD） | `SAML2Bindings.CreateRequest`・`CreateResponse`・`CreateAssertion`（`SAML2Bindings.NewId`：暗号論的な乱数 160 ビット） | `SAML2BindingsTests.CreateMessages_Id_Random160Bits` | 測る（#799。2026/12/16 までは乱数 122 ビット） | `OTR-REQ-SAML-CORE-1.3.4-2` |
 | OTR-THR-RND-7 | クライアント | `state`・`nonce`・`code_verifier` が予測され、CSRF・挿し込みの対策をすり抜ける（RFC 6749 10.10・10.12、RFC 7636 7.1） | 暗号論的な乱数で、推測できない値を作る | — | — | 測らない（使う側。部品はこれらを作らない：`OTR-REQ-RFC7636-4.1-1`。作るなら `GetPassword.Base64UrlSecret`（対になる一覧の `OTR-THR-RND-1`）が使える） | `OTR-REQ-RFC7636-4.1-1`・`OTR-THR-RND-1`・`OTR-THR-RFC9700-4.7-1` |
 
-### 5.1 集計（2026-12-14）
+### 5.1 集計（2026-12-16）
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 定数時間の比べ方と乱数 | 4 | 1 | 0 | 0 | 0 | 1 | 2 |
+| 定数時間の比べ方と乱数 | 4 | 2 | 0 | 0 | 0 | 0 | 2 |
 
-- 不適合の Issue は、#799（SAML の ID の乱数の長さ）
+- 不適合は無い（#799（SAML の ID の乱数の長さ）は 2026/12/16 に直した）

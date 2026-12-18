@@ -48,10 +48,12 @@
 //*  2026/12/11  玄人 幸道         VerifyByXPath（Response）が Response の Issuer を必須にしていたのを、任意にした（SAML 2.0 Core 3.2.2・Profiles 4.1.4.2。#777）
 //*  2026/12/12  玄人 幸道         GetIdInAssertion が文書のルートの Assertion だけを読むことを remarks に書いた。
 //*                                使われていない書きかけの VerifyByXsd（private。引数が逆）を消した（#787）
+//*  2026/12/16  玄人 幸道         メッセージの ID を作る NewId を足した（暗号論的な乱数の 160 ビット。SAML Core 2.0 §1.3.4。#799）
 //**********************************************************************************
 
 using System;
 using System.Xml;
+using System.Security.Cryptography;
 
 using Touryo.Infrastructure.Public.Xml;
 
@@ -84,6 +86,32 @@ namespace Touryo.Infrastructure.Framework.Authentication
             xmlnsManager.AddNamespace(SAML2Const.PrefixProtocol, SAML2Const.UrnProtocol);
 
             return xmlnsManager;
+        }
+
+        #endregion
+
+        #region ID の生成
+
+        /// <summary>ID の乱数のバイト数（160 ビット）</summary>
+        private const int IdRandomBytes = 20;
+
+        /// <summary>
+        /// 要求・応答・Assertion の ID（xs:ID）を作る。
+        /// </summary>
+        /// <returns>SAML2Const.IdPrefix（s2）＋暗号論的な乱数 160 ビットの 16 進の小文字（40 文字）</returns>
+        /// <remarks>
+        /// SAML Core 2.0 §1.3.4：乱数で ID を作るなら、偶然一致する確率は 2^-128 以下（MUST）、2^-160 以下（SHOULD）。
+        /// 2026/12/16 までは Guid.NewGuid()（版 4。乱数は 122 ビット）で、MUST に届いていなかった（#799）。
+        /// 先頭の s2 は、ID が NCName で数字から始められないため。
+        /// </remarks>
+        internal static string NewId()
+        {
+            byte[] random = new byte[SAML2Bindings.IdRandomBytes];
+            using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(random);
+            }
+            return SAML2Const.IdPrefix + BitConverter.ToString(random).Replace("-", "").ToLowerInvariant();
         }
 
         #endregion

@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — フレームワーク中核（Infrastructure/Framework）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-12-15
+対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-12-16
 
 上位: [`Infrastructure/ANALYSIS.md`](../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../ANALYSIS.md)（呼び出しフロー・例外モデルの俯瞰）
 
@@ -140,6 +140,9 @@ CallController.Invoke(serviceName, parameterValue)
 画面遷移の制御（`FxScreenTransitionMode` / `SCDefinition.xml`）、二重送信の防止、セッション タイムアウトの検出も `BaseController` が持つ。
 **セッション タイムアウトの検出**（`BaseMVController`・`BaseMVControllerCore` も同じ）は、**別のサイトから始まる要求で、タイムアウトと誤検出しうる**
 （検出用の Cookie `SessionTimeOut` に `SameSite` を付けておらず、セッションの Cookie と揃わないことがある。仕組みと、アプリ側の対処は [`13_CONFIGURATION.md`](../../../../13_CONFIGURATION.md) 8 節。#740）。
+検出用の Cookie の `Path`・`Secure` は、`FxCmnFunction.GetSessionTimeoutCookieAttributes`（private）の 1 か所で決める。
+**名前の接頭辞（`FxCookieNamePrefix`）が `__Host-` なら `Path=/`・`Secure`、`__Secure-` なら `Secure`**、それ以外は従来どおり（アプリのパス・要求のスキーム）。#831
+net10.0 は、この Cookie を `IResponseCookies.Append` だけで書く。2026/12/18 までは拡張メソッド `CookieExtensions.Set` で書いており、先に `Delete`（`path=/`、`Secure` 無し）の行を送っていた（`__Host-` の名前ではブラウザがその行を捨てる。仮想パスの配備では、同じホストの別のアプリの `path=/` の同名の Cookie を消しうる）。`CookieExtensions.Set` 自体は変えていない
 **約 4800 行と巨大**なので、変更は該当の `#region` に閉じる。
 
 ### 4.2 `StdMigration`（net10.0 のみ）
@@ -228,6 +231,42 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   クライアント認証を確かめる OP（Keycloak など）に `invalid_client` で断られていた。MPAS は `token_endpoint_auth_method` を明示しないクライアントに PKCE だけの引き換えを許すので、MPAS 同士では気付けなかった
 - **CIBA の Token 要求で `private_key_jwt` / `client_secret_jwt` / `tls_client_auth` を使うなら、`client_assertion` を受ける `GetAccessTokenByCibaAsync` を使う。**
   受けない既存の版は Basic / post だけで、それ以外は従来どおり `ArgumentException`
+- **デバイス グラント（RFC 8628）で秘密を持つクライアントは、`authMethod` を受ける `DeviceAuthZRequestAsync`・`GetAccessTokenByDeviceAuthZAsync` を使う**（RFC 8628 3.1・3.4。#810）。
+  付け方は CIBA・PAR と同じ `SetClientAuthentication` で、`client_id` は方式が要求するとき（`client_secret_post`・`tls_client_auth`）だけ本文に載せる。
+  `authMethod` に既定値は無い。`client_id` だけを送る既存の版は、パブリック クライアントの版として残した（振る舞いは変えていない）。
+  2026/12/17 までは、秘密を持つクライアントが部品で認証して送る口が無かった
+- **各口（トークン要求・UserInfo・取り消し・イントロスペクション・PAR・JAR・CIBA・デバイス・DPoP・動的登録）は、送り先の URL が `https` でなければ、送らずに `ArgumentException` にする**
+  （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2 など。#806）。**ループバックの `http`**（localhost・127.0.0.0/8・[::1]）は、開発と試験のために通す（`UriOperator.IsHttpsOrLoopback`。鍵の出どころの判定と同じ）。
+  確かめるのは送信の共通の場所（`SendCoreAsync`）で、相対の URL は `HttpClient.BaseAddress` と合わせて見る。
+  **TLS を前段で終える構成などで `http` の送り先にしか届かないなら、設定 `OAuth2AndOidcRequireHttps` を `false` にする**（無ければ `true`。それ以外の値は `FrameworkException`。net10.0 で構成を初期化していなければ `true`）。
+  **汎用の `SendAsync` は確かめない**（利用者が組み立てた要求の中身を、部品は知らない）。
+  2026/12/17 までは、`http` の URL にも資格情報・トークンを送っていた
+- **鍵・メタデータの取得（`GetJwkSetAsync`・`GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`RemoteJwkSetStore`・`JwkSetStore`・`SAML2Metadata.GetAsync`）も、
+  取得元の URL が `https`（かループバックの `http`）でなければ、取りに行かない**（OIDC Discovery 7.1・3、RFC 8414 2・6.1、SAML Metadata 4。#811）。
+  確かめるのは取得の共通の場所（`GetStringAsync`。internal）で、判定と設定（`OAuth2AndOidcRequireHttps`）は上と同じ。
+  **例外にはせず、取れなかったときと同じく空・`null` を返す**（取得の口の従来の約束）。そのため、`http` の取得元を設定した配備では、
+  鍵が引けずに署名の検証に失敗する形で表れる。SAML2 のメタデータは、署名者の鍵を渡さない口（`GetAsync`・`Parse`）では署名を確かめないので、TLS が守りである（鍵を受ける口は #801）。
+  2026/12/17 までは、`http` からも取っていた
+- **SAML2 のメタデータの署名を確かめる口（`SAML2Metadata.ParseSigned`・`GetSignedAsync`）を足した**（SAML Metadata 2.0 4.3.3.2。#801）。
+  署名者の公開鍵（`RSA`）を、メタデータの外から受ける。**鍵を渡したら署名は必須**（署名を外した書き換えを通さない）。
+  根の `EntityDescriptor` の `ID` を指す、根の直下の enveloped の署名だけを受け、変換は enveloped（必須。3.1.1）と Exclusive C14N だけ（3.1.4）。
+  方式は rsa-sha256・384・512、鍵は 2048 ビット以上、DTD を処理しない（`SignedXml2.Verify`。#822・#828・#770）。空白は保って確かめる。
+  キャッシュは URL と鍵の組ごとで、署名を確かめない `GetAsync` のキャッシュとは分ける。
+  **鍵を受けない `GetAsync`・`Parse` は、従来どおり署名を見ない**（信頼の根拠が無いと確かめようが無い）。設定から鍵を読む口は足していない。
+  `validUntil` の過ぎたメタデータは、署名が正しくても読まない（#802）
+- **SAML2 のメタデータ（`SAML2Metadata`）は、`validUntil`・`cacheDuration` に従って保持する**（SAML Metadata 2.0 4.3.1。#802）。
+  `Parse` は、根の `EntityDescriptor` と `IDPSSODescriptor` の値を読み（早い方・短い方。`ValidUntil`・`CacheDuration`）、`validUntil` の過ぎたもの・値が読めないものは null にする。`cacheDuration` の月は 28 日、年は 365 日として数える（暦の長さを超えない）。
+  `GetAsync` は、`CacheLifetime`・取得した時刻 ＋ `cacheDuration`・`validUntil` のうち最も早く来たときに取り直し、
+  **取り直しに失敗したら、メタデータ自身の期限（`cacheDuration`・`validUntil` の早い方）までは前のものを使い、過ぎたら null を返す**。
+  どちらの属性も無いメタデータ（根の要素には、どちらかが要る。2.3.2）は、従来どおり期限なく使い続ける（後方互換）。
+  2026/12/17 までは、どちらも読まず、`CacheLifetime` だけで取り直し、取り直しに失敗したら期限なく使い続けていた
+- **discovery から鍵を引く口（`RemoteJwkSetStore.GetJwkByDiscoveryAsync`・`ResolveJwksUriAsync`）は、discovery の URL が期待する Issuer から作った形でなければ、取りに行かない**（OIDC Discovery 4.3、RFC 8414 3.3・6.2。#812）。
+  受ける形は、OIDC Discovery 4.1（Issuer の末尾の `/` を除き、後ろに `/.well-known/openid-configuration`）と、RFC 8414 3.1・5（ホストとパスの間に `/.well-known/oauth-authorization-server` か `/.well-known/openid-configuration`）。
+  比べるのは `Uri.AbsoluteUri` どうしで、非 ASCII の文字は UTF-8 で % 符号化してから比べる（NFC と NFD は別の Issuer のまま）。
+  **Issuer だけを受ける口（`GetJwkByIssuerAsync`・`ResolveJwksUriByIssuerAsync`・`DiscoveryUrlOfIssuer`）を足した**（URL と Issuer の食い違いが起きない。パスを持つ Issuer にも使える）。
+  登録の口は、`issuer` を照合する `GetRegistrationEndpointByIssuerAsync` を足し、照合しない `GetRegistrationEndpointAsync` を `[Obsolete]` にした（振る舞いは変えていない）。
+  仕様の外の場所に discovery を置く相手には、jwks_uri を直に受ける `GetJwkAsync(jwkSetUrl, kid)`（設定 `SpRp_JwkSetUri`）を使う。
+  2026/12/17 までは、URL と Issuer の組を見ず、返った `issuer` だけを照合していた
 - `OAuth2AndOIDCConst` / `OAuth2AndOIDCEnum` / `OAuth2AndOIDCParams` / `CmnClientParams` / `CmnServerParams`（#634）
 - `JwkSetStore` … JWK Set のキャッシュ（**設定の `SpRp_JwkSetUri` 1 本**＝この配備が信頼する認可サーバ。改名前の `JwkSetUri` は読まない。#666）
 
@@ -291,6 +330,9 @@ DCR の口の認可、クライアント登録の持ち方。
 - `DPoPProof.Create` は `iat` を**数値**で入れる（`CmnJwtToken.CreateIatClaim` は文字列を返すので使わない）。`Verify` は文字列の `iat` を断る。
   **小数の `iat` は受ける**（RFC 7519 2 の NumericDate。#647。2026/11/05 までは整数でなければ断っていた）
 - `SendWithDPoPAsync` の `DPoP-Nonce` の記憶は `static`（オリジンごと）で、プロセス全体に効く
+- **`SendWithDPoPAsync` は、リソースの 401 のチャレンジ（`WWW-Authenticate`）を認証パラメタとして読み、方式が `DPoP` で `error` が `use_dpop_nonce` のときだけ送り直す**（RFC 9449 7.1・RFC 9110 11.2。#808）。
+  ほかのパラメタは無視し、読めないチャレンジでは送り直さない。2026/12/17 までは、パラメタを読まずに `use_dpop_nonce` の文字を探していたので、
+  `error` 以外のパラメタ（`error_description` など）の値に在っても、ほかの方式（`Bearer`）のチャレンジでも送り直していた
 
 **`CmnClientParams`（`SpRp_*`）と `SpRp_JwkSetUri` は、クライアント役が読む設定である**（#602）。
 
@@ -379,9 +421,12 @@ DCR の口の認可、クライアント登録の持ち方。
 - **認可サーバ兼クライアントで相手（OP）の `id_token` を検証するなら、
   `IdToken.Verify` の `jws` / `iss` / `aud` を受けるオーバーロードを使う**（#601）。`ResponseObject.Verify`・`AccessToken.Verify` にも同じ形の版がある。
   **この版で見ないのは `iss`・`aud` の設定だけで、`jws` が null なら、鍵は設定から選ぶ**（#786）。
-  `aud` は文字列か文字列の配列だけを受け、それ以外（オブジェクト・数値）は例外にせず `false`（RFC 7519 4.1.3。#786）
+  `aud` は文字列か文字列の配列だけを受け、それ以外（オブジェクト・数値）は例外にせず `false`（RFC 7519 4.1.3。#786）。
+  **`IdToken.Verify` は、`aud` の値がすべて自分（渡した `aud`・設定を読む版は `OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs`）でなければ断る**
+  （信頼しない相手が配列に並んだ ID トークン。OpenID Connect Core 1.0 3.1.3.7 の 3。2026/12/17 までは含めば通していた。#804）。
+  `ResponseObject`・`AccessToken` は、従来どおり含めば通す（JARM 2.4・RFC 9068 4 は含むことを求める）
 - 設定で判定する既存の版（`IdToken` / `ResponseObject`）も、**`JwkSetFilePath` の有無によらず `aud` を確認する**
-  （`OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs` のいずれかを含むこと。#603）。
+  （`OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs` のいずれかを含むこと。#603。`IdToken` は、値がすべてそのいずれかであること。#804）。
   **認可サーバ兼クライアントの自己テストでは、テスト用クライアントの `client_id` を `OAuth2AndOidcClientIDs` に並べる。**
   鍵の選び方（`JwkSetFilePath` の有無）は変えていない
 - **`IdToken.Verify` は、`at_hash`・`c_hash`・`s_hash` を在るときだけ照合し、無ければ通す**（部品は応答の形を知らないため）。
@@ -401,6 +446,13 @@ DCR の口の認可、クライアント登録の持ち方。
   2026/10/30 までは、`error` の応答は署名だけを確かめて `true` を返していた。
   **認可サーバ側は、`error` の応答にも `iss`・`aud`・`exp` を入れること**（`ResponseObject.Create` は入れる）。
   入れない認可サーバの `error` の応答は、`false`（検証の失敗）として届く。署名が正しければ、`false` でも `jobj` は返る（検証されていない値）
+- **`ResponseObject.Create` は、`expires_in` を JSON の数値で入れる**（JARM 2.1。#797）。0 以上の整数の文字列でなければ `ArgumentException`。
+  2026/12/17 までは文字列（`"3600"`）で入れていた。受ける側は、`(string)jobj["expires_in"]` で読めば以前と同じ値になる。
+  ほかの数値の（拡張の）パラメタは、値の型を持つ版（`Dictionary<string, object>`。値は string・null・整数だけ）で入れる。
+  **第 1 引数に `null` のリテラルを書くと、2 つの版を区別できず、コンパイル エラーになる**（型を付けて `(Dictionary<string, string>)null` と書く）
+- **`RequestObject.CreateCiba` は、`exp`・`iat`・`nbf` を JSON の数値で入れる**（RFC 7519 4.1.4〜4.1.6・CIBA Core 7.1.1。#809）。
+  引数の `exp`・`nbf`（`string`）は 0 以上の整数の文字列でなければ `ArgumentException`（`CmnJwtToken.CreateExpClaim`・`CreateIatClaim` の値は通る）。
+  2026/12/17 までは文字列（`"exp":"1797223605"`）で入れていた。`requested_expiry` は、従来どおり文字列で入れる（CIBA Core 7.1.1 は、どちらでもよい）
 - **`AccessToken.Verify` の設定を読む版は、設定の `client_id`（`OAuth2AndOidcClientID` / `OAuth2AndOidcClientIDs`）が在れば、
   `aud` がそのいずれかを含むことを確かめる**（#655。`IdToken` の設定を読む版（#603）と同じ `VerifyAudByClientIDs`）。
   基盤の Web API（`MyBaseAsyncApiController`・`FxController`・`WCFTCPSvcForFx`）は、この版を使う。
@@ -418,7 +470,7 @@ DCR の口の認可、クライアント登録の持ち方。
     設定を読む版も同じ判定（`VerifyAudByClientIDs`）なので、同じく変わる（以前は数値を文字列に変えて照合し、オブジェクトは例外だった）
   - **リソースごとの分離にはならない。** 判定は「並べた `client_id` のいずれか向けか」なので、同じクライアント向けのトークンは、
     そのクライアントを並べた別の Web API でも通る。分けるなら、リソース サーバの識別子を `aud` に入れる認可サーバと、`auds` を受ける版を使う
-  - `typ` を見ないので、同じ発行者が出した ID トークン（`aud` が並べた `client_id`）も通る（下の `typ` の項）
+  - 既定では `typ` を見ないので、同じ発行者が出した ID トークン（`aud` が並べた `client_id`）も通る。**設定 `OAuth2AndOidcRequireAtJwt` を `true` にすれば断る**（下の `typ` の項）
   **`aud` を別の値で確かめるなら `jws` / `iss` / `auds`（期待する `aud` の集合）を受ける版を使う。**
   `aud` に `client_id` が入る形式では、受け付けるクライアントの `client_id` の一覧を渡す
 - **`IdToken`・`AccessToken`・`ResponseObject` の `Verify` は、`nbf` が在れば確かめる**（RFC 7519 4.1.5。#803）。
@@ -478,7 +530,7 @@ DCR の口の認可、クライアント登録の持ち方。
   `RSAParameters`・`ECParameters` の鍵なら、`new JWS_RS256_Param(rsaPublicKey)`・`new JWS_ES256_Param(ecPublicKey, false)` で検証鍵を作って渡す
   （`JWS` を受ける版は RSA の鍵の長さを見ないので、`JwsFactory.HasAcceptableKeyLength` で確かめてから渡す。#754）。
 - **`RequestObject.Create` で `exp`・`nbf` を入れるなら、有効期間（`TimeSpan`）を受ける版を使う**（#660）。
-  `nbf`・`iat` に今の時刻（UTC）、`exp` に `nbf` + 有効期間を、**JSON の数値**で入れる（RFC 7519 2。`CreateCiba` は文字列）。
+  `nbf`・`iat` に今の時刻（UTC）、`exp` に `nbf` + 有効期間を、**JSON の数値**で入れる（RFC 7519 2。`CreateCiba` も 2026/12/17 から数値。#809）。
   FAPI（1.0 Advanced 5.2.3-11・14）はクライアントに `exp`・`nbf` を求めるので、**受けない版で作った要求オブジェクトは、
   FAPI の認可サーバに断られる。** 受けない版は従来どおりどれも入れない（振る舞いは変えていない）。
   **有効期間の上限は見ない**（FAPI の 60 分は呼び出し側が守る）。1 秒未満は `ArgumentOutOfRangeException`。
@@ -509,13 +561,36 @@ DCR の口の認可、クライアント登録の持ち方。
   JWK からなら `JwsFactory.CreateFromJwk(alg, jwk)` で作る。鍵の型は制限しない（`client_secret_jwt` なら `JWS_HS256` など。OIDC Core 9）ので、
   **クライアントの登録どおりの型の鍵だけを渡す**（公開鍵の値を HS* の鍵に使うと、alg の取り違えになる。RFC 8725 3.1 : 鍵は 1 つの alg だけで使う）。
   **鍵の引数に `null` のリテラルを書くと、JWK（`string`）の版と区別できず、コンパイル エラーになる**（`(JWS)null` と書けば `ArgumentNullException`）
-- `AccessToken` は `typ`（`at+jwt`）を確認しない（RFC 9068 の形式には準拠していない）。
-  JWS の層で照合するなら `JWS.Verify(jwt, typ)`（[`Public/Security/ANALYSIS.md`](../Public/Security/ANALYSIS.md) 4.1 節）
+- **`AccessToken.Verify` は、既定では `typ`（`at+jwt`）を確かめない**（`at+jwt` を付けない認可サーバのトークンを受けている利用者がいるため。#805）。
+  RFC 9068 4 のとおり確かめるなら、`jws` / `iss` / `auds` を受ける版は `requireAtJwt` に `true` を渡し、
+  設定を読む版（基盤の Web API）は設定 `OAuth2AndOidcRequireAtJwt` を `true` にする（無ければ `false`。`true` / `false` 以外は `FrameworkException`）。
+  確かめると、同じ発行者の ID トークン（`typ` が `JWT`）・`typ` の無いトークンを断る（RFC 8725 2.8・3.11 の取り違え）。
+  汎用認証サイトは `at+jwt` を付けて発行するので、それだけを受けるリソース サーバは `true` にできる。
+  照合は `JWS.HasTyp`（[`Public/Security/ANALYSIS.md`](../Public/Security/ANALYSIS.md) 4.1 節）
 
 ### 8.3 SAML2
 
 `SAML2Client`（`CreateRedirectRequest` / `CreatePostRequest2` / `VerifyResponse`）、`SAML2Bindings` `SAML2Const` `SAML2Enum` `SAML2Params`。
 XML 署名は `Public.Security` の `SignedXml2`（正規化は Exclusive C14N。#763）。
+
+- **RSA の鍵が 2048 ビットより短ければ、署名を作る口（`EncodeAndSignRedirect`・`EncodeAndSignPost`・`CreateAssertion`）は `ArgumentException`、
+  検証する口（`VerifyRedirect`（RSA・`DigitalSign` の両方）・`VerifyPost`）は `false`**（NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
+  検証を例外にしないのは、`VerifyResponseWithReason` が複数の鍵（メタデータの署名の鍵）を順に試すため（短い鍵は飛ばして次の鍵で確かめる）。
+  `DigitalSign` の EC・DSA の鍵は見ない
+- **POST の XML 署名も、受ける署名の方式を、Redirect の `SigAlg` と同じ許可リスト（`sigAlgs`。既定は `rsa-sha256`・`384`・`512`）で限る**
+  （`VerifyPost`。`SAML2Client.VerifyResponseWithReason`・`VerifyRequest`・`VerifyResponse` も通す。#822）。
+  **`Reference` の `DigestMethod` も、許した方式のハッシュだけを受ける**（`rsa-sha1` を並べたときだけ `sha1`）。
+  2026/12/16 までは、POST の署名は方式を限らず、`rsa-sha1`・`sha1` も受けていた。**SHA-1 で署名する IdP・SP と連携するなら、`sigAlgs` に `SAML2Const.RSAwithSHA1` を並べる**
+- **`CreateAssertion` の有効期間（`expiresFromSecond`。`SAML2Client` の応答を作る版の `expiresInSeconds`）は 1 秒以上**。1 秒未満（0・端数・負・NaN）は `ArgumentOutOfRangeException`
+  （SAML Core 2.0 §2.5.1.2：`NotBefore` は `NotOnOrAfter` より前。時刻は秒で切り捨てて書く。#800）。2026/12/16 までは、同じ時刻・逆の Assertion を作っていた。
+  設定を読む版（`Saml2AssertionExpireTimeSpanFromMinutes`）は、1 秒（1/60 分）未満を `FrameworkException`（設定の誤り。以前は 0 以下だけを断っていた）
+- **Assertion の `AuthnInstant` に、利用者を認証した時刻を渡せる版を足した**（SAML Core 2.0 2.7.2。#824）。
+  `SAML2Bindings.CreateAssertion`（Audience を受ける版の隣。`…, audience, DateTime authnInstant, out id, rsa`）と、
+  `SAML2Client.CreatePostResponse`（鍵・Audience・2 段目の状態コードを受ける版の隣。`…, attributes, DateTime authnInstant, rsa`）。
+  **受けない版は、従来どおり `AuthnInstant` に今の時刻（`IssueInstant` と同じ）を入れる**ので、IdP のセッションが古くても、SP には「今、認証した」と伝わる。
+  SP が認証の古さで再認証を求める（OIDC の `auth_time`・`max_age` に当たる判定）なら、この版で IdP のセッションを作った時刻を渡す。
+  `Local` は UTC に直し、`Unspecified` は UTC として扱う。**今より後の時刻は `ArgumentOutOfRangeException`**（エラーの応答は Assertion を作らないので見ない）。
+  既定値付きの引数ではなく版を足したのは、受けない版に対してビルドした DLL を壊さないため（#823 と同じ）
 
 - **IdP 側の要求の検証（`VerifyByXPath` の Request）は、`NameIDPolicy` を任意とする**（無いか 1 つ。SAML 2.0 Core 3.4.1。#763）。
   以前は必須で、`NameIDPolicy` を付けない SP（`ITfoxtec.Identity.Saml2` の既定など）の要求を、署名が正しくても断っていた。
@@ -546,6 +621,7 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
 | `SAML2Bindings.IdP.cs` | IdP 側（`CreateResponse` / `CreateAssertion` / `CreateMetadata`、要求を読む `Get*InRequest`） |
 
 - XML の名前（XPath・要素名・属性名・接頭辞）と ID の接頭辞（`s2`）は `SAML2Const` に寄せてある。
+  **ID は `s2` ＋暗号論的な乱数 160 ビットの 16 進の小文字（40 文字。`SAML2Bindings.NewId`）**（SAML Core 2.0 §1.3.4。2026/12/16 までは `Guid`（乱数 122 ビット、32 文字）。#799）
   **テンプレートの置換キー（`{ID}` など）は、`SAML2Const` のテンプレートと対の局所的な名前なので、直書きのまま**にしている
 - **呼び出し側の値（issuer・entityID・URL・証明書など）は、テンプレートの置換では入れない。** 空にして読み込んだ後に DOM の API で入れる
   （特殊な文字もエスケープされる）。応答（`CreateResponse`・`CreateAssertion`）は #700、要求（`CreateRequest`）とメタデータ（`CreateMetadata`）は #787 で揃えた。
@@ -571,6 +647,11 @@ SAML の署名・検証は SP と IdP の双方が使うため、**IdP 側の処
   80 バイト以下にし、改ざんされていないことをチェックサムや推測できない値などで確かめる（3.5.3）。
   対になる `CreatePostResponse` も `relayState` を受けない。Redirect（`CreateRedirectRequest`）は、RelayState をクエリ文字列に入れて署名する（3.4.4.1）。
   **同じ名前にしなかったのは**、`relayState` を外すと、公開済みの `CreatePostRequest(…, iss, acs, relayState, out id)` と引数の型の並びが同じになり、宣言できないため
+- **要求に `ForceAuthn="true"` を付けられる版を足した**（SAML Core 3.4.1。#823）。`CreateRedirectRequest`（Destination を受ける 2 つ）と `CreatePostRequest2`（2 つ）の、
+  `out id` の後ろに `bool forceAuthn` を受ける版（設定の鍵の Redirect は、その後ろに `hashAlgorithmName` の既定値付きの引数）。
+  true なら、IdP に前の認証（セッション）に頼らず利用者を認証し直させる（ID 連携で、RP が OIDC の `prompt=login`・`max_age` を求めたときに、上流へ伝える）。
+  false と、受けない版は入れない（従来どおり）。低水準の `SAML2Bindings.CreateRequest` にも、`forceAuthn` を受ける版を足した。
+  **既定値付きの引数にしなかったのは**、受けない版に対してビルドした DLL を壊さないため（次の項目と同じ）。`IsPassive` は、使う人が出たら足す
 - 省略可能な引数ではなくオーバーロードにしたのは、既存の版のシグネチャを変えると、
   **ビルド済みの呼び出し元が `MissingMethodException` で落ちる**ため
 - Redirect の `SigAlg` は、`EncodeAndSignRedirect` に渡した `DigitalSign` のアルゴリズムで書く

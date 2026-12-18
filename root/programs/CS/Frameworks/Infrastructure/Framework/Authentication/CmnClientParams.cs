@@ -35,6 +35,7 @@
 //*                                改名前の名前が残っている設定を返す OldKeysStillUsed・RenamedKeysInConflict を追加（#666）
 //*  2026/11/14  玄人 幸道         自分（SP）の entityID（SpRp_Saml2SpEntityId）を追加（SAML2 の Audience の照合。#693）
 //*  2026/12/13  玄人 幸道         SpRp_Saml2AcsUri の remarks に、署名した応答の Destination にも照合することを書いた（#792）
+//*  2026/12/17  玄人 幸道         SpRp_DiscoveryUri の remarks に、SpRp_Issuer から作った形でなければ鍵を引かないことを書いた（#812）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -114,6 +115,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// RemoteJwkSetStore.GetJwkByDiscoveryAsync(kid) が読む。期待する Issuer は SpRp_Issuer（改名前は SpRp_Isser）。
         /// Issuer にパスを含む OP（https://host/tenant など）もあるので、口の URL から組み立てず、URL を設定で与える。
         /// 空なら、設定を読む版の口は使えない（null を返す）。
+        /// **2026/12/17 から、SpRp_Issuer から作った形でなければ、取りに行かずに null を返す**（OIDC Discovery 4.3、RFC 8414 3.3。#812）。
+        /// 作る形は、SpRp_Issuer の末尾の "/" を除き、後ろに /.well-known/openid-configuration を付けたもの（OIDC Discovery 4.1。RFC 8414 3.1 の形も受ける）。
+        /// 別のホスト・別のパスに discovery を置く相手には、SpRp_JwkSetUri（jwks_uri を直に与える）を使う。
         /// </remarks>
         public static string SpRp_DiscoveryUri
         {

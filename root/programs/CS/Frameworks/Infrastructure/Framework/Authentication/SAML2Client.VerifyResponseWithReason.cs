@@ -43,6 +43,7 @@
 //*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を読み、結果に入れるようにした（判定は変えない。#794）
 //*  2026/12/15  玄人 幸道         照合する SubjectConfirmation が bearer でなければ断り（NotBearer。SAML Profiles 4.1.4.2・4.1.4.3）、
 //*                                Conditions に評価できない条件が在れば断る（ConditionIndeterminate。SAML Core 2.5.1.1。#798）
+//*  2026/12/16  玄人 幸道         POST の応答の XML 署名も、sigAlgs（既定は rsa-sha256・384・512）で受ける方式を限るようにした（以前は rsa-sha1 も受けた。#822）
 //**********************************************************************************
 
 using System;
@@ -114,7 +115,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="expectedInResponseTo">string（送った AuthnRequest の ID。空なら照合しない）</param>
         /// <param name="relayState">string（受け取った RelayState）</param>
         /// <param name="expectedRelayState">string（送った state。空なら照合しない）</param>
-        /// <param name="sigAlgs">string[]（Redirect で受け入れる SigAlg。null なら SHA256 / 384 / 512）</param>
+        /// <param name="sigAlgs">string[]（受け入れる署名の方式。Redirect の SigAlg と、POST の XML 署名の SignatureMethod（#822）。null なら SHA256 / 384 / 512）</param>
         /// <returns>SAML2VerifyResult</returns>
         /// <remarks>
         /// 自由に利用できる。
@@ -130,6 +131,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - **Response の Issuer は任意**（SAML 2.0 Core 3.2.2・Profiles 4.1.4.2）。無ければ Assertion の Issuer で照合する。
         ///   両方に在って食い違えば Conflicted（2026/12/11 までは、Response の Issuer が無い応答を SignatureInvalid で断っていた。#777）
         /// - Redirect の SigAlg は sigAlgs から選ぶ（SAML2Bindings.VerifyRedirect の RSA の版）
+        /// - **POST の XML 署名の方式（SignatureMethod・DigestMethod）も sigAlgs で限る**（SAML2Bindings.VerifyPost。#822）。
+        ///   2026/12/16 までは、POST の署名は方式を限らず、rsa-sha1・sha1 も受けていた
         /// - 外から来た値なので、読めなくても例外にせず、結果を返す
         /// - **DTD（&lt;!DOCTYPE ...&gt;）を含む応答は、読めないもの（Unreadable）として断る**（DTD を処理しない。
         ///   2026/12/11 までは処理し、実体を .NET の上限まで展開していた。#770）
@@ -166,7 +169,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="expectedInResponseTo">string（送った AuthnRequest の ID。空なら照合しない）</param>
         /// <param name="relayState">string（受け取った RelayState）</param>
         /// <param name="expectedRelayState">string（送った state。空なら照合しない）</param>
-        /// <param name="sigAlgs">string[]（Redirect で受け入れる SigAlg。null なら SHA256 / 384 / 512）</param>
+        /// <param name="sigAlgs">string[]（受け入れる署名の方式。Redirect の SigAlg と、POST の XML 署名の SignatureMethod（#822）。null なら SHA256 / 384 / 512）</param>
         /// <returns>SAML2VerifyResult</returns>
         /// <remarks>
         /// 自由に利用できる（#693）。判定は、expectedSpEntityId を受けない版と同じで、Audience の照合だけが違う。
@@ -289,7 +292,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 {
                     bool signed = ret.IsRedirect
                         ? SAML2Bindings.VerifyRedirect(queryString, keys[i], sigAlgs)
-                        : SAML2Client.VerifyPostSignature(decodeSaml, samlResponse2, samlNsMgr, keys[i], out assertionOnly);
+                        : SAML2Client.VerifyPostSignature(decodeSaml, samlResponse2, samlNsMgr, keys[i], sigAlgs, out assertionOnly);
 
                     if (signed)
                     {
@@ -592,6 +595,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="samlResponse2">XmlDocument（decodeSaml を読んだもの）</param>
         /// <param name="samlNsMgr">XmlNamespaceManager</param>
         /// <param name="rsa">RSA（IdP の鍵）</param>
+        /// <param name="sigAlgs">string[]（受ける署名の方式。null なら rsa-sha256・384・512。SAML2Bindings.VerifyPost。#822）</param>
         /// <param name="assertionOnly">out bool（Response に署名が無く、Assertion の署名を確かめたら true）</param>
         /// <returns>署名が正しければ true</returns>
         /// <remarks>
@@ -605,7 +609,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - Response の側の値（Issuer・InResponseTo・StatusCode・Destination）は署名されていない。照合には Assertion の値を使うこと
         /// </remarks>
         private static bool VerifyPostSignature(string decodeSaml,
-            XmlDocument samlResponse2, XmlNamespaceManager samlNsMgr, RSA rsa, out bool assertionOnly)
+            XmlDocument samlResponse2, XmlNamespaceManager samlNsMgr, RSA rsa, string[] sigAlgs, out bool assertionOnly)
         {
             assertionOnly = false;
 
@@ -615,7 +619,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             // Response の直下の署名（名前空間と局所名で探す。SignedXml2.Verify と同じ。#739）
             if (response["Signature", SAML2Const.UrnDSig] != null)
             {
-                return SAML2Bindings.VerifyPost(decodeSaml, response.GetAttribute(SAML2Const.AttrID), rsa);
+                return SAML2Bindings.VerifyPost(decodeSaml, response.GetAttribute(SAML2Const.AttrID), rsa, sigAlgs);
             }
 
             XmlNodeList assertions = samlResponse2.SelectNodes(SAML2Const.XPathAssertionInResponse, samlNsMgr);
@@ -625,7 +629,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             if (string.IsNullOrEmpty(assertionId)) return false;
 
             assertionOnly = true;
-            return SAML2Bindings.VerifyPost(decodeSaml, assertionId, rsa);
+            return SAML2Bindings.VerifyPost(decodeSaml, assertionId, rsa, sigAlgs);
         }
 
         /// <summary>理由を設定する</summary>

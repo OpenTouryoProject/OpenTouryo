@@ -33,6 +33,7 @@
 //*  2026/12/11  玄人 幸道         応答の XML を、DTD を処理せずに読むようにした（DTD を含む応答は XmlException。#770）
 //*  2026/12/13  玄人 幸道         remarks に、Destination も照合しないことを書いた（#792）
 //*  2026/12/15  玄人 幸道         bearer の確認が無い Assertion・評価できない条件の付いた Assertion を断るようにした（理由つきの版と同じ判定。#798）
+//*  2026/12/16  玄人 幸道         POST の応答の XML 署名は、rsa-sha256・384・512 だけを受けるようにした（以前は rsa-sha1 も受けた。#822）
 //**********************************************************************************
 
 using System;
@@ -75,6 +76,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// したがって、false のときの statusCode は検証されていない値である。
         /// 表示・ログによる切り分けにだけ使い、認証の判断には戻り値を使うこと。
+        /// **POST の XML 署名は、rsa-sha256・384・512 だけを受ける**（ダイジェストも sha256・384・512。2026/12/16 までは rsa-sha1・sha1 も受けていた。#822）。
+        /// この版は受ける方式を指定できない。SHA-1 で署名する IdP と連携するなら、VerifyResponseWithReason に移り、sigAlgs に SAML2Const.RSAwithSHA1 を並べる。
         /// </remarks>
         [Obsolete("This overload does not verify the Issuer, Audience, Recipient and InResponseTo, please use VerifyResponseWithReason instead.")]
         public static bool VerifyResponse(
@@ -140,6 +143,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// したがって、false のときの statusCode は検証されていない値である。
         /// 表示・ログによる切り分けにだけ使い、認証の判断には戻り値を使うこと。
+        /// **POST の XML 署名は、rsa-sha256・384・512 だけを受ける**（ダイジェストも sha256・384・512。2026/12/16 までは rsa-sha1・sha1 も受けていた。#822）。
+        /// この版は受ける方式を指定できない。SHA-1 で署名する IdP と連携するなら、VerifyResponseWithReason に移り、sigAlgs に SAML2Const.RSAwithSHA1 を並べる。
         /// </remarks>
         [Obsolete("This overload does not verify the Issuer, Audience, Recipient and InResponseTo, please use VerifyResponseWithReason instead.")]
         public static bool VerifyResponse(
@@ -232,7 +237,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 // VerifyPost（Response に署名が無ければ、Response の直下の Assertion の署名。理由つきの版と同じ。#769）
                 if (SAML2Client.VerifyPostSignature(decodeSaml, samlResponse2, samlNsMgr,
-                    dsX509.X509Certificate.GetRSAPublicKey(), out assertionOnly))
+                    dsX509.X509Certificate.GetRSAPublicKey(), null, out assertionOnly))
                 {
                     // XPathによる検証
                     verified = SAML2Bindings.VerifyByXPath(

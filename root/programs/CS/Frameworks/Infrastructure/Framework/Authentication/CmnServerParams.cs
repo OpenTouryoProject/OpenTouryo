@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した IdP 側の処理が読む設定。#634）
 //*  2026/10/22  玄人 幸道         必須の IssuerId / RsaPfxFilePath は、プロパティ側で FrameworkException にした（呼び出し側のキー名の直書きを無くした）
+//*  2026/12/16  玄人 幸道         Saml2AssertionExpireTimeSpanFromMinutes が 1 秒（1/60 分）未満なら FrameworkException にした（以前は 0 以下だけ。#800）
 //**********************************************************************************
 
 using System;
@@ -99,7 +100,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         #region SAML2
 
         /// <summary>Saml2AssertionExpireTimeSpanFromMinutes（アサーションの有効期間（分））</summary>
-        /// <remarks>無い・数値でなければ FrameworkException（応答を、黙って既定値で作らないため）。</remarks>
+        /// <remarks>
+        /// 無い・数値でなければ FrameworkException（応答を、黙って既定値で作らないため）。
+        /// **1 秒（1/60 分）未満も FrameworkException**（Assertion の NotBefore が NotOnOrAfter より前にならない。SAML Core 2.0 §2.5.1.2。#800）。
+        /// 2026/12/16 までは 0 以下だけを断り、0 より大きく 1 秒未満の値は通していた（同じ時刻の NotBefore と NotOnOrAfter になった）。
+        /// </remarks>
         public static double Saml2AssertionExpireTimeSpanFromMinutes
         {
             get
@@ -110,7 +115,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 double minutes;
                 if (string.IsNullOrEmpty(value)
                     || !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out minutes)
-                    || minutes <= 0)
+                    || !(minutes * 60 >= 1)) // 1 秒未満（0 以下・NaN を含む。#800）
                 {
                     throw new FrameworkException(
                         FrameworkExceptionMessage.ERROR_IN_WRITING_OF_CONFIG_VALUE[0],

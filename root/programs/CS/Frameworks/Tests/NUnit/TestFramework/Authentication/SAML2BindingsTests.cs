@@ -34,12 +34,17 @@
 //*  2026/12/01  玄人 幸道         ASCII 以外の文字を含む XML の Redirect・POST の往復と、正しくない UTF-8・対になっていないサロゲートのテストを足した（#736）
 //*  2026/12/12  玄人 幸道         CreateRequest の issuer・CreateMetadata の値が、XML の特殊な文字を含んでも、そのままの値で入ることのテストを足した（#787）
 //*  2026/12/13  玄人 幸道         メタデータの根の要素に cacheDuration（既定 PT1H・渡した期間）が入ること、0 以下を断ることのテストを足した（#793）
+//*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、Redirect・POST の署名が ArgumentException、Redirect の検証が false になるテストを足した（#828）
+//*  2026/12/16  玄人 幸道         POST の XML 署名の方式を、既定で rsa-sha256・384・512 に限り、sigAlgs で rsa-sha1 を許せることのテストを足した（#822）
+//*  2026/12/16  玄人 幸道         Assertion の有効期間が 1 秒未満なら ArgumentOutOfRangeException、1 秒なら NotBefore が NotOnOrAfter より前になることのテストを足した（#800）
+//*  2026/12/16  玄人 幸道         要求・応答・Assertion の ID が s2 ＋乱数 160 ビットの 16 進で、重ならないことのテストを足した（#799）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Xml;
+using System.Text.RegularExpressions;
 
 using NUnit.Framework;
 
@@ -153,6 +158,96 @@ namespace TestFramework.Authentication
                 Assert.That(SAML2Bindings.GetIdInAssertion(assertion, SAML2Bindings.CreateNamespaceManager(assertion)), Is.EqualTo(id));
                 Assert.That(SAML2Bindings.VerifyPost(assertion.OuterXml, id, rsa), Is.True);
             }
+        }
+
+        /// <summary>
+        /// 要求・応答・Assertion の ID は、s2 ＋暗号論的な乱数 160 ビットの 16 進の小文字（40 文字）で、作るたびに違う（#799）。
+        /// 2026/12/16 までは Guid（乱数 122 ビット）で、偶然一致する確率が 2^-128 に届いていなかった。
+        /// </summary>
+        /// <remarks>乱数の質（暗号論的な生成元か）はテストでは測れない。実装が RandomNumberGenerator を使うことは、コードで見る。</remarks>
+        [Test]
+        [Basis("SAML 2.0 Core 1.3.4（乱数で作る ID が偶然一致する確率は 2^-128 以下、2^-160 以下が SHOULD）")]
+        [Basis("#799")]
+        public void CreateMessages_Id_Random160Bits()
+        {
+            Regex shape = new Regex("^s2[0-9a-f]{40}$");
+            HashSet<string> ids = new HashSet<string>();
+
+            for (int i = 0; i < 100; i++)
+            {
+                string requestId, responseId, assertionId;
+                SAML2Bindings.CreateRequest("https://sp.example.com/",
+                    SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.Unspecified, Recipient, out requestId);
+                SAML2Bindings.CreateResponse(Issuer, Recipient, InResponseTo, SAML2Enum.StatusCode.Success, out responseId);
+                SAML2Bindings.CreateAssertion(
+                    InResponseTo, Issuer, NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                    3600, Recipient, out assertionId);
+
+                foreach (string id in new string[] { requestId, responseId, assertionId })
+                {
+                    Assert.That(shape.IsMatch(id), Is.True, id);
+                    Assert.That(ids.Add(id), Is.True, "重なった ID：" + id);
+                }
+            }
+        }
+
+        /// <summary>
+        /// **Assertion の有効期間（秒）が 1 秒未満なら ArgumentOutOfRangeException**（0・端数・負・NaN。SAML2Client の応答を作る版も同じ。#800）。
+        /// 2026/12/16 までは、NotBefore と NotOnOrAfter が同じ時刻・逆の Assertion を作っていた（時刻は秒で切り捨てて書く）。
+        /// </summary>
+        [TestCase(0d)]
+        [TestCase(0.4d)]
+        [TestCase(0.999d)]
+        [TestCase(-10d)]
+        [TestCase(double.NaN)]
+        [Basis("SAML 2.0 Core 2.5.1.2（両方が在るなら、NotBefore は NotOnOrAfter より前でなければならない）")]
+        [Basis("#800")]
+        public void CreateAssertion_ExpiresLessThanOneSecond_Throws(double seconds)
+        {
+            string id;
+            Assert.That(() => SAML2Bindings.CreateAssertion(
+                InResponseTo, Issuer, NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                seconds, Recipient, out id),
+                Throws.TypeOf<ArgumentOutOfRangeException>().With.Property("ParamName").EqualTo("expiresFromSecond"), "SAML2Bindings");
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                Assert.That(() => SAML2Client.CreatePostResponse(Issuer, Recipient, "", InResponseTo, SAML2Enum.StatusCode.Success,
+                    NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                    seconds, null, rsa),
+                    Throws.TypeOf<ArgumentOutOfRangeException>(), "SAML2Client.CreatePostResponse");
+
+                DigitalSignParam ds = new DigitalSignParam(rsa.ExportParameters(true), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                Assert.That(() => SAML2Client.CreateRedirectResponse(Issuer, Recipient, InResponseTo, SAML2Enum.StatusCode.Success,
+                    NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                    seconds, null, "", ds),
+                    Throws.TypeOf<ArgumentOutOfRangeException>(), "SAML2Client.CreateRedirectResponse");
+            }
+
+            Assert.That(() => SAML2Bindings.CreateAssertion(
+                InResponseTo, Issuer, NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                seconds, Recipient, "https://sp.example.com/", out id),
+                Throws.TypeOf<ArgumentOutOfRangeException>(), "SAML2Bindings（audience を受ける版）");
+        }
+
+        /// <summary>Assertion の有効期間が 1 秒なら、NotBefore は NotOnOrAfter より前になる（境界。#800）。</summary>
+        [Test]
+        [Basis("SAML 2.0 Core 2.5.1.2（両方が在るなら、NotBefore は NotOnOrAfter より前でなければならない）")]
+        [Basis("#800")]
+        public void CreateAssertion_ExpiresOneSecond_NotBeforeIsEarlier()
+        {
+            string id;
+            XmlDocument assertion = SAML2Bindings.CreateAssertion(
+                InResponseTo, Issuer, NameID, SAML2Enum.NameIDFormat.Unspecified, SAML2Enum.AuthnContextClassRef.Unspecified,
+                1, Recipient, out id);
+
+            XmlElement conditions = (XmlElement)assertion.GetElementsByTagName("Conditions", SAML2Const.UrnAssertion)[0];
+            DateTime notBefore = DateTime.Parse(conditions.GetAttribute(SAML2Const.AttrNotBefore),
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
+            DateTime notOnOrAfter = DateTime.Parse(conditions.GetAttribute(SAML2Const.AttrNotOnOrAfter),
+                System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
+
+            Assert.That(notBefore, Is.LessThan(notOnOrAfter));
         }
 
         /// <summary>
@@ -920,5 +1015,136 @@ namespace TestFramework.Authentication
             Assert.That(keys[1].SelectSingleNode(SAML2Const.XPathX509CertificateInKeyDescriptor, ns).InnerText, Is.EqualTo("CURRENT"));
             Assert.That(keys[2].SelectSingleNode(SAML2Const.XPathX509CertificateInKeyDescriptor, ns).InnerText, Is.EqualTo("OLD"));
         }
+
+        #region 鍵の長さ（#828）
+
+        /// <summary>
+        /// **RSA の鍵が 2048 ビットより短ければ、署名を作らずに ArgumentException**（Redirect の DigitalSign 版・POST・Assertion。#828）。
+        /// 2026/12/16 までは、1024 ビットの鍵でも署名していた。
+        /// </summary>
+        [Test]
+        [Basis("NIST SP 800-131A Rev. 2 3 節 Table 2（2048 ビット未満の RSA で署名を作るのは Disallowed）")]
+        [Basis("#828")]
+        public void ShortRsaKey_Sign_Throws()
+        {
+            XmlDocument res = CreateResponse(SAML2Enum.StatusCode.Success, true);
+            string id = SAML2Bindings.GetIdInResponse(res, SAML2Bindings.CreateNamespaceManager(res));
+
+            using (RSA rsa = RSA.Create(1024))
+            {
+                DigitalSignParam ds = new DigitalSignParam(rsa.ExportParameters(true), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                Assert.That(() => SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, res.OuterXml, "", ds),
+                    Throws.ArgumentException.With.Property("ParamName").EqualTo("ds"), "Redirect");
+
+                Assert.That(() => SAML2Bindings.EncodeAndSignPost(res.OuterXml, id, rsa), Throws.ArgumentException, "POST");
+
+                string assertionId;
+                Assert.That(() => SAML2Bindings.CreateAssertion(
+                    InResponseTo, Issuer, NameID, SAML2Enum.NameIDFormat.EmailAddress, SAML2Enum.AuthnContextClassRef.X509,
+                    3600, Recipient, out assertionId, rsa), Throws.ArgumentException, "Assertion");
+            }
+        }
+
+        /// <summary>
+        /// **RSA の鍵が 2048 ビットより短ければ、Redirect の正しい署名でも false**（RSA 版・DigitalSign 版の両方。#828）。
+        /// 署名は、EncodeAndSignRedirect と同じ形（SAMLResponse・SigAlg を連ねた文字列）で、RSA で直接作る（EncodeAndSignRedirect は短い鍵で断るため）。
+        /// 2026/12/16 までは、true を返していた。
+        /// </summary>
+        [Test]
+        [Basis("NIST SP 800-131A Rev. 2 3 節 Table 2（2048 ビット未満の RSA の検証は Legacy use。SAML のメッセージは保存した署名ではないので断る）")]
+        [Basis("SAML 2.0 Bindings 3.4.4.1（SAMLResponse・RelayState・SigAlg を連ねた文字列に署名する）")]
+        [Basis("#828")]
+        public void ShortRsaKey_VerifyRedirect_False()
+        {
+            string saml = CreateResponse(SAML2Enum.StatusCode.Success, true).OuterXml;
+
+            using (RSA rsa = RSA.Create(1024))
+            {
+                string signedPart = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, saml, "")
+                    + "&SigAlg=" + CustomEncode.UrlEncode(SAML2Const.RSAwithSHA256);
+                byte[] sign = rsa.SignData(
+                    CustomEncode.StringToByte(signedPart, CustomEncode.us_ascii), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                string query = signedPart + "&Signature=" + CustomEncode.UrlEncode(CustomEncode.ToBase64String(sign));
+
+                // 署名そのものは正しい（鍵の長さだけで断ることを確かめる）
+                Assert.That(rsa.VerifyData(CustomEncode.StringToByte(signedPart, CustomEncode.us_ascii), sign,
+                    HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1), Is.True, "署名は正しい");
+
+                DigitalSignParam ds = new DigitalSignParam(rsa.ExportParameters(false), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                Assert.That(SAML2Bindings.VerifyRedirect(query, rsa), Is.False, "RSA 版");
+                Assert.That(SAML2Bindings.VerifyRedirect(query, ds), Is.False, "DigitalSign 版");
+            }
+        }
+
+        #endregion
+
+        #region POST の署名の方式（#822）
+
+        /// <summary>
+        /// 要素（ID が id）を、SignedXml2.Create と同じ形（Exclusive C14N・enveloped・対象の直下の最後）で、署名とダイジェストの方式を指定して署名する
+        /// （Create は rsa-sha256・sha256 だけを作るため。SHA-1 で署名する IdP・SP の代わり）。
+        /// </summary>
+        /// <param name="doc">XmlDocument（書き換える）</param>
+        /// <param name="id">署名する要素の ID</param>
+        /// <param name="rsa">RSA（秘密鍵）</param>
+        /// <param name="signatureMethod">SignatureMethod の URI</param>
+        /// <param name="digestMethod">DigestMethod の URI</param>
+        /// <returns>署名した XML</returns>
+        internal static string SignWith(XmlDocument doc, string id, RSA rsa, string signatureMethod, string digestMethod)
+        {
+            System.Security.Cryptography.Xml.SignedXml signedXml = new System.Security.Cryptography.Xml.SignedXml(doc) { SigningKey = rsa };
+            signedXml.SignedInfo.CanonicalizationMethod = System.Security.Cryptography.Xml.SignedXml.XmlDsigExcC14NTransformUrl;
+            signedXml.SignedInfo.SignatureMethod = signatureMethod;
+            System.Security.Cryptography.Xml.Reference reference = new System.Security.Cryptography.Xml.Reference("#" + id) { DigestMethod = digestMethod };
+            reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigEnvelopedSignatureTransform());
+            reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigExcC14NTransform());
+            signedXml.AddReference(reference);
+            signedXml.ComputeSignature();
+            ((XmlElement)doc.SelectSingleNode("//*[@ID='" + id + "']")).AppendChild(doc.ImportNode(signedXml.GetXml(), true));
+            return doc.OuterXml;
+        }
+
+        /// <summary>
+        /// **POST：rsa-sha1（ダイジェストも sha1）の署名は、既定（sigAlgs を受けない版・null）では false。sigAlgs に RSAwithSHA1 を並べれば true**（#822）。
+        /// 2026/12/16 までは、既定でも受けていた（HTTP-Redirect は、#604 から既定で受けない）。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Bindings.VerifyPost の remarks（受ける署名の方式は既定で rsa-sha256・384・512。VerifyRedirect の SigAlg と揃える）")]
+        [Basis("#822")]
+        public void Post_Sha1Signature_DefaultRejected()
+        {
+            XmlDocument res = CreateResponse(SAML2Enum.StatusCode.Success, true);
+            string id = SAML2Bindings.GetIdInResponse(res, SAML2Bindings.CreateNamespaceManager(res));
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                string signed = SignWith(res, id, rsa,
+                    System.Security.Cryptography.Xml.SignedXml.XmlDsigRSASHA1Url, System.Security.Cryptography.Xml.SignedXml.XmlDsigSHA1Url);
+
+                Assert.That(SAML2Bindings.VerifyPost(signed, id, rsa), Is.False, "既定");
+                Assert.That(SAML2Bindings.VerifyPost(signed, id, rsa, null), Is.False, "null（既定）");
+                Assert.That(SAML2Bindings.VerifyPost(signed, id, rsa, new string[] { SAML2Const.RSAwithSHA1 }), Is.True, "RSAwithSHA1 を並べる");
+            }
+        }
+
+        /// <summary>POST：部品が作る署名（rsa-sha256・sha256）は、既定で通る。sigAlgs に無い方式だけを並べると false（#822）。</summary>
+        [Test]
+        [Basis("設計：SAML2Bindings.VerifyPost（sigAlgs を受ける版）の remarks（sigAlgs に無い方式は受けない）")]
+        [Basis("#822")]
+        public void Post_Sha256Signature_SigAlgs()
+        {
+            XmlDocument res = CreateResponse(SAML2Enum.StatusCode.Success, true);
+            string id = SAML2Bindings.GetIdInResponse(res, SAML2Bindings.CreateNamespaceManager(res));
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                string decoded = SAML2Bindings.DecodePost(SAML2Bindings.EncodeAndSignPost(res.OuterXml, id, rsa));
+
+                Assert.That(SAML2Bindings.VerifyPost(decoded, id, rsa), Is.True, "既定");
+                Assert.That(SAML2Bindings.VerifyPost(decoded, id, rsa, new string[] { SAML2Const.RSAwithSHA512 }), Is.False, "RSAwithSHA512 だけ");
+            }
+        }
+
+        #endregion
     }
 }

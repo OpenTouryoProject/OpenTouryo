@@ -29,6 +29,10 @@
 //*  2026/11/20  玄人 幸道         DPoP の nonce の送り直し・Device AuthZ の scope が null のテストを追加（#719 のレビュー）
 //*  2026/12/02  玄人 幸道         続きを実行しない同期コンテキストの上で同期で待っても、各口が終わることのテストを追加（#727）
 //*  2026/12/13  玄人 幸道         アサーションを受ける GetAccessTokenByCodeAsync の、authMethod を受けない版を Cases に足し、CIBA の request_uri の版を外した（#788）
+//*  2026/12/17  玄人 幸道         デバイス フローの、クライアント認証の方式を受ける版を Cases に足した（#810）
+//*  2026/12/17  玄人 幸道         Cases を、呼ぶ URL を渡せる Calls から作るようにし、送り先の URL が https かを確かめるテストを足した（#806）
+//*  2026/12/17  玄人 幸道         鍵・メタデータを取る口が、http の URL からは取らないことのテストを足し、DoesNotCheckHttps を SendAsync だけにした（#811）
+//*  2026/12/17  玄人 幸道         [Obsolete] にした GetRegistrationEndpointAsync の呼び出しで、警告を抑えた（#812）
 //**********************************************************************************
 
 using System;
@@ -91,93 +95,99 @@ namespace TestFramework.Authentication
             }
         }
 
-        /// <summary>HttpClient を受ける口（名前と、その口を引数の HttpClient で呼ぶ処理）</summary>
-        private static IEnumerable<TestCaseData> Cases()
+        /// <summary>HttpClient を受ける口（名前と、その口を、渡した URL と引数の HttpClient で呼ぶ処理）</summary>
+        private static IEnumerable<KeyValuePair<string, Func<Uri, HttpClient, Task>>> Calls()
         {
-            yield return Case("SendAsync", c => OAuth2AndOIDCClient.SendAsync(
-                new HttpRequestMessage(HttpMethod.Get, Endpoint), c));
-            yield return Case("GetUserInfoAsync", c => OAuth2AndOIDCClient.GetUserInfoAsync(Endpoint, "token", c));
-            yield return Case("GetJwkSetAsync", c => OAuth2AndOIDCClient.GetJwkSetAsync(Endpoint, c));
-            yield return Case("GetDiscoveryDocumentAsync", c => OAuth2AndOIDCClient.GetDiscoveryDocumentAsync(Endpoint, c));
-            yield return Case("GetRegistrationEndpointAsync", c => OAuth2AndOIDCClient.GetRegistrationEndpointAsync(Endpoint, c));
-            yield return Case("SAML2Metadata.GetAsync", c => SAML2Metadata.GetAsync(Endpoint.AbsoluteUri, "https://op.example.com", c));
+            yield return Call("SendAsync", (u, c) => OAuth2AndOIDCClient.SendAsync(
+                new HttpRequestMessage(HttpMethod.Get, u), c));
+            yield return Call("GetUserInfoAsync", (u, c) => OAuth2AndOIDCClient.GetUserInfoAsync(u, "token", c));
+            yield return Call("GetJwkSetAsync", (u, c) => OAuth2AndOIDCClient.GetJwkSetAsync(u, c));
+            yield return Call("GetDiscoveryDocumentAsync", (u, c) => OAuth2AndOIDCClient.GetDiscoveryDocumentAsync(u, c));
+#pragma warning disable CS0618 // [Obsolete] にした版の、振る舞いを変えていないことを確かめる（#812）
+            yield return Call("GetRegistrationEndpointAsync", (u, c) => OAuth2AndOIDCClient.GetRegistrationEndpointAsync(u, c));
+#pragma warning restore CS0618
+            yield return Call("SAML2Metadata.GetAsync", (u, c) => SAML2Metadata.GetAsync(u.AbsoluteUri, "https://op.example.com", c));
 
             // ph2：ClientRegistration（DCR）
-            yield return Case("RegisterClientAsync", c => OAuth2AndOIDCClient.RegisterClientAsync(Endpoint, "{}", "iat", c));
-            yield return Case("ReadClientRegistrationAsync", c => OAuth2AndOIDCClient.ReadClientRegistrationAsync(Endpoint, "rat", c));
-            yield return Case("UpdateClientRegistrationAsync", c => OAuth2AndOIDCClient.UpdateClientRegistrationAsync(Endpoint, "rat", "{}", c));
-            yield return Case("DeleteClientRegistrationAsync", c => OAuth2AndOIDCClient.DeleteClientRegistrationAsync(Endpoint, "rat", c));
+            yield return Call("RegisterClientAsync", (u, c) => OAuth2AndOIDCClient.RegisterClientAsync(u, "{}", "iat", c));
+            yield return Call("ReadClientRegistrationAsync", (u, c) => OAuth2AndOIDCClient.ReadClientRegistrationAsync(u, "rat", c));
+            yield return Call("UpdateClientRegistrationAsync", (u, c) => OAuth2AndOIDCClient.UpdateClientRegistrationAsync(u, "rat", "{}", c));
+            yield return Call("DeleteClientRegistrationAsync", (u, c) => OAuth2AndOIDCClient.DeleteClientRegistrationAsync(u, "rat", c));
 
             // ph2：Grants
-            yield return Case("GetAccessTokenByCodeAsync(secret)", c => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                Endpoint, "cid", "sec", "https://rp/cb", "code", Basic, c));
-            yield return Case("GetAccessTokenByCodeAsync(PKCE)", c => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                Endpoint, "cid", "sec", "https://rp/cb", "code", "verifier", Post, c));
-            yield return Case("GetAccessTokenByCodeAsync(assertion)", c => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                Endpoint, "https://rp/cb", "code", "assertion", c));
+            yield return Call("GetAccessTokenByCodeAsync(secret)", (u, c) => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                u, "cid", "sec", "https://rp/cb", "code", Basic, c));
+            yield return Call("GetAccessTokenByCodeAsync(PKCE)", (u, c) => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                u, "cid", "sec", "https://rp/cb", "code", "verifier", Post, c));
+            yield return Call("GetAccessTokenByCodeAsync(assertion)", (u, c) => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                u, "https://rp/cb", "code", "assertion", c));
 #pragma warning disable CS0618 // authMethod を受ける古い版（Obsolete。#788）
-            yield return Case("GetAccessTokenByCodeAsync(assertion, authMethod)", c => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                Endpoint, "https://rp/cb", "code", "assertion", PrivateKeyJwt, c));
+            yield return Call("GetAccessTokenByCodeAsync(assertion, authMethod)", (u, c) => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                u, "https://rp/cb", "code", "assertion", PrivateKeyJwt, c));
 #pragma warning restore CS0618
-            yield return Case("GetAccessTokenByCodeWithPkceAsync", c => OAuth2AndOIDCClient.GetAccessTokenByCodeWithPkceAsync(
-                Endpoint, "https://rp/cb", "code", "verifier", "assertion", c));
-            yield return Case("GetAccessTokenByCodeAsync(any method)", c => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
-                Endpoint, "cid", "sec", "assertion", "https://rp/cb", "code", "verifier", Post, c));
-            yield return Case("ClientCredentialsGrantAsync", c => OAuth2AndOIDCClient.ClientCredentialsGrantAsync(
-                Endpoint, "cid", "sec", "scope", c));
-            yield return Case("ResourceOwnerPasswordCredentialsGrantAsync", c => OAuth2AndOIDCClient.ResourceOwnerPasswordCredentialsGrantAsync(
-                Endpoint, "cid", "sec", "user", "pass", "scope", c));
+            yield return Call("GetAccessTokenByCodeWithPkceAsync", (u, c) => OAuth2AndOIDCClient.GetAccessTokenByCodeWithPkceAsync(
+                u, "https://rp/cb", "code", "verifier", "assertion", c));
+            yield return Call("GetAccessTokenByCodeAsync(any method)", (u, c) => OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                u, "cid", "sec", "assertion", "https://rp/cb", "code", "verifier", Post, c));
+            yield return Call("ClientCredentialsGrantAsync", (u, c) => OAuth2AndOIDCClient.ClientCredentialsGrantAsync(
+                u, "cid", "sec", "scope", c));
+            yield return Call("ResourceOwnerPasswordCredentialsGrantAsync", (u, c) => OAuth2AndOIDCClient.ResourceOwnerPasswordCredentialsGrantAsync(
+                u, "cid", "sec", "user", "pass", "scope", c));
 
             // ph2：TokenManagement
-            yield return Case("UpdateAccessTokenByRefreshTokenAsync(secret)", c => OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(
-                Endpoint, "cid", "sec", "rt", c));
-            yield return Case("UpdateAccessTokenByRefreshTokenAsync(any method)", c => OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(
-                Endpoint, "cid", "sec", "assertion", "rt", Post, c));
-            yield return Case("RevokeTokenAsync(secret)", c => OAuth2AndOIDCClient.RevokeTokenAsync(
-                Endpoint, "cid", "sec", "tok", "access_token", Basic, c));
-            yield return Case("RevokeTokenAsync(any method)", c => OAuth2AndOIDCClient.RevokeTokenAsync(
-                Endpoint, "cid", "sec", "assertion", "tok", "access_token", Post, c));
-            yield return Case("IntrospectTokenAsync(secret)", c => OAuth2AndOIDCClient.IntrospectTokenAsync(
-                Endpoint, "cid", "sec", "tok", "access_token", Basic, c));
-            yield return Case("IntrospectTokenAsync(any method)", c => OAuth2AndOIDCClient.IntrospectTokenAsync(
-                Endpoint, "cid", "sec", "assertion", "tok", "access_token", Post, c));
+            yield return Call("UpdateAccessTokenByRefreshTokenAsync(secret)", (u, c) => OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(
+                u, "cid", "sec", "rt", c));
+            yield return Call("UpdateAccessTokenByRefreshTokenAsync(any method)", (u, c) => OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(
+                u, "cid", "sec", "assertion", "rt", Post, c));
+            yield return Call("RevokeTokenAsync(secret)", (u, c) => OAuth2AndOIDCClient.RevokeTokenAsync(
+                u, "cid", "sec", "tok", "access_token", Basic, c));
+            yield return Call("RevokeTokenAsync(any method)", (u, c) => OAuth2AndOIDCClient.RevokeTokenAsync(
+                u, "cid", "sec", "assertion", "tok", "access_token", Post, c));
+            yield return Call("IntrospectTokenAsync(secret)", (u, c) => OAuth2AndOIDCClient.IntrospectTokenAsync(
+                u, "cid", "sec", "tok", "access_token", Basic, c));
+            yield return Call("IntrospectTokenAsync(any method)", (u, c) => OAuth2AndOIDCClient.IntrospectTokenAsync(
+                u, "cid", "sec", "assertion", "tok", "access_token", Post, c));
 
             // ph3：AuthZRequest（Request Object の預け先・PAR）
-            yield return Case("RegisterRequestObjectAsync", c => OAuth2AndOIDCClient.RegisterRequestObjectAsync(Endpoint, "jwt", c));
-            yield return Case("PushAuthorizationRequestAsync(string, secret)", c => OAuth2AndOIDCClient.PushAuthorizationRequestAsync(
-                Endpoint, "jwt", "cid", "sec", Basic, c));
-            yield return Case("PushAuthorizationRequestAsync(string, assertion)", c => OAuth2AndOIDCClient.PushAuthorizationRequestAsync(
-                Endpoint, "jwt", "cid", "sec", "assertion", Post, c));
-            yield return Case("PushAuthorizationRequestAsync(Dictionary, secret)", c => OAuth2AndOIDCClient.PushAuthorizationRequestAsync(
-                Endpoint, new Dictionary<string, string> { { "scope", "openid" } }, "cid", "sec", Basic, c));
-            yield return Case("PushAuthorizationRequestAsync(Dictionary, assertion)", c => OAuth2AndOIDCClient.PushAuthorizationRequestAsync(
-                Endpoint, new Dictionary<string, string> { { "scope", "openid" } }, "cid", "sec", "assertion", Post, c));
+            yield return Call("RegisterRequestObjectAsync", (u, c) => OAuth2AndOIDCClient.RegisterRequestObjectAsync(u, "jwt", c));
+            yield return Call("PushAuthorizationRequestAsync(string, secret)", (u, c) => OAuth2AndOIDCClient.PushAuthorizationRequestAsync(
+                u, "jwt", "cid", "sec", Basic, c));
+            yield return Call("PushAuthorizationRequestAsync(string, assertion)", (u, c) => OAuth2AndOIDCClient.PushAuthorizationRequestAsync(
+                u, "jwt", "cid", "sec", "assertion", Post, c));
+            yield return Call("PushAuthorizationRequestAsync(Dictionary, secret)", (u, c) => OAuth2AndOIDCClient.PushAuthorizationRequestAsync(
+                u, new Dictionary<string, string> { { "scope", "openid" } }, "cid", "sec", Basic, c));
+            yield return Call("PushAuthorizationRequestAsync(Dictionary, assertion)", (u, c) => OAuth2AndOIDCClient.PushAuthorizationRequestAsync(
+                u, new Dictionary<string, string> { { "scope", "openid" } }, "cid", "sec", "assertion", Post, c));
 
             // ph3：DPoP
-            yield return Case("SendWithDPoPAsync", c => OAuth2AndOIDCClient.SendWithDPoPAsync(
-                () => new HttpRequestMessage(HttpMethod.Get, Endpoint), DPoPKey.Signer, DPoPKey.Public, null, c));
-            yield return Case("TokenRequestWithDPoPAsync(public client)", c => OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(
-                Endpoint, new Dictionary<string, string> { { "grant_type", "authorization_code" } }, DPoPKey.Signer, DPoPKey.Public, c));
-            yield return Case("TokenRequestWithDPoPAsync(client authentication)", c => OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(
-                Endpoint, new Dictionary<string, string> { { "grant_type", "authorization_code" } },
+            yield return Call("SendWithDPoPAsync", (u, c) => OAuth2AndOIDCClient.SendWithDPoPAsync(
+                () => new HttpRequestMessage(HttpMethod.Get, u), DPoPKey.Signer, DPoPKey.Public, null, c));
+            yield return Call("TokenRequestWithDPoPAsync(public client)", (u, c) => OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(
+                u, new Dictionary<string, string> { { "grant_type", "authorization_code" } }, DPoPKey.Signer, DPoPKey.Public, c));
+            yield return Call("TokenRequestWithDPoPAsync(client authentication)", (u, c) => OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(
+                u, new Dictionary<string, string> { { "grant_type", "authorization_code" } },
                 "cid", "sec", "assertion", Post, DPoPKey.Signer, DPoPKey.Public, c));
-            yield return Case("GetUserInfoAsync(DPoP)", c => OAuth2AndOIDCClient.GetUserInfoAsync(
-                Endpoint, "tok", DPoPKey.Signer, DPoPKey.Public, c));
+            yield return Call("GetUserInfoAsync(DPoP)", (u, c) => OAuth2AndOIDCClient.GetUserInfoAsync(
+                u, "tok", DPoPKey.Signer, DPoPKey.Public, c));
 
             // ph3：ExtensionGrants（JWT Bearer・Device AuthZ・CIBA）
-            yield return Case("JwtBearerTokenFlowAsync", c => OAuth2AndOIDCClient.JwtBearerTokenFlowAsync(Endpoint, "assertion", c));
-            yield return Case("DeviceAuthZRequestAsync(scope)", c => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(
-                Endpoint, "cid", "scope", c));
-            yield return Case("GetAccessTokenByDeviceAuthZAsync", c => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
-                Endpoint, "cid", "device_code", c));
-            yield return Case("CibaAuthZRequestAsync(secret)", c => OAuth2AndOIDCClient.CibaAuthZRequestAsync(
-                Endpoint, "jwt", "cid", "sec", Basic, c));
-            yield return Case("CibaAuthZRequestAsync(any method)", c => OAuth2AndOIDCClient.CibaAuthZRequestAsync(
-                Endpoint, "jwt", "cid", "sec", "assertion", Post, c));
-            yield return Case("GetAccessTokenByCibaAsync(secret)", c => OAuth2AndOIDCClient.GetAccessTokenByCibaAsync(
-                Endpoint, "cid", "sec", "auth_req_id", Basic, c));
-            yield return Case("GetAccessTokenByCibaAsync(any method)", c => OAuth2AndOIDCClient.GetAccessTokenByCibaAsync(
-                Endpoint, "cid", "sec", "assertion", "auth_req_id", Post, c));
+            yield return Call("JwtBearerTokenFlowAsync", (u, c) => OAuth2AndOIDCClient.JwtBearerTokenFlowAsync(u, "assertion", c));
+            yield return Call("DeviceAuthZRequestAsync(scope)", (u, c) => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(
+                u, "cid", "scope", c));
+            yield return Call("GetAccessTokenByDeviceAuthZAsync", (u, c) => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
+                u, "cid", "device_code", c));
+            yield return Call("DeviceAuthZRequestAsync(any method)", (u, c) => OAuth2AndOIDCClient.DeviceAuthZRequestAsync(
+                u, "cid", "sec", "assertion", "scope", Post, c));
+            yield return Call("GetAccessTokenByDeviceAuthZAsync(any method)", (u, c) => OAuth2AndOIDCClient.GetAccessTokenByDeviceAuthZAsync(
+                u, "cid", "sec", "assertion", "device_code", Post, c));
+            yield return Call("CibaAuthZRequestAsync(secret)", (u, c) => OAuth2AndOIDCClient.CibaAuthZRequestAsync(
+                u, "jwt", "cid", "sec", Basic, c));
+            yield return Call("CibaAuthZRequestAsync(any method)", (u, c) => OAuth2AndOIDCClient.CibaAuthZRequestAsync(
+                u, "jwt", "cid", "sec", "assertion", Post, c));
+            yield return Call("GetAccessTokenByCibaAsync(secret)", (u, c) => OAuth2AndOIDCClient.GetAccessTokenByCibaAsync(
+                u, "cid", "sec", "auth_req_id", Basic, c));
+            yield return Call("GetAccessTokenByCibaAsync(any method)", (u, c) => OAuth2AndOIDCClient.GetAccessTokenByCibaAsync(
+                u, "cid", "sec", "assertion", "auth_req_id", Post, c));
         }
 
         /// <summary>DPoP の鍵（ES256。署名器と公開鍵。1 回だけ作る）</summary>
@@ -204,9 +214,79 @@ namespace TestFramework.Authentication
         private const OAuth2AndOIDCEnum.AuthMethods Post = OAuth2AndOIDCEnum.AuthMethods.client_secret_post;
         private const OAuth2AndOIDCEnum.AuthMethods PrivateKeyJwt = OAuth2AndOIDCEnum.AuthMethods.private_key_jwt;
 
-        private static TestCaseData Case(string name, Func<HttpClient, Task> call)
+        private static KeyValuePair<string, Func<Uri, HttpClient, Task>> Call(string name, Func<Uri, HttpClient, Task> call)
         {
-            return new TestCaseData(call).SetName("HttpClientArgument_" + name);
+            return new KeyValuePair<string, Func<Uri, HttpClient, Task>>(name, call);
+        }
+
+        /// <summary>HttpClient を受ける口（Endpoint で呼ぶ）</summary>
+        private static IEnumerable<TestCaseData> Cases()
+        {
+            foreach (KeyValuePair<string, Func<Uri, HttpClient, Task>> kv in Calls())
+            {
+                Func<Uri, HttpClient, Task> call = kv.Value;
+                yield return new TestCaseData((Func<HttpClient, Task>)(c => call(Endpoint, c))).SetName("HttpClientArgument_" + kv.Key);
+            }
+        }
+
+        /// <summary>送り先の URL が https かを確かめない口（汎用の SendAsync。利用者が組み立てた要求を送る。#806）</summary>
+        private static readonly HashSet<string> NotCheckingHttps = new HashSet<string> { "SendAsync" };
+
+        /// <summary>
+        /// 鍵・メタデータを取る口（GetStringAsync）。取得元の URL が https でなければ、例外にせず、取りに行かずに空を返す（#811）。
+        /// </summary>
+        private static readonly HashSet<string> FetchingPorts = new HashSet<string>
+        {
+            "GetJwkSetAsync", "GetDiscoveryDocumentAsync", "GetRegistrationEndpointAsync", "SAML2Metadata.GetAsync",
+        };
+
+        /// <summary>口の一覧から、条件に合う口を選ぶ</summary>
+        private static IEnumerable<TestCaseData> HttpsCases(Func<string, bool> filter, string prefix)
+        {
+            foreach (KeyValuePair<string, Func<Uri, HttpClient, Task>> kv in Calls())
+            {
+                if (filter(kv.Key))
+                {
+                    yield return new TestCaseData(kv.Value).SetName(prefix + kv.Key);
+                }
+            }
+        }
+
+        /// <summary>送る口（資格情報・トークンを送る。http なら ArgumentException。#806）か</summary>
+        private static bool IsSendingPort(string name)
+        {
+            return !NotCheckingHttps.Contains(name) && !FetchingPorts.Contains(name);
+        }
+
+        private static IEnumerable<TestCaseData> CheckingHttpsCases() { return HttpsCases(IsSendingPort, "RequiresHttps_"); }
+
+        private static IEnumerable<TestCaseData> FetchingHttpsCases() { return HttpsCases(FetchingPorts.Contains, "FetchRequiresHttps_"); }
+
+        private static IEnumerable<TestCaseData> AllowingHttpsCases()
+        {
+            return HttpsCases(name => !NotCheckingHttps.Contains(name), "AllowsHttpsAndLoopback_");
+        }
+
+        private static IEnumerable<TestCaseData> SharedHttpClientCases() { return HttpsCases(IsSendingPort, "RequiresHttps_SharedHttpClient_"); }
+
+        private static IEnumerable<TestCaseData> NotCheckingHttpsCases() { return HttpsCases(NotCheckingHttps.Contains, "DoesNotCheckHttps_"); }
+
+        /// <summary>口を呼んで待つ。投げた例外（同期でも、Task の失敗でも）を返す。投げなければ null</summary>
+        private static Exception Run(Func<Uri, HttpClient, Task> call, Uri uri, HttpClient client)
+        {
+            try
+            {
+                call(uri, client).Wait();
+                return null;
+            }
+            catch (AggregateException ex)
+            {
+                return ex.InnerException;
+            }
+            catch (Exception ex)
+            {
+                return ex;
+            }
         }
 
         [SetUp]
@@ -270,6 +350,194 @@ namespace TestFramework.Authentication
 
                 Assert.That(arg.Count, Is.EqualTo(1), "引数の HttpClient で送ろうとした");
                 Assert.That(shared.Requests.Count, Is.EqualTo(0), "共有には倒さない");
+            }
+        }
+
+        /// <summary>
+        /// 資格情報・トークンを送る口は、送り先の URL が https でなければ、送らずに ArgumentException（#806）。
+        /// 大文字の HTTP・ループバックに見えるだけの名前（localhost.example.com）・ポートを付けた http も断る。
+        /// </summary>
+        [Test, TestCaseSource(nameof(CheckingHttpsCases))]
+        [Basis("RFC 6749 10.3・10.4・10.8（アクセス トークン・リフレッシュ トークン・資格情報は、TLS で送る）")]
+        [Basis("RFC 6750 5.3（Bearer トークンを送る要求は、常に TLS を使う）")]
+        [Basis("RFC 7009 2（取り消しのエンドポイントの URL が HTTPS であることを、クライアントが確かめる）")]
+        [Basis("#806")]
+        public void RequiresHttps(Func<Uri, HttpClient, Task> call)
+        {
+            foreach (string url in new string[]
+            {
+                "http://op.example.com/endpoint", "HTTP://op.example.com/endpoint", "http://op.example.com:443/endpoint",
+                "http://localhost.example.com/endpoint", "http://10.0.0.1/endpoint",
+            })
+            {
+                CountingHandler arg = new CountingHandler(false);
+                Exception ex = Run(call, new Uri(url), new HttpClient(arg, false));
+
+                Assert.That(ex, Is.InstanceOf<ArgumentException>(), url);
+                Assert.That(arg.Count, Is.EqualTo(0), "送らない：" + url);
+            }
+        }
+
+        /// <summary>
+        /// 確かめる口も、https と、ループバックの http（localhost・127.0.0.0/8・[::1]）には送る（開発と試験のため。#806）。
+        /// 鍵・メタデータを取る口も、同じ URL からは取る（#811）。
+        /// </summary>
+        [Test, TestCaseSource(nameof(AllowingHttpsCases))]
+        [Basis("設計：OAuth2AndOIDCParams.RequireHttps の remarks（ループバックの http は通す。UriOperator.IsHttpsOrLoopback）")]
+        [Basis("#806")]
+        public void AllowsHttpsAndLoopback(Func<Uri, HttpClient, Task> call)
+        {
+            foreach (string url in new string[]
+            {
+                "https://op.example.com/endpoint", "HTTPS://op.example.com:8443/endpoint",
+                "http://localhost/endpoint", "http://LOCALHOST:5000/endpoint", "http://127.0.0.1:5000/endpoint",
+                "http://127.0.0.2/endpoint", "http://[::1]:5000/endpoint",
+            })
+            {
+                CountingHandler arg = new CountingHandler(false);
+                Exception ex = Run(call, new Uri(url), new HttpClient(arg, false));
+
+                Assert.That(ex, Is.Not.InstanceOf<ArgumentException>(), url);
+                Assert.That(arg.Count, Is.EqualTo(1), "送る：" + url);
+            }
+        }
+
+        /// <summary>
+        /// 鍵・メタデータを取る口は、取得元の URL が https でなければ、取りに行かない（#811）。
+        /// 例外にはしない（取得の口は、取れなくても例外にしない約束。取れなかったときと同じ、空・null を返す）。
+        /// 引数の HttpClient でも、共有の HttpClient（引数が null）でも同じ。
+        /// 2026/12/17（#806）までは、http の URL からも取っていた（DoesNotCheckHttps に入れていた）。
+        /// </summary>
+        [Test, TestCaseSource(nameof(FetchingHttpsCases))]
+        [Basis("OIDC Discovery 7.1（メタデータの取得は TLS で守る MUST）・3（jwks_uri は https の MUST）")]
+        [Basis("RFC 8414 2（jwks_uri は https の MUST）・6.1（7.1 と同じ）")]
+        [Basis("SAML Metadata 2.0 4（メタデータの取得は、サーバ認証と完全性を守る仕組み（TLS）で守る SHOULD）")]
+        [Basis("#811")]
+        public void FetchRequiresHttps(Func<Uri, HttpClient, Task> call)
+        {
+            foreach (string url in new string[]
+            {
+                "http://op.example.com/endpoint", "HTTP://op.example.com/endpoint", "http://localhost.example.com/endpoint",
+            })
+            {
+                CountingHandler arg = new CountingHandler(false);
+                Exception ex = Run(call, new Uri(url), new HttpClient(arg, false));
+
+                Assert.That(ex, Is.Null, "例外にしない：" + url);
+                Assert.That(arg.Count, Is.EqualTo(0), "取りに行かない：" + url);
+            }
+
+            using (StubHttp shared = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                Assert.That(Run(call, new Uri("http://op.example.com/endpoint"), null), Is.Null, "共有：例外にしない");
+                Assert.That(shared.Requests.Count, Is.EqualTo(0), "共有：取りに行かない");
+            }
+        }
+
+        /// <summary>
+        /// 鍵・メタデータを取る口は、http の URL では、空の本文・null を返す（取れなかったときと同じ。#811）。
+        /// </summary>
+        [Test]
+        [Basis("設計：OAuth2AndOIDCClient.GetStringAsync の remarks（取得元が https でなければ、取りに行かずに空文字を返す。#811）")]
+        public void FetchRequiresHttps_ReturnsEmpty()
+        {
+            Uri plain = new Uri("http://op.example.com/endpoint");
+            CountingHandler arg = new CountingHandler(false);
+            HttpClient client = new HttpClient(arg, false);
+
+            Assert.That(OAuth2AndOIDCClient.GetJwkSetAsync(plain, client).Result, Is.Empty);
+            Assert.That(OAuth2AndOIDCClient.GetDiscoveryDocumentAsync(plain, client).Result, Is.Empty);
+#pragma warning disable CS0618 // [Obsolete] にした版の、振る舞いを変えていないことを確かめる（#812）
+            Assert.That(OAuth2AndOIDCClient.GetRegistrationEndpointAsync(plain, client).Result, Is.Empty);
+#pragma warning restore CS0618
+            Assert.That(SAML2Metadata.GetAsync(plain.AbsoluteUri, "https://op.example.com", client).Result, Is.Null);
+            Assert.That(arg.Count, Is.EqualTo(0));
+        }
+
+        /// <summary>
+        /// 汎用の SendAsync は、http の URL でも送る（#806 では確かめない）。
+        /// </summary>
+        [Test, TestCaseSource(nameof(NotCheckingHttpsCases))]
+        [Basis("設計：OAuth2AndOIDCClient.SendAsync(HttpRequestMessage, HttpClient) の remarks（送り先の URL が https かは確かめない。#806）")]
+        public void DoesNotCheckHttps(Func<Uri, HttpClient, Task> call)
+        {
+            CountingHandler arg = new CountingHandler(false);
+            Exception ex = Run(call, new Uri("http://op.example.com/endpoint"), new HttpClient(arg, false));
+
+            Assert.That(ex, Is.Null);
+            Assert.That(arg.Count, Is.EqualTo(1), "送る");
+        }
+
+        /// <summary>
+        /// 要求の URL が相対なら、HttpClient の BaseAddress と合わせた URL で確かめる（#806）。
+        /// BaseAddress が http なら断り、https なら送る。
+        /// </summary>
+        [Test]
+        [Basis("設計：OAuth2AndOIDCClient の RequireHttps（private）の remarks（相対なら、HttpClient の BaseAddress と合わせて見る）")]
+        [Basis("#806")]
+        public void RequiresHttps_RelativeUri()
+        {
+            Func<Uri, HttpClient, Task> call = (u, c) => OAuth2AndOIDCClient.GetUserInfoAsync(u, "token", c);
+            Uri relative = new Uri("userinfo", UriKind.Relative);
+
+            CountingHandler plain = new CountingHandler(false);
+            Exception ex = Run(call, relative, new HttpClient(plain, false) { BaseAddress = new Uri("http://op.example.com/") });
+            Assert.That(ex, Is.InstanceOf<ArgumentException>(), "BaseAddress が http");
+            Assert.That(plain.Count, Is.EqualTo(0));
+
+            CountingHandler tls = new CountingHandler(false);
+            ex = Run(call, relative, new HttpClient(tls, false) { BaseAddress = new Uri("https://op.example.com/") });
+            Assert.That(ex, Is.Null, "BaseAddress が https");
+            Assert.That(tls.Count, Is.EqualTo(1));
+        }
+
+        /// <summary>
+        /// 要求の URL が無い（null）なら、HttpClient の BaseAddress で確かめる（#806）。
+        /// </summary>
+        [Test]
+        [Basis("設計：OAuth2AndOIDCClient の RequireHttps（private）の remarks（相対なら、HttpClient の BaseAddress と合わせて見る）")]
+        [Basis("#806")]
+        public void RequiresHttps_NullUriUsesBaseAddress()
+        {
+            Func<Uri, HttpClient, Task> call = (u, c) => OAuth2AndOIDCClient.GetUserInfoAsync(u, "token", c);
+
+            CountingHandler plain = new CountingHandler(false);
+            Exception ex = Run(call, null, new HttpClient(plain, false) { BaseAddress = new Uri("http://op.example.com/userinfo") });
+            Assert.That(ex, Is.InstanceOf<ArgumentException>(), "BaseAddress が http");
+            Assert.That(plain.Count, Is.EqualTo(0));
+
+            CountingHandler tls = new CountingHandler(false);
+            ex = Run(call, null, new HttpClient(tls, false) { BaseAddress = new Uri("https://op.example.com/userinfo") });
+            Assert.That(ex, Is.Null, "BaseAddress が https");
+            Assert.That(tls.Count, Is.EqualTo(1));
+        }
+
+        /// <summary>
+        /// 引数の HttpClient が null なら、共有の HttpClient（OAuth2AndOIDCClient.HttpClient）で送るときも、同じく確かめる（#806）。
+        /// http なら送らず、相対の URL は共有の HttpClient の BaseAddress と合わせて見る。https には送る。
+        /// 相対の URL では、DPoP の口は証明の htu を作れずに、送る前に InvalidOperationException になる（#806 の前から）。
+        /// どちらの例外でも、送らないことを見る。
+        /// </summary>
+        [Test, TestCaseSource(nameof(SharedHttpClientCases))]
+        [Basis("RFC 6750 5.3（Bearer トークンを送る要求は、常に TLS を使う）")]
+        [Basis("#806")]
+        public void RequiresHttps_SharedHttpClient(Func<Uri, HttpClient, Task> call)
+        {
+            using (StubHttp shared = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                Assert.That(Run(call, new Uri("http://op.example.com/endpoint"), null), Is.InstanceOf<ArgumentException>(), "http");
+                Assert.That(shared.Requests.Count, Is.EqualTo(0), "http には送らない");
+
+                Assert.That(Run(call, Endpoint, null), Is.Null, "https");
+                Assert.That(shared.Requests.Count, Is.EqualTo(1), "https には送る");
+            }
+
+            using (StubHttp shared = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+            {
+                OAuth2AndOIDCClient.HttpClient.BaseAddress = new Uri("http://op.example.com/");
+                Assert.That(Run(call, new Uri("endpoint", UriKind.Relative), null),
+                    Is.InstanceOf<ArgumentException>().Or.InstanceOf<InvalidOperationException>(), "相対：BaseAddress が http");
+                Assert.That(shared.Requests.Count, Is.EqualTo(0), "相対：http には送らない");
             }
         }
 

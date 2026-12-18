@@ -29,6 +29,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2018/08/16  西野 大介         新規作成
 //*  2018/11/28  西野 大介         kid不一致問題の解消
+//*  2026/12/16  玄人 幸道         ParseJwkSet を足し、keys が重なれば最後の keys だけを使うようにした（以前は連ねて読んでいた。RFC 7517 5。#817）
 //**********************************************************************************
 
 using System.IO;
@@ -53,10 +54,31 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <summary>LoadJwkSet</summary>
         /// <param name="jwkSetFilePath">string</param>
         /// <returns>JwkSet</returns>
+        /// <remarks>読み方は ParseJwkSet（keys が重なれば、最後の keys だけを使う。#817）。</remarks>
         public static JwkSet LoadJwkSet(string jwkSetFilePath)
         {
-            return JsonConvert.DeserializeObject<JwkSet>(
+            return JwkSet.ParseJwkSet(
                 ResourceLoader.LoadAsString(jwkSetFilePath, Encoding.GetEncoding(CustomEncode.UTF_8)));
+        }
+
+        /// <summary>JWK Set の JSON を読む</summary>
+        /// <param name="jwkSetString">JWK Set の JSON</param>
+        /// <returns>JwkSet（JSON が null なら null）</returns>
+        /// <remarks>
+        /// **keys が重なれば、字句の上で最後の keys だけを使う**（RFC 7517 5：重なる名前を断るか、最後の値だけを返す読み手を使う）。
+        /// 2026/12/16（#817）より前は、JsonConvert.DeserializeObject が初期値の keys のリストに足していき、
+        /// **重なる keys の JWK を連ねて読んでいた**（前の keys の JWK も GetJwkObject で引けた）。
+        /// 各 JWK の中で重なる名前は、JObject が最後の値を使う（RFC 7517 4）。
+        /// </remarks>
+        public static JwkSet ParseJwkSet(string jwkSetString)
+        {
+            return JsonConvert.DeserializeObject<JwkSet>(
+                jwkSetString,
+                new JsonSerializerSettings()
+                {
+                    // 既に在るリストに足さず、置き換える（重なる keys は、最後のものだけが残る。#817）
+                    ObjectCreationHandling = ObjectCreationHandling.Replace
+                });
         }
 
         /// <summary>SaveJwkSet</summary>

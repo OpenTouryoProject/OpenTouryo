@@ -18,6 +18,7 @@
 //
 #endregion
 
+//*  2026/12/17  玄人 幸道         SymmetricCryptography の既定のソルト・ストレッチングを、[Obsolete] のコンストラクタではなく値で渡すようにした（#821）
 //**********************************************************************************
 //* クラス名        ：Form1
 //* クラス日本語名  ：暗号化/復号化ユーティリティ・ツール（メイン画面）
@@ -281,8 +282,8 @@ namespace EncAndDecUtil
 
             if (string.IsNullOrEmpty(txtSCSalt.Text))
             {
-                // ソルト無し
-                sc = new SymmetricCryptography(esa);
+                // ソルト無し（既定のソルト・ストレッチング。それを使うコンストラクタは [Obsolete] なので、値を渡す。#821）
+                sc = new SymmetricCryptography(esa, SymmetricCryptography.DefaultSalt, SymmetricCryptography.DefaultStretching);
 
                 if (this.rbnSCString.Checked)
                 {
@@ -305,7 +306,7 @@ namespace EncAndDecUtil
                 if (this.nudSCStretching.Value == 0)
                 {
                     // ストレッチング無し
-                    sc = new SymmetricCryptography(esa, CustomEncode.StringToByte(txtSCSalt.Text, CustomEncode.UTF_8));
+                    sc = new SymmetricCryptography(esa, CustomEncode.StringToByte(txtSCSalt.Text, CustomEncode.UTF_8), SymmetricCryptography.DefaultStretching);
 
                     if (this.rbnSCString.Checked)
                     {
@@ -355,8 +356,8 @@ namespace EncAndDecUtil
 
             if (string.IsNullOrEmpty(txtSCSalt.Text))
             {
-                // ソルト無し
-                sc = new SymmetricCryptography(esa);
+                // ソルト無し（既定のソルト・ストレッチング。それを使うコンストラクタは [Obsolete] なので、値を渡す。#821）
+                sc = new SymmetricCryptography(esa, SymmetricCryptography.DefaultSalt, SymmetricCryptography.DefaultStretching);
 
                 if (this.rbnSCString.Checked)
                 {
@@ -377,7 +378,7 @@ namespace EncAndDecUtil
                 if (this.nudSCStretching.Value == 0)
                 {
                     // ストレッチング無し
-                    sc = new SymmetricCryptography(esa, CustomEncode.StringToByte(txtSCSalt.Text, CustomEncode.UTF_8));
+                    sc = new SymmetricCryptography(esa, CustomEncode.StringToByte(txtSCSalt.Text, CustomEncode.UTF_8), SymmetricCryptography.DefaultStretching);
 
                     if (this.rbnSCString.Checked)
                     {

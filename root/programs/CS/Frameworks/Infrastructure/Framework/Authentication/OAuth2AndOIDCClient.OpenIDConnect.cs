@@ -26,9 +26,12 @@
 //*  2026/10/22  玄人 幸道         新規作成（OAuth2AndOIDCClient.cs から処理区分ごとに分割した）
 //*  2026/10/22  玄人 幸道         GetJwkSetAsyncの取得をGetStringAsyncへ寄せ、GetDiscoveryDocumentAsyncを追加
 //*  2026/11/20  玄人 幸道         GetUserInfoAsync・GetJwkSetAsync・GetDiscoveryDocumentAsync・GetRegistrationEndpointAsyncに、使う HttpClient を指定できる版を追加（#719）
+//*  2026/12/17  玄人 幸道         GetJwkSetAsync・GetDiscoveryDocumentAsync・GetRegistrationEndpointAsync が、https でない URL からは取らないことを remarks に書いた（#811）
+//*  2026/12/17  玄人 幸道         GetRegistrationEndpointByIssuerAsync を追加し、issuer を照合しない GetRegistrationEndpointAsync を [Obsolete] にした（OIDC Discovery 4.3。#812）
 //**********************************************************************************
 
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 
 using System.Net.Http;
@@ -87,6 +90,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>JwkSetのJSON文字列</returns>
         /// <remarks>
         /// 取得は GetStringAsync（共有基盤）に委ねる。失敗しても例外にせず、空文字を返す（従来どおり）。
+        /// **2026/12/17 から、URL が https（かループバックの http）でなければ、取りに行かずに空文字を返す**
+        /// （OIDC Discovery 7.1・3、RFC 8414 2・6.1。#811）。設定 OAuth2AndOidcRequireHttps を false にすると取る。
+        /// その設定の値が true / false 以外なら FrameworkException（通信の失敗と違い、設定の誤りは例外で知らせる）。
         /// </remarks>
         public static Task<string> GetJwkSetAsync(Uri jwkSetEndpointUri)
         {
@@ -115,6 +121,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 以前は口が無く、GetJwkSetAsync を「URL を GET する」代わりに使っていた。
         /// 失敗しても例外にせず、空文字を返す（GetJwkSetAsync と同じ）。
         /// issuer が期待値と一致するかは、呼び出し側で照合すること（OIDC Discovery 4.3）。
+        /// **2026/12/17 から、URL が https（かループバックの http）でなければ、取りに行かずに空文字を返す**
+        /// （OIDC Discovery 7.1・3、RFC 8414 2・6.1。#811）。設定 OAuth2AndOidcRequireHttps を false にすると取る。
+        /// その設定の値が true / false 以外なら FrameworkException（通信の失敗と違い、設定の誤りは例外で知らせる）。
         /// </remarks>
         public static Task<string> GetDiscoveryDocumentAsync(Uri discoveryUri)
         {
@@ -137,7 +146,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// 自由に利用できる（#634 の F-1）。
         /// RegisterRequestObjectAsync は /ros（RFC 9101 の Request Object）で、DCR ではない。
+        /// **2026/12/17 から、discoveryUri が https（かループバックの http）でなければ、取りに行かずに空文字を返す**
+        /// （OIDC Discovery 7.1、RFC 8414 6.1。#811）。設定 OAuth2AndOidcRequireHttps を false にすると取る。
+        /// **discovery の issuer を照合しない**（OIDC Discovery 4.3 に届かない）。
+        /// 2026/12/17 から [Obsolete]。GetRegistrationEndpointByIssuerAsync(issuer) を使うこと（#812。振る舞いは変えていない）。
         /// </remarks>
+        [Obsolete("This method does not verify the issuer of the discovery document, please use GetRegistrationEndpointByIssuerAsync instead.")]
         public static Task<string> GetRegistrationEndpointAsync(Uri discoveryUri)
         {
             return OAuth2AndOIDCClient.GetRegistrationEndpointAsync(discoveryUri, null);
@@ -147,7 +161,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="discoveryUri">Uri（/.well-known/openid-configuration）</param>
         /// <param name="httpClient">HttpClient（この呼び出しで取りに行くもの。null なら HttpClient プロパティの共有のもの）</param>
         /// <returns>registration_endpoint（広告が無い・読めなければ空文字）</returns>
-        /// <remarks>自由に利用できる。動作は GetRegistrationEndpointAsync(discoveryUri) と同じ。</remarks>
+        /// <remarks>
+        /// 自由に利用できる。動作は GetRegistrationEndpointAsync(discoveryUri) と同じ。
+        /// 2026/12/17 から [Obsolete]。GetRegistrationEndpointByIssuerAsync(issuer, httpClient) を使うこと（#812）。
+        /// </remarks>
+        [Obsolete("This method does not verify the issuer of the discovery document, please use GetRegistrationEndpointByIssuerAsync instead.")]
         public static async Task<string> GetRegistrationEndpointAsync(Uri discoveryUri, HttpClient httpClient)
         {
             try
@@ -156,6 +174,56 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     await OAuth2AndOIDCClient.GetDiscoveryDocumentAsync(discoveryUri, httpClient).ConfigureAwait(false)) as JObject;
 
                 JToken endpoint = (discovery == null) ? null : discovery[OAuth2AndOIDCConst.registration_endpoint];
+                return (endpoint != null && endpoint.Type == JTokenType.String) ? (string)endpoint : "";
+            }
+            catch (Exception)
+            {
+                return "";
+            }
+        }
+
+        /// <summary>Issuer から discovery の URL を作り、registration_endpoint を引く（#812）</summary>
+        /// <param name="issuer">string（Issuer。discovery の issuer と違えば空文字）</param>
+        /// <returns>registration_endpoint（広告が無い・読めない・issuer が違う・Issuer から URL を作れなければ空文字）</returns>
+        /// <remarks>
+        /// 自由に利用できる（#634 の F-1）。
+        /// discovery の URL は、Issuer から作る（OIDC Discovery 4.1。RemoteJwkSetStore.DiscoveryUrlOfIssuer）。
+        /// **返った issuer が、Issuer と同じでなければ、使わずに空文字を返す**（OIDC Discovery 4.3、RFC 8414 3.3）。
+        /// 取得元が https（かループバックの http）でなければ、取りに行かずに空文字を返す（#811。設定 OAuth2AndOidcRequireHttps）。
+        /// </remarks>
+        public static Task<string> GetRegistrationEndpointByIssuerAsync(string issuer)
+        {
+            return OAuth2AndOIDCClient.GetRegistrationEndpointByIssuerAsync(issuer, null);
+        }
+
+        /// <summary>Issuer から discovery の URL を作り、registration_endpoint を引く（使う HttpClient を指定する版。#812）</summary>
+        /// <param name="issuer">string（Issuer。discovery の issuer と違えば空文字）</param>
+        /// <param name="httpClient">HttpClient（この呼び出しで取りに行くもの。null なら HttpClient プロパティの共有のもの）</param>
+        /// <returns>registration_endpoint（広告が無い・読めない・issuer が違う・Issuer から URL を作れなければ空文字）</returns>
+        /// <remarks>自由に利用できる。動作は GetRegistrationEndpointByIssuerAsync(issuer) と同じ。</remarks>
+        public static async Task<string> GetRegistrationEndpointByIssuerAsync(string issuer, HttpClient httpClient)
+        {
+            string discoveryUrl = RemoteJwkSetStore.DiscoveryUrlOfIssuer(issuer);
+
+            if (string.IsNullOrEmpty(discoveryUrl))
+            {
+                return "";
+            }
+
+            try
+            {
+                JObject discovery = JToken.Parse(
+                    await OAuth2AndOIDCClient.GetDiscoveryDocumentAsync(new Uri(discoveryUrl), httpClient).ConfigureAwait(false)) as JObject;
+
+                JToken iss = (discovery == null) ? null : discovery[OAuth2AndOIDCConst.issuer];
+                if (iss == null || iss.Type != JTokenType.String || (string)iss != issuer)
+                {
+                    // 返った issuer が、Issuer と同じでない（OIDC Discovery 4.3・RFC 8414 3.3。#812）
+                    Debug.WriteLine("The discovery issuer did not match in OAuth2AndOIDCClient.GetRegistrationEndpointByIssuerAsync method.");
+                    return "";
+                }
+
+                JToken endpoint = discovery[OAuth2AndOIDCConst.registration_endpoint];
                 return (endpoint != null && endpoint.Type == JTokenType.String) ? (string)endpoint : "";
             }
             catch (Exception)

@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634）
 //*  2026/12/11  玄人 幸道         要求の XML を、DTD を処理せずに読むようにした（DTD を含む要求は false。#770）
+//*  2026/12/16  玄人 幸道         POST の要求の XML 署名も、sigAlgs（既定は rsa-sha256・384・512）で受ける方式を限るようにした（以前は rsa-sha1 も受けた。#822）
 //**********************************************************************************
 
 using System;
@@ -55,7 +56,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="iss">out string（要求の Issuer。読めなければ空文字）</param>
         /// <param name="id">out string（要求の ID。応答の InResponseTo に使う。読めなければ空文字）</param>
         /// <param name="samlRequest2">out XmlDocument（要求。読めなければ null）</param>
-        /// <param name="sigAlgs">string[]（Redirect で受け入れる SigAlg。null なら SHA256 / 384 / 512）</param>
+        /// <param name="sigAlgs">string[]（受け入れる署名の方式。Redirect の SigAlg と、POST の XML 署名の SignatureMethod（#822）。null なら SHA256 / 384 / 512）</param>
         /// <returns>検証できれば true</returns>
         /// <remarks>
         /// 自由に利用できる。
@@ -135,7 +136,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 {
                     bool signed = isRedirect
                         ? SAML2Bindings.VerifyRedirect(queryString, rsa, sigAlgs)
-                        : SAML2Bindings.VerifyPost(decodeSaml, id, rsa);
+                        : SAML2Bindings.VerifyPost(decodeSaml, id, rsa, sigAlgs);
 
                     if (signed)
                     {
@@ -158,7 +159,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="iss">out string（要求の Issuer）</param>
         /// <param name="id">out string（要求の ID）</param>
         /// <param name="samlRequest2">out XmlDocument（要求）</param>
-        /// <param name="sigAlgs">string[]（Redirect で受け入れる SigAlg。null なら SHA256 / 384 / 512）</param>
+        /// <param name="sigAlgs">string[]（受け入れる署名の方式。Redirect の SigAlg と、POST の XML 署名の SignatureMethod（#822）。null なら SHA256 / 384 / 512）</param>
         /// <returns>検証できれば true</returns>
         /// <remarks>
         /// 自由に利用できる。Issuer に依らず、同じ鍵で検証する。

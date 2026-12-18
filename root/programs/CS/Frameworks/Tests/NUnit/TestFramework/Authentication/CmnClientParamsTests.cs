@@ -38,6 +38,10 @@
 //*  2026/12/12  玄人 幸道         設定を読む Verify（IdToken・ResponseObject・AccessToken）が、期待する iss が空なら断ることのテストを足した（#779）
 //*  2026/12/15  玄人 幸道         設定を読む Verify（IdToken・ResponseObject・AccessToken）も、nbf が在れば確かめることのテストを足した（#803）
 //*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
+//*  2026/12/17  玄人 幸道         設定を読む IdToken.Verify が、aud の値がすべて設定の client_id でなければ断ることのテストを足した（ResponseObject は含めば通す。#804）
+//*  2026/12/17  玄人 幸道         AccessToken.Verify（設定を読む版）が、OAuth2AndOidcRequireAtJwt で typ（at+jwt）を確かめるテストを足した（#805）
+//*  2026/12/17  玄人 幸道         OAuth2AndOIDCClient が、OAuth2AndOidcRequireHttps で送り先の URL が https かを確かめるテストを足した（#806）
+//*  2026/12/17  玄人 幸道         同じ設定で、鍵の取得（GetJwkSetAsync）も確かめることを足した（#811）
 //**********************************************************************************
 
 using System;
@@ -59,6 +63,7 @@ using Touryo.Infrastructure.Public.Util;
 #endif
 
 using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Framework.Exceptions;
 using Touryo.Infrastructure.Public.Security.Jwt;
 
 namespace TestFramework.Authentication
@@ -403,6 +408,169 @@ namespace TestFramework.Authentication
                 Assert.That(verify(create("client01")), Is.True, "ClientID と一致");
                 Assert.That(verify(create("client02")), Is.False, "ClientID と違う");
             });
+        }
+
+        /// <summary>
+        /// AccessToken.Verify（設定を読む版）：OAuth2AndOidcRequireAtJwt が true なら、ヘッダの typ が at+jwt のものだけを通す。
+        /// 無い・false なら、従来どおり typ を見ない。true / false 以外は FrameworkException（#805）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 9068 4（リソース サーバは、typ が at+jwt か application/at+jwt であることを確かめ、ほかの値は断る）")]
+        [Basis("設計：OAuth2AndOIDCParams.RequireAtJwt の remarks（無ければ false。true / false 以外は FrameworkException。#805）")]
+        public void AccessToken_VerifyAtJwtBySettings()
+        {
+            const string iss = "https://as.example.com";
+            JWS_RS256_Param signer = new JWS_RS256_Param(TestCertificates.RsaPrivateKey().ExportParameters(true));
+
+            Func<string, string> create = typ =>
+            {
+                JObject p = new JObject
+                {
+                    [OAuth2AndOIDCConst.iss] = iss,
+                    [OAuth2AndOIDCConst.aud] = "client01",
+                    [OAuth2AndOIDCConst.sub] = "user01",
+                    [OAuth2AndOIDCConst.exp] = DateTimeOffset.Now.ToUnixTimeSeconds() + 300,
+                };
+                signer.JWSHeader.typ = typ;
+                return signer.Create(p.ToString(Newtonsoft.Json.Formatting.None));
+            };
+
+            Func<string, bool> verify = at =>
+            {
+                string sub; List<string> roles; List<string> scopes; JObject jobj;
+                return AccessToken.Verify(at, out sub, out roles, out scopes, out jobj);
+            };
+
+            Func<string, Dictionary<string, string>> config = require =>
+            {
+                Dictionary<string, string> c = new Dictionary<string, string>
+                {
+                    { "SpRp_Isser", iss },
+                    { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                    { "OAuth2AndOidcClientID", "client01" },
+                };
+                if (require != null)
+                {
+                    c["OAuth2AndOidcRequireAtJwt"] = require;
+                }
+                return c;
+            };
+
+            WithConfig(config("true"), () =>
+            {
+                Assert.That(verify(create(JwtConst.AT_JWT)), Is.True, "at+jwt");
+                Assert.That(verify(create("application/at+jwt")), Is.True, "application/at+jwt");
+                Assert.That(verify(create(JwtConst.JWT)), Is.False, "typ が JWT");
+                Assert.That(verify(create(null)), Is.False, "typ が無い");
+            });
+
+            foreach (string require in new string[] { null, "false" })
+            {
+                WithConfig(config(require), () =>
+                {
+                    Assert.That(verify(create(JwtConst.AT_JWT)), Is.True, "at+jwt：" + (require ?? "(なし)"));
+                    Assert.That(verify(create(JwtConst.JWT)), Is.True, "typ を見ない：" + (require ?? "(なし)"));
+                    Assert.That(verify(create(null)), Is.True, "typ を見ない（無い）：" + (require ?? "(なし)"));
+                });
+            }
+
+            WithConfig(config("yes"), () =>
+            {
+                Assert.Throws<FrameworkException>(() => verify(create(JwtConst.AT_JWT)), "true / false でない");
+            });
+        }
+
+        /// <summary>
+        /// OAuth2AndOIDCClient の各口：OAuth2AndOidcRequireHttps が無い・true なら、http の送り先に送らずに ArgumentException。
+        /// false なら確かめずに送る。true / false 以外は FrameworkException。構成を初期化していなければ、無いものとして確かめる（#806）。
+        /// 鍵・メタデータの取得（GetJwkSetAsync・RemoteJwkSetStore・SAML2Metadata）も、同じ設定で、http からは取らない・false なら取る（#811）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7009 2（取り消しのエンドポイントの URL が HTTPS であることを、クライアントが確かめる）")]
+        [Basis("設計：OAuth2AndOIDCParams.RequireHttps の remarks（無ければ true。false なら確かめない。true / false 以外は FrameworkException。構成が無ければ true。#806）")]
+        public void OAuth2AndOIDCClient_RequireHttpsBySettings()
+        {
+            Uri plain = new Uri("http://as.example.com/revoke");
+
+            Func<StubHttp, Exception> revoke = http =>
+            {
+                try
+                {
+                    OAuth2AndOIDCClient.RevokeTokenAsync(plain, "cid", "sec", "tok", "access_token",
+                        OAuth2AndOIDCEnum.AuthMethods.client_secret_basic).Wait();
+                    return null;
+                }
+                catch (AggregateException ex)
+                {
+                    return ex.InnerException;
+                }
+            };
+
+            foreach (string require in new string[] { null, "true", "TRUE" })
+            {
+                Dictionary<string, string> c = new Dictionary<string, string>();
+                if (require != null)
+                {
+                    c["OAuth2AndOidcRequireHttps"] = require;
+                }
+
+                WithConfig(c, () =>
+                {
+                    using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+                    {
+                        Assert.That(revoke(http), Is.InstanceOf<ArgumentException>(), "確かめる：" + (require ?? "(なし)"));
+                        Assert.That(OAuth2AndOIDCClient.GetJwkSetAsync(new Uri("http://as.example.com/jwks")).Result, Is.Empty,
+                            "取得も確かめる（#811）：" + (require ?? "(なし)"));
+                        RemoteJwkSetStore.Clear();
+                        SAML2Metadata.Clear();
+                        Assert.That(RemoteJwkSetStore.GetJwkAsync("http://as.example.com/jwks", "kid").Result, Is.Null);
+                        Assert.That(SAML2Metadata.GetAsync("http://as.example.com/metadata", "https://as.example.com").Result, Is.Null);
+                        Assert.That(http.Requests.Count, Is.EqualTo(0), "送らない・取らない：" + (require ?? "(なし)"));
+                    }
+                });
+            }
+
+            WithConfig(new Dictionary<string, string> { { "OAuth2AndOidcRequireHttps", "false" } }, () =>
+            {
+                using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+                {
+                    Assert.That(revoke(http), Is.Null, "false なら確かめない");
+                    Assert.That(OAuth2AndOIDCClient.GetJwkSetAsync(new Uri("http://as.example.com/jwks")).Result, Is.EqualTo("{}"),
+                        "false なら取得も確かめない（#811）");
+                    RemoteJwkSetStore.Clear();
+                    SAML2Metadata.Clear();
+                    RemoteJwkSetStore.GetJwkAsync("http://as.example.com/jwks", "kid").Wait();
+                    SAML2Metadata.GetAsync("http://as.example.com/metadata", "https://as.example.com").Wait();
+                    Assert.That(http.Requests.Count, Is.EqualTo(4), "送る・取る（RemoteJwkSetStore・SAML2Metadata も取りに行く）");
+                }
+            });
+
+            WithConfig(new Dictionary<string, string> { { "OAuth2AndOidcRequireHttps", "no" } }, () =>
+            {
+                using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+                {
+                    Assert.That(revoke(http), Is.InstanceOf<FrameworkException>(), "true / false でない");
+                    Assert.That(http.Requests.Count, Is.EqualTo(0), "送らない");
+                }
+            });
+
+            // 構成を初期化していない（InitConfiguration を呼んでいない）アプリ：無いものとして確かめる（構成が無いことで例外にしない）
+            try
+            {
+                GetConfigParameter.InitConfiguration((IConfiguration)null);
+                Assert.That(OAuth2AndOIDCParams.RequireHttps, Is.True, "構成が無い");
+
+                using (StubHttp http = new StubHttp((req, body) => StubHttp.Json(HttpStatusCode.OK, "{}")))
+                {
+                    Assert.That(revoke(http), Is.InstanceOf<ArgumentException>(), "構成が無い：確かめる");
+                    Assert.That(http.Requests.Count, Is.EqualTo(0), "構成が無い：送らない");
+                }
+            }
+            finally
+            {
+                GetConfigParameter.InitConfiguration(
+                    new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string>()).Build());
+            }
         }
 
         /// <summary>
@@ -766,6 +934,7 @@ namespace TestFramework.Authentication
         [Basis("RFC 7519 4.1.3（aud は StringOrURI か、その配列）")]
         [Basis("設計：CmnJwtToken.VerifyAudByClientIDs の remarks（文字列でない aud は false。例外にしない）")]
         [Basis("#655")]
+        [Basis("OIDC Core 3.1.3.7 の 3（ID トークンの aud に信頼しない相手が並べば断る。#804）")]
         public void IdTokenAndResponseObject_VerifyAudByClientIDs()
         {
             const string iss = "https://as.example.com";
@@ -802,7 +971,15 @@ namespace TestFramework.Authentication
                     bool actual = true;
                     Assert.DoesNotThrow(() => actual = v.Value(new JObject { ["x"] = "client01" }), v.Key + "：オブジェクトの aud で例外にしない");
                     Assert.That(actual, Is.False, v.Key + "：オブジェクトの aud");
+
+                    Assert.That(v.Value(new JArray("123", "client01")), Is.True, v.Key + "：配列の値がすべて ClientIDs");
+                    Assert.That(v.Value(new JArray("client01", "123")), Is.True, v.Key + "：並びが設定と逆でも通す（集合として照合する。#804）");
                 }
+
+                // ID トークンは、aud の値がすべて設定の client_id でなければ断る（OIDC Core 3.1.3.7 の 3。#804）。
+                // ResponseObject（JARM）は、含めば通す（JARM 2.4）
+                Assert.That(idToken(new JArray("client01", "other")), Is.False, "IdToken：信頼しない相手が並ぶ（#804）");
+                Assert.That(responseObject(new JArray("client01", "other")), Is.True, "ResponseObject：含めば通す");
             });
         }
 

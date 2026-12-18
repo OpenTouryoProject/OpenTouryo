@@ -96,11 +96,11 @@ ID の `<仕様>` は `RFC7517`・`RFC7518`・`RFC7638`。
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
 | OTR-REQ-RFC7517-4-1 | JWK のメンバの名前が重なれば、断るか、字句の上で最後の値を使う | `EccPublicKeyConverter.JwkToParam(string)`（Newtonsoft.Json） | `JwkRequirementTests.DuplicateMember_DoesNotUseFirst` | 測る（文字列から読む口で、前の値を使わないこと。`JObject` を受ける口は、読むのが呼び出し側） |
-| OTR-REQ-RFC7517-5-3 | JWK Set のメンバの名前が重なれば、断るか、字句の上で最後の値を使う | `JwkSet.LoadJwkSet` | — | **不適合（#817）**（`keys` が重なれば、両方の配列の JWK を連ねて読む。前の配列の JWK も引ける） |
-| OTR-REQ-RFC7517-4-2 | 分からないメンバは無視する（JWK Set も同じ：5） | 変換器・`JwsFactory.CreateFromJwk`・`JwkSet`・`JwkOperator.Thumbprint` | `JwkRequirementTests.UnknownMember_Ignored`・`JwkOperatorTests.Thumbprint_Rfc7638Example` | 測る |
+| OTR-REQ-RFC7517-5-3 | JWK Set のメンバの名前が重なれば、断るか、字句の上で最後の値を使う | `JwkSet.LoadJwkSet`・`JwkSet.ParseJwkSet`（`JwkSetStore` も使う） | `JwkRequirementTests.JwkSet_DuplicateKeys_UsesLast` | 測る（最後の `keys` だけを使う。2026-12-16 より前は、両方の配列の JWK を連ねて読んでいた。#817） |
+| OTR-REQ-RFC7517-4-2 | 分からないメンバは無視する（JWK Set も同じ：5） | 変換器・`JwsFactory.CreateFromJwk`・`JwkSet`・`JwkOperator.Thumbprint`・`JWS_HS*` の `Init(jwkString)` | `JwkRequirementTests.UnknownMember_Ignored`・`UnknownNonStringMember_Ignored_EcPrivate`・`UnknownNonStringMember_Ignored_EcCng`・`JwkOperatorTests.Thumbprint_Rfc7638Example`・`JwsHmacTests.Jwk_UseAndAlgOptional` | 測る（`JWS_HS*` の `Init(jwkString)`・`EccPrivateKeyConverter.JwkToParam(string)`・`EccPublicKeyConverter.JwkToCng(string)` は、2026-12-16 より前は、値が配列・オブジェクトのメンバ（`key_ops` など）で `JsonReaderException` だった。#817） |
 | OTR-REQ-RFC7517-4.1-1 | `kty` は在らなければならず、大文字小文字を区別する。鍵の種類で、使うメンバが決まる | `JwsFactory.IsSameKeyType`・変換器の `JwkToParam` | `JoseCaseSensitiveTests.Jwk_Rsa_LowerCaseKty_Throws`・`JwsFactoryTests.IsSameKeyType_RejectsAlgorithmConfusion` | 一部（`JwsFactory.CreateFromJwk` は `kty`・`crv` を確かめる。`EccPublicKeyConverter.JwkToParam` は `kty` を見ない。`RsaPublicKeyConverter.JwkToParam` は、`kty` が無いと `NullReferenceException`） |
-| OTR-REQ-RFC7517-4.2-1 | `use` の値（`sig`・`enc`）は大文字小文字を区別する | `JWS_HS*` の `Init(jwkString)` | `JoseCaseSensitiveTests.Jwk_Hmac_WrongCase_Throws` | 測る（HS の JWK だけ。RSA・EC の読み手は `use` を見ない） |
-| OTR-REQ-RFC7517-4.4-1 | JWK の `alg` は大文字小文字を区別する | `JWS_HS*` の `Init(jwkString)` | `JoseCaseSensitiveTests.Jwk_Hmac_WrongCase_Throws` | 測る（HS の JWK だけ。RSA・EC の読み手は JWK の `alg` と照合しない：`JwsFactory.IsSameKeyType` の remarks） |
+| OTR-REQ-RFC7517-4.2-1 | `use` の値（`sig`・`enc`）は大文字小文字を区別する | `JWS_HS*` の `Init(jwkString)` | `JoseCaseSensitiveTests.Jwk_Hmac_WrongCase_Throws` | 測る（HS の JWK だけ。RSA・EC の読み手は `use` を見ない。`use` は任意で、無ければ受ける：`JwsHmacTests.Jwk_UseAndAlgOptional`。2026-12-16 より前は必須だった。#817） |
+| OTR-REQ-RFC7517-4.4-1 | JWK の `alg` は大文字小文字を区別する | `JWS_HS*` の `Init(jwkString)` | `JoseCaseSensitiveTests.Jwk_Hmac_WrongCase_Throws` | 測る（HS の JWK だけ。`alg` は任意で、無ければ受ける：`JwsHmacTests.Jwk_UseAndAlgOptional`。2026-12-16 より前は必須だった。#817。RSA・EC の読み手は、既定では JWK の `alg` と照合しない：`JwsFactory.MatchJwkAlg`（#819）） |
 | OTR-REQ-RFC7517-4.3-1 | `key_ops` の値を重ねない。`use` と両方を使うなら、意味を合わせる | — | — | 測らない（部品は `key_ops` を作らず、読まない） |
 | OTR-REQ-RFC7517-4.6-1 | `x5u`・`x5c` の証明書の鍵は、JWK の鍵と合う。`x5u` は TLS で取る（4.7〜4.9 も同じ） | — | — | 測らない（部品は JWK の `x5*` を使わない） |
 | OTR-REQ-RFC7517-5-1 | JWK Set は `keys` のメンバ（JWK の配列）を持つ | `JwkSet.LoadJwkSet` | `JwkSetTests.Save_And_Load` | 一部（`keys` の無い JWK Set は、空の JWK Set として読む） |
@@ -111,7 +111,7 @@ ID の `<仕様>` は `RFC7517`・`RFC7518`・`RFC7638`。
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-RFC7517-4-3 | JWK は JSON（RFC 7159）のオブジェクト | `JWS_HS*` の `JWK`・変換器の `ParamToJwk` | `RsaKeyConverterTests.JwkRoundTrip_AndVerify` ほか（変換器） | **不適合（#817）**（`JWS_HS*` の `JWK` は、一重引用符で囲んだ文字列で、JSON でない。変換器の JWK は JSON） |
+| OTR-REQ-RFC7517-4-3 | JWK は JSON（RFC 7159）のオブジェクト | `JWS_HS*` の `JWK`・変換器の `ParamToJwk` | `RsaKeyConverterTests.JwkRoundTrip_AndVerify` ほか（変換器）・`JwkRequirementTests.HmacJwk_IsJsonObject` | 測る（`JWS_HS*` の `JWK` は、2026-12-16 より前は一重引用符で囲んだ文字列で、JSON でなかった。#817） |
 | OTR-REQ-RFC7518-6.3.1-1 | RSA の `n`・`e` は Base64urlUInt（値を表す最小のオクテット：2） | `RsaPublicKeyConverter.ParamToJwk` | `JwkRequirementTests.PublicJwk_MinimalAndWithoutPrivate` | 一部（`RSAParameters` の値をそのまま出す。.NET が書き出す `Modulus`・`Exponent` は先頭に 0 を付けないので、最小になる。先頭に 0 の付いた値を渡せば、そのまま出す） |
 | OTR-REQ-RFC7518-6.3.2-1 | RSA の秘密鍵は `d` を持ち、ほかの秘密の項目を 1 つでも入れるなら、`oth` を除くすべてを入れる | `RsaPrivateKeyConverter.ParamToJwk` | `JwkRequirementTests.PrivateJwk_Members` | 測る |
 | OTR-REQ-RFC7518-6.2.2.1-1 | EC の `d` の長さは、曲線の位数の大きさそのもの | `EccPrivateKeyConverter.ParamToJwk` | `JwkRequirementTests.PrivateJwk_Members` | 測る（P-256。先頭が 0 の `d` も 32 オクテットのまま） |
@@ -131,15 +131,15 @@ ID の `<仕様>` は `RFC7517`・`RFC7518`・`RFC7638`。
 | OTR-REQ-RFC7638-3.3-1 | メンバの名前と値は、エスケープせずに表す（エスケープの要る値の指紋は、仕様が定めない） | `JwkOperator.Thumbprint` | — | 測らない（RSA・EC・`oct` のメンバの値は base64url で、エスケープの要る文字を含まない） |
 | OTR-REQ-RFC7638-3.3-2 | 整数のメンバは、小数部・指数部の無い JSON の数で表す | — | — | 測らない（RSA・EC・`oct` の必須のメンバは文字列だけ） |
 
-### 2.4 集計（2026-12-14）
+### 2.4 集計（2026-12-16）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 鍵を読む役 | 11 | 6 | 2 | 0 | 0 | 1 | 2 |
-| 鍵を作る役 | 8 | 5 | 1 | 0 | 0 | 1 | 1 |
+| 鍵を読む役 | 11 | 7 | 2 | 0 | 0 | 0 | 2 |
+| 鍵を作る役 | 8 | 6 | 1 | 0 | 0 | 0 | 1 |
 | JWK Thumbprint | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
 
-- 不適合は、#817（`JWS_HS*` の `JWK` が JSON でない。`JwkSet.LoadJwkSet` が重なる `keys` を連ねる）
+- 不適合は無い（#817 で直した：`JWS_HS*` の `JWK` を JSON にし、`JwkSet` は重なる `keys` の最後だけを使う）
 - JWE は 3 節
 
 ---

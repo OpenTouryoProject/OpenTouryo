@@ -107,16 +107,19 @@
 - [ ] 既定値（アルゴリズム・鍵長・モード）を変えていないか。変えるなら後方互換性と、利用者への影響
 - [ ] ECB を使っていないか。IV・ノンスを使い回していないか
 - [ ] 乱数は暗号論的な生成元か
+- [ ] **パスワードから鍵と IV を導出する部品（`SymmetricCryptography`）を、既定の（固定の）ソルト・少ない反復で使っていないか**（同じパスワードでは鍵と IV が毎回同じ。暗号化のたびに乱数のソルトと十分な反復を渡し、ソルトを暗号文と一緒に保存する。NIST SP 800-132 5.1・5.2。#821）
 - [ ] MAC・署名の値・パスワードのハッシュを、定数時間で比べているか（`FixedTimeComparer`。`==`・`SequenceEqual` は比べる時間から値の手がかりが漏れる。#735）
 - [ ] 鍵の導出（反復回数・ソルト）が弱くなっていないか
 - [ ] 署名の検証が、**署名の対象と、実際に使う要素の一致**まで見ているか（XML 署名の付け替え）
 - [ ] XML の要素（`Signature` など）を、**名前空間と局所名で探しているか**（名前だけでは、接頭辞の付いた `<dsig:Signature>` を見つけられない。#739）
 - [ ] **相手が選んだ鍵**（DPoP の証明のヘッダの `jwk` など）で検証するとき、**RSA の鍵の長さ（2048 ビット以上）を確かめているか**（`JwsFactory.HasAcceptableKeyLength`。RFC 7518 3.3・3.5。#749）
-- [ ] **署名器・検証器・JWE を、鍵を受け取って作る口を足したなら、その口でも鍵の長さを確かめているか**（`JwsFactory.RequireAcceptableKeyLength`。HMAC はハッシュの出力以上、RSA は 2048 ビット以上。RFC 7518 3.2・3.3・3.5・4.2・4.3。#816）
+- [ ] **署名器・検証器・JWE を、鍵を受け取って作る口を足したなら、その口でも鍵の長さを確かめているか**（`JwsFactory.RequireAcceptableKeyLength`。HMAC はハッシュの出力以上、RSA は 2048 ビット以上。RFC 7518 3.2・3.3・3.5・4.2・4.3。#816）。
+      **XML 署名・HTTP-Redirect の署名（`SignedXml2`・`SAML2Bindings`）も同じ**（作る口は例外、検証する口は false。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）
 - [ ] **JWS・JWE の検証・復号の口を足したなら、ヘッダの `crit` と、Compact Serialization の形を確かめているか**（`JWS.HasUnderstoodCritOrNone`・`JWS.IsCompactSerialization`。理解できない拡張を挙げたもの・区切りの数や base64url の文字が違うものは無効。RFC 7515 4.1.11・5.2・RFC 7516 4.1.13・5.2。#813・#814・#818）。
       JWE は、**戻さない `zip` を断り（`JWE.HasNoZip`。RFC 7516 4.1.3）、復号した CEK の長さを `enc` と比べているか**（違えば乱数の CEK に差し替えて認証タグで失敗させる。その場で断ると長さの誤りを区別できる。RFC 7516 5.2 の手順 9、11.5 節。#818）。
       **鍵の復号が例外を投げたとき（RSA1_5 の詰め物の誤りなど）も、同じく乱数の CEK で進めているか**（RFC 7516 11.5。#819）
 - [ ] **1 つの鍵を、1 つの alg でだけ使っているか**（同じ秘密鍵で RSA-OAEP と RSA1_5 の両方を受けない。`CmnJwtToken.DecryptionAlg`。JWK の `alg` と照合するなら `JwsFactory.MatchJwkAlg`（既定 `false`。相互運用のため）。RFC 8725 3.1・3.2。#819）
+- [ ] **JWK・JWK Set を作る・読む口を足したなら、JSON として作り（文字列の連結で組み立てない）、重なる名前で前の値を使っていないか**（`JWS_HS*` の `JWK` は一重引用符で JSON でなく、`JwkSet` は重なる `keys` を連ねていた。Newtonsoft.Json の読み手が寛容なので、部品どうしでは気付けない。RFC 7517 4・5。#817）
 - [ ] **JOSE のヘッダ・JWT のクレーム・JWE の平文を、UTF-8 として正しいときだけ読んでいるか**（`JWS.TryDecodeUtf8`・`CmnJwtToken.TryReadPayloadString`。
       `CustomEncode.ByteToString`・`Encoding.UTF8` は、正しくないバイト列を置き換え文字（U+FFFD）にして読み、断らない。RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 - [ ] 既存の暗号文・署名を、変更後も読めるか（互換性）
@@ -137,15 +140,33 @@
       **検証の部品（`SignedXml2.Verify` など）が、読めない XML で例外を投げていないか**（#770）
 - [ ] SAML2：**仕様で任意の要素を必須にしていないか**（AuthnRequest の `NameIDPolicy` など）、**作る署名の正規化が Exclusive C14N か**（SAML 2.0 Core 5.4.3）。
       **Open棟梁 の部品どうし（MPAS と Open棟梁 の SP）では気付けない。** 別の実装（`Samples4SpRp/DotNet/MVC2` の ITfoxtec）を相手に確かめる（#763）
+- [ ] SAML2：**受ける署名の方式を、Binding によらず同じ許可リストで限っているか**（HTTP-Redirect の `SigAlg` と HTTP-POST の XML 署名の `SignatureMethod`・`DigestMethod`。既定は SHA-256・384・512）。
+      POST の XML 署名は、.NET の `SignedXml.CheckSignature` に任せると方式を限らず、`rsa-sha1` も受ける（#822）
+- [ ] SAML2：**メタデータの署名を確かめる口で、信頼の根拠（署名者の鍵）をメタデータの外から受けているか**（メタデータの中の鍵で確かめても、鍵ごと差し替えれば通る）。
+      **鍵を受けたら署名を必須にし、署名の対象が根の要素であること、変換が enveloped・Exclusive C14N だけであることを確かめているか**（SAML Metadata 2.0 3.1.2・3.1.4・4.3.3.2。`SAML2Metadata.ParseSigned`。#801）
+- [ ] SAML2：**読んだメタデータを、`validUntil`・`cacheDuration` を超えて使っていないか**（取り直しに失敗したときの、前のものの使い回しを含む。`validUntil` の過ぎたものを読まない。SAML Metadata 2.0 4.3.1。#802）。
+      Open棟梁 の IdP の部品と SP の部品は、既定の長さ（1 時間）が同じなので、部品どうしでは気付けない
+- [ ] SAML2：**作るメッセージ（要求・応答・Assertion）の ID を、暗号論的な乱数の 160 ビット以上で作っているか**（SAML Core 2.0 §1.3.4：偶然一致する確率は 2^-128 以下、2^-160 以下が SHOULD。`Guid` の乱数は 122 ビットで届かない。#799）
+- [ ] SAML2：**作る Assertion の時刻の組（`NotBefore` が `NotOnOrAfter` より前）を、引数の値（0・負・端数の秒数）で崩していないか**（SAML Core 2.0 §2.5.1.2。時刻を秒で切り捨てて書くと、1 秒未満は同じ時刻になる。#800）
 - [ ] SAML2：**作るメタデータの根の `EntityDescriptor` に、`validUntil` か `cacheDuration` があるか**（SAML Metadata 2.0 2.3.2 の MUST。読む側が寛容だと気付けない。#793）
 - [ ] SAML2：**応答の最上位の `StatusCode` に、`Success`・`Requester`・`Responder`・`VersionMismatch` 以外の値を書いていないか**（SAML Core 2.0 §3.2.2.2 の MUST）。
       `AuthnFailed`・`NoPassive`・`UnknownPrincipal` などは 2 段目の値で、最上位の中に入れ子で書く（#794。汎用認証サイトの `IsPassive` の対応で見つかった）
 - [ ] OIDC / OAuth2：`state`・`nonce`、`redirect_uri` の完全一致、PKCE、トークンの紐付け（mTLS・DPoP）、`alg` の固定（`none` を受けない）
+- [ ] **受けたチャレンジ（`WWW-Authenticate`）を、認証パラメタとして読んでいるか**（方式と `error` の値で判断する。文字を探すと、`error_description`・知らないパラメタの値や、ほかの方式のチャレンジを取り違える。RFC 9449 7.1・RFC 9110 11.2。#808）
 - [ ] **証明・アサーションを作る口**（`DPoPProof.Create` など）が、渡された署名器の `alg` と鍵を確かめているか（DPoP は非対称の署名だけ。ヘッダに入れる公開鍵が、署名器の鍵と組であること。RFC 9449 4.2。#807）。受ける側が断るので、部品どうしの E2E では気付けない
+- [ ] **ID トークンの `aud` の値が、すべて自分の `client_id` か**（含むだけでなく、信頼しない相手が並べば断る。OpenID Connect Core 1.0 3.1.3.7 の 3。アクセス トークン・JARM は含めばよい。`CmnJwtToken.AllAudsTrusted`・`ContainsAud` を取り違えない。#804）
+- [ ] **アクセス トークンを受ける口で、ID トークンなど別の種類の JWT を取り違えて受けないか**（RFC 9068 4 は `typ` が `at+jwt` であることを MUST とする。RFC 8725 2.8・3.11）。
+      `AccessToken.Verify` は、後方互換のため既定では `typ` を見ない。確かめるのは `requireAtJwt`・設定 `OAuth2AndOidcRequireAtJwt` を `true` にしたときだけ（`JWS.HasTyp`）。
+      新しい口に、既定で見ない形を広げていないか（#805）
 - [ ] **受けるすべての JWT（ID トークン・アクセス トークン・JARM の応答・要求オブジェクト・クライアントの assertion）で、`exp` と、在れば `nbf` を確かめているか**（RFC 7519 4.1.4・4.1.5）。
       一部の口だけが確かめ、ほかの口が抜けていた（#803。#756 の要求の一覧で見つかった。`iss`・`aud` を受けない `[Obsolete]` の版は、`aud` と同じく対象外）
+- [ ] **資格情報・トークンを送る口を足したなら、送信の共通の場所（`SendCoreAsync`）を通し、送り先の URL が `https`（かループバックの `http`）かを確かめているか**（RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2。`HttpClient` で直に送ると確かめを迂回する。汎用の `SendAsync` は確かめない口である。判定は `UriOperator.IsHttpsOrLoopback` で揃え、口ごとに別の判定を作らない。鍵・メタデータを取る口を足すなら、取得の共通の場所（`GetStringAsync`）を通す（https でなければ取りに行かずに空を返す。#811）。#806）
 - [ ] トークン要求などで、**受けた資格情報（`client_secret` など）を黙って捨てていないか**。秘密を持つクライアントは、PKCE を併用しても認証する（RFC 6749 3.2.1）。
       MPAS は PKCE だけの引き換えを許すことがあるので、MPAS 同士の E2E では気付けない。単体テストで本文・ヘッダを確かめる（#758）
+      **秘密を持つクライアントが認証して送る口が、すべてのグラントの要求に在るか**（デバイス グラントの認可要求・Token 要求にも RFC 6749 3.2.1 の認証が掛かる。RFC 8628 3.1・3.4。#810）
+- [ ] **作る JWT（JARM の応答・CIBA の署名した認証要求など）に、数値のパラメタ（`expires_in`・`exp`・`iat`・`nbf`）を JSON の文字列で入れていないか**（JARM 2.1・RFC 7519 4.1.4〜4.1.6。`ResponseObject.Create` は `expires_in` を数値にし、ほかの数値は値の型を持つ版で入れる。`RequestObject.CreateCiba` は時刻を数値にする。受ける側が寛容なので、部品どうしでは気付けない。#797・#809）
+- [ ] **discovery（メタデータ）を読む口を足したなら、取得の URL を期待する Issuer から作っているか**（URL と Issuer を別々に受けると、別のホストが期待する Issuer を名乗れる。
+      作る形は OIDC Discovery 4.1・RFC 8414 3.1。返った `issuer` が、その Issuer と同じでなければ使わない。OIDC Discovery 4.3・RFC 8414 3.3。`RemoteJwkSetStore.DiscoveryUrlOfIssuer`・`IsDiscoveryUrlOf`。#812）
 - [ ] 署名付きの応答（JARM など）で、**エラーの応答だけ検証を省いていないか**。エラーの応答も `iss`・`aud`・`exp` を確かめる（#644）
 - [ ] 外部ログイン（サンプル・利用者のアプリ）で、**途中の状態（`state`・`nonce`・RelayState・要求の ID）をセッションに置いていないか**。
       IdP が別のサイトにあると、戻り（認可応答の GET・HTTP-POST Binding の POST）でセッションの Cookie が送られない。

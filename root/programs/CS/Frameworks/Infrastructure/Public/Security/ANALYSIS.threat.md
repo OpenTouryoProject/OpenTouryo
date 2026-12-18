@@ -45,7 +45,7 @@
 | OTR-THR-RFC8725-2.7-1 | 別の発行者の鍵で署名した JWT を、`iss` を名乗って受けさせる（§2.7） | JWT の鍵が `iss` の発行者のものであることを確かめ、違えば断る（§3.8 の MUST） | `CmnJwtToken.Verify`（渡した鍵で確かめる）・`RemoteJwkSetStore`（発行者の Discovery から鍵を取る） | — | 一部（#811・#812。どの鍵が発行者のものかは、使う側が鍵を渡して決める：`OTR-REQ-OIDC-CORE-3.1.3.7-6`。Discovery から鍵を取る口は、`issuer` の照合が取得の URL に届かず、http からも取る） | `OTR-REQ-OIDC-CORE-3.1.3.7-2`・`OTR-REQ-RFC7523-3-1`・`THR-RFC8725-2.7-1` |
 | OTR-THR-RFC8725-2.7-2 | 正しくない主体（`sub`）の JWT を受ける（§2.7） | `sub` が、アプリにとって正しい主体（と発行者の組）であることを確かめ、違えば断る（§3.8 の MUST） | — | — | 測らない（使う側。正しい主体かは使う側の登録で決まる。部品は `sub` が在ることまで：`OTR-REQ-RFC7523-3-2`） | `OTR-REQ-RFC7523-3-2`・`THR-RFC8725-2.7-2` |
 | OTR-THR-RFC8725-2.7-3 | ほかの受け手に宛てた JWT を、別の受け手で使う（§2.7） | 同じ発行者が複数の受け手へ出すなら、`aud` を確かめ、無いか自分を示さなければ断る（§3.9 の MUST） | 各 `Verify`（`CmnJwtToken.ContainsAud` など） | — | 一部（#804。`OTR-REQ-RFC7519-4.1.3-1` の「一部」と同じ） | `OTR-REQ-RFC7519-4.1.3-1`・`OTR-REQ-OIDC-CORE-3.1.3.7-3`・`THR-RFC8725-2.7-3` |
-| OTR-THR-RFC8725-2.8-1 | ある用途に出した JWT を、別の用途の JWT として受けさせる（§2.8） | 取り違えうるなら対策を取る（§2.8 の MUST）。種類ごとに、互いに排他な確かめの規則にする（§3.12 の MUST）。`typ` で種類を示し、確かめる（§3.11 の RECOMMENDED） | `JWS.Verify(jwtString, typ)`・`JWE.Decrypt(jwtString, typ, …)`・`DPoPProof.Verify`（`dpop+jwt`）・`AccessToken.Verify` | `JwsTypTests`・`JweTypTests`・`DPoPProofTests.Verify_Rejects` | 一部（#805。アクセス トークンの `at+jwt` を見ない） | `OTR-REQ-RFC7515-4.1.9-1`・`OTR-REQ-RFC9068-4-1`・`OTR-REQ-RFC9449-4.3-4`・`THR-RFC8725-2.8-2` |
+| OTR-THR-RFC8725-2.8-1 | ある用途に出した JWT を、別の用途の JWT として受けさせる（§2.8） | 取り違えうるなら対策を取る（§2.8 の MUST）。種類ごとに、互いに排他な確かめの規則にする（§3.12 の MUST）。`typ` で種類を示し、確かめる（§3.11 の RECOMMENDED） | `JWS.Verify(jwtString, typ)`・`JWE.Decrypt(jwtString, typ, …)`・`DPoPProof.Verify`（`dpop+jwt`）・`AccessToken.Verify` | `JwsTypTests`・`JweTypTests`・`DPoPProofTests.Verify_Rejects` | 一部（`AccessToken.Verify` は、`requireAtJwt`・設定 `OAuth2AndOidcRequireAtJwt` を true にしたときだけ `at+jwt` を確かめる。既定は見ない（後方互換。#805）） | `OTR-REQ-RFC7515-4.1.9-1`・`OTR-REQ-RFC9068-4-1`・`OTR-REQ-RFC9449-4.3-4`・`THR-RFC8725-2.8-2` |
 | OTR-THR-RFC8725-2.9-1 | ヘッダの `jku`・`x5u` を辿らせて、サーバに任意の URL を取らせる（SSRF）。`kid` で鍵を引く処理に挿し込む（§2.9） | `jku`・`x5u` を許した場所だけに限る（§3.10 の SHOULD）。`kid` を確かめるか無害にする（§3.10。原典は小文字の should） | `JwkSet`（`kid` は JWK Set の中を文字列で比べるだけ） | — | 測らない（対応しない機能。部品はヘッダの `jku`・`x5u` を辿らない：`OTR-REQ-RFC7515-4.1.2-1`。`kid` を DB などの検索に使うのは使う側） | `OTR-REQ-RFC7515-4.1.2-1`・`THR-RFC8725-2.9-1` |
 | OTR-THR-RFC8725-2.9-2 | 受けたクレームを、確かめずに検索・URL の取得に使わせる（§2.9） | 受けた値を確かめるか無害にする（§3.10。原典は小文字の should） | — | — | 測らない（使う側。部品はクレームを検索や URL の取得に使わない） | `THR-RFC8725-2.9-2` |
 | OTR-THR-RFC8725-3.2-1 | RSA-PKCS1 v1.5 の暗号化で、復号の成否から平文を割り出す（§3.2。§2 に脅威の節は無い） | RSA-PKCS1 v1.5 の暗号化を避け、RSAES-OAEP を使う（§3.2 の SHOULD。アプリへの勧め） | `JWE_Rsa15A128CbcHS256_*`・`JWE_RsaOaepAesGcm_*`・`JWE.Decrypt`・`CmnJwtToken.Verify`（`DecryptionAlg`） | `JweRequirementTests.EncryptedKeyErrors_SameResult`・`DecryptKeyError_ProceedsWithRandomCek`・`JwtTokenTests.CmnJwtToken_Verify_DecryptionAlg_OnlyOne`（Framework） | 測る（#819。`CmnJwtToken.Verify` は、`jwe` を渡さなければ、既定で RSA-OAEP だけを受け、RSA1_5 は `DecryptionAlg` で選んだときだけ（そのときは RSA-OAEP を受けない）。RSA1_5 の方式は、使う側が選べるよう残す。詰め物の誤りは、乱数の CEK に差し替えて認証タグで断る（RFC 7516 11.5 の勧め）。誤りを区別しないこと（11.5 の MUST）は `OTR-REQ-RFC7516-11.5-1`。2026/12/15 までは、ヘッダの `alg` で RSA1_5 も受け、詰め物の誤りはその場で `false` だった） | `OTR-REQ-RFC7516-11.5-1`・`THR-RFC8725-3.2-1` |
@@ -57,7 +57,7 @@
 |---|---:|---:|---:|---:|---:|---:|---:|
 | RFC 8725 | 18 | 8 | 4 | 0 | 0 | 0 | 6 |
 
-- 一部の Issue は、#819（JWK の `alg` の照合は設定で、既定は切る。MultiPurposeAuthSite#552）・#804（`aud`）・#805（`at+jwt`）・#811・#812（Discovery からの鍵）
+- 一部の Issue は、#819（JWK の `alg` の照合は設定で、既定は切る。MultiPurposeAuthSite#552）・#804（`aud`）・#805（`at+jwt`。既定は見ない）・#811・#812（Discovery からの鍵）
 - RFC 9700・OIDC Core §16・RFC 9449 §11・SAML 2.0 は、[`Framework/Authentication/ANALYSIS.threat.md`](../../Framework/Authentication/ANALYSIS.threat.md) の 1〜4 節
 
 ---
@@ -77,7 +77,7 @@ Framework.Authentication の箇所（PKCE・`jti`・SAML の ID など）は、[
 | OTR-THR-CT-2 | 同上を、メッセージ認証コード（`MsgAuthCode`）で行う | 同上 | `MsgAuthCode.VerifyMAC`（`FixedTimeComparer.AreEqual`） | `MsgAuthCodeTests.VerifyMAC`・`VerifyMAC_TamperedOrNullMac_False` | 一部（同上。#735） | `OTR-THR-CT-1` |
 | OTR-THR-CT-3 | 同上を、JWE の `A*CBC-HS*` の認証タグで行う | 定数時間で比べる（QUALITY.md 4 節。#735。RFC 7518 5.2.2.2 は、合わなければ失敗とする手順だけを書き、比べ方は定めない） | `AeadAesCbc.Decrypt`（`FixedTimeComparer.AreEqual`） | `AeadAesCbcTests.Decrypt_TagTampered_Null`・`Decrypt_NullTag_Null` | 一部（同上。#735） | `OTR-REQ-RFC7518-5.2.2.2-1`・RFC 7516 11.5（5.2.2.2 が、タイミング攻撃への対処として参照する） |
 | OTR-THR-CT-4 | 同上を、JWE の `A*GCM` の認証タグで行う | 同上 | `AeadAesGcm.Decrypt`（BouncyCastle の `GcmBlockCipher` がタグを確かめる） | `JweRequirementTests.Tampered_Rejected` | 測らない（部品の外。タグを比べるのは暗号のライブラリ） | `OTR-THR-CT-3` |
-| OTR-THR-CT-5 | パスワードのハッシュの比べにかかる時間の差から、ハッシュの値を当てる | 定数時間で比べる（QUALITY.md 4 節） | `GetPasswordHashV1.EqualSaltedPassword`・`GetPasswordHashV2.EqualSaltedPassword`（`FixedTimeComparer.AreEqual`） | `FixedTimeComparerTests.AreEqual_String_SameAsOrdinalEquals` | 一部（同上。#735） | — |
+| OTR-THR-CT-5 | パスワードのハッシュの比べにかかる時間の差から、ハッシュの値を当てる | 定数時間で比べる（QUALITY.md 4 節） | `GetPasswordHashV1.EqualSaltedPassword`・`GetPasswordHashV2.EqualSaltedPassword`・`GetPasswordHashV3.EqualSaltedPassword`・`IndexOfSaltedPassword`（`FixedTimeComparer.AreEqual`。V3 は #830） | `FixedTimeComparerTests.AreEqual_String_SameAsOrdinalEquals` | 一部（同上。#735） | — |
 | OTR-THR-CT-6 | RSA・ECDSA の署名の検証、RSA の復号にかかる時間の差から、鍵の手がかりを得る（RFC 7515 10.9・RFC 7516 11.5） | 時間の差を作らない | `JWS_RS*`・`JWS_ES*`・`JWE_*`（.NET の `RSA`・`ECDsa`） | — | 測らない（部品の外。.NET の暗号の実装。RSA1_5 の鍵の誤りの区別は、1 節の `OTR-THR-RFC8725-3.2-1`） | `OTR-THR-RFC8725-3.2-1` |
 
 ### 2.2 乱数
@@ -88,15 +88,15 @@ Framework.Authentication の箇所（PKCE・`jti`・SAML の ID など）は、[
 | OTR-THR-RND-2 | JWE の CEK・IV を使い回し、GCM の鍵ストリームが重なる（NIST SP 800-38D 8） | 暗号化のたびに、CEK と IV を乱数で作る | `JWE.Create`（`GetPassword.RandomByte`） | `JweRequirementTests.Create_FreshCekAndIv` | 測る | `OTR-REQ-RFC7516-11.1-1` |
 | OTR-THR-RND-3 | `Aead*` を直に使う側が、同じ鍵で IV を使い回す | 同じ鍵で IV を重ねない（NIST SP 800-38D 8） | `AeadA*Gcm`・`AeadA*CbcHS*`（CEK と IV を受ける） | — | 測らない（使う側。CEK と IV は呼ぶ側が渡す。JWE の中では `OTR-THR-RND-2`） | `OTR-THR-RND-2` |
 | OTR-THR-RND-4 | GCM の IV の長さが 96 ビットでなく、IV を重ねる確率の見積もりが崩れる | `A*GCM` の IV は 96 ビット（RFC 7518 5.3 の REQUIRED） | `JWE.Create`（96 ビットで作る）・`AeadAesGcm`（受ける） | `JweRequirementTests.Create_Shape`・`Gcm_NonStandardIvLength_Decrypts`（`[Observation]`） | 測らない（作る側への要求と読んだ（#756 で施主が決めた）。`OTR-REQ-RFC7518-5.3-1` と同じ。作る側は 96 ビットで作る。受ける側は、ほかの長さでも復号する。IV を重ねる確率は、作る側が決める） | `OTR-REQ-RFC7518-5.3-1` |
-| OTR-THR-RND-8 | パスワードから鍵を導出する共通鍵暗号で、IV を使い回す・鍵の導出の反復が少ない | 暗号化のたびに予測できない IV を使う（NIST SP 800-38A 付録 C）。鍵の導出は、乱数のソルトと十分な反復で行う（NIST SP 800-132） | `SymmetricCryptography`（IV をパスワードとソルトから鍵と一緒に導出する。既定のソルトは固定、反復は 1 回。3 引数のコンストラクタで、ソルトと反復を渡せる） | — | **不適合（#821）**（既定のままでは、同じパスワードで鍵と IV を使い回す。安全な使い方が示されていない。方式は既存の暗号文のために変えられない：`ANALYSIS.md` 6 節） | `OTR-THR-RND-1` |
+| OTR-THR-RND-8 | パスワードから鍵を導出する共通鍵暗号で、IV を使い回す・鍵の導出の反復が少ない | 暗号化のたびに予測できない IV を使う（NIST SP 800-38A 付録 C）。鍵の導出は、乱数のソルトと十分な反復で行う（NIST SP 800-132） | `SymmetricCryptography`（IV をパスワードとソルトから鍵と一緒に導出する。既定のソルト（固定）・反復（1 回）を使うコンストラクタは `[Obsolete]`。安全な使い方（暗号化のたびに乱数のソルト・十分な反復を 3 引数で渡し、ソルトを暗号文と一緒に保存する）をクラスの remarks に書いた） | `SymmetricCryptographyTests.RandomSaltPerEncryption_DifferentCipher`・`Default_SameAsPbkdf2Sha1`（`[Obsolete]` の版も従来の暗号文） | 一部（#821。方式と既定値は既存の暗号文のために変えられない：`ANALYSIS.md` 6 節。安全な使い方は利用者が選ぶ） | `OTR-THR-RND-1` |
 
-### 2.3 集計（2026-12-14）
+### 2.3 集計（2026-12-17）
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 定数時間の比べ方（2.1） | 6 | 0 | 4 | 0 | 0 | 0 | 2 |
-| 乱数（2.2） | 5 | 1 | 1 | 0 | 0 | 1 | 2 |
+| 乱数（2.2） | 5 | 1 | 2 | 0 | 0 | 0 | 2 |
 
 - **定数時間の「一部」は、時間をテストで測れないため**である（`FixedTimeComparer` の値の結果は `FixedTimeComparerTests` で測り、各箇所がそれで比べることはコードを読んで確かめた。#735）
-- 不適合の Issue は、#821（`SymmetricCryptography` の IV と鍵の導出）
+- 不適合は無い（#821（`SymmetricCryptography` の IV と鍵の導出）は、2026/12/17 に `[Obsolete]` と使い方の文書で「一部」にした）
 - 鍵の長さ（RFC 7515 10.1 の「128 ビット以上のエントロピー」）は、乱数の生成元とは別の脅威として、1 節の `OTR-THR-RFC8725-2.2-1`（HMAC・RSA の鍵の長さ。#816 で測るようにした）で受ける

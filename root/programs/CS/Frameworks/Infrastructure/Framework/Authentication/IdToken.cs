@@ -18,6 +18,8 @@
 //
 #endregion
 
+//*  2026/12/17  玄人 幸道         aud に信頼しない相手（渡した aud・設定の client_id 以外）が並んだ ID トークンを断るようにした（以前は含めば通した。
+//*                                OpenID Connect Core 1.0 3.1.3.7 の 3。CmnJwtToken.AllAudsTrusted・VerifyAllAudsByClientIDs。#804）
 //**********************************************************************************
 //* クラス名        ：IdToken
 //* クラス日本語名  ：IdToken
@@ -118,7 +120,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>検証結果</returns>
         /// <remarks>
         /// 検証鍵・iss・aud は、設定（CmnClientParams / OAuth2AndOIDCParams）から判定する。
-        /// aud は、OAuth2AndOIDCParams.ClientID / ClientIDs のいずれかを含むことを確認する。
+        /// **aud の値は、すべて OAuth2AndOIDCParams.ClientID / ClientIDs のいずれかでなければならない**（ほかの相手が並べば false。
+        /// OpenID Connect Core 1.0 3.1.3.7 の 3。2026/12/17 までは、いずれかを含めば通していた。#804）。
         /// 2026/10/12 まで、OAuth2AndOIDCParams.JwkSetFilePath が在る配備（認可サーバ兼クライアント）では
         /// aud を確認していなかった（#603）。
         /// **期待する iss（CmnClientParams.Isser。設定 SpRp_Issuer、空なら改名前の SpRp_Isser）が空なら false**
@@ -162,8 +165,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             return IdToken.VerifyCore(id_token, access_token, code, state, requiredHashes,
                 null, CmnClientParams.Isser,
-                // 認可サーバを兼ねる配備（JwkSetFilePath が在る）でも aud を確認する（#603）
-                CmnJwtToken.VerifyAudByClientIDs,
+                // 認可サーバを兼ねる配備（JwkSetFilePath が在る）でも aud を確認する（#603）。
+                // aud の値は、すべて設定の client_id でなければならない（信頼しない相手が並べば断る。OIDC Core 3.1.3.7 の 3。#804）
+                CmnJwtToken.VerifyAllAudsByClientIDs,
                 out sub, out nonce, out jobj);
         }
 
@@ -189,7 +193,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **検証鍵は、jws を渡せば設定を見ない。jws が null なら、CmnJwtToken.Verify(jwtToken, out jwtPayload) と同じく設定から選ぶ**
         /// （OAuth2AndOIDCParams.JwkSetFilePath・jwks_uri（JwkSetStore）・CmnClientParams の証明書。#786）。
         /// aud は、認可サーバを兼ねる配備でも必ず確認する（#601）。
-        /// aud が array の場合は、期待する aud を含むことを確認する（OpenID Connect Core 1.0 3.1.3.7）。
+        /// **aud の値は、すべて渡した aud でなければならない**（array なら、要素がすべて aud。ほかの相手が並べば false。
+        /// OpenID Connect Core 1.0 3.1.3.7 の 3）。2026/12/17 までは、aud を含めば、ほかの相手が並んでいても通していた（#804）。
         /// **aud が文字列でも文字列の配列でもない（オブジェクト・数値、配列にオブジェクトを含むなど）なら false**（RFC 7519 4.1.3）。
         /// 2026/12/13 まで、オブジェクトで例外（ArgumentException など）を投げていた（#786）。
         /// </remarks>
@@ -245,8 +250,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             return IdToken.VerifyCore(id_token, access_token, code, state, requiredHashes,
                 jws, iss,
-                // 文字列、または文字列の配列だけを受ける（RFC 7519 4.1.3）。オブジェクトなどは、例外にせず false（#786）
-                audToken => CmnJwtToken.ContainsAud(audToken, new string[] { aud }),
+                // 文字列、または文字列の配列だけを受ける（RFC 7519 4.1.3）。オブジェクトなどは、例外にせず false（#786）。
+                // aud の値は、すべて渡した aud でなければならない（信頼しない相手が並べば断る。OIDC Core 3.1.3.7 の 3。#804）
+                audToken => CmnJwtToken.AllAudsTrusted(audToken, new string[] { aud }),
                 out sub, out nonce, out jobj);
         }
 

@@ -31,6 +31,9 @@
 //*  2026/11/20  玄人 幸道         inResponseTo が空なら InResponseTo 属性を省くこと、値のエスケープを、説明に書いた（#700）
 //*  2026/12/02  玄人 幸道         Web SSO の応答は HTTP-POST で返すこと（CreateRedirectResponse は使わない。SAML Profiles §4.1.2 の手順 5）を、説明に書いた（#737）
 //*  2026/12/13  玄人 幸道         2 段目の状態コード（NoPassive など）を受ける版を足した（設定を読む版と Audience を指定する版。SAML Core 2.0 §3.2.2.2。#794）
+//*  2026/12/16  玄人 幸道         Assertion の有効期間（expiresInSeconds）が 1 秒未満なら、SAML2Bindings.CreateAssertion が
+//*                                ArgumentOutOfRangeException を投げることを書いた（設定の 1 秒未満は FrameworkException。CmnServerParams。#800）
+//*  2026/12/18  玄人 幸道         CreatePostResponse（鍵・Audience・2 段目の状態コードを受ける版）に、AuthnInstant に認証した時刻を渡せる版を追加（SAML Core 2.7.2。#824）
 //**********************************************************************************
 
 using System;
@@ -196,7 +199,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">
         /// 属性の並び（Name, FriendlyName, NameFormat, 値。SAML2Attributes.AppendStatement と同じ形）。null なら出さない
         /// </param>
@@ -230,7 +233,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
         /// <param name="relayState">string（要求の RelayState をそのまま返す）</param>
         /// <param name="digitalSign">DigitalSign（IdP の秘密鍵。SigAlg もこのアルゴリズムから決まる。null は受けない）</param>
@@ -266,7 +269,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
         /// <param name="relayState">string（要求の RelayState をそのまま返す）</param>
         /// <param name="digitalSign">DigitalSign（IdP の秘密鍵。SigAlg もこのアルゴリズムから決まる。null は受けない）</param>
@@ -290,7 +293,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             string id;
             XmlDocument response = SAML2Client.BuildResponse(issuer, acsUrl, audience, inResponseTo, statusCode, secondLevelStatusCode,
-                nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, out id);
+                nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, null, out id);
 
             return SAML2Bindings.EncodeAndSignRedirect(
                 SAML2Enum.RequestOrResponse.Response, response.OuterXml, relayState, digitalSign);
@@ -304,7 +307,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
         /// <param name="rsa">RSA（IdP の秘密鍵。null は受けない）</param>
         /// <returns>SAMLResponse（XML 署名して Base64 にしたもの。RelayState は呼び出し側でフォームに載せる）</returns>
@@ -328,7 +331,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
         /// <param name="rsa">RSA（IdP の秘密鍵。null は受けない）</param>
         /// <returns>SAMLResponse（XML 署名して Base64 にしたもの。RelayState は呼び出し側でフォームに載せる）</returns>
@@ -355,7 +358,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string（Assertion の NameID）</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒））</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
         /// <param name="rsa">RSA（IdP の秘密鍵。null は受けない）</param>
         /// <returns>SAMLResponse（XML 署名して Base64 にしたもの。RelayState は呼び出し側でフォームに載せる）</returns>
@@ -371,6 +374,59 @@ namespace Touryo.Infrastructure.Framework.Authentication
             double expiresInSeconds, IEnumerable<Tuple<string, string, string, string>> attributes,
             RSA rsa)
         {
+            return SAML2Client.CreatePostResponseCore(issuer, acsUrl, audience, inResponseTo, statusCode, secondLevelStatusCode,
+                nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, null, rsa);
+        }
+
+        /// <summary>CreatePostResponse（Audience・2 段目の状態コードを受け、AuthnInstant に認証した時刻を渡す版。#824）</summary>
+        /// <param name="issuer">string（IdP の entityID）</param>
+        /// <param name="acsUrl">string（応答を返す先。事前登録の ACS URL）</param>
+        /// <param name="audience">string（Audience に入れる SP の entityID。null・空なら、従来どおり acsUrl）</param>
+        /// <param name="inResponseTo">string（要求の ID。null・空なら、InResponseTo 属性ごと省く。SAML 2.0 Core 3.2.2。#700）</param>
+        /// <param name="statusCode">SAML2Enum.StatusCode（最上位。Success 以外なら Assertion を組み込まない）</param>
+        /// <param name="secondLevelStatusCode">SAML2Enum.SecondLevelStatusCode?（2 段目。null なら書かない。Success には渡せない）</param>
+        /// <param name="nameId">string（Assertion の NameID）</param>
+        /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
+        /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Success のとき）。#800）</param>
+        /// <param name="attributes">属性の並び（SAML2Attributes.AppendStatement と同じ形）。null なら出さない</param>
+        /// <param name="authnInstant">
+        /// DateTime（利用者を認証した時刻。Assertion の AuthnInstant になる。SAML Core 2.0 2.7.2）。
+        /// DateTimeKind.Local は UTC に直し、Unspecified は UTC として扱う。**今より後の時刻は ArgumentOutOfRangeException**（Success のとき）
+        /// </param>
+        /// <param name="rsa">RSA（IdP の秘密鍵。null は受けない）</param>
+        /// <returns>SAMLResponse（XML 署名して Base64 にしたもの。RelayState は呼び出し側でフォームに載せる）</returns>
+        /// <remarks>
+        /// 自由に利用できる。authnInstant のほかは、受けない版と同じ（remarks を参照）。
+        /// **受けない版は、AuthnInstant に今の時刻を入れる**ので、IdP のセッションが古くても、SP には「今、認証した」と伝わる。
+        /// SP が認証の古さで再認証を求めるなら、この版で、IdP のセッションを作った時刻を渡す（SAML2Bindings.CreateAssertion の同じ版を参照）。
+        /// エラーの応答（Success 以外）は Assertion を作らないので、authnInstant を使わない。
+        /// **authnInstant を受けるのは、応答を作る版のうち、この版だけ**（設定を読む版・Audience を受けない版・CreateRedirectResponse には無い。#824）。
+        /// **今より後の時刻は断る**（時計のずれの猶予は無い）。IdP を複数台で動かし、別の台の時計で記録した時刻を渡すなら、台の時計を合わせるか、今より後なら今に丸めてから渡す。
+        /// </remarks>
+        public static string CreatePostResponse(
+            string issuer, string acsUrl, string audience, string inResponseTo,
+            SAML2Enum.StatusCode statusCode, SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode,
+            string nameId, SAML2Enum.NameIDFormat nameIDFormat, SAML2Enum.AuthnContextClassRef authnContextClassRef,
+            double expiresInSeconds, IEnumerable<Tuple<string, string, string, string>> attributes,
+            DateTime authnInstant, RSA rsa)
+        {
+            return SAML2Client.CreatePostResponseCore(issuer, acsUrl, audience, inResponseTo, statusCode, secondLevelStatusCode,
+                nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, authnInstant, rsa);
+        }
+
+        #endregion
+
+        #region private
+
+        /// <summary>CreatePostResponse の本体（authnInstant が null なら、AuthnInstant は今の時刻。#824）</summary>
+        private static string CreatePostResponseCore(
+            string issuer, string acsUrl, string audience, string inResponseTo,
+            SAML2Enum.StatusCode statusCode, SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode,
+            string nameId, SAML2Enum.NameIDFormat nameIDFormat, SAML2Enum.AuthnContextClassRef authnContextClassRef,
+            double expiresInSeconds, IEnumerable<Tuple<string, string, string, string>> attributes,
+            DateTime? authnInstant, RSA rsa)
+        {
             if (rsa == null)
             {
                 throw new ArgumentNullException(nameof(rsa));
@@ -378,14 +434,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             string id;
             XmlDocument response = SAML2Client.BuildResponse(issuer, acsUrl, audience, inResponseTo, statusCode, secondLevelStatusCode,
-                nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, out id);
+                nameId, nameIDFormat, authnContextClassRef, expiresInSeconds, attributes, authnInstant, out id);
 
             return SAML2Bindings.EncodeAndSignPost(response.OuterXml, id, rsa);
         }
-
-        #endregion
-
-        #region private
 
         /// <summary>応答（署名前）を組み立てる</summary>
         /// <param name="issuer">string</param>
@@ -397,8 +449,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="nameId">string</param>
         /// <param name="nameIDFormat">SAML2Enum.NameIDFormat</param>
         /// <param name="authnContextClassRef">SAML2Enum.AuthnContextClassRef</param>
-        /// <param name="expiresInSeconds">double</param>
+        /// <param name="expiresInSeconds">double（Assertion の有効期間（秒）。**1 未満は ArgumentOutOfRangeException**（Assertion を作る Success のとき。エラーの応答は Assertion を作らないので見ない）。#800）</param>
         /// <param name="attributes">IEnumerable</param>
+        /// <param name="authnInstant">DateTime?（認証した時刻。null なら今の時刻。#824）</param>
         /// <param name="id">out string（Response の ID）</param>
         /// <returns>XmlDocument（Response）</returns>
         /// <remarks>
@@ -409,7 +462,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
             string issuer, string acsUrl, string audience, string inResponseTo,
             SAML2Enum.StatusCode statusCode, SAML2Enum.SecondLevelStatusCode? secondLevelStatusCode,
             string nameId, SAML2Enum.NameIDFormat nameIDFormat, SAML2Enum.AuthnContextClassRef authnContextClassRef,
-            double expiresInSeconds, IEnumerable<Tuple<string, string, string, string>> attributes, out string id)
+            double expiresInSeconds, IEnumerable<Tuple<string, string, string, string>> attributes,
+            DateTime? authnInstant, out string id)
         {
             if (string.IsNullOrEmpty(issuer))
             {
@@ -427,9 +481,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 string assertionId;
                 // Audience は、与えられれば SP の entityID、無ければ従来どおり ACS URL（#693）
-                XmlDocument assertion = SAML2Bindings.CreateAssertion(
-                    inResponseTo, issuer, nameId, nameIDFormat, authnContextClassRef,
-                    expiresInSeconds, acsUrl, audience, out assertionId);
+                // AuthnInstant は、渡されれば認証した時刻、無ければ今の時刻（#824）
+                XmlDocument assertion = authnInstant.HasValue
+                    ? SAML2Bindings.CreateAssertion(
+                        inResponseTo, issuer, nameId, nameIDFormat, authnContextClassRef,
+                        expiresInSeconds, acsUrl, audience, authnInstant.Value, out assertionId)
+                    : SAML2Bindings.CreateAssertion(
+                        inResponseTo, issuer, nameId, nameIDFormat, authnContextClassRef,
+                        expiresInSeconds, acsUrl, audience, out assertionId);
 
                 if (attributes != null)
                 {

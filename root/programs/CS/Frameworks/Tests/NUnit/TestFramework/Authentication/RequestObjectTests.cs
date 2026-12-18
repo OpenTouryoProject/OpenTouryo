@@ -40,6 +40,7 @@
 //*  2026/12/07  玄人 幸道         2048 ビットより短い RSA の鍵を断ることのテストを足した（#754）
 //*  2026/12/12  玄人 幸道         期待する client_id を受ける Verify・VerifyCiba のテストを追加（#780）
 //*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
+//*  2026/12/17  玄人 幸道         CreateCiba が exp・iat・nbf を JSON の数値で入れることのテストを追加（#809）
 //**********************************************************************************
 
 using System;
@@ -442,6 +443,80 @@ namespace TestFramework.Authentication
             Assert.That(p.ContainsKey(OAuth2AndOIDCConst.user_code), Is.False, "空の任意項目は入らない");
         }
 
+        /// <summary>
+        /// CIBA：exp・iat・nbf を JSON の数値で入れる（#809）。
+        /// exp・nbf に、0 以上の整数の文字列でない値を渡せば ArgumentException。requested_expiry は文字列のまま。
+        /// </summary>
+        [Test]
+        [Platform("Win")]
+        [Basis("RFC 7519 4.1.4・4.1.5・4.1.6（exp・nbf・iat は NumericDate の数値）")]
+        [Basis("CIBA Core 7.1.1（署名した認証要求は、RFC 7519 の登録クレーム exp・iat・nbf を持つ。requested_expiry は文字列でも数値でもよい）")]
+        [Basis("#809")]
+        public void Ciba_NumericDates()
+        {
+            long before = Now();
+            string exp = (before + 300).ToString();
+            string nbf = before.ToString();
+            string ro = RequestObject.CreateCiba("client01", "https://op.example.com/",
+                exp, nbf, "openid",
+                "token01", "message01", "", "120", "user01", null,
+                TestCertificates.EcdsaPfx256, TestCertificates.Password);
+            long after = Now();
+
+            JObject p = PayloadOf(ro);
+            Assert.That(p[OAuth2AndOIDCConst.exp].Type, Is.EqualTo(JTokenType.Integer), "exp");
+            Assert.That(p[OAuth2AndOIDCConst.nbf].Type, Is.EqualTo(JTokenType.Integer), "nbf");
+            Assert.That(p[OAuth2AndOIDCConst.iat].Type, Is.EqualTo(JTokenType.Integer), "iat");
+            Assert.That((long)p[OAuth2AndOIDCConst.exp], Is.EqualTo(before + 300));
+            Assert.That((long)p[OAuth2AndOIDCConst.nbf], Is.EqualTo(before));
+            Assert.That((long)p[OAuth2AndOIDCConst.iat], Is.InRange(before, after));
+            Assert.That((string)p[OAuth2AndOIDCConst.exp], Is.EqualTo(exp), "(string) で読めば、以前と同じ値");
+
+            // requested_expiry は文字列のまま（CIBA Core 7.1.1）
+            Assert.That(p[OAuth2AndOIDCConst.requested_expiry].Type, Is.EqualTo(JTokenType.String));
+            Assert.That((string)p[OAuth2AndOIDCConst.requested_expiry], Is.EqualTo("120"));
+
+            // 部品の VerifyCiba も受ける
+            ECParameters pub = TestCertificates.LoadPfx(TestCertificates.EcdsaPfx256).GetECDsaPublicKey().ExportParameters(false);
+            string iss;
+            Assert.That(RequestObject.VerifyCiba(ro, "https://op.example.com/", out iss, pub), Is.True);
+
+            // 0 も整数として受ける
+            JObject zero = PayloadOf(RequestObject.CreateCiba("client01", "https://op.example.com/",
+                exp, "0", "openid", "", "", "", "", "user01", null,
+                TestCertificates.EcdsaPfx256, TestCertificates.Password));
+            Assert.That(zero[OAuth2AndOIDCConst.nbf].Type, Is.EqualTo(JTokenType.Integer));
+            Assert.That((long)zero[OAuth2AndOIDCConst.nbf], Is.EqualTo(0));
+
+            // client_notification_token・binding_message は、従来どおり渡された値のまま入る（空は空の文字列、null は JSON の null）
+            Assert.That((string)zero[OAuth2AndOIDCConst.client_notification_token], Is.EqualTo(""));
+            Assert.That((string)zero[OAuth2AndOIDCConst.binding_message], Is.EqualTo(""));
+
+            // 先頭の 0 は受け、long の上限まで受ける
+            JObject edge = PayloadOf(RequestObject.CreateCiba("client01", "https://op.example.com/",
+                "9223372036854775807", "007", "openid", null, null, "", "", "user01", null,
+                TestCertificates.EcdsaPfx256, TestCertificates.Password));
+            Assert.That((long)edge[OAuth2AndOIDCConst.exp], Is.EqualTo(long.MaxValue));
+            Assert.That((long)edge[OAuth2AndOIDCConst.nbf], Is.EqualTo(7));
+            Assert.That(edge[OAuth2AndOIDCConst.client_notification_token].Type, Is.EqualTo(JTokenType.Null));
+            Assert.That(edge[OAuth2AndOIDCConst.binding_message].Type, Is.EqualTo(JTokenType.Null));
+
+            // 0 以上の整数の文字列でなければ ArgumentException（exp・nbf のどちらでも）
+            string[] invalids = { null, "", "abc", "-1", "+300", "1.5", " 300", "300 ", "1,000", "１２", "9223372036854775808" };
+            foreach (string invalid in invalids)
+            {
+                ArgumentException ex = Assert.Throws<ArgumentException>(() => RequestObject.CreateCiba("client01", "https://op.example.com/",
+                    invalid, nbf, "openid", "", "", "", "", "user01", null,
+                    TestCertificates.EcdsaPfx256, TestCertificates.Password), "exp：" + (invalid ?? "null"));
+                Assert.That(ex.ParamName, Is.EqualTo("exp"));
+
+                ex = Assert.Throws<ArgumentException>(() => RequestObject.CreateCiba("client01", "https://op.example.com/",
+                    exp, invalid, "openid", "", "", "", "", "user01", null,
+                    TestCertificates.EcdsaPfx256, TestCertificates.Password), "nbf：" + (invalid ?? "null"));
+                Assert.That(ex.ParamName, Is.EqualTo("nbf"));
+            }
+        }
+
         #region 必須のクレーム・時刻のクレーム（#653）
 
         /// <summary>ペイロードを書き換える手と、その説明</summary>
@@ -590,7 +665,7 @@ namespace TestFramework.Authentication
                 new Mutation("必須だけ（client_notification_token・binding_message は無い）", p => { }),
                 new Mutation("ヒントが login_hint_token", p => { p.Remove(OAuth2AndOIDCConst.login_hint); p[OAuth2AndOIDCConst.login_hint_token] = "token"; }),
                 new Mutation("ヒントが id_token_hint", p => { p.Remove(OAuth2AndOIDCConst.login_hint); p[OAuth2AndOIDCConst.id_token_hint] = "idt"; }),
-                new Mutation("時刻が文字列（CreateCiba の形）", p =>
+                new Mutation("時刻が文字列（2026/12/17 より前の CreateCiba の形。#809）", p =>
                 {
                     p[OAuth2AndOIDCConst.exp] = (now + 300).ToString();
                     p[OAuth2AndOIDCConst.iat] = now.ToString();

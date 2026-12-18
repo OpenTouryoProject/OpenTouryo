@@ -35,6 +35,7 @@
 //*  2026/08/01  玄人 幸道         jose-jwtへの依存を解消（JwkToCngをBCLのみで実装）
 //*                                ※ 楕円曲線の決定にcrvを使用するため、jose-jwt非互換。
 //*  2026/08/21  玄人 幸道         CA1416対応（JwkToCngにSupportedOSPlatformを付与）（#575）
+//*  2026/12/16  玄人 幸道         JwkToCng(string) で、分からないメンバを値の型を問わず無視するようにした（RFC 7517 4。#817）
 //**********************************************************************************
 
 using System;
@@ -255,8 +256,9 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 #endif
         public CngKey JwkToCng(string jwkString)
         {
-            return this.JwkToCng(
-                JsonConvert.DeserializeObject<Dictionary<string, string>>(jwkString));
+            // 分からないメンバは、値の型を問わず無視する（RFC 7517 4）。
+            //   2026/12/16（#817）より前は、値が配列・オブジェクトのメンバ（key_ops など）があると JsonReaderException だった
+            return this.JwkToCng(JwkOperator.ToStringMembers(jwkString));
         }
 
         /// <summary>JwkToCng</summary>

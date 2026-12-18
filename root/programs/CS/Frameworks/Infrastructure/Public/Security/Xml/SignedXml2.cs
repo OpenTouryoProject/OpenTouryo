@@ -40,13 +40,19 @@
 //*  2026/12/11  玄人 幸道         Verifyが、署名の値が Base64 でない XML で FormatException を投げていたのを、false にした（#770 のレビュー）。
 //*  2026/12/11  玄人 幸道         Createが、署名を付ける先がただ 1 つに決まらないとき、従来の探し方（XmlLib.GetXmlNodeById：名前で探す）に
 //*                                任せていたのを、署名を作らずに CryptographicException にした（XmlLib.GetXmlElementById。#776）。
+//*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、Create は ArgumentException、Verify は false にした
+//*                                （NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
+//*  2026/12/16  玄人 幸道         Verifyに、受ける署名の方式（SignatureMethod）の一覧を渡す版を足した。ダイジェスト（DigestMethod）も、
+//*                                一覧の方式のハッシュだけを受ける（渡さない版は従来どおりすべて受ける。#822）。
 //**********************************************************************************
 
 using System;
+using System.Collections.Generic;
 using System.Xml;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Xml;
 
+using Touryo.Infrastructure.Public.Security.Jwt;
 using Touryo.Infrastructure.Public.Xml;
 
 namespace Touryo.Infrastructure.Public.Security.Xml
@@ -64,6 +70,11 @@ namespace Touryo.Infrastructure.Public.Security.Xml
 
         /// <summary></summary>
         /// <param name="rsa">RSA</param>
+        /// <remarks>
+        /// **RSA の鍵は 2048 ビット以上**（JwsFactory.MinRsaKeyBits。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。
+        /// 短い鍵は、ここでは断らず、**Create は ArgumentException、Verify は false** にする（検証は、読めない入力と同じく例外にしない。#770）。
+        /// 2026/12/16 までは、短い鍵でも署名を作り、検証を通していた。
+        /// </remarks>
         public SignedXml2(RSA rsa)
         {
             this._rsa = rsa;
@@ -108,6 +119,11 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// </remarks>
         public XmlDocument Create(XmlDocument xmlDoc, string referenceId, bool preserveWhitespace = false)
         {
+            // **RSA の鍵は 2048 ビット以上**。短ければ、署名を作らずに ArgumentException
+            //   （NIST SP 800-131A Rev. 2 3 節 Table 2：2048 ビット未満の RSA で署名を作るのは Disallowed。#828）。
+            //   鍵はコンストラクタで受けるので、引数名は書かない
+            JwsFactory.RequireAcceptableKeyLength(this._rsa, null);
+
             // 署名を付ける先（署名の計算より前に決める）
             //   **署名の対象は、ID 属性が一致する、文書の中でただ 1 つの要素**（入れ子でも、ID と名前が違っても見つかる。#769）。
             //   ただ 1 つに決まらなければ、署名を作らない（#776）。以前は従来の探し方（XmlLib.GetXmlNodeById：名前で探す）に任せており、
@@ -166,10 +182,36 @@ namespace Touryo.Infrastructure.Public.Security.Xml
         /// **DTD（&lt;!DOCTYPE ...&gt;）を含む XML・読めない XML は false**（例外を投げない。XmlLib.LoadXmlWithoutDtd で読む）。
         /// 2026/12/11 まで、DTD を処理して実体を .NET の上限まで展開し（XML 爆弾）、読めない XML では XmlException を投げていた。
         /// DTD を含む XML は、署名が正しくても false になる（#770）。
+        /// **RSA の鍵が 2048 ビットより短ければ false**（NIST SP 800-131A Rev. 2 3 節 Table 2。SAML のメッセージは、その場で作られたもので、
+        /// 保存した署名を確かめる Legacy use に当たらない。#828）。2026/12/16 までは、短い鍵でも検証を通していた。
         /// 署名の要素（Signature）の中身が壊れている・解釈できないときも false（CryptographicException・XmlException・FormatException を受け止める。
         /// 2026/12/11 までは、署名の値が Base64 でないと FormatException を投げていた）。
+        /// **署名の方式（SignatureMethod・DigestMethod）は限らない**（rsa-sha1・sha1 も受ける）。限るなら、signatureMethods を受ける版を使う（#822）。
         /// </remarks>
         public bool Verify(string signedXmlString, string referenceId, bool preserveWhitespace = false)
+        {
+            return this.Verify(signedXmlString, referenceId, null, preserveWhitespace);
+        }
+
+        /// <summary>SignedXml検証メソッド（受ける署名の方式を限る版）</summary>
+        /// <param name="signedXmlString">SignedXml</param>
+        /// <param name="referenceId">署名対象ノードのID値（「#」は含まない）</param>
+        /// <param name="signatureMethods">
+        /// 受ける署名の方式（SignatureMethod の URI。SignedXml.XmlDsigRSASHA256Url など）。
+        /// **null なら限らない**（signatureMethods を受けない版と同じ）。
+        /// </param>
+        /// <param name="preserveWhitespace">SignedXmlの空白・改行を保持する()・しない(false)</param>
+        /// <returns>署名の検証結果</returns>
+        /// <remarks>
+        /// 自由に利用できる（#822）。ほかは signatureMethods を受けない版の remarks と同じ。
+        /// - **SignedInfo の SignatureMethod が signatureMethods に無ければ false**（検証しない）
+        /// - **Reference の DigestMethod は、signatureMethods の方式のハッシュ（rsa-sha256 なら sha256）に当たるものだけを受ける**。
+        ///   rsa-sha1 を並べたときだけ sha1 のダイジェストを受ける（SHA-1 の衝突は、ダイジェストの側にも当たる）。
+        ///   ハッシュが分かるのは RSA（PKCS#1 v1.5）の rsa-sha1・rsa-sha256・rsa-sha384・rsa-sha512（RFC 9231 2.3.2〜2.3.4）。
+        ///   それ以外の方式だけを並べると、どのダイジェストも受けないので false になる
+        /// - SAML の HTTP-POST の検証（SAML2Bindings.VerifyPost）は、既定で rsa-sha256・384・512 を渡す（HTTP-Redirect の SigAlg と揃える）
+        /// </remarks>
+        public bool Verify(string signedXmlString, string referenceId, string[] signatureMethods, bool preserveWhitespace = false)
         {
             try
             {
@@ -207,6 +249,18 @@ namespace Touryo.Infrastructure.Public.Security.Xml
                 Reference reference = signedXml.SignedInfo.References[0] as Reference;
                 if (reference == null || reference.Uri != "#" + referenceId) return false;
 
+                // **受ける署名の方式**（SignatureMethod と、Reference の DigestMethod。一覧を渡したときだけ。#822）
+                if (signatureMethods != null && !SignedXml2.IsAllowedMethod(signedXml, signatureMethods))
+                {
+                    return false;
+                }
+
+                // **RSA の鍵は 2048 ビット以上**。短ければ、検証せずに false（例外にしない。#828）
+                if (!SignedXml2.HasAcceptableKey(this._rsa))
+                {
+                    return false;
+                }
+
                 // XML検証
                 return signedXml.CheckSignature(this._rsa);
             }
@@ -226,6 +280,58 @@ namespace Touryo.Infrastructure.Public.Security.Xml
                 //   2026/12/11 までは、SignedXml.LoadXml の FormatException がそのまま出ていた（#770 のレビューで見つけた）
                 return false;
             }
+        }
+
+        /// <summary>署名の方式（SignatureMethod）から、そのハッシュのダイジェストの方式（DigestMethod）への対応（#822）</summary>
+        /// <remarks>RSA（PKCS#1 v1.5）だけ（RFC 9231 2.3.2〜2.3.4・XML Signature 1.0 6.4.2）。</remarks>
+        private static readonly Dictionary<string, string> DigestOfSignatureMethod = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { SignedXml.XmlDsigRSASHA1Url, SignedXml.XmlDsigSHA1Url },
+            { SignedXml.XmlDsigRSASHA256Url, SignedXml.XmlDsigSHA256Url },
+            { SignedXml.XmlDsigRSASHA384Url, SignedXml.XmlDsigSHA384Url },
+            { SignedXml.XmlDsigRSASHA512Url, SignedXml.XmlDsigSHA512Url },
+        };
+
+        /// <summary>署名の方式（SignatureMethod）と、Reference のダイジェストの方式（DigestMethod）が、受ける方式か（#822）</summary>
+        /// <param name="signedXml">SignedXml（LoadXml の後）</param>
+        /// <param name="signatureMethods">受ける署名の方式</param>
+        /// <returns>受けるなら true</returns>
+        private static bool IsAllowedMethod(SignedXml signedXml, string[] signatureMethods)
+        {
+            if (Array.IndexOf(signatureMethods, signedXml.SignedInfo.SignatureMethod) == -1)
+            {
+                return false;
+            }
+
+            // ダイジェストは、受ける署名の方式のハッシュに当たるものだけ
+            HashSet<string> digests = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string signatureMethod in signatureMethods)
+            {
+                string digest;
+                if (signatureMethod != null && SignedXml2.DigestOfSignatureMethod.TryGetValue(signatureMethod, out digest))
+                {
+                    digests.Add(digest);
+                }
+            }
+
+            foreach (object o in signedXml.SignedInfo.References)
+            {
+                Reference reference = o as Reference;
+                if (reference == null || !digests.Contains(reference.DigestMethod))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>RSA の鍵が、求められる長さ（JwsFactory.MinRsaKeyBits）を満たすか（#828）</summary>
+        /// <param name="rsa">RSA（null は、ここでは断らない。CheckSignature に任せる）</param>
+        /// <returns>満たすなら true</returns>
+        private static bool HasAcceptableKey(RSA rsa)
+        {
+            return rsa == null || JwsFactory.HasAcceptableKeyLength(rsa.ExportParameters(false));
         }
     }
 }

@@ -28,6 +28,7 @@
 //*  2026/10/12  玄人 幸道         設定で判定するIdToken.Verifyの、audの確認のテストを追加（#603）
 //*  2026/11/10  玄人 幸道         設定で判定するIdToken.Verifyの、証明書の経路（kid 無し）のテストを追加（#684）
 //*  2026/12/07  玄人 幸道         JWK Set に書く鍵を 2048 ビットにした（引数の無い JWS_RS256_Param() は 1024 ビットで、#754 の後は kid で引く検証が断る）
+//*  2026/12/17  玄人 幸道         aud の array に信頼しない相手が並んだ ID トークンを断るようにしたので、期待値を変え、自分だけの array のケースを足した（#804）
 //**********************************************************************************
 
 using System;
@@ -166,9 +167,12 @@ namespace TestCode
             TestIdToken.OutputVerifyByJws("iss が違う", idToken, opPublicJws, "https://other.example.com/", aud, false);
             TestIdToken.OutputVerifyByJws("aud が違う", idToken, opPublicJws, iss, "client02", false);
 
-            // aud を array で返す OP もある（含まれていれば、相手の client_id 宛である）
+            // aud を array で返す OP もある。値がすべて自分（渡した aud）なら通し、
+            // 信頼しない相手が並べば断る（OIDC Core 3.1.3.7 の 3。2026/12/17 までは、含めば通していた。#804）
+            TestIdToken.OutputVerifyByJws("aud が array（自分だけ）",
+                TestIdToken.CreateIdToken(opJws, iss, new JArray(aud)), opPublicJws, iss, aud, true);
             string idTokenAudArray = TestIdToken.CreateIdToken(opJws, iss, new JArray(aud, "client02"));
-            TestIdToken.OutputVerifyByJws("aud が array（含まれる）", idTokenAudArray, opPublicJws, iss, aud, true);
+            TestIdToken.OutputVerifyByJws("aud が array（自分と、信頼しない相手）", idTokenAudArray, opPublicJws, iss, aud, false);
             TestIdToken.OutputVerifyByJws("aud が array（含まれない）", idTokenAudArray, opPublicJws, iss, "client03", false);
 
             // 期待値を渡さないのは誤用（設定に落とさず、ArgumentNullException にする）
@@ -196,8 +200,11 @@ namespace TestCode
                     TestIdToken.CreateIdToken(jws, iss, "client02"), true);
                 TestIdToken.OutputVerifyBySettings("aud が設定に無い",
                     TestIdToken.CreateIdToken(jws, iss, "client03"), false);
-                TestIdToken.OutputVerifyBySettings("aud が array（ClientID を含む）",
-                    TestIdToken.CreateIdToken(jws, iss, new JArray("client03", "client01")), true);
+                // 値がすべて設定の client_id なら通し、設定に無い相手が並べば断る（OIDC Core 3.1.3.7 の 3。#804）
+                TestIdToken.OutputVerifyBySettings("aud が array（ClientID・ClientIDs だけ）",
+                    TestIdToken.CreateIdToken(jws, iss, new JArray("client01", "client02")), true);
+                TestIdToken.OutputVerifyBySettings("aud が array（ClientID と、設定に無い相手）",
+                    TestIdToken.CreateIdToken(jws, iss, new JArray("client03", "client01")), false);
                 TestIdToken.OutputVerifyBySettings("aud が array（設定の値を含まない）",
                     TestIdToken.CreateIdToken(jws, iss, new JArray("client03", "client04")), false);
                 TestIdToken.OutputVerifyBySettings("iss が SpRp_Isser と違う",

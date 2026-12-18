@@ -35,8 +35,12 @@
 //*  2026/11/06  玄人 幸道         JwkSetUri・RequestObjectRegUri・AuthRequestPushUri の設定キーを、
 //*                                SpRp_JwkSetUri・SpRp_RequestObjectRegUri・SpRp_AuthRequestPushUri に改名した（相手の口の URL。
 //*                                改名前の名前は、汎用認証サイトが認可サーバ自身の口のパスとして使うので読まない。#666）
+//*  2026/12/17  玄人 幸道         RequireAtJwt（設定 OAuth2AndOidcRequireAtJwt。アクセス トークンの typ が at+jwt であることを求めるか）を足した（RFC 9068 4。#805）
+//*  2026/12/17  玄人 幸道         RequireHttps（設定 OAuth2AndOidcRequireHttps。送り先の URL が https かを確かめるか）を足した（RFC 6749 10.8 など。#806）
+//*  2026/12/17  玄人 幸道         RequireHttps が、鍵・メタデータの取得にも掛かることを remarks に書いた（#811）
 //**********************************************************************************
 
+using System;
 using System.Collections.Generic;
 
 #if NETSTD
@@ -45,6 +49,7 @@ using Microsoft.Extensions.Configuration;
 using Newtonsoft.Json;
 #endif
 
+using Touryo.Infrastructure.Framework.Exceptions;
 using Touryo.Infrastructure.Public.Util;
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -99,6 +104,78 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 }
 #endif
                 return clientIDs ?? new List<string>();
+            }
+        }
+
+        /// <summary>RequireAtJwt（アクセス トークンのヘッダの typ が at+jwt であることを求めるか）</summary>
+        /// <remarks>
+        /// 設定のキーは OAuth2AndOidcRequireAtJwt。設定を読む AccessToken.Verify（基盤の Web API）が使う（RFC 9068 4。#805）。
+        /// 無ければ false（typ を見ない。従来どおり）。true / false 以外は FrameworkException。
+        /// true にすると、同じ発行者の ID トークンなど、typ が at+jwt でない JWT を、アクセス トークンとして受けない。
+        /// </remarks>
+        public static bool RequireAtJwt
+        {
+            get
+            {
+                const string key = "OAuth2AndOidcRequireAtJwt";
+                string value = GetConfigParameter.GetConfigValue(key);
+
+                if (string.IsNullOrEmpty(value))
+                {
+                    return false;
+                }
+
+                bool require;
+                if (!bool.TryParse(value, out require))
+                {
+                    throw new FrameworkException(
+                        FrameworkExceptionMessage.ERROR_IN_WRITING_OF_FX_SWITCH2[0],
+                        String.Format(FrameworkExceptionMessage.ERROR_IN_WRITING_OF_FX_SWITCH2[1], key));
+                }
+
+                return require;
+            }
+        }
+
+        /// <summary>RequireHttps（OAuth2AndOIDCClient が、資格情報・トークンを送る前と、鍵・メタデータを取る前に、URL が https かを確かめるか）</summary>
+        /// <remarks>
+        /// 設定のキーは OAuth2AndOidcRequireHttps。無ければ true（確かめる。#806）。true / false 以外は FrameworkException。
+        /// 鍵・メタデータの取得（JWK Set・discovery・SAML2 のメタデータ）にも掛かる（#811。名前は OAuth2AndOidc だが、SAML2Metadata.GetAsync も含む）。
+        /// 送る口は ArgumentException、取る口は取りに行かずに空（取れなかったとき）を返す。
+        /// 確かめるときも、ループバックの http（localhost・127.0.0.0/8・[::1]）は通す（UriOperator.IsHttpsOrLoopback。開発と試験のため）。
+        /// false は、TLS を前段で終える構成などで、http の送り先にしか届かない配備のためのもの
+        /// （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2、OIDC Discovery 7.1 の TLS の MUST、SAML Metadata 4 の SHOULD から外れる）。
+        /// net10.0 で構成を初期化していない（InitConfiguration を呼んでいない）ときも、無いものとして true を返す
+        /// （OAuth2AndOIDCClient は、#806 まで設定を読まなかったので、構成を持たないアプリからも使われる）。
+        /// </remarks>
+        public static bool RequireHttps
+        {
+            get
+            {
+                const string key = "OAuth2AndOidcRequireHttps";
+
+#if NETSTD
+                if (GetConfigParameter.Configuration == null)
+                {
+                    return true;
+                }
+#endif
+                string value = GetConfigParameter.GetConfigValue(key);
+
+                if (string.IsNullOrEmpty(value))
+                {
+                    return true;
+                }
+
+                bool require;
+                if (!bool.TryParse(value, out require))
+                {
+                    throw new FrameworkException(
+                        FrameworkExceptionMessage.ERROR_IN_WRITING_OF_FX_SWITCH2[0],
+                        String.Format(FrameworkExceptionMessage.ERROR_IN_WRITING_OF_FX_SWITCH2[1], key));
+                }
+
+                return require;
             }
         }
 

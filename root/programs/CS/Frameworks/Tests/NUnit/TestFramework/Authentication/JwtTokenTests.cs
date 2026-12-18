@@ -44,6 +44,8 @@
 //*  2026/12/13  玄人 幸道         CreateJtiClaim のテストを足し、aud が文字列でない（オブジェクト・数値）ときに、IdToken・ResponseObject・AccessToken の Verify が
 //*                                例外ではなく false になることのテストを足した（#786）
 //*  2026/12/15  玄人 幸道         Verify（jwe を渡さない）が、DecryptionAlg の 1 つの JWE の alg だけを受けることのテストを足した（#819）
+//*  2026/12/17  玄人 幸道         IdToken.Verify が、aud に信頼しない相手が並んだ ID トークンを断ることにしたので、期待値を変え、テストを足した（#804）
+//*  2026/12/17  玄人 幸道         AccessToken.Verify（requireAtJwt を受ける版）が、typ が at+jwt でないものを断るテストを足した（#805）
 //**********************************************************************************
 
 using System;
@@ -718,6 +720,65 @@ namespace TestFramework.Authentication
             Assert.That(AccessToken.Verify(at, other, Iss, new[] { Aud }, out sub, out roles, out scopes, out jobj), Is.False, "別の鍵");
         }
 
+        /// <summary>
+        /// AccessToken.Verify（requireAtJwt を受ける版）：true なら、ヘッダの typ が at+jwt（application/at+jwt）のものだけを通す。
+        /// 同じ発行者の ID トークン（typ が JWT）・typ の無いものは断る。false・requireAtJwt を受けない版は、従来どおり typ を見ない。
+        /// </summary>
+        [Test]
+        [Basis("RFC 9068 4（リソース サーバは、typ が at+jwt か application/at+jwt であることを確かめ、ほかの値は断る）")]
+        [Basis("OTR-REQ-RFC9068-4-1")]
+        [Basis("#805")]
+        public void AccessToken_Verify_RequireAtJwt()
+        {
+            JObject p = new JObject
+            {
+                [OAuth2AndOIDCConst.iss] = Iss,
+                [OAuth2AndOIDCConst.aud] = Aud,
+                [OAuth2AndOIDCConst.sub] = "user01",
+            };
+            string sub = null; List<string> roles, scopes; JObject jobj;
+            Func<string, bool, bool> verify = (jwt, require) =>
+                AccessToken.Verify(jwt, this._opPublic, Iss, new[] { Aud }, require, out sub, out roles, out scopes, out jobj);
+
+            this._op.JWSHeader.typ = JwtConst.AT_JWT;
+            string at = this.Sign(p);
+            this._op.JWSHeader.typ = "application/AT+JWT";
+            string atLong = this.Sign(p);
+            this._op.JWSHeader.typ = JwtConst.JWT;
+            string idTokenLike = this.Sign(p);
+            this._op.JWSHeader.typ = null;
+            string noTyp = this.Sign(p);
+            this._op.JWSHeader.typ = JwtConst.AT_JWT;
+            string expired = this.Sign(p, true);
+
+            Assert.That(verify(at, true), Is.True, "at+jwt");
+            Assert.That(sub, Is.EqualTo("user01"));
+            Assert.That(verify(atLong, true), Is.True, "application/ 付きの大文字");
+            Assert.That(verify(idTokenLike, true), Is.False, "typ が JWT（同じ発行者の ID トークンなど）");
+            Assert.That(verify(noTyp, true), Is.False, "typ が無い");
+            Assert.That(verify(expired, true), Is.False, "typ が合っても、ほかの確認（exp）は行う");
+            Assert.That(AccessToken.Verify(at, this._otherPublic, Iss, new[] { Aud }, true, out sub, out roles, out scopes, out jobj),
+                Is.False, "typ が合っても、署名は確かめる");
+            Assert.That(verify("not a jwt", true), Is.False, "JWT でない（例外にしない）");
+            Assert.That(AccessToken.Verify(at, this._opPublic, "https://other/", new[] { Aud }, true, out sub, out roles, out scopes, out jobj),
+                Is.False, "typ が合っても、iss は確かめる");
+            Assert.That(AccessToken.Verify(at, this._opPublic, Iss, new[] { "client02" }, true, out sub, out roles, out scopes, out jobj),
+                Is.False, "typ が合っても、aud は確かめる");
+
+            // 外側のヘッダが at+jwt の JWE（5 つの区切り）も、typ の確認の後の復号の確認で断る（受けない alg。DecryptionAlg は RSA-OAEP）。
+            // DecryptionAlg の JWE なら、設定の秘密鍵（RsaPfxFilePath）で復号する。設定が無ければ、設定の誤りとして例外（CmnJwtToken.Verify の remarks）
+            string atJweLike = Base64Url("{\"alg\":\"RSA1_5\",\"enc\":\"A128CBC-HS256\",\"typ\":\"at+jwt\"}") + ".aaaa.bbbb.cccc.dddd";
+            Assert.That(verify(atJweLike, true), Is.False, "外側が at+jwt の JWE");
+
+            // false なら typ を見ない（従来どおり）
+            Assert.That(verify(idTokenLike, false), Is.True, "false：typ が JWT");
+            Assert.That(verify(noTyp, false), Is.True, "false：typ が無い");
+
+            // requireAtJwt を受けない版は、従来どおり typ を見ない（後方互換性）
+            Assert.That(AccessToken.Verify(idTokenLike, this._opPublic, Iss, new[] { Aud }, out sub, out roles, out scopes, out jobj),
+                Is.True, "requireAtJwt を受けない版：typ が JWT");
+        }
+
         /// <summary>期待値（iss・auds）を渡さないのは誤用（設定に落とさず、ArgumentNullException）。</summary>
         [Test]
         public void AccessToken_Verify_NoExpectation_Throws()
@@ -725,6 +786,8 @@ namespace TestFramework.Authentication
             string sub; List<string> roles, scopes; JObject jobj;
             Assert.Throws<ArgumentNullException>(() => AccessToken.Verify("x", this._opPublic, "", new[] { Aud }, out sub, out roles, out scopes, out jobj));
             Assert.Throws<ArgumentNullException>(() => AccessToken.Verify("x", this._opPublic, Iss, new string[0], out sub, out roles, out scopes, out jobj));
+            Assert.Throws<ArgumentNullException>(() => AccessToken.Verify("x", this._opPublic, "", new[] { Aud }, true, out sub, out roles, out scopes, out jobj));
+            Assert.Throws<ArgumentNullException>(() => AccessToken.Verify("x", this._opPublic, Iss, null, true, out sub, out roles, out scopes, out jobj));
         }
 
         #endregion
@@ -919,9 +982,11 @@ namespace TestFramework.Authentication
             Assert.That(IdToken.Verify(idToken, "", "", "", this._opPublic, "https://other/", Aud, out sub, out nonce, out jobj), Is.False, "iss");
             Assert.That(IdToken.Verify(idToken, "", "", "", this._opPublic, Iss, "client02", out sub, out nonce, out jobj), Is.False, "aud");
 
-            // aud が配列
-            p[OAuth2AndOIDCConst.aud] = new JArray("other", Aud);
+            // aud が配列：値がすべて自分なら通す。信頼しない相手が並べば断る（OIDC Core 3.1.3.7 の 3。#804）
+            p[OAuth2AndOIDCConst.aud] = new JArray(Aud);
             Assert.That(IdToken.Verify(this.Sign(p), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True);
+            p[OAuth2AndOIDCConst.aud] = new JArray("other", Aud);
+            Assert.That(IdToken.Verify(this.Sign(p), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "信頼しない相手が並ぶ（#804）");
 
             Assert.That(IdToken.Verify(this.Sign(p, true), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "exp");
 
@@ -1044,6 +1109,42 @@ namespace TestFramework.Authentication
 
         #endregion
 
+        #region ID トークンの aud に、信頼しない相手（#804）
+
+        /// <summary>
+        /// IdToken.Verify（jws / iss / aud）：**aud の値は、すべて渡した aud でなければならない。**
+        /// 信頼しない相手が並んだもの（配列）は断る。1 要素の配列・同じ値の繰り返しは通す（#804）。
+        /// 2026/12/17 までは、aud を含めば通していた。ResponseObject・AccessToken は、含めば通す（仕様が含むことだけを求める）。
+        /// </summary>
+        [Test]
+        [Basis("OIDC Core 3.1.3.7 の 3（aud が client_id を含まない、または信頼しない相手を含むなら、ID トークンを断る）")]
+        [Basis("OTR-REQ-OIDC-CORE-3.1.3.7-3")]
+        [Basis("#804")]
+        public void IdToken_UntrustedAudInArray_Rejects()
+        {
+            string sub, nonce; JObject jobj; List<string> roles, scopes;
+            Func<JToken, string> sign = aud => this.Sign(new JObject
+            {
+                [OAuth2AndOIDCConst.iss] = Iss,
+                [OAuth2AndOIDCConst.aud] = aud,
+                [OAuth2AndOIDCConst.sub] = "user01"
+            });
+
+            Assert.That(IdToken.Verify(sign(Aud), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True, "文字列");
+            Assert.That(IdToken.Verify(sign(new JArray(Aud)), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True, "1 要素の配列");
+            Assert.That(IdToken.Verify(sign(new JArray(Aud, Aud)), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True, "同じ値の繰り返し");
+            Assert.That(IdToken.Verify(sign(new JArray(Aud, "other")), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "信頼しない相手が後ろに並ぶ");
+            Assert.That(IdToken.Verify(sign(new JArray("other", Aud)), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "信頼しない相手が前に並ぶ");
+            Assert.That(IdToken.Verify(sign(new JArray()), "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.False, "空の配列");
+
+            // ResponseObject・AccessToken は、含めば通す（JARM 2.4・RFC 9068 4 は含むことを求める）
+            string mixed = sign(new JArray("other", Aud));
+            Assert.That(ResponseObject.Verify(mixed, this._opPublic, Iss, Aud, out jobj), Is.True, "ResponseObject");
+            Assert.That(AccessToken.Verify(mixed, this._opPublic, Iss, new[] { Aud }, out sub, out roles, out scopes, out jobj), Is.True, "AccessToken");
+        }
+
+        #endregion
+
         #region aud が文字列でない（#786）
 
         /// <summary>
@@ -1084,6 +1185,7 @@ namespace TestFramework.Authentication
             }
 
             // 文字列・文字列の配列は、今までどおり照合する
+            // （ID トークンは、aud の値がすべて自分でなければならない。ほかは含めば通す。#804）
             JObject ok = new JObject
             {
                 [OAuth2AndOIDCConst.iss] = Iss,
@@ -1091,9 +1193,11 @@ namespace TestFramework.Authentication
                 [OAuth2AndOIDCConst.sub] = "user01"
             };
             string okToken = this.Sign(ok);
+            ok[OAuth2AndOIDCConst.aud] = new JArray(Aud);
+            string okIdToken = this.Sign(ok);
             {
                 string sub, nonce; JObject jobj; List<string> roles, scopes;
-                Assert.That(IdToken.Verify(okToken, "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True);
+                Assert.That(IdToken.Verify(okIdToken, "", "", "", this._opPublic, Iss, Aud, out sub, out nonce, out jobj), Is.True);
                 Assert.That(ResponseObject.Verify(okToken, this._opPublic, Iss, Aud, out jobj), Is.True);
                 Assert.That(AccessToken.Verify(okToken, this._opPublic, Iss, new[] { Aud }, out sub, out roles, out scopes, out jobj), Is.True);
             }

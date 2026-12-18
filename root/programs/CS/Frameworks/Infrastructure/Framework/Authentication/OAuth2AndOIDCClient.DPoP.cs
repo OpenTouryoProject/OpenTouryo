@@ -26,10 +26,12 @@
 //*  2026/10/22  玄人 幸道         新規作成（OAuth2AndOIDCClient.cs から処理区分ごとに分割した）
 //*  2026/11/09  玄人 幸道         TokenRequestWithDPoPAsync（クライアント認証あり）の remarks に、空の値で ArgumentNullException になることを書いた（#678 の追補。#680 のレビューの指摘）
 //*  2026/11/20  玄人 幸道         SendWithDPoPAsync・TokenRequestWithDPoPAsync（2 形）・GetUserInfoAsync（DPoP）に、使う HttpClient を指定できる版を追加した（#719）
+//*  2026/12/17  玄人 幸道         リソースの 401 のチャレンジを認証パラメタとして読み、DPoP の方式で error が use_dpop_nonce のときだけ送り直すようにした（RFC 9449 7.1・RFC 9110 11.2。#808）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading.Tasks;
 
 using System.Net;
@@ -64,6 +66,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// - 要求ごとに証明を作り、DPoP ヘッダに添える（htm / htu は要求から取る）
         /// - 応答の DPoP-Nonce をオリジンごとに覚え、次の要求の証明に入れる（RFC 9449 8 / 9）
         /// - use_dpop_nonce で断られたら、受け取った nonce を入れて 1 回だけ送り直す
+        ///   （リソースの 401 は、WWW-Authenticate の DPoP の方式のチャレンジの error が use_dpop_nonce のとき。
+        ///   ほかのパラメタは無視し、読めないチャレンジでは送り直さない。RFC 9449 7.1・9。#808）
         /// 縛られたトークンを Bearer で送ると断られるので、リソースへの要求では accessToken を渡すこと。
         /// </remarks>
         public static Task<HttpResponseMessage> SendWithDPoPAsync(
@@ -296,6 +300,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>断られたなら true</returns>
         /// <remarks>
         /// Token エンドポイントは本文（400）で、リソースは WWW-Authenticate（401）で返す（RFC 9449 8 / 9）。
+        /// - **WWW-Authenticate は、認証パラメタとして読む**（RFC 9110 11.2 の auth-param）。
+        ///   方式が DPoP（大文字・小文字を区別しない。RFC 9110 11.1）のチャレンジで、error の値が use_dpop_nonce のときだけ true。
+        ///   ほかのパラメタ（realm・algs・error_description・知らないもの）は無視する（RFC 9449 7.1 : unknown parameters MUST be ignored）。
+        ///   2026/12/17 までは、パラメタを読まずに use_dpop_nonce の文字を探していたので、
+        ///   error 以外のパラメタの値に在っても、ほかの方式（Bearer など）のチャレンジでも送り直していた（#808）
+        /// - 読めないチャレンジ（引用符が閉じていない・token68 の形など）は、use_dpop_nonce と見なさない。
+        ///   同じ名前のパラメタが 2 つ在れば、その名前だけを無いものとする（error が 2 つなら、use_dpop_nonce と見なさない）
+        /// - 本文の JSON の error を見るのは、従来どおり（400・401）
         /// </remarks>
         private static async Task<bool> IsUseDPoPNonceAsync(HttpResponseMessage httpResponseMessage)
         {
@@ -303,8 +315,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 foreach (AuthenticationHeaderValue value in httpResponseMessage.Headers.WwwAuthenticate)
                 {
-                    if (value.Parameter != null && 0 <= value.Parameter.IndexOf(
-                        OAuth2AndOIDCConst.use_dpop_nonce, StringComparison.Ordinal))
+                    Dictionary<string, string> authParams = null;
+                    string error = null;
+
+                    if (string.Equals(value.Scheme, OAuth2AndOIDCConst.DPoP, StringComparison.OrdinalIgnoreCase)
+                        && OAuth2AndOIDCClient.TryParseAuthParams(value.Parameter, out authParams)
+                        && authParams.TryGetValue(OAuth2AndOIDCConst.error, out error)
+                        && error == OAuth2AndOIDCConst.use_dpop_nonce)
                     {
                         return true;
                     }
@@ -330,6 +347,164 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
 
             return false;
+        }
+
+        /// <summary>チャレンジの認証パラメタ（auth-param の並び）を読む</summary>
+        /// <param name="parameter">AuthenticationHeaderValue.Parameter（方式の後ろ。null・空なら、パラメタは無い）</param>
+        /// <param name="authParams">名前（大文字・小文字を区別しない）と値（quoted-string は、引用符と quoted-pair の \ を外したもの）</param>
+        /// <returns>読めたら true。auth-param の並びとして読めないなら false</returns>
+        /// <remarks>
+        /// RFC 9110 11.2：auth-param = token BWS "=" BWS ( token / quoted-string )。並びは「,」区切り（5.6.1 の空の要素は飛ばす）。
+        /// パラメタの名前は大文字・小文字を区別しない。1 つのチャレンジに同じ名前は 1 度だけ（11.2。送る側の MUST）なので、
+        /// 2 度現れた名前は、どちらの値か決められないものとして authParams から外す（ほかのパラメタは読む。RFC 9449 7.1。#808）。
+        /// token68 の形（11.2）は、パラメタとして読めないので false（#808）。
+        /// </remarks>
+        private static bool TryParseAuthParams(string parameter, out Dictionary<string, string> authParams)
+        {
+            authParams = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string text = parameter ?? "";
+            int i = 0;
+
+            while (true)
+            {
+                // OWS と、空の要素（「,」の連続）を飛ばす
+                while (i < text.Length && (text[i] == ' ' || text[i] == '\t' || text[i] == ','))
+                {
+                    i++;
+                }
+
+                if (text.Length <= i)
+                {
+                    // 2 度現れた名前は、どちらの値か決められないので外す
+                    foreach (string duplicate in duplicates)
+                    {
+                        authParams.Remove(duplicate);
+                    }
+
+                    return true;
+                }
+
+                // 名前（token）
+                int start = i;
+                while (i < text.Length && OAuth2AndOIDCClient.IsTChar(text[i]))
+                {
+                    i++;
+                }
+
+                if (i == start)
+                {
+                    return false;
+                }
+
+                string name = text.Substring(start, i - start);
+
+                // BWS "=" BWS
+                while (i < text.Length && (text[i] == ' ' || text[i] == '\t'))
+                {
+                    i++;
+                }
+
+                if (text.Length <= i || text[i] != '=')
+                {
+                    return false;
+                }
+
+                i++;
+
+                while (i < text.Length && (text[i] == ' ' || text[i] == '\t'))
+                {
+                    i++;
+                }
+
+                // 値（token / quoted-string）
+                string value = null;
+
+                if (i < text.Length && text[i] == '"')
+                {
+                    StringBuilder sb = new StringBuilder();
+                    i++;
+
+                    while (true)
+                    {
+                        if (text.Length <= i)
+                        {
+                            return false; // 引用符が閉じていない
+                        }
+
+                        char c = text[i];
+
+                        if (c == '"')
+                        {
+                            i++;
+                            break;
+                        }
+
+                        if (c == '\\')
+                        {
+                            // quoted-pair（RFC 9110 5.6.4）
+                            if (text.Length <= i + 1)
+                            {
+                                return false;
+                            }
+
+                            sb.Append(text[i + 1]);
+                            i += 2;
+                        }
+                        else
+                        {
+                            sb.Append(c);
+                            i++;
+                        }
+                    }
+
+                    value = sb.ToString();
+                }
+                else
+                {
+                    start = i;
+                    while (i < text.Length && OAuth2AndOIDCClient.IsTChar(text[i]))
+                    {
+                        i++;
+                    }
+
+                    if (i == start)
+                    {
+                        return false;
+                    }
+
+                    value = text.Substring(start, i - start);
+                }
+
+                if (authParams.ContainsKey(name))
+                {
+                    duplicates.Add(name); // 同じ名前は 1 度だけ（RFC 9110 11.2）。最後に外す
+                }
+                else
+                {
+                    authParams.Add(name, value);
+                }
+
+                // OWS の後は、「,」か終わり
+                while (i < text.Length && (text[i] == ' ' || text[i] == '\t'))
+                {
+                    i++;
+                }
+
+                if (i < text.Length && text[i] != ',')
+                {
+                    return false;
+                }
+            }
+        }
+
+        /// <summary>tchar か（RFC 9110 5.6.2）</summary>
+        /// <param name="c">char</param>
+        /// <returns>tchar なら true</returns>
+        private static bool IsTChar(char c)
+        {
+            return ('0' <= c && c <= '9') || ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z')
+                || 0 <= "!#$%&'*+-.^_`|~".IndexOf(c);
         }
 
         #endregion

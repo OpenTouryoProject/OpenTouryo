@@ -134,7 +134,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 | OTR-REQ-SAML-CORE-3.2.2-4 | 応答の `InResponseTo` は、要求の ID と一致する。要求の ID が決まらないなら、入れない | `SAML2Bindings.CreateResponse` | `IdPSideTests.Response_EmptyInResponseToOmitted`・`CreateResponse_RoundTrip` | 測る（#700） |
 | OTR-REQ-SAML-CORE-3.2.2.2-1 | 最上位の `StatusCode` は、`Success`・`Requester`・`Responder`・`VersionMismatch` のどれか | `SAML2Bindings.CreateResponse` | `IdPSideTests.CreateResponse_SecondLevelStatusCode`・`SecondLevelStatusCode_Uris` | 測る（#794。`AuthnFailed`・`UnknownPrincipal` を最上位に渡す古い版は `[Obsolete]`） |
 | OTR-REQ-SAML-CORE-1.3.3-1 | 時刻は UTC で書き、時差を書かない | `SAML2Bindings.CreateResponse`・`CreateAssertion`（`FormatConverter.ToW3cTimestamp`） | `SAML2RequirementTests.IdP_ResponseShape` | 測る |
-| OTR-REQ-SAML-CORE-2.5.1.2-1 | `Conditions` の `NotBefore` と `NotOnOrAfter` が両方在れば、`NotBefore` は `NotOnOrAfter` より前 | `SAML2Bindings.CreateAssertion`（`expiresFromSecond`） | `SAML2RequirementTests.IdP_ResponseShape`（正の期限） | **不適合（#800）**（`expiresFromSecond` が 1 秒未満なら同じ時刻、負なら逆になる。引数を確かめていない） |
+| OTR-REQ-SAML-CORE-2.5.1.2-1 | `Conditions` の `NotBefore` と `NotOnOrAfter` が両方在れば、`NotBefore` は `NotOnOrAfter` より前 | `SAML2Bindings.CreateAssertion`（`expiresFromSecond` が 1 秒未満なら `ArgumentOutOfRangeException`。時刻は秒で切り捨てて書くので、1 秒以上なら必ず前になる） | `SAML2RequirementTests.IdP_ResponseShape`（正の期限）・`SAML2BindingsTests.CreateAssertion_ExpiresLessThanOneSecond_Throws`・`CreateAssertion_ExpiresOneSecond_NotBeforeIsEarlier` | 測る（#800。2026/12/16 までは、1 秒未満なら同じ時刻、負なら逆の Assertion を作っていた） |
 | OTR-REQ-SAML-PROF-4.1.3.5-1 | HTTP-POST で返す応答は署名する | `SAML2Client.CreatePostResponse`（鍵を受ける版は null を受けない） | `IdPSideTests.CreateResponse_RoundTrip`・`ConfigOverloads_UseServerConfig` | 測る（Errata 05 の E26 の §4.1.4.5：Response か各 Assertion の署名） |
 | OTR-REQ-SAML-CORE-5.4.2-3 | 作る署名は enveloped で、根の ID への同じ文書の参照を 1 つだけ持つ（§5.4.1・§5.4.2） | `SAML2Bindings.EncodeAndSignPost`・`SignedXml2.Create` | `SAML2RequirementTests.IdP_SignatureShape`・`SignedXml2Tests.Create_SignedInfoIsExclusiveC14N` | 測る |
 | OTR-REQ-SAML-BIND-3.5.5.2-3 | 署名して HTTP-POST で返す応答の `Destination` に、送り先（ACS）の URL を入れる | `SAML2Bindings.CreateResponse` | `SAML2AttackTests.Destination_Matches_Accepted`・`IdPSideTests.CreateResponse_RoundTrip` | 測る |
@@ -149,8 +149,9 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 | OTR-REQ-SAML-META-2.3.2-2 | IdP（作る） | 根の要素は、`validUntil` か `cacheDuration` を持つ | `SAML2Bindings.CreateMetadata` | `SAML2BindingsTests.CreateMetadata_CacheDuration` | 測る（#793） |
 | OTR-REQ-SAML-META-2.4.1-1 | IdP（作る） | `protocolSupportEnumeration` は、SAML 2.0 の protocol の名前空間を含む | `SAML2Bindings.CreateMetadata` | `SAML2RequirementTests.IdP_MetadataShape` | 測る |
 | OTR-REQ-SAML-META-2.4.3-1 | IdP（作る） | `IDPSSODescriptor` は `SingleSignOnService` を 1 つ以上持ち、その `ResponseLocation` は省く | `SAML2Bindings.CreateMetadata` | `SAML2RequirementTests.IdP_MetadataShape` | 測る |
-| OTR-REQ-SAML-META-4.3.1-1 | SP（読む） | メタデータを保持する期間は、`validUntil`・`cacheDuration` を越えない。期限が来たら取り直す | `SAML2Metadata.GetAsync`（`CacheLifetime`） | `SAML2MetadataTests.GetAsync_FailedRefetch` | **不適合（#802）**（`validUntil`・`cacheDuration` を読まず、`CacheLifetime`（既定 1 時間）で保持する。取り直しに失敗したら、前のものを使い続ける。どちらも remarks に書いてある） |
-| OTR-REQ-SAML-META-4.3.3.2-1 | SP（読む） | メタデータに署名が在れば、確かめる | `SAML2Metadata` | — | **不適合（#801）**（署名を確かめない。信頼の根拠は TLS と entityID の照合だけ（remarks）） |
+| OTR-REQ-SAML-META-4.3.1-1 | SP（読む） | メタデータを保持する期間は、`validUntil`・`cacheDuration` を越えない。期限が来たら取り直す | `SAML2Metadata.GetAsync`・`Parse`（`ValidUntil`・`CacheDuration`・`CacheLifetime`） | `SAML2MetadataTests.Parse_ReadsCachePolicy`・`Parse_ExpiredOrInvalidPolicy_Null`・`GetAsync_RespectsCacheDuration`・`GetAsync_RespectsValidUntil_AndKeepsWithoutPolicy`・`GetAsync_FailedRefetch` | 測る（#802。`CacheLifetime`・`cacheDuration`・`validUntil` の最も早いもので取り直し、取り直しに失敗したら、メタデータ自身の期限までは前のものを使う。`validUntil` の過ぎたものは読まない。**どちらの属性も無いメタデータ（2.3.2 に合わない）は、従来どおり期限なく使い続ける**） |
+| OTR-REQ-SAML-META-4-1 | SP（読む） | ネットワークで取るなら、サーバ認証と完全性を守る仕組み（HTTP なら TLS）で守る（SHOULD。4.3.3.3 は TLS の URL を STRONGLY RECOMMENDED） | `SAML2Metadata.GetAsync`（`OAuth2AndOIDCClient.GetStringAsync`） | `OAuth2AndOIDCClientHttpClientTests.FetchRequiresHttps`・`FetchRequiresHttps_ReturnsEmpty` | 測る（#811。`https` でなければ取りに行かない。ループバックの `http` は取る。設定 `OAuth2AndOidcRequireHttps` を `false` にすると確かめない。2026/12/17 までは `http` からも取っていた） |
+| OTR-REQ-SAML-META-4.3.3.2-1 | SP（読む） | メタデータに署名が在れば、確かめる | `SAML2Metadata.ParseSigned`・`GetSignedAsync` | `SAML2MetadataTests.ParseSigned_Valid`・`ParseSigned_TamperedAfterSigning`・`ParseSigned_Rejects`・`ParseSigned_MethodsKeyLengthAndTransforms`・`GetSignedAsync_VerifiesAndSeparatesCache` | 一部（#801。署名者の鍵を受ける版は、署名を確かめる（鍵を渡したら署名は必須）。**鍵を受けない `Parse`・`GetAsync` は、従来どおり確かめない**（信頼の根拠が無いと確かめようが無い。根拠は TLS と entityID の照合）。rsa-sha1 は受けない（3.1.1 の SHOULD と違う。#822 の方針）） |
 
 - **§4（よく知られた場所・DNS による公開と解決）を、`SAML2Metadata.GetAsync`（設定した URL から取る）に当てた**。設定した URL は §4.1 のよく知られた場所に当たると読んだ（推測。§4 は、そう取る実装に当たる）
 - メタデータの `entityID` を、期待する値と照らす（`SAML2MetadataTests.GetAsync_ChecksEntityId`。部品の設計で、MUST ではない）。DTD を処理しない（`SAML2XmlParsingTests.Xxe_Metadata_Null`・`Bomb_Metadata_Null`。#770）
@@ -159,7 +160,7 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 
 | ID | 役 | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|---|
-| OTR-REQ-SAML-CORE-1.3.4-2 | SP・IdP（作る） | 乱数で ID を作るなら、偶然一致する確率は 2^-128 以下（2^-160 以下が SHOULD） | `SAML2Bindings.CreateRequest`・`CreateResponse`・`CreateAssertion`（`Guid.NewGuid`） | — | **不適合（#799）**（乱数は 122 ビット） |
+| OTR-REQ-SAML-CORE-1.3.4-2 | SP・IdP（作る） | 乱数で ID を作るなら、偶然一致する確率は 2^-128 以下（2^-160 以下が SHOULD） | `SAML2Bindings.CreateRequest`・`CreateResponse`・`CreateAssertion`（`SAML2Bindings.NewId`：暗号論的な乱数 160 ビット。SHOULD まで満たす） | `SAML2BindingsTests.CreateMessages_Id_Random160Bits` | 測る（#799。2026/12/16 までは `Guid.NewGuid` で、乱数は 122 ビットだった） |
 
 ### 1.7 署名の組（役 × 要求・応答 × Binding × 署名）
 
@@ -176,18 +177,18 @@ ID の `<仕様>` は `SAML-CORE`・`SAML-BIND`・`SAML-PROF`・`SAML-META`。
 
 **作る側**（署名した要求・応答を作る）：`SAML2ClientTests.CreateRedirectRequest_Signed`・`CreatePostRequest_Signed`・`KeyOverloads_RejectNull`・`SAML2RequirementTests.IdP_SignatureShape`。
 
-### 1.8 集計（2026-12-15）
+### 1.8 集計（2026-12-17）
 
 | 役 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | SP（応答を受ける） | 26 | 23 | 2 | 0 | 0 | 0 | 1 |
 | SP（要求を送る） | 5 | 4 | 0 | 0 | 0 | 0 | 1 |
 | IdP（要求を受ける） | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
-| IdP（応答を作る） | 15 | 11 | 0 | 0 | 0 | 1 | 3 |
-| メタデータ | 6 | 4 | 0 | 0 | 0 | 2 | 0 |
-| 共通（ID） | 1 | 0 | 0 | 0 | 0 | 1 | 0 |
+| IdP（応答を作る） | 15 | 12 | 0 | 0 | 0 | 0 | 3 |
+| メタデータ | 7 | 6 | 1 | 0 | 0 | 0 | 0 |
+| 共通（ID） | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
 
-- 不適合は、#799（ID の乱数）・#800（`NotBefore` と `NotOnOrAfter`）・#801（メタデータの署名）・#802（メタデータの保持の期間）
+- 不適合は無い。#799（ID の乱数）・#800（`NotBefore` と `NotOnOrAfter`）は 2026/12/16 に、#801（メタデータの署名。鍵を受ける版を足したので「一部」）・#802（メタデータの保持の期間）は 2026/12/17 に直した
 
 ---
 
@@ -227,7 +228,7 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 |---|---|---|---|---|
 | OTR-REQ-OIDC-CORE-3.1.3.7-1 | ID トークンが暗号化されていれば、登録の鍵と alg で復号する（3.1.3.7 の 1） | `CmnJwtToken.Verify`（`jwe` を受ける版） | `JwtTokenTests.CmnJwtToken_Verify_NestedJwt`・`CmnJwtToken_Verify_PlainJwsWithJwe` | 測る（#683。暗号化を取り決めたのに素の JWS なら断る（SHOULD）） |
 | OTR-REQ-OIDC-CORE-3.1.3.7-2 | `iss` は、OP の Issuer Identifier と完全に一致する | `IdToken.Verify` | `JwtTokenTests.IdToken_Verify`・`JwtRequirementTests.IssAud_CaseSensitive` | 測る（期待する `iss` が空なら断る。#779） |
-| OTR-REQ-OIDC-CORE-3.1.3.7-3 | `aud` は自分の `client_id` を含む。含まない、または**信頼しない相手が並んでいれば、断る** | `IdToken.Verify` | `JwtTokenTests.IdToken_Verify`・`Verify_AudNotString` | **不適合（#804）**（含むことは確かめる。**ほかの値が並んでいても通す**） |
+| OTR-REQ-OIDC-CORE-3.1.3.7-3 | `aud` は自分の `client_id` を含む。含まない、または**信頼しない相手が並んでいれば、断る** | `IdToken.Verify`（`aud` の値は、すべて渡した `aud`・設定の `client_id` でなければ断る。`CmnJwtToken.AllAudsTrusted`） | `JwtTokenTests.IdToken_UntrustedAudInArray_Rejects`・`IdToken_Verify`・`Verify_AudNotString`・`CmnClientParamsTests.IdTokenAndResponseObject_VerifyAudByClientIDs` | 測る（#804。2026/12/17 までは、含めば、ほかの値が並んでいても通していた） |
 | OTR-REQ-OIDC-CORE-3.1.3.7-6 | 署名を、ヘッダの `alg` で、OP の鍵で確かめる | `IdToken.Verify`・`CmnJwtToken.Verify` | `JwtTokenTests.IdToken_Verify`・`IdToken_Verify_PlainAsymmetricAlgs`・`CmnJwtToken_Verify_AlgMismatch`・`JwtRequirementTests.AlgNone_Rejected` | 測る（#683。**どの鍵が OP の鍵かは、使う側**が `jws` か設定で決める） |
 | OTR-REQ-OIDC-CORE-3.1.3.7-8 | `alg` が HS256・HS384・HS512 なら、`client_secret` の UTF-8 のバイト列を鍵にする | — | `JwtTokenTests.CmnJwtToken_Verify_UnexpectedAlg`（HS256 を断る） | 測らない（**部品は MAC の ID トークンを受けない**。`CmnJwtToken.Verify` の remarks。条件つきの要求で、受けないことは仕様に反しない） |
 | OTR-REQ-OIDC-CORE-3.1.3.7-9 | いまの時刻は、`exp` より前 | `IdToken.Verify`（`CmnJwtToken.VerifyExpClaim`） | `JwtTokenTests.IdToken_Verify` | 測る（OTR-REQ-RFC7519-4.1.4-1 と同じ 1 秒の余裕） |
@@ -246,7 +247,7 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | OTR-REQ-JARM-2.4-4 | `exp` を確かめる | `ResponseObject.Verify` | `JwtTokenTests.ResponseObject_Verify` | 測る |
 | OTR-REQ-JARM-2.4-5 | 署名を確かめ、`alg` が `none` の応答を受けない | `ResponseObject.Verify` | `JwtTokenTests.ResponseObject_Verify`・`JwtRequirementTests.AlgNone_Rejected` | 測る |
 | OTR-REQ-JARM-2.4-6 | すべての確かめが通るまで、応答のパラメタを使わない（2.4 の番号付きの項目の後の文） | — | — | 測らない（**使う側**。`false` でも、署名が正しければ `jobj` を返す（検証されていない値。`Framework/ANALYSIS.md` 8.2 節）） |
-| OTR-REQ-JARM-2.1-1 | （**作る側**：認可サーバの役を助ける `ResponseObject.Create`）JWT に、応答の種類が定める認可応答のパラメタを入れる（エラーの応答でも） | `ResponseObject.Create` | `IdPSideTests.ResponseObject_RoundTrip` | 不適合（#797。`expires_in` などの数値を JSON の文字列で入れる。汎用認証サイトの `REQ-JARM-2.1-3` から足した） |
+| OTR-REQ-JARM-2.1-1 | （**作る側**：認可サーバの役を助ける `ResponseObject.Create`）JWT に、応答の種類が定める認可応答のパラメタを入れる（エラーの応答でも） | `ResponseObject.Create` | `IdPSideTests.ResponseObject_RoundTrip`・`ResponseObject_ExpiresInIsJsonNumber`・`ResponseObject_TypedParams` | 測る（`expires_in` は JSON の数値で入れる。ほかの数値の拡張のパラメタは、値の型を持つ版（`Dictionary<string, object>`）で入れる。#797。汎用認証サイトの `REQ-JARM-2.1-3` から足した） |
 
 ### 2.4 認可サーバの役：JWT のクライアント認証・認可グラント（RFC 7523・RFC 10070。`JwtAssertion.Verify`）
 
@@ -281,7 +282,7 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-RFC9068-4-1 | ヘッダの `typ` が `at+jwt`・`application/at+jwt` でなければ断る | `AccessToken.Verify` | — | **不適合（#805）**（`typ` を見ない。remarks に「RFC 9068 の形式には準拠していない」） |
+| OTR-REQ-RFC9068-4-1 | ヘッダの `typ` が `at+jwt`・`application/at+jwt` でなければ断る | `AccessToken.Verify`（`requireAtJwt` を受ける版・設定を読む版）・`JWS.HasTyp` | `JwtTokenTests.AccessToken_Verify_RequireAtJwt`・`CmnClientParamsTests.AccessToken_VerifyAtJwtBySettings` | 一部（`requireAtJwt`・設定 `OAuth2AndOidcRequireAtJwt` を true にしたときだけ確かめる。既定は見ない（`at+jwt` を付けない認可サーバのトークンを受けている利用者のため。#805）） |
 | OTR-REQ-RFC9068-4-2 | `iss` が、認可サーバの issuer と完全に一致する | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`JwtRequirementTests.IssAud_CaseSensitive` | 測る（期待する `iss` が空なら断る。#779） |
 | OTR-REQ-RFC9068-4-3 | `aud` が、リソース サーバ自身の識別子を含まなければ断る | `AccessToken.Verify`（`auds` を受ける版） | `JwtTokenTests.AccessToken_Verify` | 一部（OTR-REQ-RFC7519-4.1.3-1 と同じ。設定を読む版は、`client_id` の設定が無ければ見ない。#655） |
 | OTR-REQ-RFC9068-4-4 | 署名を、ヘッダの `alg` で確かめる。`alg` が `none` なら断る | `AccessToken.Verify`・`CmnJwtToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`AccessToken_Verify_PlainAsymmetricAlgs`・`JwtRequirementTests.AlgNone_Rejected` | 測る |
@@ -289,18 +290,18 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | OTR-REQ-RFC9068-4-6 | いまの時刻は、`exp` より前 | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify` | 測る（OTR-REQ-RFC7519-4.1.4-1 と同じ 1 秒の余裕） |
 | OTR-REQ-RFC9068-4-7 | 失敗なら、RFC 6750 3.1 の `invalid_token` で返す | — | — | 測らない（**使う側**。部品は `bool` を返す） |
 
-### 2.7 集計（2026-12-15）
+### 2.7 集計（2026-12-17）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 共通（RFC 7519） | 8 | 6 | 2 | 0 | 0 | 0 | 0 |
-| ID トークン（OIDC Core） | 11 | 6 | 1 | 0 | 0 | 1 | 3 |
-| JARM | 6 | 4 | 0 | 0 | 0 | 1 | 1 |
+| ID トークン（OIDC Core） | 11 | 7 | 1 | 0 | 0 | 0 | 3 |
+| JARM | 6 | 5 | 0 | 0 | 0 | 0 | 1 |
 | クライアント認証・認可グラント（RFC 7523・RFC 10070） | 9 | 5 | 1 | 0 | 0 | 0 | 3 |
 | 要求オブジェクト（RFC 9101） | 10 | 5 | 0 | 0 | 0 | 0 | 5 |
-| アクセス トークン（RFC 9068） | 7 | 3 | 1 | 0 | 0 | 1 | 2 |
+| アクセス トークン（RFC 9068） | 7 | 3 | 2 | 0 | 0 | 0 | 2 |
 
-- 不適合は、#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`）・#797（JARM の応答の数値のパラメタ）
+- 不適合は無い。#804（ID トークンの `aud` の余分な値）・#805（アクセス トークンの `typ`。既定は見ないので「一部」）・#797（JARM の応答の数値のパラメタ）は 2026/12/17 に直した
 - **次は OAuth 2.0・OIDC のクライアント**（3 節。CIBA の要求オブジェクト・DPoP の証明は、その後の段）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---
@@ -337,8 +338,8 @@ ID の `<仕様>` は `RFC6749`・`RFC6750`・`RFC7617`・`RFC7636`・`RFC7009`�
 | OTR-REQ-RFC6749-5.1-1 | 応答の知らない値は無視する。分からない種類のアクセス トークンは使わない（7.1） | — | — | 測らない（**使う側**。部品は応答の JSON を文字列で返す） |
 | OTR-REQ-RFC6749-6-1 | 新しいリフレッシュ トークンが返れば、古いものを捨てて差し替える | — | — | 測らない（**使う側**） |
 | OTR-REQ-RFC6749-10.9-1 | 認可サーバの TLS のサーバ証明書を確かめる（RFC 6750 5.3・RFC 7662 4 も同じ） | `HttpClient`（.NET） | — | 測らない（.NET の既定が確かめる。確かめない `HttpClient` を渡すのは使う側） |
-| OTR-REQ-RFC7009-2-1 | 取り消しのエンドポイントの URL が HTTPS であることを、クライアントが確かめる | `RevokeTokenAsync` | — | **不適合（#806）**（`http` の URL にも送る） |
-| OTR-REQ-RFC6750-5.3-1 | Bearer トークンを送る要求は、常に TLS（https）を使う（RFC 6749 10.3・10.8 も同じ） | 各要求 | — | **不適合（#806）**（`http` の URL にも、トークン・資格情報を送る） |
+| OTR-REQ-RFC7009-2-1 | 取り消しのエンドポイントの URL が HTTPS であることを、クライアントが確かめる | `RevokeTokenAsync` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`CmnClientParamsTests.OAuth2AndOIDCClient_RequireHttpsBySettings` | 測る（#806。`https` でなければ送らずに `ArgumentException`。ループバックの `http` は通す。設定 `OAuth2AndOidcRequireHttps` を `false` にすると確かめない） |
+| OTR-REQ-RFC6750-5.3-1 | Bearer トークンを送る要求は、常に TLS（https）を使う（RFC 6749 10.3・10.8 も同じ） | 各要求 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`RequiresHttps_RelativeUri` | 測る（#806。各口で、`https` でなければ送らない。ループバックの `http` は通す。汎用の `SendAsync` は確かめない） |
 | OTR-REQ-RFC6750-2-1 | 1 つの要求で、トークンを 2 つ以上の方法で送らない | `GetUserInfoAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 測る（Authorization ヘッダだけ。GET で本文が無い） |
 | OTR-REQ-RFC7636-4.2-1 | S256 を使えるクライアントは、S256 を使う | `OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod` | `IdPSideTests.VerifyPkce`（RFC 7636 付録 B の値） | 測る（部品は S256 だけを作る） |
 | OTR-REQ-RFC7636-4.5-1 | トークン要求に `code_verifier` を入れる | `OAuth2AndOIDCClient.GetAccessTokenByCodeWithPkceAsync`（秘密の版と `client_assertion` の版） | `OAuth2AndOIDCClientRequestsTests.Code_Pkce`・`Code_Pkce_PublicClient`・`Code_PrivateKeyJwtWithPkce` | 測る（#670。ANALYSIS.md の注意書きから足した） |
@@ -364,14 +365,14 @@ ID の `<仕様>` は `RFC6749`・`RFC6750`・`RFC7617`・`RFC7636`・`RFC7009`�
 | OTR-REQ-RFC6749-3.1.2-1 | リダイレクト URI のクエリは、パラメタを足すときに残す | `OAuth2AndOIDCSpec.BuildRedirectUrl` | `OAuth2AndOIDCSpecTests.BuildRedirectUrl` | 測る（値は URL エンコードする） |
 | OTR-REQ-RFC9207-2-1 | 認可応答（エラーの応答も）に `iss` を入れる | `OAuth2AndOIDCSpec.BuildRedirectUrl` | `OAuth2AndOIDCSpecTests.BuildRedirectUrl` | 測る（JARM の `response` のときは入れない。JWT の中に在る） |
 
-### 3.3 集計（2026-12-14）
+### 3.3 集計（2026-12-17）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| クライアントの役 | 24 | 12 | 0 | 0 | 0 | 2 | 10 |
+| クライアントの役 | 24 | 14 | 0 | 0 | 0 | 0 | 10 |
 | 認可サーバ・リソース サーバの役を助ける関数 | 9 | 8 | 0 | 0 | 0 | 0 | 1 |
 
-- 不適合は、#806（送り先の URL が `https` かを確かめない）
+- 不適合は無い（#806（送り先の URL が `https` かを確かめない）は 2026/12/17 に直した）
 - **次は DPoP・CIBA・デバイス グラント**（4 節）。動的登録・メタデータと `RemoteJwkSetStore` は、その後の段
 
 ---
@@ -391,7 +392,7 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-RFC9449-2-1 | DPoP は安全な転送の代わりではない。常に HTTPS と一緒に使う | 各 DPoP の版 | — | **不適合（#806）**（`http` の URL にも、証明とトークンを送る） |
+| OTR-REQ-RFC9449-2-1 | DPoP は安全な転送の代わりではない。常に HTTPS と一緒に使う | 各 DPoP の版 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（#806。`https` でなければ送らない。ループバックの `http` は通す） |
 | OTR-REQ-RFC9449-4.2-1 | 証明のヘッダは、`typ`（`dpop+jwt`）・`alg`・`jwk`（秘密鍵を含めない）を持つ | `DPoPProof.Create` | `DPoPProofTests.CreateAndVerify`・`Create_RejectsBadArguments` | 測る（秘密鍵の `jwk` は `ArgumentException`） |
 | OTR-REQ-RFC9449-4.2-2 | `alg` は非対称の署名のアルゴリズムで、`none`・MAC ではない | `DPoPProof.Create` | `DPoPProofTests.Create_RejectsMacSigner`・`Create_RejectsMismatchedPublicJwk` | 測る（#807。署名器の `alg` が非対称の署名でなければ、`ArgumentException`。`jwk` の種類が `alg` と合わない・署名器の鍵と組でないものも断る） |
 | OTR-REQ-RFC9449-4.2-3 | `jti` は、同じ文脈のほかの証明と同じ値になる確率が無視できる値（96 ビット以上の擬似乱数か UUID v4） | `DPoPProof.Create`（`CmnJwtToken.CreateJtiClaim`） | `DPoPAndGrantsRequirementTests.DPoP_JtiIsUnique` | 測る（UUID v4。122 ビットの乱数） |
@@ -402,7 +403,7 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | OTR-REQ-RFC9449-5-2 | 応答の `token_type` が `DPoP` でなければ、保護が要るアプリは応答を捨てる | — | — | 測らない（**使う側**。部品は応答の JSON を文字列で返す） |
 | OTR-REQ-RFC9449-5-3 | パブリック クライアントは、リフレッシュ トークンを使うたびに、それを得たときと同じ鍵の証明を出す | `TokenRequestWithDPoPAsync` | — | 測らない（**使う側**が同じ鍵を渡す） |
 | OTR-REQ-RFC9449-7-1 | DPoP で守られたリソースへの要求は、証明とアクセス トークン（`Authorization: DPoP`）の両方を送る | `SendWithDPoPAsync`・`GetUserInfoAsync`（DPoP の版） | `DPoPProofTests.SendWithDPoP_NonceRetry` | 測る |
-| OTR-REQ-RFC9449-7.1-1 | チャレンジ（`WWW-Authenticate`）の知らない認証パラメタは無視する | `SendWithDPoPAsync` | `DPoPAndGrantsRequirementTests.DPoP_Challenge_WithOtherParameters` | **不適合（#808）**（パラメタを読まずに `use_dpop_nonce` の文字を探すので、知らないパラメタや `error_description` の値に在っても送り直す。テストは、ほかのパラメタが並んでも `error` を読めることだけを見る） |
+| OTR-REQ-RFC9449-7.1-1 | チャレンジ（`WWW-Authenticate`）の知らない認証パラメタは無視する | `SendWithDPoPAsync` | `DPoPAndGrantsRequirementTests.DPoP_Challenge_WithOtherParameters`・`DPoP_Challenge_AuthParams` | 測る（#808。チャレンジを認証パラメタとして読み、`DPoP` の方式の `error` だけを見る。2026/12/17 までは、`use_dpop_nonce` の文字を探していた） |
 | OTR-REQ-RFC9449-7.1-2 | DPoP の方式は、`Proxy-Authenticate`・`Proxy-Authorization` で使わない | — | — | 測らない（部品は `Proxy-*` のヘッダを作らない・読まない） |
 | OTR-REQ-RFC9449-8.2-1 | 200 の応答の `DPoP-Nonce` で新しい nonce を渡されたら、次のトークン要求から、その値を使う | `SendWithDPoPAsync` | `DPoPAndGrantsRequirementTests.DPoP_NonceFromSuccessResponse` | 測る（送り直さずに覚える） |
 | OTR-REQ-RFC9449-10.1-1 | PAR で `dpop_jkt` を使うなら、PAR の本文に入れる | `PushAuthorizationRequestAsync` | — | 測らない（**使う側**。PAR のパラメタは、受けた `Dictionary` をそのまま送る） |
@@ -437,14 +438,14 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-CIBA-7-1 | バックチャネル認証エンドポイントとの通信は TLS を使う | `CibaAuthZRequestAsync` | — | **不適合（#806）**（`http` の URL にも送る） |
+| OTR-REQ-CIBA-7-1 | バックチャネル認証エンドポイントとの通信は TLS を使う | `CibaAuthZRequestAsync` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（#806。`https` でなければ送らない。ループバックの `http` は通す） |
 | OTR-REQ-CIBA-7.1-1 | 認証要求は HTTP POST で送る | `CibaAuthZRequestAsync` | `DPoPAndGrantsRequirementTests.Grants_UsePost` | 測る |
 | OTR-REQ-CIBA-7.1-2 | バックチャネル認証エンドポイントで、登録した方式でクライアント認証する | `CibaAuthZRequestAsync`（`SetClientAuthentication`） | `OAuth2AndOIDCClientRequestsTests.CibaAuthZRequest_RequestObject` | 測る（どの方式で登録したかは使う側が渡す） |
 | OTR-REQ-CIBA-7.1-3 | `scope` に `openid` を入れる | `RequestObject.CreateCiba`（`scopes` を受ける） | — | 測らない（**使う側**が `scopes` に入れる） |
 | OTR-REQ-CIBA-7.1-4 | `client_notification_token` は 1024 文字以下で、RFC 6750 2.1 の形 | — | — | 測らない（**使う側**が作る） |
 | OTR-REQ-CIBA-7.1-5 | ヒント（`login_hint_token`・`id_token_hint`・`login_hint`）をちょうど 1 つ入れる | `RequestObject.CreateCiba` | — | 測らない（**使う側**。`CreateCiba` は `login_hint` を受け、ほかのヒントは `requestContextAndIntent` で足す） |
 | OTR-REQ-CIBA-7.1.1-1 | 署名した認証要求の JWT に、認証要求のパラメタをすべて入れ、非対称の署名をする | `RequestObject.CreateCiba` | `RequestObjectTests.Ciba` | 測る（ES256。証明書の鍵で署名する） |
-| OTR-REQ-CIBA-7.1.1-2 | JWT は、RFC 7519 の登録クレームとして `aud`・`iss`・`exp`・`iat`・`nbf`・`jti` を持つ | `RequestObject.CreateCiba` | `RequestObjectTests.Ciba` | **不適合（#809）**（`exp`・`iat`・`nbf` を文字列で入れる。RFC 7519 4.1.4〜4.1.6 は数値） |
+| OTR-REQ-CIBA-7.1.1-2 | JWT は、RFC 7519 の登録クレームとして `aud`・`iss`・`exp`・`iat`・`nbf`・`jti` を持つ | `RequestObject.CreateCiba` | `RequestObjectTests.Ciba`・`Ciba_NumericDates` | 測る（`exp`・`iat`・`nbf` は JSON の数値。2026/12/17 までは文字列だった。#809） |
 | OTR-REQ-CIBA-7.1.1-3 | 認証要求のパラメタを JWT の外に置かない。クライアント認証の方式が求めるパラメタは本文に置く | `CibaAuthZRequestAsync` | `OAuth2AndOIDCClientRequestsTests.CibaAuthZRequest_RequestObject` | 測る（本文は `request` と認証のパラメタだけ） |
 | OTR-REQ-CIBA-7.1.2-1 | user code を保存しない | — | — | 測らない（**使う側**） |
 | OTR-REQ-CIBA-7.4-1 | 200 の応答で、必須のパラメタを確かめ、知らないパラメタを無視し（7.3）、`auth_req_id` を保つ | — | — | 測らない（**使う側**。部品は応答の JSON を文字列で返す） |
@@ -469,26 +470,26 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
 | OTR-REQ-RFC8628-3.1-1 | デバイスの認可要求は POST で送る（トークン要求は RFC 6749 3.2） | 両方 | `DPoPAndGrantsRequirementTests.Grants_UsePost` | 測る |
-| OTR-REQ-RFC8628-3.1-2 | デバイスからの要求は、すべて TLS を使う | 両方 | — | **不適合（#806）**（`http` の URL にも送る） |
+| OTR-REQ-RFC8628-3.1-2 | デバイスからの要求は、すべて TLS を使う | 両方 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（#806。`https` でなければ送らない。ループバックの `http` は通す） |
 | OTR-REQ-RFC8628-3.1-3 | 認証しないクライアントは、認可要求で `client_id` を送る | `DeviceAuthZRequestAsync` | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ`・`OldOverloads_EmptyClientId_NotSent` | 測る（#784。空なら送らずに例外） |
-| OTR-REQ-RFC8628-3.1-4 | 認可要求にも、RFC 6749 3.2.1 のクライアント認証の要求が掛かる（秘密を持つクライアントは認証する） | `DeviceAuthZRequestAsync` | — | **不適合（#810）**（クライアント認証の情報を受ける版が無い） |
+| OTR-REQ-RFC8628-3.1-4 | 認可要求にも、RFC 6749 3.2.1 のクライアント認証の要求が掛かる（秘密を持つクライアントは認証する） | `DeviceAuthZRequestAsync`（`authMethod` を受ける版） | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ_ClientAuthentication`・`DeviceAuthZ_ClientAuthentication_Invalid` | 測る（#810。2026/12/17 までは、クライアント認証の情報を受ける版が無かった） |
 | OTR-REQ-RFC8628-3.4-1 | トークン要求は、`grant_type`（`urn:ietf:params:oauth:grant-type:device_code`）・`device_code` と、認証しないなら `client_id` を持つ | `GetAccessTokenByDeviceAuthZAsync` | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ` | 測る |
-| OTR-REQ-RFC8628-3.4-2 | 資格情報を持つクライアントは、トークン要求で認証する | `GetAccessTokenByDeviceAuthZAsync` | — | **不適合（#810）**（クライアント認証の情報を受ける版が無い） |
+| OTR-REQ-RFC8628-3.4-2 | 資格情報を持つクライアントは、トークン要求で認証する | `GetAccessTokenByDeviceAuthZAsync`（`authMethod` を受ける版） | `OAuth2AndOIDCClientRequestsTests.DeviceAuthZ_ClientAuthentication`・`DeviceAuthZ_ClientAuthentication_Invalid` | 測る（#810。2026/12/17 までは、クライアント認証の情報を受ける版が無かった） |
 | OTR-REQ-RFC8628-3.3-1 | `user_code` を利用者に表示する | — | — | 測らない（**使う側**） |
 | OTR-REQ-RFC8628-3.5-1 | `interval`（無ければ 5 秒）だけ待ってポーリングし、`slow_down` なら 5 秒延ばし、ほかの誤りなら止め、接続のタイムアウトでは頻度を下げる（3.2 も同じ） | — | — | 測らない（**使う側**。部品は 1 回送る） |
 | OTR-REQ-RFC8628-3.1-5 | 値の無いパラメタは無いものとし、知らないパラメタは無視する。認可サーバは、`verification_uri` から始まる利用者とのやり取りを持つ（3.3） | — | — | 測らない（部品は認可サーバの役を持たない。**使う側**） |
 
-### 4.6 集計（2026-12-15）
+### 4.6 集計（2026-12-17）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| DPoP：クライアントの役 | 15 | 9 | 0 | 0 | 0 | 2 | 4 |
+| DPoP：クライアントの役 | 15 | 11 | 0 | 0 | 0 | 0 | 4 |
 | DPoP：認可サーバ・リソース サーバの役 | 21 | 12 | 0 | 0 | 0 | 0 | 9 |
-| CIBA：クライアントの役 | 14 | 5 | 0 | 0 | 0 | 2 | 7 |
+| CIBA：クライアントの役 | 14 | 7 | 0 | 0 | 0 | 0 | 7 |
 | CIBA：OP の役 | 7 | 4 | 0 | 0 | 0 | 0 | 3 |
-| デバイス グラント：クライアントの役 | 9 | 3 | 0 | 0 | 0 | 3 | 3 |
+| デバイス グラント：クライアントの役 | 9 | 6 | 0 | 0 | 0 | 0 | 3 |
 
-- 不適合は、#806（送り先の URL が `https` かを確かめない）・#808（DPoP のチャレンジのパラメタを読まない）・#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）
+- 不適合は無い（#806（送り先の URL が `https` かを確かめない）・#808（DPoP のチャレンジのパラメタを読まない）・#809（CIBA の署名した認証要求の時刻が文字列）・#810（デバイス グラントでクライアント認証できない）は 2026/12/17 に直した）
 - **次は動的登録・メタデータと `RemoteJwkSetStore`**（5 節）。JOSE は `Public/Security/ANALYSIS.requirement.md` に書く
 
 ---
@@ -509,7 +510,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
 | OTR-REQ-RFC7591-3-1 | 登録の要求は、`application/json` の本文の POST で送る | `RegisterClientAsync` | `RemoteJwkSetStoreTests.DynamicClientRegistration` | 測る |
-| OTR-REQ-RFC7591-3-2 | 登録の口（RFC 7592 2 の設定の口も）は、TLS で守る | 登録の版 | — | **不適合（#806）**（`http` の URL にも、initial access token・registration access token を送る） |
+| OTR-REQ-RFC7591-3-2 | 登録の口（RFC 7592 2 の設定の口も）は、TLS で守る | 登録の版 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（#806。`https` でなければ送らない。ループバックの `http` は通す） |
 | OTR-REQ-RFC7591-5-1 | TLS では、クライアントがサーバの証明書を確かめる（RFC 7592 5・RFC 8414 6.1・OIDC Discovery 7.1 も同じ） | `HttpClient`（.NET） | — | 測らない（.NET の既定が確かめる。確かめない `HttpClient` を渡すのは使う側） |
 | OTR-REQ-RFC7591-2-1 | リダイレクトを使うクライアントは `redirect_uris` を登録する。`jwks_uri` と `jwks` を両方入れない。`grant_types` と `response_types` を合わせる（2.1） | `RegisterClientAsync` | — | 測らない（**使う側**。部品は受けた JSON をそのまま送る） |
 | OTR-REQ-RFC7591-2.3-1 | ソフトウェア ステートメントは JWS で署名し、`iss` を持つ | — | — | 測らない（**使う側**。受けた文字列を、メタデータに入れて送るだけ） |
@@ -525,22 +526,22 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 |---|---|---|---|---|
 | OTR-REQ-OIDCDISC-4.1-1 | メタデータは HTTP の GET で取る（RFC 8414 3.1 も同じ） | `GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`RemoteJwkSetStore` | `MetadataAndRegistrationRequirementTests.Metadata_FetchedWithGet` | 測る |
 | OTR-REQ-OIDCDISC-4-1 | メタデータの URL は、Issuer の後ろに `/.well-known/openid-configuration` を付けて作る（パスを持つ Issuer は、末尾の `/` を除いてから付ける：4.1。RFC 8414 3.1 は、ホストとパスの間に `/.well-known/oauth-authorization-server` を入れる） | `RemoteJwkSetStore.DiscoveryUrlOf` | `RemoteJwkSetStoreTests.Urls`・`DiscoveryUrlOf_NotHttpAbsolute` | 一部（パスを持たない Issuer だけ。`DiscoveryUrlOf` は口の URL のホストから作るので、パスを持つ Issuer には使えない：remarks。RFC 8414 の形は作らない） |
-| OTR-REQ-OIDCDISC-4.3-1 | 返った `issuer` は、取得の URL の元にした Issuer と同じ。違えば、メタデータを使わない（RFC 8414 3.3・6.2 も同じ） | `RemoteJwkSetStore.GetJwkByDiscoveryAsync`・`ResolveJwksUriAsync` | `RemoteJwkSetStoreTests.GetJwkByDiscoveryAsync_ChecksIssuer`・`GetJwkByDiscoveryAsync_CachedKey_ChecksIssuer`・`ResolveJwksUriAsync_EmptyExpectedIssuer` | **不適合（#812）**（`issuer` は期待する Issuer と照合するが、取得の URL がその Issuer から作ったものかは見ない。discovery の URL と期待する Issuer を別々に受ける） |
-| OTR-REQ-OIDCDISC-4.3-2 | `registration_endpoint` を使う前に、同じ照合をする | `GetRegistrationEndpointAsync` | — | **不適合（#812）**（期待する Issuer を受ける版が無く、`issuer` を見ずに `registration_endpoint` を返す。`GetDiscoveryDocumentAsync` と違い、照合を呼び出し側に任せるとも remarks に書いていない） |
+| OTR-REQ-OIDCDISC-4.3-1 | 返った `issuer` は、取得の URL の元にした Issuer と同じ。違えば、メタデータを使わない（RFC 8414 3.3・6.2 も同じ） | `RemoteJwkSetStore.GetJwkByDiscoveryAsync`・`ResolveJwksUriAsync` | `RemoteJwkSetStoreTests.GetJwkByDiscoveryAsync_ChecksIssuer`・`GetJwkByDiscoveryAsync_CachedKey_ChecksIssuer`・`ResolveJwksUriAsync_EmptyExpectedIssuer`、`MetadataAndRegistrationRequirementTests.Discovery_UrlNotFormedFromIssuer_NotUsed`・`Discovery_UrlFormedFromIssuer_Used`・`Discovery_UrlNotFormedFromIssuer_Rejected`・`ByIssuer_FetchesDiscoveryFormedFromIssuer` | 測る（#812。discovery の URL が期待する Issuer から作った形（OIDC Discovery 4.1、RFC 8414 3.1・5）でなければ、取りに行かない。Issuer だけを受ける `GetJwkByIssuerAsync`・`ResolveJwksUriByIssuerAsync` も足した） |
+| OTR-REQ-OIDCDISC-4.3-2 | `registration_endpoint` を使う前に、同じ照合をする | `GetRegistrationEndpointByIssuerAsync` | `MetadataAndRegistrationRequirementTests.RegistrationEndpointByIssuer_ChecksIssuer` | 測る（#812。Issuer から discovery の URL を作り、返った `issuer` が違えば空文字。照合しない `GetRegistrationEndpointAsync` は `[Obsolete]`） |
 | OTR-REQ-OIDCDISC-4.3-3 | `GetDiscoveryDocumentAsync` で取ったメタデータも、使う前に同じ照合をする | `GetDiscoveryDocumentAsync` | — | 測らない（**使う側**。部品は本文を返し、照合は呼び出し側がすると remarks に書いてある） |
 | OTR-REQ-OIDCDISC-5-1 | `issuer` などの文字列の比較は、Unicode の正規化をせず、符号位置ごとの一致で行う（RFC 8414 4 も同じ） | `RemoteJwkSetStore`（`issuer` の照合） | `MetadataAndRegistrationRequirementTests.Issuer_ComparedCodePointByCodePoint` | 測る（大文字小文字・NFC と NFD・末尾の `/` の違いは別の値） |
-| OTR-REQ-OIDCDISC-7.1-1 | メタデータと JWK Set は、TLS で取る（`jwks_uri` は https：3。RFC 8414 2・6.1 も同じ） | `GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`GetJwkSetAsync`・`RemoteJwkSetStore` | `RemoteJwkSetStoreTests.Urls`（`IsUsableKeySource` が `http` を断る） | **不適合（#811）**（取得の口は `http` の URL からも取る。`IsUsableKeySource` は、登録の検査など、URL を受け付ける所で使う判定で、取得は見ない） |
+| OTR-REQ-OIDCDISC-7.1-1 | メタデータと JWK Set は、TLS で取る（`jwks_uri` は https：3。RFC 8414 2・6.1 も同じ） | `GetDiscoveryDocumentAsync`・`GetRegistrationEndpointAsync`・`GetJwkSetAsync`・`RemoteJwkSetStore` | `RemoteJwkSetStoreTests.GetJwk_RequiresHttps`・`Urls`、`OAuth2AndOIDCClientHttpClientTests.FetchRequiresHttps`・`FetchRequiresHttps_ReturnsEmpty`、`CmnClientParamsTests.OAuth2AndOIDCClient_RequireHttpsBySettings` | 測る（#811。取得の口は、`https` でなければ取りに行かずに空・`null` を返す（例外にしない）。ループバックの `http` は取る。設定 `OAuth2AndOidcRequireHttps`（#806 と共有）を `false` にすると確かめない。2026/12/17 までは `http` からも取っていた） |
 | OTR-REQ-OIDCDISC-3-1 | JWK Set は、秘密鍵・共通鍵の値を含まない | — | — | 測らない（公開する OP の役。読む側の扱いは JOSE の節に書く） |
 | OTR-REQ-RFC8414-2.1-1 | 署名したメタデータは JWS で署名し `iss` を持ち、その値を優先する | — | — | 測らない（部品は署名したメタデータを扱わない） |
 
-### 5.3 集計（2026-12-14）
+### 5.3 集計（2026-12-17）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 動的登録：クライアントの役 | 10 | 3 | 0 | 0 | 0 | 1 | 6 |
-| メタデータと鍵の取得：クライアントの役 | 9 | 2 | 1 | 0 | 0 | 3 | 3 |
+| 動的登録：クライアントの役 | 10 | 4 | 0 | 0 | 0 | 0 | 6 |
+| メタデータと鍵の取得：クライアントの役 | 9 | 5 | 1 | 0 | 0 | 0 | 3 |
 
-- 不適合は、#806（送り先の URL が `https` かを確かめない）・#811（鍵・メタデータを `http` からも取る）・#812（メタデータの `issuer` の照合が、取得の URL の元の Issuer に届かない）
+- 不適合は無い。#806（送り先の URL が `https` かを確かめない）・#811（鍵・メタデータを `http` からも取る）・#812（メタデータの `issuer` の照合が、取得の URL の元の Issuer に届かない）は 2026/12/17 に直した
 - **OAuth 2.0・OIDC の部品の行は、ここまでで #756 の本文の表を一巡した。** 次は JOSE（`Public/Security/ANALYSIS.requirement.md`）
 
 ---
@@ -586,7 +587,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | JARM の `error` の応答も `iss`・`aud`・`exp` を確かめる | #644 | `OTR-REQ-JARM-2.4-2`・`-2.4-3`・`-2.4-4`・`-2.4-6`・`-2.1-1` | 作る側の 2.1-1 は、汎用認証サイトとの突き合わせで足した |
 | `AccessToken.Verify` の設定の版は、`client_id` が在れば `aud` を確かめる。空白だけの設定は無いのと同じ | #655 | `OTR-REQ-RFC7519-4.1.3-1`・`OTR-REQ-RFC9068-4-3` | |
 | リソースごとの分離にはならない | — | `OTR-THR-RFC9700-4.10-2`・`OTR-THR-OIDC-16.8-1` | |
-| `AccessToken` は `typ` を見ない（ID トークンも通る） | — | `OTR-REQ-RFC9068-4-1`・`OTR-THR-RFC8725-2.8-1` | 不適合（#805） |
+| `AccessToken` は、既定では `typ` を見ない（ID トークンも通る）。`requireAtJwt`・`OAuth2AndOidcRequireAtJwt` で確かめる | #805 | `OTR-REQ-RFC9068-4-1`・`OTR-THR-RFC8725-2.8-1` | 一部 |
 | NumericDate は小数・指数表記も読む。`exp` と同じ秒は通す | #647・#661 | `OTR-REQ-RFC7519-2-1`・`-4.1.4-1` | |
 | JWT のペイロードと Basic は UTF-8 で読む（正しくない UTF-8 は断る） | #732・#820 | `OTR-REQ-RFC7519-7.2-1`・`OTR-REQ-RFC7617-2.1-1` | |
 | 外から来たクレームは `TryGetStringClaim` で取る | #662 | — | 行にしない（`invalid_request` を返すのは使う側（CIBA Core 13）。部品は値を取り出すだけ：`JwtTokenTests`） |
@@ -618,6 +619,6 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | `NotBefore`・`NotOnOrAfter` の両端を確かめる。未来の側は 10 秒まで許す。読めなければ断る | #733・#689 | `OTR-REQ-SAML-CORE-2.5.1.1-1`・`-2.5.1.1-2`・`OTR-REQ-SAML-PROF-4.1.4.3-2`・`OTR-THR-SAMLSEC-6.4.1-2` | IdP が `NotBefore` に発行の時刻を入れること、bearer の `NotBefore` を使うことは行にしない（MUST でない） |
 | bearer の確認と、評価できない条件の付いた Assertion を断る | #798 | `OTR-REQ-SAML-PROF-4.1.4.3-5`・`OTR-REQ-SAML-CORE-2.5.1.1-2`・`OTR-THR-SAMLSEC-6.4.1-2` | |
 | 署名した応答の `Destination` を照合する。IdP の部品は必ず入れる | #792・#769 | `OTR-REQ-SAML-CORE-3.2.2-3`・`OTR-REQ-SAML-BIND-3.5.5.2-1`・`-3.5.5.2-3`・`-3.4.5.2-1`・`OTR-THR-SAMLSEC-6.4.2-1` | |
-| `VerifyRedirect`：`SigAlg` が鍵と合わなければ失敗。既定の許可リストは SHA-1 を受けない | #604・#643 | `OTR-THR-XMLATK-7` | この注意書きから足した |
+| `VerifyRedirect`：`SigAlg` が鍵と合わなければ失敗。既定の許可リストは SHA-1 を受けない。`VerifyPost`（POST の XML 署名）も同じ許可リストで限る | #604・#643・#822 | `OTR-THR-XMLATK-7` | この注意書きから足した |
 | Redirect の署名の対象は 3 つのパラメタだけ。空の RelayState は除く | #649 | `OTR-REQ-SAML-BIND-3.4.4.1-2`・`-3.4.4.1-3`・`-3.4.4.1-4`・`-3.4.4.1-5` | |
 | SAML の XML は UTF-8 で符号化・復号する | #736 | `OTR-REQ-SAML-BIND-3.4.4-1`・`-3.5.4-1` | |

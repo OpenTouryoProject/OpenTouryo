@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — 暗号・署名・JWT（Infrastructure/Public/Security）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-15
+対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-16
 
 上位: [`Public/ANALYSIS.md`](../ANALYSIS.md) / [`Infrastructure/ANALYSIS.md`](../../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../../ANALYSIS.md)
 
@@ -30,7 +30,7 @@ JOSE（JWS・JWE・JWK・JWA）の**要求の一覧**（仕様の MUST と、受
 | `Aead/` | `AuthEncrypt` → `AeadAesCbc` / `AeadAesGcm` → `AeadA128CbcHS256` … `AeadA256Gcm` | 認証付き暗号（JWE の内容暗号化に使う） |
 | `Jwt/` | `JWS` / `JWE` / `JwkSet`、鍵コンバータ（`RsaPublicKeyConverter` など）、`JwtConst` | 4 節 |
 | `KeyExg/` | `BaseKeyExchange` → `RsaKeyExchange`（`RsaOaep*` / `RsaPkcs1*`）/ `EcdhKeyExchange`（`EcdhCng*`） | 鍵交換（Alice / Bob の対） |
-| `Pwd/` | `GetPassword` `GetPasswordHashV1` `GetPasswordHashV2` | パスワードの生成と、ソルト付きハッシュ（5 節） |
+| `Pwd/` | `GetPassword` `GetPasswordHashV1` `GetPasswordHashV2` `GetPasswordHashV3` | パスワードの生成と、ソルト付きハッシュ（5 節） |
 | `Xml/` | `SignedXml2` | XML 署名（SAML2 が使う） |
 
 ---
@@ -89,6 +89,9 @@ JWS（抽象。JWSHeader / Create / Verify / Verify(jwt, typ)）
   照合は RFC 7515 4.1.9 の規則（大文字小文字を区別しない、`/` が無ければ `application/` を補う）。
   **ヘッダに `typ` が無ければ不一致**
 - RFC 9068 の access_token を検証するリソース サーバは `JwtConst.AT_JWT` で照合する
+- **署名を見ずに `typ` だけを照合するなら `JWS.HasTyp(jwt, typ)`**（静的。規則は `Verify(jwt, typ)` と同じ。#805）。
+  鍵を設定から選ぶ検証（Framework の `AccessToken.Verify` の `requireAtJwt`）と組み合わせるために足した。
+  読めない・`typ` の無いものは `false`。JWE（5 つの区切り）なら外側のヘッダを見る
 - **`alg`（JWS・JWE）・`enc`・`kty`・`use` は、大文字小文字を区別して比べる**（RFC 7515 4.1.1・RFC 7516 4.1.1・4.1.2・RFC 7517 4.1・4.2・4.4。#643）。
   2026/10/30 までは、`ToUpper` / `ToLower` で揃えてから比べていた（`rs256`・`"kty":"rsa"` を受けていた）。
   **`typ` だけは区別しない**（メディア タイプなので。上の `Verify(jwt, typ)`）
@@ -106,7 +109,9 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
 
 ### 4.3 JWK
 
-- `JwkSet` … JWK Set（`keys` の配列）の読み書き
+- `JwkSet` … JWK Set（`keys` の配列）の読み書き。**読むのは `ParseJwkSet`（`LoadJwkSet`・`JwkSetStore` も通す）で、`keys` が重なれば最後の `keys` だけを使う**（RFC 7517 5。2026-12-16 より前は連ねて読んでいた。#817）
+- `JWS_HS*` の `JWK` … 鍵から作ると JSON の JWK（`kty`・`use`・`alg`・`k`。`kid` は付けない）。**JWK から作るとき、`kty`（`oct`）と `k` は必須、`use`・`alg` は任意**（在れば `sig`・その方式と一致すること。RFC 7517 4.2・4.4）。
+  2026-12-16 より前は、鍵から作る JWK が一重引用符で JSON でなく、JWK から作るときは `use`・`alg` も必須だった（#817）
 - `RsaPublicKeyConverter` / `RsaPrivateKeyConverter` / `EccPublicKeyConverter` / `EccPrivateKeyConverter` …
   JWK と `RSAParameters` / `ECParameters` / 証明書の相互変換
 - `JwkOperator`（#634）… **任意の JWK の RFC 7638 の指紋**（`Thumbprint`。既定は SHA-256）、公開鍵だけか（`IsPublicOnly`）、秘密鍵の項目を落とす（`ToPublic`）。
@@ -166,11 +171,24 @@ JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
 | クラス | 形式 | 備考 |
 |---|---|---|
 | `GetPasswordHashV1` | 固定のソルト（`Salt` プロパティ）とストレッチ回数を**静的に**持つ | 旧形式 |
-| `GetPasswordHashV2` | ソルトとストレッチ回数を**結果の文字列に含める**（`.` 区切り）。`EnumHashAlgorithm` / `EnumKeyedHashAlgorithm` を選べる | 現行 |
+| `GetPasswordHashV2` | ソルトとストレッチ回数を**結果の文字列に含める**（`.` 区切り）。`EnumHashAlgorithm` / `EnumKeyedHashAlgorithm` を選べる | 秘密そのものに KDF をかけない |
+| `GetPasswordHashV3` | **秘密そのものに PBKDF2**（HMAC-SHA256・384・512）をかける。PHC string format（`$pbkdf2-sha512$i=210000$<ソルト>$<ハッシュ>`） | 推奨（#830） |
 
 **V1 と V2 は、同じ入力でも結果が違う。これは仕様である。**
 V2 はハッシュの生成を一般化したもので、**V1 で作ったハッシュを V2 で照合すると `False` になる**
 （`EncAndDecUtilCUI` の `GetPasswordHashV2.EqualSaltedPassword (old) > False` は期待どおり）。
+
+**パスワード・2FA の回復コードのような、エントロピーの低い秘密を保管するなら、V3 を使う**（#830）。
+V2 の鍵無し版は、ソルトと秘密を連ねたものにハッシュを自前でくり返しかけるだけで、鍵付き版は秘密に HMAC を 1 回かけるだけである
+（ストレッチは HMAC の鍵にだけかかる）。どちらも OWASP ASVS 5.0.0 11.4.2 の「承認された、計算量の大きい KDF」に当たらない。
+
+- **既定は PBKDF2-HMAC-SHA512・210,000 回・ソルト 16 バイト**（OWASP Password Storage Cheat Sheet）。1 回の導出に 0.5 秒ほどかかる
+- **作る口は、回数 1,000 未満・ソルト 16 バイト未満を `ArgumentOutOfRangeException`**（NIST SP 800-132 5.1・5.2）。方式は SHA-256・384・512 だけ
+- **照らす口は、読めない保管値で例外を投げず `false`（`IndexOfSaltedPassword` は -1）。** 回数の下限は見ない（前の設定で作った値も照らせる）。ソルトは 8 バイト以上（net48 の `Rfc2898DeriveBytes` の下限に揃えた）
+- **1 つの秘密を複数の保管値と照らす**（回復コードを、保管した最大 10 件と照らす）なら、利用者ごとに 1 つのソルトを作り、ソルトを渡す版で作る。
+  `IndexOfSaltedPassword` は、方式・回数・ソルトの組ごとに 1 回だけ導出するので、件数によらず 1 回の導出で済む
+- V2 の文字列は「`$`」で始まらないので、V3 と見分けられる（V3 の照合は `false`）。V2 で保管した値は、ログインに成功したときに V3 で作り直して置き換える
+- passlib の `pbkdf2_sha*` とは、回数の書き方と Base64 の字が違い、同じ形ではない
 
 ---
 
@@ -184,6 +202,14 @@ V2 はハッシュの生成を一般化したもので、**V1 で作ったハッ
 - 同じとき net10.0 側は 2 回に分けて導出しており、**初期化ベクタが共有キーの先頭と同じ**になっていた（net48 とも暗号文が食い違う）。#608 で従来の方式に戻した
 
 **オーバーロードへ委譲するときに引数を落とすと、自分自身を呼んでもコンパイルが通る**（警告も出ない）。
+
+**鍵と IV を、どちらもパスワードとソルトから導出するので、同じパスワード・同じソルトなら毎回同じになる**（同じ平文は同じ暗号文。#821）。
+方式と既定値（固定のソルト・反復 1 回）は、既存の暗号文のために変えない。代わりに、
+
+- 既定のソルト・反復を使うコンストラクタ（引数なし・`algorithm` だけ・`algorithm` と `salt`）は **`[Obsolete]`**（警告。2026/12/17。#821）。
+  基盤のテスト・ツール・Golden は、`DefaultSalt`・`DefaultStretching` を 3 引数で渡す（暗号文は同じ）
+- **安全な使い方**（クラスの remarks）：暗号化のたびに乱数のソルト（16 バイト以上。`GetPassword.RandomByte`）と十分な反復（1,000 以上で、できるだけ大きく）を 3 引数で渡し、
+  **ソルトと反復を暗号文と一緒に保存して、復号に同じ値を渡す**（NIST SP 800-132 5.1・5.2）。改ざんの検知が要る・新しく作るなら `Aead/` の認証付き暗号
 
 ---
 
@@ -243,6 +269,13 @@ net48 はこのパッケージを参照しない（BCL を使う）。
 11. **`SignedXml2.Create` の正規化は、`SignedInfo` も Exclusive C14N にする**（SAML 2.0 Core 5.4.3。#763）。`SignedXml` の既定は Inclusive C14N で、
     以前は参照の変換だけが Exclusive だった。**Exclusive C14N しか受けない SAML の SP（`ITfoxtec.Identity.Saml2`）が、MPAS の応答を検証できなかった**
     （Open棟梁 の部品どうしでは気付けない。#762 で別の実装を相手にして見つけた）。検証は署名に書かれた方式に従うので、以前の署名も検証できる
+12. **`SignedXml2` は、RSA の鍵が 2048 ビットより短ければ、`Create` を `ArgumentException`、`Verify` を `false` にする**
+    （NIST SP 800-131A Rev. 2 3 節 Table 2。#828）。判定は JWS・JWE と同じ `JwsFactory.HasAcceptableKeyLength`（#816）。
+    検証は Legacy use（保存した署名を確かめるとき）なら許されるが、SAML のメッセージはその場で作られたものなので断る。
+    **net48 の `RSA.Create()`・`new RSACryptoServiceProvider()` は 1024 ビット**なので、大きさを指定せずに作った鍵では署名できない
+13. **`SignedXml2.Verify` は、受ける署名の方式（`SignatureMethod`）の一覧を渡す版で、方式を限れる**（#822）。
+    `Reference` の `DigestMethod` も、一覧の方式のハッシュ（`rsa-sha256` なら `sha256`）だけを受ける。**一覧を渡さない版は、従来どおり限らない**（`rsa-sha1` も受ける）。
+    SAML の口（`SAML2Bindings.VerifyPost`）は、既定で `rsa-sha256`・`384`・`512` を渡す
 
 ---
 

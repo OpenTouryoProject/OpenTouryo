@@ -26,6 +26,7 @@
 //*  2026/10/18  玄人 幸道         新規作成（カバレッジの拡充）
 //*  2026/10/29  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
 //*  2026/12/15  玄人 幸道         HS384・HS512 の鍵を 64 バイトにした（32 バイトでは、ハッシュの出力より短く例外になる。RFC 7518 3.2。#816）
+//*  2026/12/16  玄人 幸道         JWK の use・alg が任意であること、値の合わない use・alg を断ることのテストを足した（RFC 7517 4.2・4.4。#817）
 //**********************************************************************************
 
 using System;
@@ -108,9 +109,31 @@ namespace TestPublic.Security.Jwt
         [TestCase("{\"kty\":\"oct\",\"use\":\"sig\",\"alg\":\"HS512\",\"k\":\"AAAA\"}")]
         [TestCase("{\"kty\":\"RSA\",\"use\":\"sig\",\"alg\":\"HS256\",\"k\":\"AAAA\"}")]
         [TestCase("{\"kty\":\"oct\",\"use\":\"sig\",\"alg\":\"HS256\",\"k\":\"\"}")]
+        [TestCase("{\"kty\":\"oct\",\"use\":\"enc\",\"alg\":\"HS256\",\"k\":\"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY\"}")]
+        [TestCase("{\"kty\":\"oct\",\"use\":[\"sig\"],\"k\":\"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY\"}")]
+        [TestCase("{\"kty\":\"oct\",\"alg\":\"hs256\",\"k\":\"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY\"}")]
+        [TestCase("{\"kty\":\"oct\",\"alg\":null,\"k\":\"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY\"}")]
+        [TestCase("{\"kty\":\"oct\",\"k\":1}")]
+        [TestCase("[]")]
         public void Jwk_Invalid_Throws(string jwk)
         {
             Assert.Throws<ArgumentException>(() => new JWS_HS256(jwk));
+        }
+
+        /// <summary>
+        /// JWK の use・alg は任意。無くても、鍵（k）から作れる。分からないメンバは、値の型（配列・オブジェクト）を問わず無視する（#817）。
+        /// </summary>
+        [TestCase("{\"kty\":\"oct\",\"k\":\"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY\"}")]
+        [TestCase("{\"kty\":\"oct\",\"use\":\"sig\",\"k\":\"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY\"}")]
+        [TestCase("{\"kty\":\"oct\",\"alg\":\"HS256\",\"k\":\"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY\"}")]
+        [TestCase("{\"kty\":\"oct\",\"key_ops\":[\"sign\",\"verify\"],\"x-nunit\":{\"a\":1},\"k\":\"MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY\"}")]
+        [Basis("RFC 7517 4（分からないメンバは無視する）・4.2（use は任意）・4.4（alg は任意）")]
+        public void Jwk_UseAndAlgOptional(string jwk)
+        {
+            JWS_HS256 fromJwk = new JWS_HS256(jwk);
+            Assert.That(fromJwk.Key, Is.EqualTo(Key));
+            Assert.That(fromJwk.JWK, Is.EqualTo(jwk), "JWK から作ったときは、受けた文字列のまま");
+            Assert.That(fromJwk.Verify(new JWS_HS256(Key).Create(Payload)), Is.True);
         }
 
         /// <summary>RFC 7515 付録 A.1 の例（HS256）の JWS は、例の鍵で検証できる。</summary>

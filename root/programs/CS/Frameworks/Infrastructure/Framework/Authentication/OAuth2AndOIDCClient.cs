@@ -45,6 +45,10 @@
 //*  2026/11/20  玄人 幸道         GetStringAsync（internal）に、使う HttpClient を指定できる版を追加（RemoteJwkSetStore.HttpClient のため。#707）
 //*  2026/11/20  玄人 幸道         SendAsync に使う HttpClient を指定できる版を追加。送信を SendCoreAsync に寄せた（#719）
 //*  2026/12/12  玄人 幸道         client_id が空なら送る前に ArgumentNullException にする RequireClientId（private）を追加（#784）
+//*  2026/12/17  玄人 幸道         各口の送信（SendCoreAsync）で、送り先の URL が https（かループバックの http）でなければ、送らずに ArgumentException にした
+//*                                （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2。設定 OAuth2AndOidcRequireHttps で外せる。汎用の SendAsync は確かめない。#806）
+//*  2026/12/17  玄人 幸道         鍵・メタデータの取得（GetStringAsync）も、取得元の URL が https（かループバックの http）でなければ、取りに行かずに空文字を返すようにした
+//*                                （OIDC Discovery 7.1・RFC 8414 6.1・SAML Metadata 4。設定 OAuth2AndOidcRequireHttps を共有する。#811）
 //**********************************************************************************
 
 using System;
@@ -54,6 +58,7 @@ using System.Diagnostics;
 
 using System.Net.Http;
 
+using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Util;
 
 namespace Touryo.Infrastructure.Framework.Authentication
@@ -74,6 +79,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
     /// | OAuth2AndOIDCClient.AuthZRequest.cs | 認可要求の保護（JAR の預け先・PAR） |
     /// | OAuth2AndOIDCClient.DPoP.cs | 送信者制約トークン（DPoP） |
     /// | OAuth2AndOIDCClient.ClientRegistration.cs | 動的クライアント登録（DCR） |
+    ///
+    /// **各エンドポイントの口は、送り先の URL が https でなければ、送らずに ArgumentException にする**（2026/12/17 から。#806）。
+    /// 資格情報・トークン・認可グラントを送るので TLS が要る（RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2 など）。
+    /// ループバックの http（localhost・127.0.0.0/8・[::1]）は通す。設定 OAuth2AndOidcRequireHttps を false にすると確かめない
+    /// （OAuth2AndOIDCParams.RequireHttps）。汎用の SendAsync は確かめない。
+    /// **鍵・メタデータの取得（GetJwkSetAsync・GetDiscoveryDocumentAsync・GetRegistrationEndpointAsync、RemoteJwkSetStore・JwkSetStore・
+    /// SAML2Metadata.GetAsync）も、取得元の URL が https でなければ取りに行かず、空（取れなかったとき）を返す**（2026/12/17 から。#811）。
+    /// 例外にしないのは、取得の口の従来の約束（失敗しても例外にしない）に合わせたもの。判定と設定は、上と同じ。
     /// </remarks>
     public partial class OAuth2AndOIDCClient
     {
@@ -120,6 +133,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 自由に利用できる。動作は SendAsync(httpRequestMessage) と同じで、送る HttpClient だけを呼び出しごとに選べる。
         /// 行き先の種類ごとに HttpClient を使い分けたいとき（登録できる相手が与えた URL は絞った HttpClient、
         /// 上流の IdP は共有の HttpClient、など）に使う。引数の HttpClient が失敗しても、共有には倒さない。
+        /// **送り先の URL が https かは確かめない**（各口と違う。#806）。中身（資格情報・トークンを載せるか）を部品が知らないので、
+        /// 利用者が組み立てた要求を、そのまま送る。資格情報・トークンを載せるなら、https の URL で送ること（RFC 6750 5.3 など）。
         /// </remarks>
         public static async Task<HttpResponseMessage> SendAsync(HttpRequestMessage httpRequestMessage, HttpClient httpClient)
         {
@@ -128,7 +143,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentNullException(nameof(httpRequestMessage));
             }
 
-            return await OAuth2AndOIDCClient.SendCoreAsync(httpRequestMessage, httpClient).ConfigureAwait(false);
+            return await OAuth2AndOIDCClient.SendRawAsync(httpRequestMessage, httpClient).ConfigureAwait(false);
         }
 
         /// <summary>送る（引数の HttpClient、無ければ HttpClient プロパティの共有のもの）</summary>
@@ -138,10 +153,77 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// 各口の送信は、ここを通す（#719）。どちらも null なら、従来どおり NullReferenceException になる（挙動は変えない）。
         /// 引数の HttpClient が失敗しても、共有には倒さない（絞った行き先を、共有で迂回しない。#707・#718 と同じ）。
+        /// 送る前に、送り先の URL が https（かループバックの http）かを確かめ、違えば送らずに ArgumentException にする（#806）。
+        /// 各口は、クライアントの資格情報・トークン・認可グラントを送るので、TLS が要る
+        /// （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2、RFC 8628 3.1、CIBA Core 7、RFC 7591 3、RFC 9449 2）。
+        /// 設定 OAuth2AndOidcRequireHttps が false なら確かめない（OAuth2AndOIDCParams.RequireHttps）。
+        /// 鍵・メタデータの取得（GetStringAsync）は、ここを通らず、同じ判定（IsAllowedEndpoint）で、例外にせずに空文字を返す（#811）。
         /// </remarks>
         private static Task<HttpResponseMessage> SendCoreAsync(HttpRequestMessage httpRequestMessage, HttpClient httpClient)
         {
+            HttpClient client = httpClient ?? OAuth2AndOIDCClient._HttpClient;
+            OAuth2AndOIDCClient.RequireHttps(httpRequestMessage.RequestUri, client);
+            return OAuth2AndOIDCClient.SendRawAsync(httpRequestMessage, client);
+        }
+
+        /// <summary>送る（送り先の URL を確かめない）</summary>
+        /// <param name="httpRequestMessage">HttpRequestMessage</param>
+        /// <param name="httpClient">HttpClient（null なら、共有のもの）</param>
+        /// <returns>HttpResponseMessage</returns>
+        /// <remarks>汎用の SendAsync が使う（#806）。各口は SendCoreAsync を通す。</remarks>
+        private static Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage httpRequestMessage, HttpClient httpClient)
+        {
             return (httpClient ?? OAuth2AndOIDCClient._HttpClient).SendAsync(httpRequestMessage);
+        }
+
+        /// <summary>送り先の URL が https（かループバックの http）でなければ、ArgumentException</summary>
+        /// <param name="requestUri">Uri（要求の URL。相対なら、HttpClient の BaseAddress と合わせて見る）</param>
+        /// <param name="client">HttpClient（null でもよい）</param>
+        /// <remarks>判定は IsAllowedEndpoint（#806）。</remarks>
+        private static void RequireHttps(Uri requestUri, HttpClient client)
+        {
+            if (!OAuth2AndOIDCClient.IsAllowedEndpoint(requestUri, client))
+            {
+                throw new ArgumentException(
+                    "The endpoint URL must use the https scheme (except for the loopback interface) "
+                    + "because the request carries credentials or tokens. "
+                    + "Set OAuth2AndOidcRequireHttps to false to send to a plain http endpoint.");
+            }
+        }
+
+        /// <summary>送り先・取得元の URL が https（かループバックの http）か</summary>
+        /// <param name="requestUri">Uri（要求の URL。相対なら、HttpClient の BaseAddress と合わせて見る）</param>
+        /// <param name="client">HttpClient（null でもよい）</param>
+        /// <returns>送ってよい・取りに行ってよいなら true</returns>
+        /// <remarks>
+        /// 判定は UriOperator.IsHttpsOrLoopback（鍵の出どころの判定 RemoteJwkSetStore.IsUsableKeySource と同じ。#806・#811）。
+        /// 設定 OAuth2AndOidcRequireHttps が false なら、常に true（OAuth2AndOIDCParams.RequireHttps）。
+        /// 相対の URL で BaseAddress も無いとき・URL が無いときは true（ここでは断らない。HttpClient が、送る前に InvalidOperationException にする。従来どおり）。
+        /// </remarks>
+        private static bool IsAllowedEndpoint(Uri requestUri, HttpClient client)
+        {
+            if (!OAuth2AndOIDCParams.RequireHttps)
+            {
+                return true;
+            }
+
+            Uri uri = requestUri;
+
+            if (uri != null && !uri.IsAbsoluteUri)
+            {
+                uri = (client != null && client.BaseAddress != null) ? new Uri(client.BaseAddress, uri) : null;
+            }
+            else if (uri == null && client != null)
+            {
+                uri = client.BaseAddress;
+            }
+
+            if (uri == null)
+            {
+                return true;
+            }
+
+            return UriOperator.IsHttpsOrLoopback(uri.AbsoluteUri);
         }
 
         /// <summary>URL を GET して、本文を返す（失敗しても例外にしない）</summary>
@@ -152,6 +234,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 以前は GetJwkSetAsync の中身で、名前が JwkSet のまま他の取得にも使われていた。
         /// 取れなくても例外にしない（呼び出し側が、設定の値など別の手段に倒せるように）。
         /// 状態コードは見ない（エラーの本文もそのまま返す。従来の GetJwkSetAsync と同じ）。
+        /// **取得元の URL が https（かループバックの http）でなければ、取りに行かずに空文字を返す**（#811。IsAllowedEndpoint）。
+        /// ただし、設定 OAuth2AndOidcRequireHttps の値が true / false 以外なら FrameworkException（設定の誤りは、通信の失敗と違い、例外で知らせる）。
         /// </remarks>
         internal static Task<string> GetStringAsync(Uri uri)
         {
@@ -188,6 +272,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 // HttpClientが無い。
                 Debug.WriteLine("HttpClient is not set in OAuth2AndOIDCClient.GetStringAsync method.");
+            }
+            else if (!OAuth2AndOIDCClient.IsAllowedEndpoint(uri, client))
+            {
+                // 取得元が https（かループバックの http）でない（OIDC Discovery 7.1・RFC 8414 6.1・SAML Metadata 4。#811）。
+                Debug.WriteLine("The URL is not https in OAuth2AndOIDCClient.GetStringAsync method.");
             }
             else
             {
