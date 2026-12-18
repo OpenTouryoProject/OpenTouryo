@@ -39,6 +39,7 @@
 //*                                responseのsummaryの誤記を直した
 //*  2026/11/06  玄人 幸道         username・ログアウト（post_logout_redirect_uri・logout_token・sid・events）・
 //*                                token_endpoint_auth_method・tls_client_auth_subject_dn・invalid_request_object の定数を追加（#663）
+//*  2026/12/19  玄人 幸道         cnf のメンバ x5t#S256（x5t_S256）を追加（RFC 8705 3.1。#825）
 //**********************************************************************************
 
 // urnはClaimのurnで、
@@ -512,6 +513,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>x5t</summary>
         public const string x5t = "x5t";
+
+        /// <summary>x5t#S256（クライアント証明書の SHA-256 の指紋。cnf のメンバ。RFC 8705 3.1）</summary>
+        public const string x5t_S256 = "x5t#S256";
 
         /// <summary>x5u</summary>
         public const string x5u = "x5u";
