@@ -26,6 +26,7 @@
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う口（Create(byte[])・Verify(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
 //*  2026/12/19  玄人 幸道         ヘッダの typ・cty を引数で渡す口（Create(payload, typ, cty)）のテストを足した（#836）
+//*  2026/12/19  玄人 幸道         ヘッダの jwk も引数で渡す口（Create(payload, typ, cty, jwk)）のテストを足した（#837）
 //**********************************************************************************
 
 using System;
@@ -732,6 +733,137 @@ namespace TestPublic.Security.Jwt
                 Assert.That(() => signer.Create((byte[])null, "a", null), Throws.TypeOf<ArgumentNullException>(), alg);
                 Assert.That(() => signer.Create((string)null, "a", null), Throws.TypeOf<ArgumentNullException>(), alg);
             }
+        }
+
+        #endregion
+
+        #region ヘッダの jwk も引数で渡す口（#837）
+
+        /// <summary>P-256 の鍵の JWK（秘密鍵を含む）</summary>
+        private static JObject EcPrivateJwk()
+        {
+            using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            {
+                return JObject.Parse(new EccPrivateKeyConverter().ParamToJwk(ecdsa.ExportParameters(true)));
+            }
+        }
+
+        /// <summary>
+        /// 引数の typ・cty・jwk がヘッダに出て（null なら出ない）、インスタンスのヘッダ（JWSHeader）は変わらず、後の呼び出しに残らない。
+        /// インスタンスの jwk は使わない（typ・cty だけを渡す版は、従来どおりインスタンスの jwk を出す）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7515 4.1.3（jwk は、署名に使った鍵に対応する公開鍵）・4.1.9（typ）・4.1.10（cty）")]
+        [Basis("設計（JWS.Create(payload, typ, cty, jwk) の remarks：JWSHeader は書き換えない。null なら出さない。JWSHeader.jwk は使わない）")]
+        public void TypCtyJwkArgs_Header()
+        {
+            const string json = "{\"sub\":\"x\"}";
+            JWS jws = new JWS_HS256(HmacKey);
+            JObject pub = JwkOperator.ToPublic(EcPrivateJwk());
+            string pubJson = pub.ToString(Newtonsoft.Json.Formatting.None);
+            string expectedHeader = "{\"alg\":\"HS256\",\"typ\":\"dpop+jwt\",\"jwk\":" + pubJson + ",\"cty\":\"example\"}";
+
+            string token = jws.Create(json, "dpop+jwt", "example", pub);
+            Assert.That(HeaderOf(token), Is.EqualTo(expectedHeader));
+            Assert.That(token, Is.EqualTo(SignHs256(expectedHeader, json)));
+            Assert.That(jws.Create(Encoding.UTF8.GetBytes(json), "dpop+jwt", "example", pub), Is.EqualTo(token), "バイト列の口も同じ");
+            Assert.That(pub.ToString(Newtonsoft.Json.Formatting.None), Is.EqualTo(pubJson), "渡した jwk は書き換えない");
+
+            JObject preset = JwkOperator.ToPublic(EcPrivateJwk());
+            jws.JWSHeader.jwk = preset;
+            Assert.That(HeaderOf(jws.Create(json, "dpop+jwt", null, null)), Is.EqualTo("{\"alg\":\"HS256\",\"typ\":\"dpop+jwt\"}"),
+                "jwk が null なら、インスタンスの jwk があっても出さない");
+            Assert.That(HeaderOf(jws.Create(json, "dpop+jwt", null, pub)), Is.EqualTo("{\"alg\":\"HS256\",\"typ\":\"dpop+jwt\",\"jwk\":" + pubJson + "}"),
+                "インスタンスの jwk によらず、引数の値になる");
+
+            Assert.That(jws.JWSHeader.typ, Is.EqualTo(JwtConst.JWT), "インスタンスのヘッダは変わらない");
+            Assert.That(jws.JWSHeader.jwk, Is.SameAs(preset));
+            Assert.That(HeaderOf(jws.Create(json, "a", null)), Is.EqualTo(
+                "{\"alg\":\"HS256\",\"typ\":\"a\",\"jwk\":" + preset.ToString(Newtonsoft.Json.Formatting.None) + "}"),
+                "typ・cty だけを渡す版は、インスタンスの jwk を出す（#836 のとおり）");
+        }
+
+        /// <summary>部品の派生（RS256・ES256）で、署名器の鍵の公開鍵を jwk に入れて署名し、その jwk の鍵で検証が通る。</summary>
+        /// <param name="alg">alg</param>
+        [TestCase("RS256")]
+        [TestCase("ES256")]
+        [Basis("RFC 7515 4.1.3（jwk は、署名に使った鍵に対応する公開鍵）・5.2（検証する）")]
+        public void TypCtyJwkArgs_VerifyWithHeaderJwk(string alg)
+        {
+            JObject priv;
+            if (alg == "ES256")
+            {
+                priv = EcPrivateJwk();
+            }
+            else
+            {
+                using (RSA rsa = RSA.Create(2048))
+                {
+                    priv = JObject.Parse(new RsaPrivateKeyConverter().ParamToJwk(rsa.ExportParameters(true)));
+                }
+            }
+
+            JWS signer = JwsFactory.CreateFromPrivateJwk(alg, priv);
+            string token = signer.Create(NotUtf8, "example+jwt", null, JwkOperator.ToPublic(priv));
+
+            JObject headerJwk = (JObject)JObject.Parse(HeaderOf(token))["jwk"];
+            Assert.That(headerJwk["d"], Is.Null, "秘密鍵を出さない");
+
+            byte[] payload;
+            Assert.That(JwsFactory.CreateFromJwk(alg, headerJwk).Verify(token, "example+jwt", out payload), Is.True);
+            Assert.That(payload, Is.EqualTo(NotUtf8));
+        }
+
+        /// <summary>1 つのインスタンスを並行して、jwk を渡す呼び出しと、従来の Create に使っても、互いのヘッダの値を持たない。</summary>
+        [Test]
+        [Basis("設計（JWS.Create(payload, typ, cty, jwk) の remarks：同じインスタンスを並行して使っても、ほかの呼び出しの JWS に混ざらない）")]
+        [Basis("#837")]
+        public void TypCtyJwkArgs_Parallel()
+        {
+            JWS jws = new JWS_HS256(HmacKey);
+            JObject pub = JwkOperator.ToPublic(EcPrivateJwk());
+            string withJwk = "{\"alg\":\"HS256\",\"typ\":\"dpop+jwt\",\"jwk\":" + pub.ToString(Newtonsoft.Json.Formatting.None) + "}";
+            string plain = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
+            ConcurrentBag<string> errors = new ConcurrentBag<string>();
+
+            Parallel.For(0, 2000, i =>
+            {
+                string header = (i % 2 == 0) ? HeaderOf(jws.Create(NotUtf8, "dpop+jwt", null, pub)) : HeaderOf(jws.Create(NotUtf8));
+                string expected = (i % 2 == 0) ? withJwk : plain;
+                if (header != expected)
+                {
+                    errors.Add(i + " : " + header);
+                }
+            });
+
+            Assert.That(errors, Is.Empty);
+            Assert.That(jws.JWSHeader.typ, Is.EqualTo(JwtConst.JWT));
+            Assert.That(jws.JWSHeader.jwk, Is.Null);
+        }
+
+        /// <summary>
+        /// jwk に秘密鍵の項目（EC・RSA の d、oct の k）が在れば ArgumentException（署名しない）。
+        /// 実装しない派生は NotSupportedException、JWSHeader が null なら InvalidOperationException、null のペイロードは ArgumentNullException。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7515 4.1.3（jwk は公開鍵）")]
+        [Basis("設計（JWS.Create(payload, typ, cty, jwk) の remarks：秘密鍵の項目が在れば ArgumentException。ほかは Create(payload, typ, cty) と同じ）")]
+        public void TypCtyJwkArgs_RejectsPrivateOrNull()
+        {
+            JWS jws = new JWS_HS256(HmacKey);
+
+            foreach (JObject bad in new JObject[] { EcPrivateJwk(), new JObject { ["kty"] = "oct", ["k"] = "AAAA" } })
+            {
+                ArgumentException e = Assert.Throws<ArgumentException>(() => jws.Create(NotUtf8, "dpop+jwt", null, bad), (string)bad["kty"]);
+                Assert.That(e.ParamName, Is.EqualTo("jwk"));
+                Assert.That(() => jws.Create("{}", "dpop+jwt", null, bad), Throws.ArgumentException, (string)bad["kty"]);
+            }
+
+            JObject pub = JwkOperator.ToPublic(EcPrivateJwk());
+            Assert.That(() => new HeaderOnlyJws().Create(NotUtf8, null, null, pub), Throws.TypeOf<NotSupportedException>());
+            Assert.That(() => new StringOnlyJws().Create(NotUtf8, null, null, pub), Throws.TypeOf<InvalidOperationException>());
+            Assert.That(() => jws.Create((byte[])null, "a", null, pub), Throws.TypeOf<ArgumentNullException>());
+            Assert.That(() => jws.Create((string)null, "a", null, pub), Throws.TypeOf<ArgumentNullException>());
         }
 
         #endregion
