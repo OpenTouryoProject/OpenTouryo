@@ -63,6 +63,27 @@
         "jwk_rsa_publickey": "eyJrdHkiOiJSU0EiLCJhbGciOiJQUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ"
       },
 
+      // ======== SpRp_MVC の一般の OIDC（OidcController。FAPI でない。#772） ========
+      // **client_mode は normal（書かない）。** コンフィデンシャル クライアントの認可コード ＋ PKCE（S256）＋ PAR（SpRp_MVC2 と同じフロー）。
+      //   **2 つに分けるのは、登録した方法でしか通らないため**（MPAS#307）。SpRp_MVC2 の 2 つ（OIDC・PKJWT）と対になる。
+
+      // ---- SpRp_MVC_OIDC（secret・secret_nopar の flow。client_secret_post で送る）
+      "f554a6bb256678d3e04fa51c7dee4a84": {
+        "client_name": "SpRp_MVC_OIDC",
+        "client_secret": "5cxWUqWGNBh4EE0VF3a6iLB3YGLQUsSSEha9vhb2dG0",
+        "redirect_uri_code": "https://localhost:44336/Oidc/Callback",
+        "redirect_uri_token": "-"
+      },
+
+      // ---- SpRp_MVC_OIDC_PKJWT（pkjwt の flow。鍵は SpRp_MVC と同じ公開鍵（SHA256RSA_Client.cer の JWK。alg は PS256。client_assertion を PS256 で署名する））
+      "e6edac08bcb687298340e3e05322e5c2": {
+        "client_name": "SpRp_MVC_OIDC_PKJWT",
+        "redirect_uri_code": "https://localhost:44336/Oidc/Callback",
+        "redirect_uri_token": "-",
+        "token_endpoint_auth_method": "private_key_jwt",
+        "jwk_rsa_publickey": "eyJrdHkiOiJSU0EiLCJhbGciOiJQUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ"
+      },
+
       // ======== SpRp_CLI の cc・jwtbearer・ropc（DotNet/CLI。4 節） ========
       // **サーバで動くバッチを模したコンフィデンシャル クライアント**（秘密と鍵を、設定ファイルに持つ）。
       //   client_mode は normal（client_credentials・JWT Bearer・ROPC は normal にだけ開いている）。

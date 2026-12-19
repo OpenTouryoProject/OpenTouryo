@@ -449,6 +449,53 @@
       }
     },
     {
+      "clientId": "f554a6bb256678d3e04fa51c7dee4a84",
+      "name": "SpRp_MVC_OIDC",
+      "description": "SpRp_MVC OidcController secret / secret_nopar (client_secret_post, PKCE S256, PAR not required). The pair of SpRp_MVC2_OIDC. #772.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "5cxWUqWGNBh4EE0VF3a6iLB3YGLQUsSSEha9vhb2dG0",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [
+        "https://localhost:44336/Oidc/Callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    },
+    {
+      "clientId": "e6edac08bcb687298340e3e05322e5c2",
+      "name": "SpRp_MVC_OIDC_PKJWT",
+      "description": "SpRp_MVC OidcController pkjwt (private_key_jwt PS256, the same key as SpRp_MVC; PKCE S256, PAR). The pair of SpRp_MVC2_PKJWT. #772.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-jwt",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [
+        "https://localhost:44336/Oidc/Callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "false",
+        "use.jwks.string": "true",
+        "jwks.string": "{\"keys\":[{\"kty\":\"RSA\",\"alg\":\"PS256\",\"use\":\"sig\",\"n\":\"rmLnq3chsnu8k11V_acJ9EAxcHU8w6B74LmNm0WFVEQWXm9t8m6QSfdBTzej-1zEbezZYNYSsJFCgo7Yn-N1WcADSMgy6XhYbT8nbbpQ79TmkI_uiSUvKrrxRiSm2IT9RwZ7V7ftUebmB9bbC0OODZ_TbL0ZUhMlWNq0nAn0pbqebZ2Jl1XtLDTq9UrylAueRguvzE72z5BXwU18KO2yjyu4AJJH9OZ-SfRKGyYpSrw8GjDXL6nNnp5MOfNMoy1xUeHkLV_2ZUH-2KXWxBVrPmXEX3Vmyp7eVIakWfkk3ixn5sfCfLrzFHFj_21e_teOVQTeXQIQqJq7AZCGu6iqQQ\",\"e\":\"AQAB\",\"kid\":\"EsH_qKo5ycKyU6slnhEYFCvkdaYtVQxcJlo_ZZsuIBw\"}]}"
+      }
+    },
+    {
       "clientId": "451b773771194b45a06f251ff7f99e07",
       "name": "SpRp_MVC2_OIDC",
       "description": "SpRp_MVC2 (ASP.NET Core OIDC, without the OpenTouryo parts. #762). client_secret_post, PKCE (library default), PAR (library default, not required). Two redirect URIs: oidc (PAR) and oidc-nopar.",
