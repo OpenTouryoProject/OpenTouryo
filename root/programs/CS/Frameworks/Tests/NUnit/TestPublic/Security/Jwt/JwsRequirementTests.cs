@@ -566,6 +566,35 @@ namespace TestPublic.Security.Jwt
             }
         }
 
+        /// <summary>形を確かめずに true を返す派生（利用者が JWS を直に派生したもの）</summary>
+        private class AlwaysTrueJws : JWS
+        {
+            public override string Create(string payloadJson) { return payloadJson; }
+
+            public override bool Verify(string jwtString) { return true; }
+        }
+
+        /// <summary>
+        /// Verify(jwtString) が true でも、Compact Serialization の形でなければ、バイト列を返す版は
+        /// 例外でなく false と空の配列を返す。形が合えば、ペイロードを戻す。
+        /// </summary>
+        [Test]
+        [Basis("設計（JWS.Verify(jwtString, out byte[]) の remarks：形でなければ false と空の配列）")]
+        public void Bytes_DerivedWithoutShapeCheck_NotThrow()
+        {
+            byte[] payload;
+            foreach (string jws in new[] { "abc", "a.b", "a.b.c.d", "e30.***.c" })
+            {
+                Assert.That(new AlwaysTrueJws().Verify(jws, out payload), Is.False, jws);
+                Assert.That(payload, Is.Empty, jws);
+                Assert.That(new AlwaysTrueJws().Verify(jws, null, out payload), Is.False, jws);
+                Assert.That(payload, Is.Empty, jws);
+            }
+
+            Assert.That(new AlwaysTrueJws().Verify("e30.AAEC.sig", out payload), Is.True);
+            Assert.That(payload, Is.EqualTo(new byte[] { 0, 1, 2 }));
+        }
+
         #endregion
     }
 }

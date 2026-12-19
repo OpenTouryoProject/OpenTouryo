@@ -878,7 +878,7 @@ namespace TestPublic.Security.Jwt
 
         #endregion
 
-        #region 平文をバイト列で扱う口（RFC 7516 2。#826）
+        #region 平文をバイト列で扱う口（RFC 7516 1・5.1。#826）
 
         /// <summary>UTF-8 として正しくないバイト列（0xFF・0xC3 0x28・NUL・孤立した続きのバイト）</summary>
         private static readonly byte[] NotUtf8 = new byte[] { 0xFF, 0x00, 0xC3, 0x28, 0x80, 0x41, 0xFE };
@@ -898,7 +898,7 @@ namespace TestPublic.Security.Jwt
         /// <param name="name">方式</param>
         [TestCase("RSA-OAEP_A256GCM")]
         [TestCase("RSA1_5_A128CBC-HS256")]
-        [Basis("RFC 7516 2（Plaintext は任意のオクテット列）・5.1（暗号化）・5.2（復号）")]
+        [Basis("RFC 7516 1（任意のオクテット列を暗号化する）・5.1 の手順 11（平文はオクテット列 M）・5.2（復号）")]
         [Basis("RFC 7516 5.2 の手順 3・RFC 8725 3.7（文字列の口は UTF-8 として正しくない平文を断る。#820）")]
         public void Bytes_RoundTrip(string name)
         {
@@ -931,7 +931,7 @@ namespace TestPublic.Security.Jwt
         /// <param name="name">方式</param>
         [TestCase("RSA-OAEP_A256GCM")]
         [TestCase("RSA1_5_A128CBC-HS256")]
-        [Basis("RFC 7516 2（Plaintext）、設計（JWE.Create(string) の remarks：文字列を UTF-8 にしたバイト列を、Create(byte[]) と同じ道で暗号化する）")]
+        [Basis("RFC 7516 5.1 の手順 11（平文はオクテット列）、設計（JWE.Create(string) の remarks：文字列を UTF-8 にしたバイト列を、Create(byte[]) と同じ道で暗号化する）")]
         public void StringAndBytes_SamePlaintext(string name)
         {
             JWE jwe = MakeCodec(name);

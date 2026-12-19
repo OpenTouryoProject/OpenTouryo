@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — 暗号・署名・JWT（Infrastructure/Public/Security）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-16
+対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-19
 
 上位: [`Public/ANALYSIS.md`](../ANALYSIS.md) / [`Infrastructure/ANALYSIS.md`](../../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../../ANALYSIS.md)
 
@@ -76,7 +76,7 @@ JWS_ES256_Param・ES384_Param・ES512_Param（構築子・署名・検証・鍵�
 ### 4.1 JWS（署名）
 
 ```
-JWS（抽象。JWSHeader / Create / Verify / Verify(jwt, typ)）
+JWS（抽象。JWSHeader / Create / Create(byte[]) / Verify / Verify(jwt, typ) / Verify(jwt[, typ], out byte[])）
   ├ JWS_HMACSHA → JWS_HS256 / HS384 / HS512
   ├ JWS_RSA     → JWS_RS256 / RS384 / RS512 / PS256 / PS384 / PS512
   │                 └ それぞれ _Param（RSAParameters） / _X509（証明書）、RS は _XML も
@@ -95,17 +95,25 @@ JWS（抽象。JWSHeader / Create / Verify / Verify(jwt, typ)）
 - **`alg`（JWS・JWE）・`enc`・`kty`・`use` は、大文字小文字を区別して比べる**（RFC 7515 4.1.1・RFC 7516 4.1.1・4.1.2・RFC 7517 4.1・4.2・4.4。#643）。
   2026/10/30 までは、`ToUpper` / `ToLower` で揃えてから比べていた（`rs256`・`"kty":"rsa"` を受けていた）。
   **`typ` だけは区別しない**（メディア タイプなので。上の `Verify(jwt, typ)`）
+- **ペイロードは、バイト列のままでも扱える**（RFC 7515 2：任意のオクテット列。#826）。`Create(byte[])` で署名し、`Verify(jwt[, typ], out byte[])` で、
+  検証が通ったときだけペイロードを base64url から戻して返す（UTF-8 として確かめない）。`Create(string)` は、文字列を UTF-8 にして `Create(byte[])` を呼ぶ（作る JWS は以前と同じ）。
+  `Create(byte[])` は `JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` が実装する。基底は抽象にせず `NotSupportedException`（利用者が `JWS` を直に派生したクラスをビルドできるように）
+- **ヘッダの `cty`（RFC 7515 4.1.10）は `JWSHeader.cty` で設定できる**（#826）。既定は null で出さない。JWT でないペイロードなら、`typ` を null か用途の値にし、要るなら `cty` を入れる。
+  型は `jwk` と同じく `JToken`（検証でヘッダを読み込むとき、文字列でない `cty` でも例外にしない）。検証は `cty` を見ない
 
 ### 4.2 JWE（暗号化）
 
 ```
-JWE（抽象。JWEHeader / Create / Decrypt / Decrypt(jwt, typ, out payload)）
+JWE（抽象。JWEHeader / Create / Create(byte[]) / Decrypt / Decrypt(jwt, typ, out payload)。payload は string か byte[]）
   ├ JWE_Rsa15A128CbcHS256 → _Param / _X509    （RSA1_5 + A128CBC-HS256）
   └ JWE_RsaOaepAesGcm     → _Param / _X509    （RSA-OAEP + AES-GCM）
 ```
 
 - `JWEHeader` は `public get / protected set`。`typ` は設定できる（#615）
 - **`Decrypt(jwt, out payload)` は `typ` を照合しない。** 照合するなら `typ` を受ける版。規則は JWS と同じ（`JWS.GetHeaderTyp` / `NormalizeTyp` を共有している）
+- **平文は、バイト列のままでも扱える**（RFC 7516 1・5.1 の手順 11：任意のオクテット列。#826）。`Create(byte[])` で暗号化し、`Decrypt(jwt[, typ], out byte[])` で戻す。
+  確かめと復号の本体は、バイト列を返す private の `DecryptCore` 1 つで、**文字列で返す口は、その結果を UTF-8 として確かめて返すだけ**（#820 の振る舞いを保つ）。
+  形・`crit`・`zip`・`alg` と `enc`・CEK の長さ・鍵の復号の誤り・認証タグの確かめは、どちらの口も同じ道を通る。ヘッダの `cty`（RFC 7516 4.1.12）は `JWEHeader.cty`（JWS と同じ）
 
 ### 4.3 JWK
 
@@ -248,6 +256,8 @@ net48 はこのパッケージを参照しない（BCL を使う）。
 
 1. **ECDSA の CNG は Windows だけ**（3.1 節）。Linux では `_Param` の OpenSSL 版に分かれる。net48 には OpenSSL 版が無い。
 2. **`Verify(jwt)` / `Decrypt(jwt, out ...)` は `typ` を見ない**（4 節）。見る版を使い分ける。
+   **`Decrypt(jwt, out var p)`・`Decrypt(jwt, typ, out var p)`・`out _`・`Create(null)` はコンパイル エラー（CS0121）になる**（#826 で、`out string` と `out byte[]`、`Create(string)` と `Create(byte[])` の版が並んだため。
+   施主の判断でオーバーロードにした）。`out string p` のように型を書く。2026-12-19 より前の版では `out var` で呼べた。JWS の `Verify(jwt, out byte[])` は新しく足した名前の並びなので、既存の呼び出しには当たらない
 3. **V1 と V2 のパスワード ハッシュは互換でない。仕様**（5 節）。
 4. **鍵の導出を変えると既存の暗号文が読めない**（6 節）。
 5. **委譲で引数を落としても、自分自身を呼んでコンパイルが通る**（6 節）。呼ばれないコードは結果ファイルにも現れない。

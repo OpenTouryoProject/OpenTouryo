@@ -38,7 +38,7 @@
 //*  2026/12/15  玄人 幸道         Decrypt で、ヘッダ・復号した平文が UTF-8 として正しくなければ false にした（RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820）
 //*  2026/12/15  玄人 幸道         Decrypt で、鍵の復号が例外を投げても、乱数の CEK に差し替えて進め、認証タグで false にするようにした（RFC 7516 11.5。#819）
 //*  2026/12/19  玄人 幸道         平文をバイト列のまま暗号化・復号する Create(byte[])・Decrypt(jwtString, out byte[])・Decrypt(jwtString, typ, out byte[]) を足した。
-//*                                確かめの本体を、バイト列を返す DecryptCore に切り出した（文字列の口の振る舞いは変えない。RFC 7516 2。#826）
+//*                                確かめの本体を、バイト列を返す DecryptCore に切り出した（文字列の口の振る舞いは変えない。RFC 7516 1・5.1 の手順 11。#826）
 //**********************************************************************************
 
 using System;
@@ -87,10 +87,10 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         }
 
         /// <summary>JWE生成メソッド（平文をバイト列で渡す版）</summary>
-        /// <param name="payload">平文（任意のバイト列。RFC 7516 2 の Plaintext）</param>
+        /// <param name="payload">平文（任意のバイト列。RFC 7516 1・5.1 の手順 11）</param>
         /// <returns>JWEの文字列表現</returns>
         /// <remarks>
-        /// 自由に利用できる（#826）。平文は、UTF-8 の文字列でなくてもよい（RFC 7516 2：平文は任意のオクテット列）。
+        /// 自由に利用できる（#826）。平文は、UTF-8 の文字列でなくてもよい（RFC 7516 1：任意のオクテット列を暗号化する。5.1 の手順 11）。
         /// **ヘッダは JWEHeader のまま**で、typ の初期値は "JWT" である。JWT でない平文なら、暗号化の前に
         /// JWEHeader.typ を null（出さない）か用途の値にし、要るなら JWEHeader.cty（中身の種類。RFC 7516 4.1.12）を設定する。
         /// **Create(null) は、Create(string) と Create(byte[]) のどちらか決まらずコンパイル エラーになる**（どちらも null は受けない）。
@@ -189,7 +189,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <param name="payload">平文のバイト列（失敗なら空の配列）</param>
         /// <returns>復号の結果</returns>
         /// <remarks>
-        /// 自由に利用できる（#826）。**平文を UTF-8 として確かめない**（RFC 7516 2：平文は任意のオクテット列）。そのほかの確かめ
+        /// 自由に利用できる（#826）。**平文を UTF-8 として確かめない**（RFC 7516 1：任意のオクテット列を暗号化する。5.1 の手順 11）。そのほかの確かめ
         /// （typ を照合しないこと・Compact Serialization の形・crit・zip・alg と enc・CEK の長さ・鍵の復号の誤り・認証タグ）は、
         /// Decrypt(jwtString, out payloadJson) と同じ道を通る。
         /// **Decrypt(jwtString, out var p)・out _ で呼ぶと、Decrypt(jwtString, out payloadJson) とのどちらか決まらずコンパイル エラーになる。**
@@ -352,7 +352,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <returns>復号と typ の検証結果</returns>
         /// <remarks>
         /// 自由に利用できる（#826）。typ の照合の規則は Decrypt(jwtString, typ, out payloadJson) と同じ。
-        /// 平文を UTF-8 として確かめないこと、out var で呼べないことは Decrypt(jwtString, out payload) と同じ。
+        /// 平文を UTF-8 として確かめないこと、out var で呼べないこと（Decrypt(jwtString, typ, out var p)・out _ は、
+        /// Decrypt(jwtString, typ, out payloadJson) とのどちらか決まらずコンパイル エラー）は Decrypt(jwtString, out payload) と同じ。
         /// </remarks>
         public bool Decrypt(string jwtString, string typ, out byte[] payload)
         {

@@ -152,6 +152,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 自由に利用できる（#826）。確かめは Verify(jwtString) と同じ（typ を照合しない）。
         /// **通ったときだけ、ペイロードを base64url から戻して返す**（UTF-8 としては確かめない。RFC 7515 2：任意のオクテット列）。
         /// 例外の扱いも Verify(jwtString) と同じ（派生によっては、読めない JWS で例外を投げる）。
+        /// Verify(jwtString) が true でも、Compact Serialization の形でなければ false と空の配列を返す（形を確かめずに true を返す派生のため）。
         /// </remarks>
         public bool Verify(string jwtString, out byte[] payload)
         {
@@ -171,15 +172,20 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         /// <summary>検証が通ったときだけ、ペイロードを戻す</summary>
         /// <param name="verified">検証の結果</param>
-        /// <param name="jwtString">JWSの文字列表現（検証が通ったなら、Compact Serialization の形である）</param>
+        /// <param name="jwtString">JWSの文字列表現</param>
         /// <param name="payload">ペイロードのバイト列（通らなければ空の配列）</param>
-        /// <returns>verified</returns>
+        /// <returns>verified で、かつ Compact Serialization の形なら true</returns>
         private static bool ReadPayloadIfVerified(bool verified, string jwtString, out byte[] payload)
         {
-            payload = verified
-                ? CustomEncode.FromBase64UrlString(jwtString.Split('.')[1])
-                : new byte[0];
-            return verified;
+            // 部品の派生は、検証の中で形を確かめる。利用者が直に派生したクラスは、確かめずに true を返しうる。
+            if (!verified || !JWS.IsCompactSerialization(jwtString, JWS.CompactSerializationParts))
+            {
+                payload = new byte[0];
+                return false;
+            }
+
+            payload = CustomEncode.FromBase64UrlString(jwtString.Split('.')[1]);
+            return true;
         }
 
         /// <summary>ヘッダの typ が、期待する値か（署名は見ない）</summary>
