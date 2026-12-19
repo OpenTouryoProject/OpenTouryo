@@ -101,6 +101,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **2026/12/15 から、signer の alg が非対称の署名でない・publicJwk が signer の鍵と組でないなどは ArgumentException**（RFC 9449 4.2。#807）。
         /// </remarks>
         /// <exception cref="ArgumentException">6 つの引数の版と同じ（htu が読めない、publicJwk に秘密鍵が入っている、signer・publicJwk が合わない）</exception>
+        /// <exception cref="NotSupportedException">6 つの引数の版と同じ（signer が、利用者が JWS を直に派生し CreateWithHeaderJson を実装しないクラス）</exception>
         public static string Create(JWS signer, JObject publicJwk, string htm, string htu)
         {
             return DPoPProof.Create(signer, publicJwk, htm, htu, null, null);
@@ -123,6 +124,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **2026/12/19 までは、signer の JWSHeader の typ / jwk を書き換えて戻していた**ので、同じ signer を並行して使うと、
         /// ヘッダが dpop+jwt と jwk のまま戻らず、ほかの JWS に混ざり、typ が JWT・jwk の無い証明ができることがあった（#837）。
         /// cty は出さない（signer の JWSHeader.cty も使わない）。kid・jku は signer の JWSHeader のとおり（従来と同じ）。
+        /// **2026/12/19 から、signer が、利用者が JWS を直に派生したクラスで、CreateWithHeaderJson を実装していなければ NotSupportedException**
+        /// （Create(string) だけを実装したクラスは、それまでは渡せた。部品の派生（JWS_RS*・JWS_PS*・JWS_ES*、JwsFactory が作るもの）は当たらない。人の判断。#837）。
         /// 証明は要求ごとに作ること（jti を使い回すと、サーバに断られる）。
         /// htu は、http / https の絶対 URL を UriOperator.GetUrlWithoutQueryAndFragment（TryCreateAbsoluteUri）で読む。
         /// **2026/12/02 から、スキーム・ホスト・ポート・パスに、符号化していない空白・非 ASCII・"|" などを含む htu は ArgumentException**
@@ -134,6 +137,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///   RSA の鍵が 2048 ビットより短い publicJwk も当たる（JwsFactory.CreateFromJwk が null を返す。Verify も断る：#749）
         /// </remarks>
         /// <exception cref="ArgumentException">htu が読めない、publicJwk に秘密鍵が入っている、signer・publicJwk が上の条件に当たる</exception>
+        /// <exception cref="NotSupportedException">signer が、利用者が JWS を直に派生し CreateWithHeaderJson を実装しないクラス（#837）</exception>
         public static string Create(JWS signer, JObject publicJwk,
             string htm, string htu, string accessToken, string nonce)
         {

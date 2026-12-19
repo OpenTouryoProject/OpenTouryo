@@ -327,6 +327,12 @@ DCR の口の認可、クライアント登録の持ち方。
 - **`DPoPProof.Create` は、署名器の `alg` が非対称の署名（RS*・PS*・ES*）でなければ `ArgumentException`**（RFC 9449 4.2 の MUST NOT。#807）。
   `publicJwk` の種類（`kty`・`crv`）が `alg` と合わない・署名器の鍵と組でない（作った証明を `publicJwk` で検証し直す）ものも断る。
   2026/12/15 までは、HS256 などの署名器でも証明を作り、受ける側の `Verify` が断っていた
+- **`DPoPProof.Create` は、受け取った署名器の `JWSHeader` を書き換えない**（`typ`・`jwk` は `JWS.Create(payload, typ, cty, jwk)` で、その呼び出しだけに入れる。#837）。
+  同じ署名器を並行して使っても、証明・ほかの JWS に混ざらない（サンプルの `SpRp_MVC` は、DPoP の署名器を静的な 1 つにして共有している）。
+  2026/12/19 までは、`typ`・`jwk` を書き換えて `finally` で戻していたので、並行すると、ヘッダが `dpop+jwt` と `jwk` のまま戻らず、ほかの JWS に混ざり、
+  `typ` が `JWT`・`jwk` の無い証明ができることがあった。証明の `cty` は出さない（署名器の `JWSHeader.cty` を出さなくなった。ほかのヘッダは従来どおり）。
+  **利用者が `JWS` を直に派生し、`CreateWithHeaderJson` を実装しない署名器は `NotSupportedException`**（`Create(string)` だけを実装したクラスは、それまでは渡せた。
+  部品の派生・`JwsFactory` が作る署名器は当たらない。施主の判断で、従来の形に戻して作ることはしない）
 - `DPoPProof.Create` は `iat` を**数値**で入れる（`CmnJwtToken.CreateIatClaim` は文字列を返すので使わない）。`Verify` は文字列の `iat` を断る。
   **小数の `iat` は受ける**（RFC 7519 2 の NumericDate。#647。2026/11/05 までは整数でなければ断っていた）
 - `SendWithDPoPAsync` の `DPoP-Nonce` の記憶は `static`（オリジンごと）で、プロセス全体に効く

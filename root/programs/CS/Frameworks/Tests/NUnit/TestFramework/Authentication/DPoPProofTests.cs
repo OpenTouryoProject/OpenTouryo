@@ -181,15 +181,45 @@ namespace TestFramework.Authentication
             key.Signer.JWSHeader.typ = "preset";
             key.Signer.JWSHeader.cty = presetCty;
             key.Signer.JWSHeader.jwk = presetJwk;
+            key.Signer.JWSHeader.kid = "k1";
+            key.Signer.JWSHeader.jku = "https://client.example.com/jwks";
 
             JObject h = JwtReader.TryReadHeader(DPoPProof.Create(key.Signer, key.Public, "POST", TokenEndpoint));
             Assert.That((string)h["typ"], Is.EqualTo("dpop+jwt"));
             Assert.That(JToken.DeepEquals(h["jwk"], key.Public), Is.True);
             Assert.That(h["cty"], Is.Null);
+            Assert.That((string)h["kid"], Is.EqualTo("k1"), "kid は署名器のとおり（従来と同じ）");
+            Assert.That((string)h["jku"], Is.EqualTo("https://client.example.com/jwks"), "jku は署名器のとおり（従来と同じ）");
 
             Assert.That(key.Signer.JWSHeader.typ, Is.EqualTo("preset"));
             Assert.That(key.Signer.JWSHeader.cty, Is.SameAs(presetCty));
             Assert.That(key.Signer.JWSHeader.jwk, Is.SameAs(presetJwk));
+        }
+
+        /// <summary>利用者が JWS を直に派生したクラス（ES256 を名乗り、Create(string) だけを実装する）</summary>
+        private class StringOnlySigner : JWS
+        {
+            public StringOnlySigner() { this.JWSHeader = new JWS_Header() { alg = "ES256" }; }
+
+            public override string Create(string payloadJson) { return "e30.e30.sig"; }
+
+            public override bool Verify(string jwtString) { return false; }
+        }
+
+        /// <summary>
+        /// 署名器が、利用者が JWS を直に派生し CreateWithHeaderJson を実装しないクラスなら、NotSupportedException（人の判断。#837）。
+        /// 署名器のヘッダは変わらない。
+        /// </summary>
+        [Test]
+        [Basis("設計（DPoPProof.Create の remarks：CreateWithHeaderJson を実装しない signer は NotSupportedException）")]
+        [Basis("#837")]
+        public void Create_RejectsSignerWithoutCreateWithHeaderJson()
+        {
+            StringOnlySigner signer = new StringOnlySigner();
+            Assert.That(() => DPoPProof.Create(signer, CreateKey("ES256").Public, "POST", TokenEndpoint),
+                Throws.TypeOf<NotSupportedException>());
+            Assert.That(signer.JWSHeader.typ, Is.EqualTo(JwtConst.JWT));
+            Assert.That(signer.JWSHeader.jwk, Is.Null);
         }
 
         /// <summary>作った証明を検証でき、jkt は公開鍵の RFC 7638 の指紋になる（RS256 / ES256）。</summary>

@@ -76,7 +76,7 @@ JWS_ES256_Param・ES384_Param・ES512_Param（構築子・署名・検証・鍵�
 ### 4.1 JWS（署名）
 
 ```
-JWS（抽象。JWSHeader / Create / Create(byte[]) / Create(payload, typ, cty) / Verify / Verify(jwt, typ) / Verify(jwt[, typ], out byte[])）
+JWS（抽象。JWSHeader / Create / Create(byte[]) / Create(payload, typ, cty[, jwk]) / Verify / Verify(jwt, typ) / Verify(jwt[, typ], out byte[])）
   ├ JWS_HMACSHA → JWS_HS256 / HS384 / HS512
   ├ JWS_RSA     → JWS_RS256 / RS384 / RS512 / PS256 / PS384 / PS512
   │                 └ それぞれ _Param（RSAParameters） / _X509（証明書）、RS は _XML も
@@ -107,6 +107,10 @@ JWS（抽象。JWSHeader / Create / Create(byte[]) / Create(payload, typ, cty) /
   署名の本体は、派生（`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA`）の protected の `CreateWithHeaderJson` 1 つで、既存の `Create(byte[])` もそこを通る（作る JWS は以前と同じ）。
   基底の `CreateWithHeaderJson` は抽象にせず `NotSupportedException`、`JWSHeader` が null なら `InvalidOperationException`（利用者が `JWS` を直に派生したクラス）。
   **利用者の派生が `Create(byte[])` を上書きしていても、この版はそれを通らない**（remarks）
+- **`jwk` も、その呼び出しの引数で渡せる**（`Create(payloadJson, typ, cty, jwk)`・`Create(payload, typ, cty, jwk)`。#837）。形は上の版と同じで、`jwk` も写しに入れる
+  （null なら出さない。インスタンスの `jwk` は使わない）。**`jwk` に秘密鍵の項目（`JwkOperator.IsPublicOnly`）が在れば `ArgumentException`**（RFC 7515 4.1.3 の `jwk` は公開鍵）。
+  `JWSHeader.jwk` に設定する従来の形は確かめない。`jwk` が署名の鍵と組かは確かめない。
+  `Framework.Authentication` の `DPoPProof.Create` は、この版で `typ`（`dpop+jwt`）と `jwk` を入れる（`ShallowCopy` は internal で、別のアセンブリから使えないため public にした）
 
 ### 4.2 JWE（暗号化）
 
@@ -267,7 +271,7 @@ net48 はこのパッケージを参照しない（BCL を使う）。
 2. **`Verify(jwt)` / `Decrypt(jwt, out ...)` は `typ` を見ない**（4 節）。見る版を使い分ける。
    **`Decrypt(jwt, out var p)`・`Decrypt(jwt, typ, out var p)`・`out _`・`Create(null)` はコンパイル エラー（CS0121）になる**（#826 で、`out string` と `out byte[]`、`Create(string)` と `Create(byte[])` の版が並んだため。
    施主の判断でオーバーロードにした）。`out string p` のように型を書く。2026-12-19 より前の版では `out var` で呼べた。JWS の `Verify(jwt, out byte[])` は新しく足した名前の並びなので、既存の呼び出しには当たらない。
-   **`Create(null, typ, cty)` も CS0121 になる**（#836 の、JWS・JWE の `Create(string, typ, cty)` と `Create(byte[], typ, cty)`。新しい版なので既存の呼び出しには当たらない。既存の `Create` は 1 引数で、引数の数が違う）
+   **`Create(null, typ, cty)`・`Create(null, typ, cty, jwk)` も CS0121 になる**（#836・#837 の、JWS・JWE の `Create(string, typ, cty)` と `Create(byte[], typ, cty)`。新しい版なので既存の呼び出しには当たらない。既存の `Create` は 1 引数で、引数の数が違う）
 3. **V1 と V2 のパスワード ハッシュは互換でない。仕様**（5 節）。
 4. **鍵の導出を変えると既存の暗号文が読めない**（6 節）。
 5. **委譲で引数を落としても、自分自身を呼んでコンパイルが通る**（6 節）。呼ばれないコードは結果ファイルにも現れない。

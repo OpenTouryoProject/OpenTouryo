@@ -22,7 +22,7 @@ RFC 7518（JSON Web Algorithms）の 3 節 <https://www.rfc-editor.org/rfc/rfc75
 別の実装の例は RFC 7520（JOSE Cookbook）の 4 節 <https://www.rfc-editor.org/rfc/rfc7520>。
 ID の `<仕様>` は `RFC7515`・`RFC7518`。
 
-**部品が持つもの**：JWS の Compact Serialization の作成と検証（`JWS_HS*`・`JWS_RS*`・`JWS_PS*`・`JWS_ES*` の `Create`・`Verify`、`JWS.Verify(jwtString, typ)`。ペイロードをバイト列で渡す `Create(byte[])` と、検証してバイト列で返す `Verify(jwtString[, typ], out byte[])`：#826。ヘッダの `typ`・`cty` をその呼び出しの引数で渡す `Create(payload, typ, cty)`：#836）、alg から検証器を作る口（`JwsFactory`）、JWK Set から kid で鍵を引く口（`JwkSet.GetJwkObject`）。
+**部品が持つもの**：JWS の Compact Serialization の作成と検証（`JWS_HS*`・`JWS_RS*`・`JWS_PS*`・`JWS_ES*` の `Create`・`Verify`、`JWS.Verify(jwtString, typ)`。ペイロードをバイト列で渡す `Create(byte[])` と、検証してバイト列で返す `Verify(jwtString[, typ], out byte[])`：#826。ヘッダの `typ`・`cty` をその呼び出しの引数で渡す `Create(payload, typ, cty)`：#836、`jwk` も渡す `Create(payload, typ, cty, jwk)`：#837。秘密鍵の `jwk` は断る：`JwsRequirementTests.TypCtyJwkArgs_RejectsPrivateOrNull`）、alg から検証器を作る口（`JwsFactory`）、JWK Set から kid で鍵を引く口（`JwkSet.GetJwkObject`）。
 **部品が持たないもの**：JWS JSON Serialization（RFC 7515 7.2）、署名の無い JWS（alg が `none`）の作成と受け入れ、ヘッダの `jku`・`x5u`・`x5c`・`jwk` から鍵を取ること（鍵は呼び出し側が渡す。DPoP の証明のヘッダの `jwk` は、`Framework.Authentication` の `DPoPProof` が取り出す）、`cty` による入れ子の JWT。
 **後の段**：JWK・JWK Thumbprint（2 節）、JWE（RFC 7516）・JWA の暗号（RFC 7518 4・5 節）。
 
