@@ -11,6 +11,7 @@
 #   更新   ：玄人 幸道（2026/12/10。FAPI1 の pkce の PublicClient、FAPI2 の ros の Ros。#767）
 #            玄人 幸道（2026/12/19。Keycloak も client policy で FAPI1 の公開クライアントを断るので、pkce の違いを消した。#771）
 #            玄人 幸道（2026/12/20。SpRp_MVC の一般の OIDC（MvcOidcE2E）を足した。違いは無い。#772）
+#            玄人 幸道（2026/12/20。ヘッドレス ブラウザの E2E（Spa2E2E・BrowserLoginE2E）を足した。違いは無い。#764）
 @{
     MvcFapi1E2E = @{
         # **スタブは、fapi1 の登録に JARM の認可要求だけを受ける**（MultiPurposeAuthSite#381。FAPI 1.0 Advanced §5.2.2 の 2）。
@@ -54,6 +55,17 @@
     }
 
     ExternalLoginE2E = @{
+        StubOnly = @()
+        KckOnly  = @()
+    }
+
+    # **ヘッドレス ブラウザの E2E は、IdP によらず同じケース**（CI は chromium・net10.0 だけ。#764）
+    Spa2E2E = @{
+        StubOnly = @()
+        KckOnly  = @()
+    }
+
+    BrowserLoginE2E = @{
         StubOnly = @()
         KckOnly  = @()
     }
