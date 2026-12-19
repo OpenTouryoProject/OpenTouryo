@@ -8,6 +8,200 @@
   "accessTokenLifespan": 300,
   "oauth2DeviceCodeLifespan": 600,
   "oauth2DevicePollingInterval": 5,
+  "clientProfiles": {
+    "profiles": [
+      {
+        "name": "sprp-fapi-1-advanced-dpop",
+        "description": "fapi-1-advanced without secure-response-type (accepts response_mode=query.jwt) and holder-of-key-enforcer, with dpop-bind-enforcer (OpenTouryo#771)",
+        "executors": [
+          {
+            "executor": "secure-session",
+            "configuration": {}
+          },
+          {
+            "executor": "confidential-client",
+            "configuration": {}
+          },
+          {
+            "executor": "secure-client-authenticator",
+            "configuration": {
+              "allowed-client-authenticators": [
+                "client-jwt",
+                "client-x509"
+              ],
+              "default-client-authenticator": "client-jwt"
+            }
+          },
+          {
+            "executor": "secure-client-uris",
+            "configuration": {}
+          },
+          {
+            "executor": "secure-request-object",
+            "configuration": {
+              "available-period": "3600",
+              "verify-nbf": true
+            }
+          },
+          {
+            "executor": "secure-signature-algorithm",
+            "configuration": {
+              "default-algorithm": "PS256"
+            }
+          },
+          {
+            "executor": "secure-signature-algorithm-signed-jwt",
+            "configuration": {
+              "require-client-assertion": false
+            }
+          },
+          {
+            "executor": "consent-required",
+            "configuration": {
+              "auto-configure": true
+            }
+          },
+          {
+            "executor": "full-scope-disabled",
+            "configuration": {
+              "auto-configure": true
+            }
+          },
+          {
+            "executor": "dpop-bind-enforcer",
+            "configuration": {
+              "auto-configure": "true",
+              "enforce-authorization-code-binding-to-dpop": "false",
+              "allow-only-refresh-token-binding": "false"
+            }
+          }
+        ]
+      },
+      {
+        "name": "sprp-fapi-2-security-profile-without-hok",
+        "description": "fapi-2-security-profile without holder-of-key-enforcer (OpenTouryo#771)",
+        "executors": [
+          {
+            "executor": "confidential-client",
+            "configuration": {}
+          },
+          {
+            "executor": "secure-client-authenticator",
+            "configuration": {
+              "allowed-client-authenticators": [
+                "client-jwt",
+                "client-x509"
+              ],
+              "default-client-authenticator": "client-jwt"
+            }
+          },
+          {
+            "executor": "secure-client-uris",
+            "configuration": {}
+          },
+          {
+            "executor": "secure-signature-algorithm",
+            "configuration": {
+              "default-algorithm": "PS256"
+            }
+          },
+          {
+            "executor": "secure-signature-algorithm-signed-jwt",
+            "configuration": {
+              "require-client-assertion": false
+            }
+          },
+          {
+            "executor": "consent-required",
+            "configuration": {
+              "auto-configure": true
+            }
+          },
+          {
+            "executor": "full-scope-disabled",
+            "configuration": {
+              "auto-configure": true
+            }
+          },
+          {
+            "executor": "reject-implicit-grant",
+            "configuration": {
+              "auto-configure": "true"
+            }
+          },
+          {
+            "executor": "pkce-enforcer",
+            "configuration": {
+              "auto-configure": "true"
+            }
+          },
+          {
+            "executor": "secure-client-authentication-assertion",
+            "configuration": {}
+          },
+          {
+            "executor": "secure-par-content",
+            "configuration": {}
+          }
+        ]
+      }
+    ]
+  },
+  "clientPolicies": {
+    "policies": [
+      {
+        "name": "sprp-fapi1",
+        "description": "SpRp_MVC and SpRp_MVC_PKCE (OpenTouryo#771)",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "client-attributes",
+            "configuration": {
+              "is-negative-logic": false,
+              "attributes": "[{\"key\":\"sprp.fapi\",\"value\":\"fapi1\"}]"
+            }
+          }
+        ],
+        "profiles": [
+          "sprp-fapi-1-advanced-dpop"
+        ]
+      },
+      {
+        "name": "sprp-fapi2-dpop",
+        "description": "SpRp_MVC_FAPI2 (OpenTouryo#771)",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "client-attributes",
+            "configuration": {
+              "is-negative-logic": false,
+              "attributes": "[{\"key\":\"sprp.fapi\",\"value\":\"fapi2-dpop\"}]"
+            }
+          }
+        ],
+        "profiles": [
+          "fapi-2-dpop-security-profile"
+        ]
+      },
+      {
+        "name": "sprp-fapi2-mtls",
+        "description": "SpRp_MVC_FAPI2_MTLS (OpenTouryo#771)",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "client-attributes",
+            "configuration": {
+              "is-negative-logic": false,
+              "attributes": "[{\"key\":\"sprp.fapi\",\"value\":\"fapi2-mtls\"}]"
+            }
+          }
+        ],
+        "profiles": [
+          "sprp-fapi-2-security-profile-without-hok"
+        ]
+      }
+    ]
+  },
   "users": [
     {
       "username": "tanaka",
@@ -230,6 +424,8 @@
       "redirectUris": [ "https://localhost:44336/Fapi1/Callback" ],
       "webOrigins": [],
       "attributes": {
+        "sprp.fapi": "fapi1",
+        "dpop.bound.access.tokens": "true",
         "pkce.code.challenge.method": "S256",
         "token.endpoint.auth.signing.alg": "PS256",
         "authorization.signed.response.alg": "RS256",
@@ -253,6 +449,7 @@
       "redirectUris": [ "https://localhost:44336/Fapi1/Callback" ],
       "webOrigins": [],
       "attributes": {
+        "sprp.fapi": "fapi1",
         "pkce.code.challenge.method": "S256",
         "authorization.signed.response.alg": "RS256"
       }
@@ -273,6 +470,8 @@
       "redirectUris": [ "https://localhost:44336/Fapi2/Callback" ],
       "webOrigins": [],
       "attributes": {
+        "sprp.fapi": "fapi2-dpop",
+        "dpop.bound.access.tokens": "true",
         "pkce.code.challenge.method": "S256",
         "require.pushed.authorization.requests": "true",
         "request.object.signature.alg": "PS256",
@@ -301,6 +500,7 @@
       "redirectUris": [ "https://localhost:44336/Fapi2/Callback" ],
       "webOrigins": [],
       "attributes": {
+        "sprp.fapi": "fapi2-mtls",
         "x509.subjectdn": "CN=MPAS Test Client",
         "x509.casubjectdn": "CN=MPAS Test Client",
         "x509.allow.regex.pattern.comparison": "false",

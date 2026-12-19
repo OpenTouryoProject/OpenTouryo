@@ -9,21 +9,18 @@
 #
 #   作成者 ：玄人 幸道（2026/11/29。#726）
 #   更新   ：玄人 幸道（2026/12/10。FAPI1 の pkce の PublicClient、FAPI2 の ros の Ros。#767）
+#            玄人 幸道（2026/12/19。Keycloak も client policy で FAPI1 の公開クライアントを断るので、pkce の違いを消した。#771）
 @{
     MvcFapi1E2E = @{
         # **スタブは、fapi1 の登録に JARM の認可要求だけを受ける**（MultiPurposeAuthSite#381。FAPI 1.0 Advanced §5.2.2 の 2）。
         #   response_mode=query の正常を「IdP が断る」対照に替え、query での State・Challenge の対照は省く（MvcFapi1E2E.ps1 の「ケース」）。
-        #   **スタブは、fapi1 の登録に署名した Request Object を求める**（MultiPurposeAuthSite#498）ので、
-        #   pkce（公開クライアント。鍵を持たない）の正常を「IdP が断る」対照（PublicClient）に替え、pkce の書き換えの対照は省く（#767）
+        #   pkce（公開クライアント）は、どの IdP も断る（対照 PublicClient。スタブは MultiPurposeAuthSite#498、Keycloak は realm の client policy。#771）ので、違いに挙げない
         StubOnly = @(
             @{ Pattern = '* / query | 対照（NonJarm）';     Reason = 'スタブは JARM でない認可要求を断る（MultiPurposeAuthSite#381）' }
-            @{ Pattern = 'pkce / * | 対照（PublicClient）'; Reason = 'スタブは署名した Request Object を伴わない fapi1 の認可要求を断る（MultiPurposeAuthSite#498。公開クライアントは鍵を持たない）' }
         )
         KckOnly  = @(
-            @{ Pattern = '* / query | 正常';             Reason = 'Keycloak は JARM でない認可要求（response_mode=query）も通す' }
+            @{ Pattern = '* / query | 正常';             Reason = 'Keycloak は JARM でない認可要求（response_mode=query）も通す（client policy から、response_mode=jwt だけを受ける確かめを外した。#771）' }
             @{ Pattern = '* / query | 対照（State）';     Reason = '同上（スタブでは、query の対照まで進まない）' }
-            @{ Pattern = '* / query | 対照（Challenge）'; Reason = '同上' }
-            @{ Pattern = 'pkce / query.jwt | *';          Reason = 'Keycloak は FAPI を強制せず、公開クライアントの平文のクエリも通す（スタブでは対照 PublicClient。#767）' }
         )
     }
 
