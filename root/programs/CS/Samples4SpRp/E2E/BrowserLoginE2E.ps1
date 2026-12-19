@@ -99,6 +99,7 @@
      2026/12/04  玄人 幸道         スタブでも SAML2 を回す（MPAS が ACS を複数持てるようになった。MultiPurposeAuthSite#463。#745）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
      2026/12/20  玄人 幸道         Linux の上で、dotnet に渡すパスを / で区切る。結果を -OutputDir の e2e_BrowserLoginE2E.json にも書く（#764）
+     2026/12/20  玄人 幸道         Linux の上で、log4net の構成の C:\root\... を読み替えた写しを使う（アクセス ログを読む場所に書かせる。#764）
 #>
 [CmdletBinding()]
 param(
@@ -235,6 +236,18 @@ function Get-AccessLogPath($t)
     return (Convert-E2EPath $f.Groups[1].Value $here) + '.' + (Get-Date -Format 'yyyy-MM-dd') + '.log'
 }
 
+# **Linux の上では、log4net の構成（XML）の中の C:\root\... も読み替えた写しを、-OutputDir に作る**（#764）。
+#   appsettings.json の値は Get-E2EPathConfig で読み替えるが、構成の中の出力先（ACCESS の File など）はそのままなので、
+#   ログが作業フォルダの下に「C:\root\...」という名前で書かれ、Get-AccessLogPath の場所にできない。**元の構成は変えない**
+function New-E2ELog4NetConf([string]$conf, [string]$name)
+{
+    $text = [regex]::Replace([IO.File]::ReadAllText($conf), '(value=")(C:[\\/]+root[\\/][^"]*)(")',
+        { param($m) $m.Groups[1].Value + (Convert-E2EPath $m.Groups[2].Value $here) + $m.Groups[3].Value })
+    $copy = Join-Path $OutputDir "log4net_$name.xml"
+    [IO.File]::WriteAllText($copy, $text, (New-Object Text.UTF8Encoding $false))
+    return $copy
+}
+
 function Start-App($t)
 {
     $safe = ($t.Name -replace '[^A-Za-z0-9.]', '_')
@@ -247,6 +260,10 @@ function Start-App($t)
         # **Linux の上では、設定の C:/root/... も、このリポジトリの root/... に差し替える**（Idp.ps1 の Get-E2EPathConfig。#703）
         $pathConfig = Get-E2EPathConfig (Join-Path $t.Path 'appsettings.json') $here
         foreach ($k in $pathConfig.Keys) { if (-not $appSettings.ContainsKey($k)) { $appSettings[$k] = $pathConfig[$k] } }
+        if ((Test-E2EOnLinux) -and $appSettings.ContainsKey('FxLog4NetConfFile') -and (Test-Path $appSettings['FxLog4NetConfFile']))
+        {
+            $appSettings['FxLog4NetConfFile'] = New-E2ELog4NetConf $appSettings['FxLog4NetConfFile'] $safe
+        }
         foreach ($k in $appSettings.Keys) { [Environment]::SetEnvironmentVariable("appSettings__$k", $appSettings[$k]) }
         try
         {

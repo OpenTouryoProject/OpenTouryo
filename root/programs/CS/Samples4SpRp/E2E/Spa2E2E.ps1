@@ -116,7 +116,7 @@
      2026/12/10  玄人 幸道         Open棟梁 の形の SpRp_React・SpRp_Blazor を足した。リソース サーバを起動・停止する（#752）
      2026/12/10  玄人 幸道         SpRp_React・SpRp_Blazor のトークンの更新と、更新した access_token での呼び出しを足した（#752）
      2026/12/10  玄人 幸道         鍵の入れ替え（-KeyRotation。リソース サーバを動かしたまま、SpRp_React で前後を見る）を足した（#752）
-     2026/12/20  玄人 幸道         Linux の上で回せるようにした（パスの区切り・リソース サーバの設定の読み替え）。-UseBuiltResourceServer と、結果の JSON を足した（#764）
+     2026/12/20  玄人 幸道         Linux の上で回せるようにした（パスの区切り・リソース サーバの設定の読み替え・静的 Web 資産の目録を読ませない）。-UseBuiltResourceServer と、結果の JSON を足した（#764）
 #>
 param(
     [ValidateSet('React2', 'Blazor2', 'React', 'Blazor', 'All')]
@@ -266,6 +266,10 @@ function Start-ResourceServer
     #   **Linux の上では、設定の C:/root/... も、このリポジトリの root/... に差し替える**（Idp.ps1 の Get-E2EPathConfig。#764）
     $pathConfig = Get-E2EPathConfig (Join-Path $rsDir 'appsettings.json') $here
     foreach ($k in $pathConfig.Keys) { $vars["appSettings__$k"] = $pathConfig[$k] }
+    #   **Linux の上では、静的 Web 資産の目録（ASPNETWebService.staticwebassets.runtime.json）を読ませない**（#764）。
+    #   Development では ASP.NET Core が目録を読み、Windows でビルドした目録の C:\... は Linux で絶対パスにならず、起動で落ちる
+    #   （ArgumentException：The path must be absolute）。無いファイルを指せば、目録が無いものとして読まない（リソース サーバは静的な資産を配らない）
+    if (Test-E2EOnLinux) { $vars['ASPNETCORE_STATICWEBASSETS'] = Join-Path $OutputDir 'no-staticwebassets.runtime.json' }
     if ($Idp -eq 'KCK')
     {
         $vars['appSettings__SpRp_Issuer'] = $idpInfo.Issuer
