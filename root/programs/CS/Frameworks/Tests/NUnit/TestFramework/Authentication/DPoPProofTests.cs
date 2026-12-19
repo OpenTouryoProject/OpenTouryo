@@ -35,18 +35,15 @@
 //*  2026/12/07  玄人 幸道         jwk の RSA の鍵が 2048 ビットより短い・n が読めない証明を断ることのテストを足した（#749）
 //*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //*  2026/12/15  玄人 幸道         Create が、MAC の署名器・種類の違う公開鍵・組でない公開鍵を断ることのテストを足した（#807）
-//*  2026/12/19  玄人 幸道         同じ署名器を並行して使っても、署名器のヘッダを書き換えず、ほかの JWS・証明に混ざらないことのテストを足した（#837）
-//*  2026/12/19  玄人 幸道         並行のテストの説明と根拠を、インスタンスはスレッドセーフでない前提に合わせて直した（#839）
+//*  2026/12/20  玄人 幸道         Create が、署名器のヘッダを作る間だけ書き換え、元に戻すことのテストを足した（#840。#837 のテストを取り下げ、従来の形に合わせた）
 //**********************************************************************************
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
-using System.Threading.Tasks;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -129,54 +126,13 @@ namespace TestFramework.Authentication
         #region 作る・検証する
 
         /// <summary>
-        /// 同じ署名器を、並行して DPoPProof.Create とほかの JWS の Create に使っても、
-        /// 証明はすべて typ が dpop+jwt で jwk を持ち、ほかの JWS は dpop+jwt・jwk を持たず、終わった後の署名器のヘッダも変わらない。
-        /// 並行は、#837（署名器のヘッダを書き換えて戻していた）の回帰を表に出すための手段で、署名器を共有して並行に使ってよいと約束するものではない
-        /// （署名器はスレッドセーフでない：DPoPProof.Create・JWS の remarks。この署名器は ECDsa の鍵のオブジェクトを使い回すので、.NET が保証しない使い方に依る。#839）。
+        /// 署名器のヘッダに typ・cty・jwk・kid・jku が設定されていても、証明は typ が dpop+jwt、jwk が publicJwk になり、
+        /// cty・kid・jku は署名器のとおり出る。作り終わると、署名器のヘッダの typ・jwk は元に戻る（#840）。
         /// </summary>
         [Test]
         [Basis("RFC 9449 4.2（証明のヘッダの typ は dpop+jwt、jwk は公開鍵）")]
-        [Basis("#837")]
-        public void Create_SharedSignerInParallel()
-        {
-            Key key = CreateKey("ES256");
-            key.Signer.JWSHeader.kid = "k1";
-            ConcurrentBag<string> errors = new ConcurrentBag<string>();
-
-            Parallel.For(0, 2000, i =>
-            {
-                if (i % 2 == 0)
-                {
-                    JObject h = JwtReader.TryReadHeader(DPoPProof.Create(key.Signer, key.Public, "POST", TokenEndpoint));
-                    if ((string)h["typ"] != "dpop+jwt" || !JToken.DeepEquals(h["jwk"], key.Public) || (string)h["kid"] != "k1")
-                    {
-                        errors.Add("proof " + i + " : " + h.ToString(Formatting.None));
-                    }
-                }
-                else
-                {
-                    JObject h = JwtReader.TryReadHeader(key.Signer.Create("{\"sub\":\"x\"}"));
-                    if ((string)h["typ"] != JwtConst.JWT || h["jwk"] != null || (string)h["kid"] != "k1")
-                    {
-                        errors.Add("jws " + i + " : " + h.ToString(Formatting.None));
-                    }
-                }
-            });
-
-            Assert.That(errors, Is.Empty);
-            Assert.That(key.Signer.JWSHeader.typ, Is.EqualTo(JwtConst.JWT));
-            Assert.That(key.Signer.JWSHeader.jwk, Is.Null);
-            Assert.That(key.Signer.JWSHeader.kid, Is.EqualTo("k1"));
-        }
-
-        /// <summary>
-        /// 署名器のヘッダに typ・cty・jwk が設定されていても、証明は typ が dpop+jwt、jwk が publicJwk で、cty を出さない。
-        /// 署名器のヘッダは変わらない。
-        /// </summary>
-        [Test]
-        [Basis("RFC 9449 4.2（証明のヘッダの typ は dpop+jwt、jwk は公開鍵）")]
-        [Basis("設計（DPoPProof.Create の remarks：signer の JWSHeader は書き換えない。cty は出さない）")]
-        public void Create_DoesNotTouchSignerHeader()
+        [Basis("設計（DPoPProof.Create の remarks：signer の JWSHeader の typ / jwk は、作る間だけ書き換え、元に戻す）")]
+        public void Create_RestoresSignerHeader()
         {
             Key key = CreateKey("ES256");
             JObject presetJwk = JwkOperator.ToPublic(CreateKey("ES256").Private);
@@ -190,39 +146,13 @@ namespace TestFramework.Authentication
             JObject h = JwtReader.TryReadHeader(DPoPProof.Create(key.Signer, key.Public, "POST", TokenEndpoint));
             Assert.That((string)h["typ"], Is.EqualTo("dpop+jwt"));
             Assert.That(JToken.DeepEquals(h["jwk"], key.Public), Is.True);
-            Assert.That(h["cty"], Is.Null);
-            Assert.That((string)h["kid"], Is.EqualTo("k1"), "kid は署名器のとおり（従来と同じ）");
-            Assert.That((string)h["jku"], Is.EqualTo("https://client.example.com/jwks"), "jku は署名器のとおり（従来と同じ）");
+            Assert.That((string)h["cty"], Is.EqualTo("preset"), "cty は署名器のとおり");
+            Assert.That((string)h["kid"], Is.EqualTo("k1"), "kid は署名器のとおり");
+            Assert.That((string)h["jku"], Is.EqualTo("https://client.example.com/jwks"), "jku は署名器のとおり");
 
             Assert.That(key.Signer.JWSHeader.typ, Is.EqualTo("preset"));
             Assert.That(key.Signer.JWSHeader.cty, Is.SameAs(presetCty));
             Assert.That(key.Signer.JWSHeader.jwk, Is.SameAs(presetJwk));
-        }
-
-        /// <summary>利用者が JWS を直に派生したクラス（ES256 を名乗り、Create(string) だけを実装する）</summary>
-        private class StringOnlySigner : JWS
-        {
-            public StringOnlySigner() { this.JWSHeader = new JWS_Header() { alg = "ES256" }; }
-
-            public override string Create(string payloadJson) { return "e30.e30.sig"; }
-
-            public override bool Verify(string jwtString) { return false; }
-        }
-
-        /// <summary>
-        /// 署名器が、利用者が JWS を直に派生し CreateWithHeaderJson を実装しないクラスなら、NotSupportedException（人の判断。#837）。
-        /// 署名器のヘッダは変わらない。
-        /// </summary>
-        [Test]
-        [Basis("設計（DPoPProof.Create の remarks：CreateWithHeaderJson を実装しない signer は NotSupportedException）")]
-        [Basis("#837")]
-        public void Create_RejectsSignerWithoutCreateWithHeaderJson()
-        {
-            StringOnlySigner signer = new StringOnlySigner();
-            Assert.That(() => DPoPProof.Create(signer, CreateKey("ES256").Public, "POST", TokenEndpoint),
-                Throws.TypeOf<NotSupportedException>());
-            Assert.That(signer.JWSHeader.typ, Is.EqualTo(JwtConst.JWT));
-            Assert.That(signer.JWSHeader.jwk, Is.Null);
         }
 
         /// <summary>作った証明を検証でき、jkt は公開鍵の RFC 7638 の指紋になる（RS256 / ES256）。</summary>
@@ -247,7 +177,7 @@ namespace TestFramework.Authentication
             Assert.That(jkt, Is.EqualTo(JwkOperator.Thumbprint(key.Public)));
             Assert.That(payload["jti"], Is.Not.Null);
 
-            // 署名器のヘッダは変わらない（#837 から書き換えない）。
+            // 署名器のヘッダは元に戻る。
             Assert.That(key.Signer.JWSHeader.typ, Is.EqualTo(JwtConst.JWT));
             Assert.That(key.Signer.JWSHeader.jwk, Is.Null);
         }

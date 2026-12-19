@@ -28,16 +28,11 @@
 //*  2026/12/15  玄人 幸道         ヘッダ・平文が UTF-8 として正しくない JWE を断ることのテストを足した（#820）
 //*  2026/12/15  玄人 幸道         鍵の復号が例外を投げても、乱数の CEK で本文の復号まで進むことのテストを足した（#819）
 //*  2026/12/19  玄人 幸道         平文をバイト列のまま暗号化・復号する口（Create(byte[])・Decrypt(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
-//*  2026/12/19  玄人 幸道         ヘッダの typ・cty を引数で渡す口（Create(payload, typ, cty)）のテストを足した（#836）
-//*  2026/12/19  玄人 幸道         並行のテストの説明と根拠を、インスタンスはスレッドセーフでない前提に合わせて直した（#839）
 //**********************************************************************************
 
 using System;
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
 
 using NUnit.Framework;
 
@@ -1066,104 +1061,6 @@ namespace TestPublic.Security.Jwt
         public void Create_NullBytes_Throws()
         {
             Assert.That(() => MakeCodec("RSA-OAEP_A256GCM").Create((byte[])null), Throws.TypeOf<ArgumentNullException>());
-        }
-
-        #endregion
-
-        #region ヘッダの typ・cty を引数で渡す口（#836）
-
-        /// <summary>JWE のヘッダの JSON（1 つ目の部分を戻したもの）</summary>
-        private static string HeaderOf(string jwe)
-        {
-            return Encoding.UTF8.GetString(CustomEncode.FromBase64UrlString(jwe.Split('.')[0]));
-        }
-
-        /// <summary>
-        /// 引数の typ・cty がヘッダに出て（null なら出ない）、復号でき、Decrypt(jwtString, typ, …) で照合できる。
-        /// インスタンスのヘッダ（JWEHeader）は変わらず、後の呼び出しに残らない。
-        /// </summary>
-        /// <param name="name">alg と enc</param>
-        [TestCase("RSA-OAEP_A256GCM")]
-        [TestCase("RSA1_5_A128CBC-HS256")]
-        [Basis("RFC 7516 4.1.11（typ）・4.1.12（cty。どちらも任意）・5.1（作る）・5.2（復号する）")]
-        [Basis("設計（JWE.Create(payload, typ, cty) の remarks：JWEHeader は書き換えない。null なら出さない）")]
-        public void TypCtyArgs_Header(string name)
-        {
-            JWE jwe = MakeCodec(name);
-            string prefix = name == "RSA-OAEP_A256GCM"
-                ? "{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\""
-                : "{\"alg\":\"RSA1_5\",\"enc\":\"A128CBC-HS256\"";
-
-            string token = jwe.Create(NotUtf8, "example+jwt", "example");
-            Assert.That(HeaderOf(token), Is.EqualTo(prefix + ",\"typ\":\"example+jwt\",\"cty\":\"example\"}"));
-            byte[] plain;
-            Assert.That(jwe.Decrypt(token, "example+jwt", out plain), Is.True);
-            Assert.That(plain, Is.EqualTo(NotUtf8));
-
-            string byString = jwe.Create("{\"sub\":\"x\"}", null, null);
-            Assert.That(HeaderOf(byString), Is.EqualTo(prefix + "}"));
-            string json;
-            Assert.That(jwe.Decrypt(byString, out json), Is.True);
-            Assert.That(json, Is.EqualTo("{\"sub\":\"x\"}"));
-
-            Assert.That(jwe.JWEHeader.typ, Is.EqualTo(JwtConst.JWT), "インスタンスのヘッダは変わらない");
-            Assert.That(jwe.JWEHeader.cty, Is.Null);
-            Assert.That(HeaderOf(jwe.Create(NotUtf8)), Is.EqualTo(prefix + ",\"typ\":\"JWT\"}"), "後の呼び出しに残らない");
-        }
-
-        /// <summary>
-        /// 1 つのインスタンスで、呼び出しごとに違う typ・cty を渡しても、ほかの呼び出しの値は入らない。
-        /// 並行して JWEHeader の typ・cty を書き換えるスレッドが居ても、引数の値になる。
-        /// 並行は、ヘッダの値がほかの呼び出しに漏れないこと（インスタンスのヘッダを書き換えないこと）を表に出すための手段で、
-        /// 並行して使ってよいと約束するものではない（インスタンスはスレッドセーフでない：JWS・JWE の remarks。#839）。
-        /// この JWE は RSA の鍵のオブジェクトを使い回すので、並行の部分は .NET が保証しない使い方に依る。
-        /// </summary>
-        [Test]
-        [Basis("設計（JWE.Create(payload, typ, cty) の remarks：JWEHeader は書き換えず、写しの typ・cty を引数の値にする。値が後の呼び出しに残らない）")]
-        public void TypCtyArgs_Parallel()
-        {
-            JWE jwe = MakeCodec("RSA-OAEP_A256GCM");
-            ConcurrentBag<string> errors = new ConcurrentBag<string>();
-            CancellationTokenSource stop = new CancellationTokenSource();
-
-            Task writer = Task.Run(() =>
-            {
-                int n = 0;
-                while (!stop.IsCancellationRequested)
-                {
-                    jwe.JWEHeader.typ = "w" + (n % 2);
-                    jwe.JWEHeader.cty = (n % 2 == 0) ? null : "w";
-                    n++;
-                }
-            });
-
-            Parallel.For(0, 200, i =>
-            {
-                string typ = "t" + i;
-                string cty = (i % 3 == 0) ? null : "c" + i;
-                string header = HeaderOf(jwe.Create(NotUtf8, typ, cty));
-                string expected = "{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\",\"typ\":\"" + typ + "\"" +
-                    (cty == null ? "" : ",\"cty\":\"" + cty + "\"") + "}";
-                if (header != expected)
-                {
-                    errors.Add(i + " : " + header);
-                }
-            });
-
-            stop.Cancel();
-            writer.Wait();
-
-            Assert.That(errors, Is.Empty);
-        }
-
-        /// <summary>typ・cty を受ける口に null の平文を渡せば ArgumentNullException。</summary>
-        [Test]
-        [Basis("設計（JWE.Create(payload, typ, cty) は null を受けない）")]
-        public void TypCtyArgs_Null_Throws()
-        {
-            JWE jwe = MakeCodec("RSA-OAEP_A256GCM");
-            Assert.That(() => jwe.Create((byte[])null, "a", null), Throws.TypeOf<ArgumentNullException>());
-            Assert.That(() => jwe.Create((string)null, "a", null), Throws.TypeOf<ArgumentNullException>());
         }
 
         #endregion

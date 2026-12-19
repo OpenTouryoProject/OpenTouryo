@@ -39,9 +39,7 @@
 //*  2026/12/15  玄人 幸道         Compact Serialization の形を確かめる IsCompactSerialization を足し、Verify(jwtString, typ) で使うようにした（RFC 7515 5.2 の手順 1・2・6・7。#814）
 //*  2026/12/15  玄人 幸道         UTF-8 として正しいときだけ読む TryDecodeUtf8 を足し、GetHeaderTyp で使うようにした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う Create(byte[])・Verify(jwtString, out byte[])・Verify(jwtString, typ, out byte[]) を足した（RFC 7515 2。#826）
-//*  2026/12/19  玄人 幸道         ヘッダの typ・cty を引数で渡す Create(payloadJson, typ, cty)・Create(payload, typ, cty) と、派生が署名する CreateWithHeaderJson を足した（#836）
-//*  2026/12/19  玄人 幸道         ヘッダの jwk も引数で渡す Create(payloadJson, typ, cty, jwk)・Create(payload, typ, cty, jwk) を足した（DPoPProof が署名器のヘッダを書き換えないように。#837）
-//*  2026/12/19  玄人 幸道         インスタンスはスレッドセーフでない前提を remarks に書き、「並行しても混ざらない」という書き方を改めた（#839）
+//*  2026/12/20  玄人 幸道         インスタンスはスレッドセーフでない前提を、クラスの remarks に書いた（#839。#836・#837 の Create(payload, typ, cty[, jwk]) は #840 で取り下げた）
 //**********************************************************************************
 
 using System;
@@ -50,7 +48,6 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using Touryo.Infrastructure.Public.Str;
-using Touryo.Infrastructure.Public.Util;
 
 namespace Touryo.Infrastructure.Public.Security.Jwt
 {
@@ -91,156 +88,6 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         {
             throw new NotSupportedException(
                 "Create(byte[]) is not implemented by " + this.GetType().FullName + ".");
-        }
-
-        /// <summary>JWS生成メソッド（ヘッダの typ・cty を引数で渡す版）</summary>
-        /// <param name="payloadJson">ペイロード部のJson文字列（UTF-8 のバイト列にして署名する）</param>
-        /// <param name="typ">ヘッダの typ（RFC 7515 4.1.9）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
-        /// <param name="cty">ヘッダの cty（RFC 7515 4.1.10）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
-        /// <returns>JWSの文字列表現</returns>
-        /// <remarks>振る舞いは Create(payload, typ, cty) の remarks のとおり（#836）。</remarks>
-        public string Create(string payloadJson, string typ, string cty)
-        {
-            if (payloadJson == null)
-            {
-                throw new ArgumentNullException(nameof(payloadJson));
-            }
-
-            return this.Create(CustomEncode.StringToByte(payloadJson, CustomEncode.UTF_8), typ, cty);
-        }
-
-        /// <summary>JWS生成メソッド（ペイロードをバイト列で、ヘッダの typ・cty を引数で渡す版）</summary>
-        /// <param name="payload">ペイロード（任意のバイト列。RFC 7515 2 の JWS Payload）</param>
-        /// <param name="typ">ヘッダの typ（RFC 7515 4.1.9）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
-        /// <param name="cty">ヘッダの cty（RFC 7515 4.1.10）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
-        /// <returns>JWSの文字列表現</returns>
-        /// <remarks>
-        /// 自由に利用できる（#836）。**JWSHeader（インスタンスのヘッダ）は書き換えない。**
-        /// その写しの typ・cty を引数の値にして署名するので、値が後の呼び出しに残らない（ヘッダを書き換える形と違い、署名の間にほかの呼び出しへ値が漏れない）。
-        /// インスタンスはスレッドセーフでない（クラスの remarks。#839）。並行して使うなら、スレッドごとに作る。
-        /// typ・cty のほかの値（alg・kid・jku・jwk）は JWSHeader のとおり。JWSHeader の typ・cty を設定しておく従来の形も、そのまま使える。
-        /// **Create(null, typ, cty) は、string と byte[] の版のどちらか決まらずコンパイル エラーになる**（どちらも null は受けない）。
-        /// JWSHeader が null（利用者の派生が設定していない）なら InvalidOperationException。
-        /// 部品の派生（JWS_RSA・JWS_ECDSA・JWS_HMACSHA）は CreateWithHeaderJson を実装する。
-        /// 利用者が JWS を直に派生したクラスは、CreateWithHeaderJson を実装しなければ NotSupportedException になる。
-        /// 部品の派生をさらに派生し、Create(byte[]) を上書きしているクラスでは、この版はその上書きを通らない。
-        /// </remarks>
-        public string Create(byte[] payload, string typ, string cty)
-        {
-            if (payload == null)
-            {
-                throw new ArgumentNullException(nameof(payload));
-            }
-
-            if (this.JWSHeader == null)
-            {
-                throw new InvalidOperationException("JWSHeader is not set.");
-            }
-
-            return this.CreateWithHeaderCopy(payload, typ, cty, false, null);
-        }
-
-        /// <summary>JWS生成メソッド（ヘッダの typ・cty・jwk を引数で渡す版）</summary>
-        /// <param name="payloadJson">ペイロード部のJson文字列（UTF-8 のバイト列にして署名する）</param>
-        /// <param name="typ">ヘッダの typ（RFC 7515 4.1.9）。null なら出さない。値は確かめず、空文字列もそのまま出す</param>
-        /// <param name="cty">ヘッダの cty（RFC 7515 4.1.10）。null なら出さない。値は確かめず、空文字列もそのまま出す</param>
-        /// <param name="jwk">ヘッダの jwk（RFC 7515 4.1.3。署名に使う鍵の公開鍵）。null なら出さない。秘密鍵の項目が在れば ArgumentException</param>
-        /// <returns>JWSの文字列表現</returns>
-        /// <remarks>振る舞いは Create(payload, typ, cty, jwk) の remarks のとおり（#837）。</remarks>
-        public string Create(string payloadJson, string typ, string cty, JObject jwk)
-        {
-            if (payloadJson == null)
-            {
-                throw new ArgumentNullException(nameof(payloadJson));
-            }
-
-            return this.Create(CustomEncode.StringToByte(payloadJson, CustomEncode.UTF_8), typ, cty, jwk);
-        }
-
-        /// <summary>JWS生成メソッド（ペイロードをバイト列で、ヘッダの typ・cty・jwk を引数で渡す版）</summary>
-        /// <param name="payload">ペイロード（任意のバイト列。RFC 7515 2 の JWS Payload）</param>
-        /// <param name="typ">ヘッダの typ（RFC 7515 4.1.9）。null なら出さない。値は確かめず、空文字列もそのまま出す</param>
-        /// <param name="cty">ヘッダの cty（RFC 7515 4.1.10）。null なら出さない。値は確かめず、空文字列もそのまま出す</param>
-        /// <param name="jwk">ヘッダの jwk（RFC 7515 4.1.3。署名に使う鍵の公開鍵）。null なら出さない。秘密鍵の項目が在れば ArgumentException</param>
-        /// <returns>JWSの文字列表現</returns>
-        /// <remarks>
-        /// 自由に利用できる（#837）。Create(payload, typ, cty) と同じく、**JWSHeader（インスタンスのヘッダ）は書き換えない**。
-        /// その写しの typ・cty・jwk を引数の値にして署名するので、値が後の呼び出しに残らない（インスタンスはスレッドセーフでない：クラスの remarks。#839）
-        /// （DPoP の証明（DPoPProof.Create）は、この版で typ と jwk を入れる）。
-        /// typ・cty・jwk のほかの値（alg・kid・jku）は JWSHeader のとおり。JWSHeader.jwk は使わない。
-        /// **jwk に秘密鍵の項目（d・p・q・dp・dq・qi・oth・k。JwkOperator.IsPublicOnly）が在れば ArgumentException**
-        /// （RFC 7515 4.1.3 の jwk は公開鍵。秘密鍵をヘッダに出さない。JWSHeader.jwk に設定する従来の形は確かめない）。
-        /// jwk が、署名に使う鍵と組かは確かめない（組でなければ、受ける側の検証で断られる）。jwk は書き換えずに JSON にする。
-        /// **Create(null, typ, cty, jwk) は、string と byte[] の版のどちらか決まらずコンパイル エラーになる**（どちらも null は受けない）。
-        /// JWSHeader が null なら InvalidOperationException、実装しない派生は NotSupportedException（Create(payload, typ, cty) と同じ）。
-        /// </remarks>
-        public string Create(byte[] payload, string typ, string cty, JObject jwk)
-        {
-            if (payload == null)
-            {
-                throw new ArgumentNullException(nameof(payload));
-            }
-
-            if (jwk != null && !JwkOperator.IsPublicOnly(jwk))
-            {
-                throw new ArgumentException(PublicExceptionMessage.ARGUMENT_INCORRECT, nameof(jwk));
-            }
-
-            if (this.JWSHeader == null)
-            {
-                throw new InvalidOperationException("JWSHeader is not set.");
-            }
-
-            return this.CreateWithHeaderCopy(payload, typ, cty, true, jwk);
-        }
-
-        /// <summary>ヘッダの写しに typ・cty（と jwk）を入れて、JWS を作る。</summary>
-        /// <param name="payload">ペイロード（null でない）</param>
-        /// <param name="typ">typ（null なら出さない）</param>
-        /// <param name="cty">cty（null なら出さない）</param>
-        /// <param name="replaceJwk">jwk を引数の値にするか（false なら JWSHeader.jwk のまま）</param>
-        /// <param name="jwk">jwk（replaceJwk が true のとき。null なら出さない）</param>
-        /// <returns>JWSの文字列表現</returns>
-        private string CreateWithHeaderCopy(byte[] payload, string typ, string cty, bool replaceJwk, JObject jwk)
-        {
-            JWS_Header header = this.JWSHeader.ShallowCopy();
-            header.typ = typ;
-            header.cty = cty == null ? null : new JValue(cty);
-
-            if (replaceJwk)
-            {
-                header.jwk = jwk;
-            }
-
-            return this.CreateWithHeaderJson(payload, JWS.SerializeHeader(header));
-        }
-
-        /// <summary>ヘッダの JSON とペイロードから、JWS を作る（派生が署名する）。</summary>
-        /// <param name="payload">ペイロード（null でない）</param>
-        /// <param name="headerJson">ヘッダの JSON（SerializeHeader で作ったもの）</param>
-        /// <returns>JWSの文字列表現</returns>
-        /// <remarks>
-        /// 部品の派生（JWS_RSA・JWS_ECDSA・JWS_HMACSHA）が実装し、Create(byte[])・Create(payload, typ, cty) が呼ぶ（#836）。
-        /// 抽象にすると、利用者が JWS を直に派生したクラスがビルドできなくなるので、既定は NotSupportedException にした。
-        /// </remarks>
-        protected virtual string CreateWithHeaderJson(byte[] payload, string headerJson)
-        {
-            throw new NotSupportedException(
-                "CreateWithHeaderJson is not implemented by " + this.GetType().FullName + ".");
-        }
-
-        /// <summary>ヘッダを JSON にする（null の値は出さない）。</summary>
-        /// <param name="header">JWS_Header か JWE_Header</param>
-        /// <returns>ヘッダの JSON</returns>
-        internal static string SerializeHeader(object header)
-        {
-            return JsonConvert.SerializeObject(
-                header,
-                new JsonSerializerSettings()
-                {
-                    Formatting = Formatting.None,
-                    NullValueHandling = NullValueHandling.Ignore
-                });
         }
 
         /// <summary>JWS検証メソッド</summary>

@@ -76,7 +76,7 @@ JWS_ES256_Param・ES384_Param・ES512_Param（構築子・署名・検証・鍵�
 ### 4.1 JWS（署名）
 
 ```
-JWS（抽象。JWSHeader / Create / Create(byte[]) / Create(payload, typ, cty[, jwk]) / Verify / Verify(jwt, typ) / Verify(jwt[, typ], out byte[])）
+JWS（抽象。JWSHeader / Create / Create(byte[]) / Verify / Verify(jwt, typ) / Verify(jwt[, typ], out byte[])）
   ├ JWS_HMACSHA → JWS_HS256 / HS384 / HS512
   ├ JWS_RSA     → JWS_RS256 / RS384 / RS512 / PS256 / PS384 / PS512
   │                 └ それぞれ _Param（RSAParameters） / _X509（証明書）、RS は _XML も
@@ -103,22 +103,11 @@ JWS（抽象。JWSHeader / Create / Create(byte[]) / Create(payload, typ, cty[, 
   `Create(byte[])` は `JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` が実装する。基底は抽象にせず `NotSupportedException`（利用者が `JWS` を直に派生したクラスをビルドできるように）
 - **ヘッダの `cty`（RFC 7515 4.1.10）は `JWSHeader.cty` で設定できる**（#826）。既定は null で出さない。JWT でないペイロードなら、`typ` を null か用途の値にし、要るなら `cty` を入れる。
   型は `jwk` と同じく `JToken`（検証でヘッダを読み込むとき、文字列でない `cty` でも例外にしない）。検証は `cty` を見ない
-- **`typ`・`cty` を、その呼び出しの引数で渡せる**（`Create(payloadJson, typ, cty)`・`Create(payload, typ, cty)`。string 版と byte[] 版。#836）。
-  **インスタンスの `JWSHeader` は書き換えず**、その浅い複製（internal の `JWS_Header.ShallowCopy`）の `typ`・`cty` を引数の値にして作る。
-  値は後の呼び出しに残らない（インスタンスのヘッダを書き換えない。インスタンスはスレッドセーフでないことは変わらない：上の項。#839）。
-  引数が null ならそのヘッダを出さない（インスタンスの `typ`・`cty` は使わない）。ほかのヘッダ（`alg`・`kid` など）はインスタンスの値。
-  署名の本体は、派生（`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA`）の protected の `CreateWithHeaderJson` 1 つで、既存の `Create(byte[])` もそこを通る（作る JWS は以前と同じ）。
-  基底の `CreateWithHeaderJson` は抽象にせず `NotSupportedException`、`JWSHeader` が null なら `InvalidOperationException`（利用者が `JWS` を直に派生したクラス）。
-  **利用者の派生が `Create(byte[])` を上書きしていても、この版はそれを通らない**（remarks）
-- **`jwk` も、その呼び出しの引数で渡せる**（`Create(payloadJson, typ, cty, jwk)`・`Create(payload, typ, cty, jwk)`。#837）。形は上の版と同じで、`jwk` も写しに入れる
-  （null なら出さない。インスタンスの `jwk` は使わない）。**`jwk` に秘密鍵の項目（`JwkOperator.IsPublicOnly`）が在れば `ArgumentException`**（RFC 7515 4.1.3 の `jwk` は公開鍵）。
-  `JWSHeader.jwk` に設定する従来の形は確かめない。`jwk` が署名の鍵と組かは確かめない。
-  `Framework.Authentication` の `DPoPProof.Create` は、この版で `typ`（`dpop+jwt`）と `jwk` を入れる（`ShallowCopy` は internal で、別のアセンブリから使えないため public にした）
 
 ### 4.2 JWE（暗号化）
 
 ```
-JWE（抽象。JWEHeader / Create / Create(byte[]) / Create(payload, typ, cty) / Decrypt / Decrypt(jwt, typ, out payload)。payload は string か byte[]）
+JWE（抽象。JWEHeader / Create / Create(byte[]) / Decrypt / Decrypt(jwt, typ, out payload)。payload は string か byte[]）
   ├ JWE_Rsa15A128CbcHS256 → _Param / _X509    （RSA1_5 + A128CBC-HS256）
   └ JWE_RsaOaepAesGcm     → _Param / _X509    （RSA-OAEP + AES-GCM）
 ```
@@ -128,8 +117,6 @@ JWE（抽象。JWEHeader / Create / Create(byte[]) / Create(payload, typ, cty) /
 - **平文は、バイト列のままでも扱える**（RFC 7516 1・5.1 の手順 11：任意のオクテット列。#826）。`Create(byte[])` で暗号化し、`Decrypt(jwt[, typ], out byte[])` で戻す。
   確かめと復号の本体は、バイト列を返す private の `DecryptCore` 1 つで、**文字列で返す口は、その結果を UTF-8 として確かめて返すだけ**（#820 の振る舞いを保つ）。
   形・`crit`・`zip`・`alg` と `enc`・CEK の長さ・鍵の復号の誤り・認証タグの確かめは、どちらの口も同じ道を通る。ヘッダの `cty`（RFC 7516 4.1.12）は `JWEHeader.cty`（JWS と同じ）
-- **`typ`・`cty` を、その呼び出しの引数で渡せる**（`Create(payloadJson, typ, cty)`・`Create(payload, typ, cty)`。#836）。形は JWS と同じで、
-  `JWEHeader` の浅い複製（`JWE_Header.ShallowCopy`）を使い、インスタンスのヘッダは書き換えない。暗号化の本体は private の `CreateCore` 1 つで、既存の `Create(byte[])` もそこを通る
 
 ### 4.3 JWK
 
@@ -273,8 +260,7 @@ net48 はこのパッケージを参照しない（BCL を使う）。
 1. **ECDSA の CNG は Windows だけ**（3.1 節）。Linux では `_Param` の OpenSSL 版に分かれる。net48 には OpenSSL 版が無い。
 2. **`Verify(jwt)` / `Decrypt(jwt, out ...)` は `typ` を見ない**（4 節）。見る版を使い分ける。
    **`Decrypt(jwt, out var p)`・`Decrypt(jwt, typ, out var p)`・`out _`・`Create(null)` はコンパイル エラー（CS0121）になる**（#826 で、`out string` と `out byte[]`、`Create(string)` と `Create(byte[])` の版が並んだため。
-   施主の判断でオーバーロードにした）。`out string p` のように型を書く。2026-12-19 より前の版では `out var` で呼べた。JWS の `Verify(jwt, out byte[])` は新しく足した名前の並びなので、既存の呼び出しには当たらない。
-   **`Create(null, typ, cty)`・`Create(null, typ, cty, jwk)` も CS0121 になる**（#836・#837 の、JWS・JWE の `Create(string, typ, cty)` と `Create(byte[], typ, cty)`。新しい版なので既存の呼び出しには当たらない。既存の `Create` は 1 引数で、引数の数が違う）
+   施主の判断でオーバーロードにした）。`out string p` のように型を書く。2026-12-19 より前の版では `out var` で呼べた。JWS の `Verify(jwt, out byte[])` は新しく足した名前の並びなので、既存の呼び出しには当たらない
 3. **V1 と V2 のパスワード ハッシュは互換でない。仕様**（5 節）。
 4. **鍵の導出を変えると既存の暗号文が読めない**（6 節）。
 5. **委譲で引数を落としても、自分自身を呼んでコンパイルが通る**（6 節）。呼ばれないコードは結果ファイルにも現れない。
@@ -305,7 +291,7 @@ net48 はこのパッケージを参照しない（BCL を使う）。
     SAML の口（`SAML2Bindings.VerifyPost`）は、既定で `rsa-sha256`・`384`・`512` を渡す
 14. **`JWS`・`JWE` のインスタンスを、要求の間で共有して並行に使わない**（4 節。#839）。鍵のオブジェクトを使い回すので、.NET が保証しない使い方になる
     （`JWS_HS*` は呼び出しごとに `HMAC` を作るが、`JWSHeader` は書き換えられる共有の状態なので、同じく共有しない）。
-    `typ` などを引数で渡す版（#836・#837）は、ヘッダの値が後の呼び出しに残らないようにするもので、スレッドセーフにするものではない
+    ヘッダの値をその呼び出しだけに渡す口は持たない（#836・#837 で足した `Create(payload, typ, cty[, jwk])` は、この前提の上では要らないので #840 で取り下げた）
 
 ---
 

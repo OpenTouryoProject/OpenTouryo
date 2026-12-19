@@ -31,7 +31,6 @@
 //*  2026/10/15  玄人 幸道         typ を設定できるようにした（readonly を外した。#611）
 //*  2026/10/22  玄人 幸道         jwk を追加（DPoP の証明はヘッダに公開鍵を持つ。#634）
 //*  2026/12/19  玄人 幸道         cty（ペイロードの種類。RFC 7515 4.1.10）を足した（既定は出さない。#826）
-//*  2026/12/19  玄人 幸道         Create(payload, typ, cty) のための浅い複製 ShallowCopy を足した（internal。#836）
 //**********************************************************************************
 
 using Newtonsoft.Json.Linq;
@@ -88,12 +87,5 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 文字列でない値が来ても例外にしないため（文字列はそのまま代入できる）。
         /// </remarks>
         public JToken cty = null;
-
-        /// <summary>浅い複製を作る（Create(payload, typ, cty) が、インスタンスのヘッダを書き換えずに作るため。#836）</summary>
-        /// <returns>同じ型の複製（jwk・cty などの JToken は同じものを指す）</returns>
-        internal JWS_Header ShallowCopy()
-        {
-            return (JWS_Header)this.MemberwiseClone();
-        }
     }
 }

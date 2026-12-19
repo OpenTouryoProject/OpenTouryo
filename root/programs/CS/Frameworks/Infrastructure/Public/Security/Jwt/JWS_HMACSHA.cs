@@ -44,7 +44,6 @@
 //*  2026/12/16  玄人 幸道         鍵から作る JWK を JSON にした（以前は一重引用符で JSON でなかった）。JWK から作るとき、use・alg を任意にし、
 //*                                分からないメンバを値の型を問わず無視するようにした（RFC 7517 4・4.2・4.4。#817）
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で渡す Create(byte[]) を足し、Create(string) はそれを呼ぶようにした（RFC 7515 2。#826）
-//*  2026/12/19  玄人 幸道         署名の本体を CreateWithHeaderJson に移し、Create(byte[]) と、JWS の Create(payload, typ, cty) から呼ぶようにした（#836）
 //**********************************************************************************
 
 using System;
@@ -192,16 +191,15 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 throw new ArgumentNullException(nameof(payload));
             }
 
-            return this.CreateWithHeaderJson(payload, JWS.SerializeHeader(this.JWSHeader));
-        }
+            // ヘッダー
+            string headerJson = JsonConvert.SerializeObject(
+                this.JWSHeader,
+                new JsonSerializerSettings()
+                {
+                    Formatting = Formatting.None,
+                    NullValueHandling = NullValueHandling.Ignore
+                });
 
-        /// <summary>HSXXXのJWS生成の本体（ヘッダの JSON を受ける）</summary>
-        /// <param name="payload">ペイロード（null でない）</param>
-        /// <param name="headerJson">ヘッダの JSON</param>
-        /// <returns>JWSの文字列表現</returns>
-        /// <remarks>Create(byte[]) と、JWS.Create(payload, typ, cty) が呼ぶ（#836）。</remarks>
-        protected override string CreateWithHeaderJson(byte[] payload, string headerJson)
-        {
             byte[] headerBytes = CustomEncode.StringToByte(headerJson, CustomEncode.UTF_8);
             string headerEncoded = CustomEncode.ToBase64UrlString(headerBytes);
 
