@@ -596,6 +596,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # **E2E のポート（443 で始まる https のポート）を、一時ポートの割り当てから外す**（#842）。
+      #   Linux の一時ポートの範囲（既定 32768〜60999）に入っているので、ジョブの中の外向きの接続がたまたま使うと、
+      #   アプリが待ち受けられず落ちる（Address already in use。IPv6 の割り当てにも効く）。明示して待ち受けることは、今までどおりできる
+      - name: Reserve the E2E ports
+        shell: bash
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=44300-44399
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
+
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
@@ -755,6 +764,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # **E2E のポート（443 で始まる https のポート）を、一時ポートの割り当てから外す**（#842）。
+      #   Linux の一時ポートの範囲（既定 32768〜60999）に入っているので、ジョブの中の外向きの接続がたまたま使うと、
+      #   アプリが待ち受けられず落ちる（Address already in use。IPv6 の割り当てにも効く）。明示して待ち受けることは、今までどおりできる
+      - name: Reserve the E2E ports
+        shell: bash
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=44300-44399
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
 
       - name: Checkout MultiPurposeAuthSite
         uses: actions/checkout@v7
