@@ -10,6 +10,7 @@
 #   作成者 ：玄人 幸道（2026/11/29。#726）
 #   更新   ：玄人 幸道（2026/12/10。FAPI1 の pkce の PublicClient、FAPI2 の ros の Ros。#767）
 #            玄人 幸道（2026/12/19。Keycloak も client policy で FAPI1 の公開クライアントを断るので、pkce の違いを消した。#771）
+#            玄人 幸道（2026/12/20。SpRp_MVC の一般の OIDC（MvcOidcE2E）を足した。違いは無い。#772）
 @{
     MvcFapi1E2E = @{
         # **スタブは、fapi1 の登録に JARM の認可要求だけを受ける**（MultiPurposeAuthSite#381。FAPI 1.0 Advanced §5.2.2 の 2）。
@@ -43,6 +44,12 @@
         StubOnly = @(
             @{ Pattern = 'saml2* | *'; Reason = 'Keycloak の realm に、SpRp_MVC2 の SAML2 の client が無い' }
         )
+        KckOnly  = @()
+    }
+
+    # **SpRp_MVC の一般の OIDC は、IdP によらず同じケース**（Mvc2E2E の OIDC のケースと対。#772）
+    MvcOidcE2E = @{
+        StubOnly = @()
         KckOnly  = @()
     }
 

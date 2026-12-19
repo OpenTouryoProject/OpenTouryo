@@ -567,6 +567,7 @@ jobs:
   # --------------------------------------------------------------------
   # Samples4SpRp\E2E の 4 本を、IdP（STS）を Keycloak（-Idp KCK）にして回す。Linux の上では、各 E2E が net10.0 の対象だけに絞る。
   # 加えて、Open棟梁 の部品を使わない RP（SpRp_MVC2。Mvc2E2E.ps1）を回す（#762。SAML2 のケースはスタブだけ。IdpCaseDiff.psd1）。
+  # SpRp_MVC の一般の OIDC（MvcOidcE2E.ps1。ケースは Mvc2E2E.ps1 の OIDC と対）も回す（#772）。
   # 判定は各 E2E が行う（終了コード 0 = 全部 OK、1 = NG あり、2 = 前提が足りない）。
   # Keycloak で回らないケース（CLI の jwtbearer・FAPI2 の ros）は、MPAS のスタブの回（linux-stub）で回す。
   # **DB は使わない**（4 本とも、辿る画面は DB を読まない）。
@@ -638,6 +639,12 @@ jobs:
         working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./MvcFapi2E2E.ps1 -Idp KCK -Mtls -OutputDir "${{ runner.temp }}/E2E/fapi2"
 
+      - name: E2E OIDC (SpRp_MVC)
+        if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./MvcOidcE2E.ps1 -Idp KCK -OutputDir "${{ runner.temp }}/E2E/oidc"
+
       - name: E2E CLI login
         if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
         shell: pwsh
@@ -685,6 +692,7 @@ jobs:
   # --------------------------------------------------------------------
   # Samples4SpRp\E2E の 4 本を、IdP を MPAS のスタブ（-Idp Stub。既定）にして回す。Keycloak で回らない CLI の jwtbearer・FAPI2 の ros も、ここで回る。
   # 加えて、Open棟梁 の部品を使わない RP（SpRp_MVC2。Mvc2E2E.ps1。OIDC と SAML2）を回す（#762）。
+  # SpRp_MVC の一般の OIDC（MvcOidcE2E.ps1。ケースは Mvc2E2E.ps1 の OIDC と対）も回す（#772）。
   # スタブは、MPAS の container/Stub を pwsh で起動する（MultiPurposeAuthSite#401）。MPAS の場所は環境変数 OT_MPAS_PATH。
   # **DB は使わない**（スタブは組み込みのストアで動く）。
   #
@@ -797,6 +805,12 @@ jobs:
         shell: pwsh
         working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./MvcFapi2E2E.ps1 -Mtls -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/fapi2"
+
+      - name: E2E OIDC (SpRp_MVC)
+        if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./MvcOidcE2E.ps1 -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/oidc"
 
       - name: E2E CLI login
         if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
