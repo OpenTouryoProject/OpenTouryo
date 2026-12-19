@@ -76,74 +76,6 @@
             }
           }
         ]
-      },
-      {
-        "name": "sprp-fapi-2-security-profile-without-hok",
-        "description": "fapi-2-security-profile without holder-of-key-enforcer (OpenTouryo#771)",
-        "executors": [
-          {
-            "executor": "confidential-client",
-            "configuration": {}
-          },
-          {
-            "executor": "secure-client-authenticator",
-            "configuration": {
-              "allowed-client-authenticators": [
-                "client-jwt",
-                "client-x509"
-              ],
-              "default-client-authenticator": "client-jwt"
-            }
-          },
-          {
-            "executor": "secure-client-uris",
-            "configuration": {}
-          },
-          {
-            "executor": "secure-signature-algorithm",
-            "configuration": {
-              "default-algorithm": "PS256"
-            }
-          },
-          {
-            "executor": "secure-signature-algorithm-signed-jwt",
-            "configuration": {
-              "require-client-assertion": false
-            }
-          },
-          {
-            "executor": "consent-required",
-            "configuration": {
-              "auto-configure": true
-            }
-          },
-          {
-            "executor": "full-scope-disabled",
-            "configuration": {
-              "auto-configure": true
-            }
-          },
-          {
-            "executor": "reject-implicit-grant",
-            "configuration": {
-              "auto-configure": "true"
-            }
-          },
-          {
-            "executor": "pkce-enforcer",
-            "configuration": {
-              "auto-configure": "true"
-            }
-          },
-          {
-            "executor": "secure-client-authentication-assertion",
-            "configuration": {}
-          },
-          {
-            "executor": "secure-par-content",
-            "configuration": {}
-          }
-        ]
       }
     ]
   },
@@ -185,7 +117,7 @@
       },
       {
         "name": "sprp-fapi2-mtls",
-        "description": "SpRp_MVC_FAPI2_MTLS (OpenTouryo#771)",
+        "description": "SpRp_MVC_FAPI2_MTLS (OpenTouryo#771, #835)",
         "enabled": true,
         "conditions": [
           {
@@ -197,7 +129,7 @@
           }
         ],
         "profiles": [
-          "sprp-fapi-2-security-profile-without-hok"
+          "fapi-2-security-profile"
         ]
       }
     ]
@@ -501,6 +433,7 @@
       "webOrigins": [],
       "attributes": {
         "sprp.fapi": "fapi2-mtls",
+        "tls.client.certificate.bound.access.tokens": "true",
         "x509.subjectdn": "CN=MPAS Test Client",
         "x509.casubjectdn": "CN=MPAS Test Client",
         "x509.allow.regex.pattern.comparison": "false",

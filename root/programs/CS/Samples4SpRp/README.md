@@ -47,7 +47,7 @@ realm は「サンプルの設定を変えずに通る」ように作り、**MPA
 
 | 項目 | MPAS（スタブ） | Keycloak | 違いの元 |
 |---|---|---|---|
-| FAPI の強制 | **登録の種類（`fapi1`・`fapi2`）で強制する**（MultiPurposeAuthSite#512。FAPI 1.0 Advanced §5.2.2、FAPI 2.0 Security Profile §5.3.2.2）。fapi1：JARM・署名した Request Object・送信者の拘束・クライアント認証。fapi2：PAR・送信者の拘束。**`SpRp_MVC` の FAPI1 の `pkce` と `query`、FAPI2 の `ros` は断られる** | **realm の client policy で強制する**（#771。2.5 節）。FAPI1 は独自のプロファイル（組み込みの `fapi-1-advanced` から、`response_mode=jwt` だけを受ける確かめと mTLS の拘束を外し、DPoP の拘束を足した）、FAPI2 の `par` は組み込みの `fapi-2-dpop-security-profile`、`par_mtls` は `fapi-2-security-profile` から mTLS の拘束を外したもの（#835）。**FAPI1 の `pkce` は断られ、`query` は通る** | **設定**（client policy。外した確かめ） |
+| FAPI の強制 | **登録の種類（`fapi1`・`fapi2`）で強制する**（MultiPurposeAuthSite#512。FAPI 1.0 Advanced §5.2.2、FAPI 2.0 Security Profile §5.3.2.2）。fapi1：JARM・署名した Request Object・送信者の拘束・クライアント認証。fapi2：PAR・送信者の拘束。**`SpRp_MVC` の FAPI1 の `pkce` と `query`、FAPI2 の `ros` は断られる** | **realm の client policy で強制する**（#771。2.5 節）。FAPI1 は独自のプロファイル（組み込みの `fapi-1-advanced` から、`response_mode=jwt` だけを受ける確かめと mTLS の拘束を外し、DPoP の拘束を足した）、FAPI2 の `par` は組み込みの `fapi-2-dpop-security-profile`、`par_mtls` は組み込みの `fapi-2-security-profile`（#835）。**FAPI1 の `pkce` は断られ、`query` は通る** | **設定**（client policy。外した確かめ） |
 | DPoP | fapi1・fapi2 で、縛れないトークン要求を断る | `SpRp_MVC`・`SpRp_MVC_FAPI2` は、登録で DPoP を必須にし（`dpop.bound.access.tokens`）、client policy の `dpop-bind-enforcer` を当てた（#771）。証明の無いトークン要求を断るかは確かめていない（E2E のケースの外） | **設定**（同上） |
 | `/ros`（Request Object を預ける独自の口） | ある（fapi2 の登録では `/authorize` で断る） | **無い**（`ros` は回さない） | 製品の仕様（MPAS 独自の口） |
 | JWT Bearer の認可グラント（CLI の `jwtbearer`） | ある | **無い**（回さない） | 製品の仕様 |
@@ -64,7 +64,7 @@ realm は「サンプルの設定を変えずに通る」ように作り、**MPA
 
 | # | 足りないところ | 扱い |
 |---|---|---|
-| A | **Keycloak の回の FAPI の E2E は、FAPI を確かめていなかった**（FAPI を強制しないので、サンプルが FAPI の要求をやめても通った）。#771 で client policy を入れた。**ただし、FAPI1 の JARM（`query` を断ること）と、`par_mtls` の mTLS の拘束は、Keycloak では確かめていない** | #771（一部）・#835 |
+| A | **Keycloak の回の FAPI の E2E は、FAPI を確かめていなかった**（FAPI を強制しないので、サンプルが FAPI の要求をやめても通った）。#771 で client policy を入れ、#835 で `par_mtls` の mTLS の拘束も入れた。**ただし、FAPI1 の JARM（`query` を断ること）は、Keycloak では確かめていない** | #771・#835（一部） |
 | B | **FAPI1 の `pkce`（公開クライアント）は、FAPI 1.0 Advanced §5.2.2 の 16 に反する形** | #771 で、どの IdP でも断られる例として残した（E2E は対照 `PublicClient`） |
 | C | **一般の OIDC の無印版（`MVC_Sample`）は、PKCE も PAR も使わない**（2 版は既定で使う）。`nonce` を照合しているので違反ではないが、RFC 9700 §2.1.1 はコンフィデンシャル クライアントにも PKCE を推奨する | #772（`SpRp_MVC` に一般の OIDC ＋ PKCE ＋ PAR を足す） |
 | D | **FAPI には 2 版が無い**（.NET の一般的なライブラリは JAR・JARM・DPoP を持たない） | 扱わない |
@@ -369,7 +369,7 @@ cd ..\..\E2E
 | 同意画面の送信先 | **フォームの `action`（`<認可の口>/consent`）**（MPAS#359 から。認可の URL へ送ると `invalid_request`（A parameter is included more than once.）。E2E は `Idp.ps1` の `Get-StubConsentUrl` で読む。#710） | `kc-form-login`・`/login-actions/consent` |
 | FAPI2 の `ros` | **IdP が断ることを見る**（対照 `Ros` 1 件。MultiPurposeAuthSite#497 から、fapi2 の登録は PAR を求める。#767） | **回さない**（`/ros` は MPAS 独自。Keycloak の Discovery に `request_object_endpoint` が無い） |
 | FAPI2 の DPoP（`par`） | **縛れないトークン要求を断る**（fapi2 の登録。`invalid_request`。MultiPurposeAuthSite#429）。`SpRp_MVC` は DPoP の証明を付けるので通る（#725） | **組み込みの `fapi-2-dpop-security-profile` を当て、登録で DPoP を必須にした**（#771）。UserInfo は、DPoP の証明の無い要求を断る（`dpop-bind-enforcer`）。**証明の無いトークン要求を断るかは、確かめていない**（E2E のケースの外。`SpRp_MVC` は常に付ける） |
-| FAPI2 の `par_mtls` | `StubCompose.ps1 -Mtls` で起動したとき | **常に**（`-Mtls` を付けるだけ）。登録は `client-x509`（Subject DN と発行者の DN を照合）。client policy は、`fapi-2-security-profile` から mTLS の拘束（`holder-of-key-enforcer`）を外したもの（拘束を入れると、サンプルの UserInfo が断られる。原因は #835。#771） |
+| FAPI2 の `par_mtls` | `StubCompose.ps1 -Mtls` で起動したとき | **常に**（`-Mtls` を付けるだけ）。登録は `client-x509`（Subject DN と発行者の DN を照合）。client policy は組み込みの `fapi-2-security-profile`（mTLS の拘束を含む）。**登録で `tls.client.certificate.bound.access.tokens` を `true` にした**（client policy の自動設定は realm の取り込みでは働かず、無いとトークンに `cnf` が付かないので、UserInfo の拘束の確かめで断られる。#835。DPoP の `dpop.bound.access.tokens` と同じ。#771）。証明書を載せない UserInfo の要求は 401 で断られる（26.8.1 で、手元で確かめた。E2E のケースの外） |
 | FAPI2 の id_token | 暗号化（JWE。RSA-OAEP・A256GCM） | **同じく暗号化させる**（同じ公開鍵を `use=enc` でも登録した）。PAR は必須にしてある |
 | FAPI2 の IdP の対照（Reuse・ClientId） | スタブのエラー画面 | Keycloak の「Invalid Request」（400）。理由はサーバのログ（`PAR not found, not issued or used multiple times`・`PAR was issued for a different client`） |
 | 外部ログインの SAML2 の Audience | **SP の entityID**（MPAS#389 から。以前は ACS の URL）。サンプルの既定の `SpRp_Saml2SpEntityId`（`http://` ＋ client_id）のままで通る | **SP の entityID**（SAML 2.0 Profiles §4.1.4.2）。E2E が、対象ごとに `SpRp_Saml2SpEntityId` を `http://` ＋ client_id に差し替える（#693。既定値と同じ） |
@@ -389,7 +389,7 @@ cd ..\..\E2E
 | `CliLoginE2E.ps1 -Only 'net48'`（win-stub だけ） | 10 件 | — | win-kck では回さない（CLI の Keycloak の回は linux-kck の net10.0） |
 
 - **件数が同じでも、対照の理由が違うことがある**（cc の `invalid_client` / `unauthorized_client`。上の表）
-- **ケースの数に出ない違いもある**（`par_mtls` の送信者の拘束、FAPI1 の送信者の拘束の方式。上の表）。E2E が見るのは、サンプルが連携できるかであって、IdP どうしが揃っているかではない
+- **ケースの数に出ない違いもある**（FAPI1 の送信者の拘束の方式。上の表）。E2E が見るのは、サンプルが連携できるかであって、IdP どうしが揃っているかではない
 
 **IdP どうしの結果を比べる**（[`E2E/CompareIdpE2E.ps1`](E2E/CompareIdpE2E.ps1)。#726）
 
