@@ -45,8 +45,9 @@
 //*  2026/12/13  玄人 幸道         jws・iss・aud を受ける Verify：jws が null なら鍵を設定から選ぶことを remarks に書き、
 //*                                aud がオブジェクトなどのとき、例外ではなく false にした（CmnJwtToken.ContainsAud で照合する。IdToken の横展開。#786）
 //*  2026/12/15  玄人 幸道         nbf が在れば確かめるようにした（RFC 7519 4.1.5。#803）
-//*  2026/12/19  玄人 幸道         結果（AccessTokenVerifyResult：理由・種類・主体・scope・cnf）を返す Verify と、
+//*  2026/12/19  玄人 幸道         結果（AccessTokenVerifyResult：理由・種類・主体・scope・cnf）を返す VerifyForResource と、
 //*                                種類を真偽のクレームで見分ける KindByBooleanClaim を足した（RFC 9068 4・RFC 9700 4.15.1。#825）
+//*  2026/12/19  玄人 幸道         typ（at+jwt）を確かめるとき、JWE なら外側のヘッダではなく、復号した中の JWS のヘッダを見るようにした（#825）
 //**********************************************************************************
 
 using System;
@@ -108,6 +109,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 鍵・iss を指定する場合や、aud を別の値で確かめる場合は、jws / iss / auds を受けるオーバーロードを使う（#601）。
         ///
         /// **設定 OAuth2AndOidcRequireAtJwt が true なら、ヘッダの typ が at+jwt（application/at+jwt）でなければ false**（RFC 9068 4。#805）。
+        /// JWE なら、復号して署名を確かめた中の JWS のヘッダを見る（#825）。
         /// 無ければ（既定）typ を見ない（従来どおり）。そのときは、同じ発行者の ID トークンなども、iss・aud・exp が合えば通る。
         /// </remarks>
         public static bool Verify(string access_token,
@@ -194,6 +196,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="auds">期待する aud の集合（requireAtJwt を受けない版と同じ）</param>
         /// <param name="requireAtJwt">
         /// true なら、ヘッダの typ が at+jwt（application/at+jwt）でなければ false（RFC 9068 4。#805）。
+        /// JWE（Nested JWT）なら、外側の JWE のヘッダではなく、復号して署名を確かめた中の JWS のヘッダを見る（外側のヘッダは署名で守られていない。#825）。
         /// false なら typ を見ない（requireAtJwt を受けない版と同じ）
         /// </param>
         /// <param name="sub">out string</param>
@@ -253,15 +256,21 @@ namespace Touryo.Infrastructure.Framework.Authentication
             scopes = new List<string>();
             jobj = null;
 
-            // typ（at+jwt）は、求められたときだけ、署名の前に確かめる（RFC 9068 4。#805）
-            if (requireAtJwt && !JWS.HasTyp(access_token, JwtConst.AT_JWT))
+            // typ（at+jwt）は、求められたときだけ確かめる（RFC 9068 4。#805）。素の JWS なら署名の前に確かめる。
+            // JWE は、外側のヘッダが署名で守られていない（誰でも作れる）ので、復号した中の JWS で、署名の後に確かめる（#825。
+            //   2026/12/19 までは外側の JWE のヘッダだけを見て、中の JWS の typ を見ていなかった）
+            bool isJwe = AccessToken.IsJwe(access_token);
+            if (requireAtJwt && !isJwe && !JWS.HasTyp(access_token, JwtConst.AT_JWT))
             {
                 return false;
             }
 
             // JWS検証
             string jwtPayload = "";
-            if (CmnJwtToken.Verify(access_token, jws, out jwtPayload))
+            string alg;
+            string verifiedJws;
+            if (CmnJwtToken.Verify(access_token, jws, null, out jwtPayload, out alg, out verifiedJws)
+                && (!requireAtJwt || !isJwe || JWS.HasTyp(verifiedJws, JwtConst.AT_JWT)))
             {
                 jobj = ((JObject)JsonConvert.DeserializeObject(jwtPayload));
 
@@ -320,7 +329,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         }
         #endregion
 
-        #region Verify（結果を返す版。資源サーバ向け。#825）
+        #region VerifyForResource（結果を返す。資源サーバ向け。#825）
 
         /// <summary>
         /// アクセス トークンを、資源サーバの側で確かめ、結果（理由・種類・主体・scope・cnf）を返す。
@@ -341,12 +350,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>検証の結果（使ってよいかは IsValid だけで判断する）</returns>
         /// <remarks>
         /// 自由に利用できる。確かめる順と理由は、isRevoked・requireAtJwt を受ける版の remarks のとおり。
+        /// **名前を Verify にしないのは、既存の Verify（out を 4 つ受ける、設定を読む版）と引数の数が同じになり、
+        /// Public.Security を参照しない呼び出し側が、既存の版を呼ぶだけでビルドできなくなる（CS0012）ため**（#825）。
         /// </remarks>
-        public static AccessTokenVerifyResult Verify(string access_token,
+        public static AccessTokenVerifyResult VerifyForResource(string access_token,
             JWS jws, string iss, string[] auds,
             Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind)
         {
-            return AccessToken.Verify(access_token, jws, iss, auds, classifyKind, null, true);
+            return AccessToken.VerifyForResource(access_token, jws, iss, auds, classifyKind, null, true);
         }
 
         /// <summary>
@@ -373,11 +384,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **確かめる順**（最初に落ちた理由を Reason に入れる）
         /// | 順 | 確かめること | 落ちたときの Reason |
         /// |---|---|---|
-        /// | 1 | typ が at+jwt（requireAtJwt が true のとき。RFC 9068 4） | InvalidTyp |
+        /// | 1 | typ が at+jwt（requireAtJwt が true のとき。RFC 9068 4。JWE（Nested JWT）なら、外側のヘッダではなく、署名の後に、復号した中の JWS のヘッダを見る（外側のヘッダは署名で守られていない）） | InvalidTyp |
         /// | 2 | 署名（none・HS*・鍵の alg と違う alg を受けない。JWE なら復号も。CmnJwtToken.Verify の remarks） | InvalidSignature |
         /// | 3 | ペイロードが JSON のオブジェクト | Malformed |
         /// | 4 | iss が、期待する値と完全に一致する文字列（RFC 9068 4） | InvalidIssuer |
-        /// | 5 | exp が在り、過ぎていない（RFC 9068 4。CmnJwtToken.VerifyExpClaim） | Expired |
+        /// | 5 | exp が在り、過ぎていない（RFC 9068 4。CmnJwtToken.VerifyExpClaim。時計のずれの許容幅（ClockSkewSeconds）は掛けない。exp と同じ秒は通す（OTR-REQ-RFC7519-4.1.4-1）。RFC 9068 4 では許容幅は MAY） | Expired |
         /// | 6 | nbf が在れば、時計のずれの許容幅を超えて未来でない（RFC 7519 4.1.5。CmnJwtToken.VerifyNbfClaimWithClockSkew） | NotYetValid |
         /// | 7 | aud が、期待する値のいずれかを含む（RFC 9068 4。CmnJwtToken.ContainsAud） | InvalidAudience |
         /// | 8 | isRevoked が true を返さない | Revoked |
@@ -389,12 +400,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// classifyKind が Unknown を返したら、そのまま Unknown を返す（使ってよいかとは別。IsValid は true）。
         /// **利用者として扱うのは Kind が User のときだけにすること。**
         ///
-        /// **鍵は jws だけを使う。** 設定から選ぶ版（bool を返す設定の版）とは違い、null を設定へ倒さない（Framework の ANALYSIS.md 11 節の 6）。
+        /// **署名の検証鍵は jws だけを使う。** 設定から選ぶ版（bool を返す設定の版）とは違い、null を設定へ倒さない（Framework の ANALYSIS.md 11 節の 6）。
+        /// JWE の復号は、bool を返す版と同じく、設定の秘密鍵（DecryptionAlg の alg）で行う（CmnJwtToken.Verify）。
         /// 鍵の入れ替えに備えるなら、呼び出し側が、ヘッダの kid（JwtReader.TryReadKid）で鍵を選んでから渡す。
         ///
         /// bool を返す版との違い：typ を既定で確かめる、理由・種類・client_id・jti・cnf を返す、失効を確かめられる、鍵の null を受けない。
         /// </remarks>
-        public static AccessTokenVerifyResult Verify(string access_token,
+        public static AccessTokenVerifyResult VerifyForResource(string access_token,
             JWS jws, string iss, string[] auds,
             Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind,
             Func<JObject, bool> isRevoked, bool requireAtJwt)
@@ -414,17 +426,27 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentNullException(nameof(auds));
             }
 
-            // 1. typ（at+jwt）は、署名の前に確かめる（RFC 9068 4。#805 と同じ判定）
-            if (requireAtJwt && !JWS.HasTyp(access_token, JwtConst.AT_JWT))
+            // 1. typ（at+jwt）は、素の JWS なら署名の前に確かめる（RFC 9068 4。#805 と同じ判定）。
+            //    JWE は、外側のヘッダが署名で守られていない（誰でも作れる）ので、復号した中の JWS で、署名の後に確かめる（#825）
+            bool isJwe = AccessToken.IsJwe(access_token);
+            if (requireAtJwt && !isJwe && !JWS.HasTyp(access_token, JwtConst.AT_JWT))
             {
                 return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidTyp);
             }
 
-            // 2. 署名（JWE なら復号も）。鍵は渡されたものだけを使う
+            // 2. 署名（JWE なら復号も）。署名の検証鍵は渡されたものだけを使う
             string jwtPayload;
-            if (!CmnJwtToken.Verify(access_token, jws, out jwtPayload))
+            string alg;
+            string verifiedJws;
+            if (!CmnJwtToken.Verify(access_token, jws, null, out jwtPayload, out alg, out verifiedJws))
             {
                 return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidSignature);
+            }
+
+            // 1'. JWE なら、署名を確かめた中の JWS の typ（#825）
+            if (requireAtJwt && isJwe && !JWS.HasTyp(verifiedJws, JwtConst.AT_JWT))
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidTyp);
             }
 
             // 3. ペイロードは JSON のオブジェクト（日付の形の文字列を DateTime にしない）
@@ -518,7 +540,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// （汎用認証サイトは urn:mpas:client_token。MultiPurposeAuthSite#544）
         /// </param>
         /// <returns>
-        /// Verify の classifyKind に渡す関数。
+        /// VerifyForResource の classifyKind に渡す関数。
         /// クレームが JSON の true なら Client、JSON の false か無ければ User、ほかの型（文字列の "true" など）なら Unknown
         /// </returns>
         /// <remarks>
@@ -551,6 +573,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
                 return (bool)value ? AccessTokenVerifyResult.Kinds.Client : AccessTokenVerifyResult.Kinds.User;
             };
+        }
+
+        /// <summary>JWE（Compact Serialization の 5 つの区切り）か（#825）</summary>
+        /// <param name="access_token">アクセス トークン</param>
+        /// <returns>JWE なら true</returns>
+        private static bool IsJwe(string access_token)
+        {
+            return !string.IsNullOrEmpty(access_token) && access_token.Split('.').Length == 5;
         }
 
         /// <summary>落ちた結果を作る（理由のほかの値は入れない）</summary>

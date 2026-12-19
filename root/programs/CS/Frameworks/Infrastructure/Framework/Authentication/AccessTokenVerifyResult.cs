@@ -34,7 +34,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 {
     /// <summary>アクセス トークンを検証した結果（理由・種類・主体つき）</summary>
     /// <remarks>
-    /// AccessToken.Verify の結果を返す版（#825）が返す。
+    /// AccessToken.VerifyForResource（#825）が返す。
     /// bool を返す版は、落ちた理由も、トークンの種類（利用者のトークンか、クライアントだけのトークンか）も分からない。
     /// こちらは、資源サーバが RFC 6750 3.1 の invalid_token を返すための理由と、確かめた後のトークンの中身を持つ。
     ///

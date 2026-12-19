@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — フレームワーク中核（Infrastructure/Framework）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-12-16
+対象: `root/programs/CS/Frameworks/Infrastructure/Framework`（`RichClient/` を含む） / 最終更新: 2026-12-19
 
 上位: [`Infrastructure/ANALYSIS.md`](../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../ANALYSIS.md)（呼び出しフロー・例外モデルの俯瞰）
 
@@ -566,7 +566,30 @@ DCR の口の認可、クライアント登録の持ち方。
   設定を読む版（基盤の Web API）は設定 `OAuth2AndOidcRequireAtJwt` を `true` にする（無ければ `false`。`true` / `false` 以外は `FrameworkException`）。
   確かめると、同じ発行者の ID トークン（`typ` が `JWT`）・`typ` の無いトークンを断る（RFC 8725 2.8・3.11 の取り違え）。
   汎用認証サイトは `at+jwt` を付けて発行するので、それだけを受けるリソース サーバは `true` にできる。
-  照合は `JWS.HasTyp`（[`Public/Security/ANALYSIS.md`](../Public/Security/ANALYSIS.md) 4.1 節）
+  照合は `JWS.HasTyp`（[`Public/Security/ANALYSIS.md`](../Public/Security/ANALYSIS.md) 4.1 節）。
+  **JWE（Nested JWT）なら、外側の JWE のヘッダではなく、復号して署名を確かめた中の JWS のヘッダの `typ` を見る**（#825）。
+  外側のヘッダは署名で守られておらず、資源サーバの公開鍵で誰でも暗号化できるので、外側の `typ` では取り違えを防げない（RFC 8725 3.11）。
+  **2026/12/19 までは外側のヘッダだけを見て、中の JWS の `typ` を見ていなかった。** 中に `at+jwt` を付けず外側にだけ付ける認可サーバの暗号化したトークンは、確かめるときに断られるようになった（汎用認証サイトは中の JWS に付ける）
+- **リソース サーバが、確かめた結果とトークンの中身を使うなら、`AccessTokenVerifyResult` を返す `AccessToken.VerifyForResource` を使う**（#825）。
+  `VerifyForResource(at, jws, iss, auds, classifyKind)`・`VerifyForResource(at, jws, iss, auds, classifyKind, isRevoked, requireAtJwt)`。
+  **名前を `Verify` にしないのは、既存の `Verify(at, out sub, out roles, out scopes, out jobj)` と引数の数が同じになり、
+  `OpenTouryo.Public.Security` を参照しない呼び出し側が、既存の版を呼ぶだけで CS0012 でビルドできなくなるため**（C# は、引数の数の合う候補の型をすべて解決する）。
+  **公開の口にオーバーロードを足すなら、既存の版と同じ引数の数で、呼び出し側が参照していないかもしれないアセンブリの型を使わない**（11 節の 6）。
+  **`VerifyForResource` は、既定で `typ`（`at+jwt`）を確かめる**（RFC 9068 4。`bool` を返す版と既定が違う。外すなら `requireAtJwt` に `false`）。
+  確かめる順は `typ`・署名・`iss`・`exp`・`nbf`・`aud`・失効で、**落ちた理由（`Reason`）**を返す（RFC 6750 3.1 の `invalid_token` を返すため。理由を相手に返すかは使う側が決める）。
+  **使ってよいかは `IsValid` だけで判断する。** 断ったときは `Reason` のほかの値（`Subject`・`Payload` など）を入れない。
+  署名の検証鍵は渡した `jws` だけを使い、`null` は `ArgumentNullException`（設定へ倒さない。11 節の 6）。鍵を入れ替える配備では、呼び出し側が `kid`（`JwtReader.TryReadKid`）で選んでから渡す。
+  JWE（Nested JWT）の復号は、`bool` を返す版と同じく設定の秘密鍵で行い、**`typ` は、復号して署名を確かめた中の JWS のヘッダで見る**（外側のヘッダは見ない。上の `typ` の項）。
+  **`exp` には時計のずれの許容幅を掛けない**（`nbf` だけ `CmnJwtToken.ClockSkewSeconds`。上の NumericDate の項）。
+  - **トークンの種類（`Kind`：`User`・`Client`・`Unknown`）は、呼び出し側が渡す関数（`classifyKind`）で見分ける**（RFC 9700 4.15.1）。
+    見分け方は認可サーバの約束なので、**部品は `sub` から推測しない**（クライアントだけのトークンの `sub` はクライアントを表す。RFC 9068 2.2。
+    `sub` を利用者の ID と取り違えると、利用者を装える。MultiPurposeAuthSite#544）。関数を渡さなければ `Unknown`。
+    **利用者として扱うのは `Kind == User` のときだけにする**（`Unknown` を利用者として扱わない）。
+    汎用認証サイトのトークンは `AccessToken.KindByBooleanClaim("urn:mpas:client_token")` で見分ける（JSON の `true` なら `Client`、`false` か無ければ `User`、ほかの型は `Unknown`）
+  - **失効（取り消し・ログアウト）は、呼び出し側が渡す関数（`isRevoked`）で確かめる。** ほかの確かめがすべて通った後にだけ呼ぶ（台帳を引く回数を減らすため）
+  - `Scopes` は、空白区切りの `scope`（RFC 9068 2.2.3）と、配列の `scopes`（汎用認証サイト）の和。`CnfX5tS256`・`CnfJkt` は、`cnf` の値を返すだけで、
+    提示された証明書・DPoP の証明との照合はしない（mTLS は TLS の層の値を持つ呼び出し側、DPoP は `DPoPProof.VerifyForResource` が行う）
+  - `bool` を返す既存の版の振る舞いは変えていない
 
 ### 8.3 SAML2
 

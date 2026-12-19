@@ -64,6 +64,7 @@
 //*  2026/12/15  玄人 幸道         Verify の XML コメントに、設定の証明書の鍵が短いと ArgumentException になることを書いた（#816）
 //*  2026/12/15  玄人 幸道         Verify・ReadPayloadObject で、ペイロードが UTF-8 として正しくなければ断るようにした（TryReadPayloadString。RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
 //*  2026/12/15  玄人 幸道         Verify（jwe を渡さない版）が受ける JWE の alg を、DecryptionAlg（既定 RSA-OAEP）の 1 つにした（RFC 8725 3.1・3.2。#819）
+//*  2026/12/19  玄人 幸道         署名を確かめた JWS（JWE なら復号した中の JWS）も返す、内部の Verify を足した（AccessToken の typ の確かめ。#825）
 //**********************************************************************************
 
 using System;
@@ -203,8 +204,27 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>受ける alg・失敗の扱いは、alg を返さない版と同じ。</remarks>
         internal static bool Verify(string jwtToken, JWS jws, JWE jwe, out string jwtPayload, out string alg)
         {
+            string verifiedJws;
+            return CmnJwtToken.Verify(jwtToken, jws, jwe, out jwtPayload, out alg, out verifiedJws);
+        }
+
+        /// <summary>JWT形式のTokenを検証し、署名を確かめた JWS（JWE なら、復号した中の JWS）も返す（#825）。</summary>
+        /// <param name="jwtToken">JWT形式のToken（JWS か、JWS を入れた JWE（Nested JWT））</param>
+        /// <param name="jws">署名の検証鍵（null なら設定から選ぶ）</param>
+        /// <param name="jwe">復号の鍵（null なら設定から選ぶ）</param>
+        /// <param name="jwtPayload">ペイロード（JWE なら、復号した中の JWS のペイロード）。失敗なら空</param>
+        /// <param name="alg">署名を確かめた JWS のヘッダの alg。失敗なら空</param>
+        /// <param name="verifiedJws">
+        /// 署名を確かめた JWS（素の JWS ならそのもの、JWE なら復号した中の JWS）。失敗なら空。
+        /// **署名で守られたヘッダ（typ など）は、これから読む**（JWE の外側のヘッダは、誰でも作れる。AccessToken の requireAtJwt。#825）
+        /// </param>
+        /// <returns>検証結果</returns>
+        /// <remarks>受ける alg・失敗の扱いは、alg を返さない版と同じ。</remarks>
+        internal static bool Verify(string jwtToken, JWS jws, JWE jwe, out string jwtPayload, out string alg, out string verifiedJws)
+        {
             jwtPayload = "";
             alg = "";
+            verifiedJws = "";
 
             if (string.IsNullOrEmpty(jwtToken))
             {
@@ -311,6 +331,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             // TryVerifySignature が、ヘッダの alg と検証鍵の alg が同じことを確かめている（#730）
             alg = jwsAlg;
+            verifiedJws = jwtToken;
             return true;
 
             #endregion
