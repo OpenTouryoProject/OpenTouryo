@@ -40,6 +40,7 @@
 //*  2026/12/15  玄人 幸道         Verify で、Compact Serialization の形でなければ false にした（RFC 7515 5.2 の手順 1・2・6・7。#814）
 //*  2026/12/15  玄人 幸道         Verify で、ヘッダが UTF-8 として正しくなければ false にした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で渡す Create(byte[]) を足し、Create(string) はそれを呼ぶようにした（RFC 7515 2。#826）
+//*  2026/12/19  玄人 幸道         署名の本体を CreateWithHeaderJson に移し、Create(byte[]) と、JWS の Create(payload, typ, cty) から呼ぶようにした（#836）
 //**********************************************************************************
 
 using System;
@@ -128,15 +129,16 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 throw new ArgumentNullException(nameof(payload));
             }
 
-            // ヘッダー
-            string headerJson = JsonConvert.SerializeObject(
-                this.JWSHeader,
-                new JsonSerializerSettings()
-                {
-                    Formatting = Formatting.None,
-                    NullValueHandling = NullValueHandling.Ignore
-                });
+            return this.CreateWithHeaderJson(payload, JWS.SerializeHeader(this.JWSHeader));
+        }
 
+        /// <summary>RSnnnのJWS生成の本体（ヘッダの JSON を受ける）</summary>
+        /// <param name="payload">ペイロード（null でない）</param>
+        /// <param name="headerJson">ヘッダの JSON</param>
+        /// <returns>JWSの文字列表現</returns>
+        /// <remarks>Create(byte[]) と、JWS.Create(payload, typ, cty) が呼ぶ（#836）。</remarks>
+        protected override string CreateWithHeaderJson(byte[] payload, string headerJson)
+        {
             byte[] headerBytes = CustomEncode.StringToByte(headerJson, CustomEncode.UTF_8);
             string headerEncoded = CustomEncode.ToBase64UrlString(headerBytes);
 

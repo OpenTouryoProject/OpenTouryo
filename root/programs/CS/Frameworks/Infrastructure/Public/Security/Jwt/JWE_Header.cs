@@ -31,6 +31,7 @@
 //*  2019/01/29  西野 大介         新規作成
 //*  2026/10/15  玄人 幸道         typ を設定できるようにした（readonly を外した。#615）
 //*  2026/12/19  玄人 幸道         cty（中身の種類。RFC 7516 4.1.12）を足した（既定は出さない。#826）
+//*  2026/12/19  玄人 幸道         Create(payload, typ, cty) のための浅い複製 ShallowCopy を足した（internal。#836）
 //**********************************************************************************
 
 using Newtonsoft.Json.Linq;
@@ -76,5 +77,12 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// （JWS_Header.jwk と同じ。文字列はそのまま代入できる）。
         /// </remarks>
         public JToken cty = null;
+
+        /// <summary>浅い複製を作る（Create(payload, typ, cty) が、インスタンスのヘッダを書き換えずに作るため。#836）</summary>
+        /// <returns>同じ型の複製（jwk・cty などの JToken は同じものを指す）</returns>
+        internal JWE_Header ShallowCopy()
+        {
+            return (JWE_Header)this.MemberwiseClone();
+        }
     }
 }

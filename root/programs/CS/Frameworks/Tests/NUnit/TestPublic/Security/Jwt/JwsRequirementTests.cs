@@ -25,12 +25,16 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う口（Create(byte[])・Verify(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
+//*  2026/12/19  玄人 幸道         ヘッダの typ・cty を引数で渡す口（Create(payload, typ, cty)）のテストを足した（#836）
 //**********************************************************************************
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Newtonsoft.Json.Linq;
 
@@ -593,6 +597,141 @@ namespace TestPublic.Security.Jwt
 
             Assert.That(new AlwaysTrueJws().Verify("e30.AAEC.sig", out payload), Is.True);
             Assert.That(payload, Is.EqualTo(new byte[] { 0, 1, 2 }));
+        }
+
+        #endregion
+
+        #region ヘッダの typ・cty を引数で渡す口（#836）
+
+        /// <summary>利用者が JWS を直に派生したクラス（ヘッダは設定するが、CreateWithHeaderJson を実装しない）</summary>
+        private class HeaderOnlyJws : JWS
+        {
+            public HeaderOnlyJws() { this.JWSHeader = new JWS_Header() { alg = "HS256" }; }
+
+            public override string Create(string payloadJson) { return payloadJson; }
+
+            public override bool Verify(string jwtString) { return false; }
+        }
+
+        /// <summary>JWS のヘッダの JSON（1 つ目の部分を戻したもの）</summary>
+        private static string HeaderOf(string jws)
+        {
+            return Encoding.UTF8.GetString(CustomEncode.FromBase64UrlString(jws.Split('.')[0]));
+        }
+
+        /// <summary>
+        /// 引数の typ・cty がヘッダに出て（null なら出ない）、インスタンスのヘッダ（JWSHeader）は変わらず、後の呼び出しに残らない。
+        /// 文字列の口とバイト列の口は、同じ JWS を作る（HS256 は決定的）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7515 4.1.9（typ）・4.1.10（cty。どちらも任意）")]
+        [Basis("設計（JWS.Create(payload, typ, cty) の remarks：JWSHeader は書き換えない。null なら出さない）")]
+        public void TypCtyArgs_Header()
+        {
+            const string json = "{\"sub\":\"x\"}";
+            JWS jws = new JWS_HS256(HmacKey);
+
+            string token = jws.Create(json, "example+jwt", "example");
+            Assert.That(HeaderOf(token), Is.EqualTo("{\"alg\":\"HS256\",\"typ\":\"example+jwt\",\"cty\":\"example\"}"));
+            Assert.That(token, Is.EqualTo(SignHs256("{\"alg\":\"HS256\",\"typ\":\"example+jwt\",\"cty\":\"example\"}", json)));
+            Assert.That(jws.Create(Encoding.UTF8.GetBytes(json), "example+jwt", "example"), Is.EqualTo(token), "バイト列の口も同じ");
+            Assert.That(jws.Verify(token, "example+jwt"), Is.True);
+
+            Assert.That(HeaderOf(jws.Create(json, null, null)), Is.EqualTo("{\"alg\":\"HS256\"}"));
+
+            Assert.That(jws.JWSHeader.typ, Is.EqualTo(JwtConst.JWT), "インスタンスのヘッダは変わらない");
+            Assert.That(jws.JWSHeader.cty, Is.Null);
+            Assert.That(jws.Create(json), Is.EqualTo(SignHs256("{\"alg\":\"HS256\",\"typ\":\"JWT\"}", json)), "後の呼び出しに残らない");
+
+            jws.JWSHeader.typ = null;
+            jws.JWSHeader.cty = "other";
+            Assert.That(HeaderOf(jws.Create(json, "JWT", null)), Is.EqualTo("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"),
+                "インスタンスのヘッダの typ・cty によらず、引数の値になる");
+        }
+
+        /// <summary>
+        /// 部品の派生（HS256・RS256・ES256）のどれでも、引数の typ・cty を入れて署名し、検証が通る。
+        /// typ・cty のほかのヘッダ（kid）は、インスタンスのヘッダのとおり。
+        /// </summary>
+        /// <param name="alg">alg</param>
+        [TestCase("HS256")]
+        [TestCase("RS256")]
+        [TestCase("ES256")]
+        [Basis("RFC 7515 5.1（作る）・5.2（検証する）・4.1.4（kid）・4.1.9（typ）・4.1.10（cty）")]
+        [Basis("設計（JWS.Create(payload, typ, cty) の remarks：ほかの値は JWSHeader のとおり）")]
+        public void TypCtyArgs_AllAlgs(string alg)
+        {
+            Tuple<JWS, JWS> pair = SignerAndVerifierOfComponent(alg);
+            pair.Item1.JWSHeader.kid = "k1";
+
+            string token = pair.Item1.Create(NotUtf8, "example+jwt", "example");
+            Assert.That(HeaderOf(token), Is.EqualTo(
+                "{\"alg\":\"" + alg + "\",\"kid\":\"k1\",\"typ\":\"example+jwt\",\"cty\":\"example\"}"));
+
+            byte[] payload;
+            Assert.That(pair.Item2.Verify(token, "example+jwt", out payload), Is.True);
+            Assert.That(payload, Is.EqualTo(NotUtf8));
+            Assert.That(pair.Item2.Verify(token, JwtConst.JWT), Is.False);
+        }
+
+        /// <summary>
+        /// 1 つのインスタンスを並行して使い、呼び出しごとに違う typ・cty を渡しても、ほかの呼び出しの値は混ざらない。
+        /// 並行して JWSHeader の typ・cty を書き換えるスレッドが居ても、引数の値になる。
+        /// </summary>
+        [Test]
+        [Basis("設計（JWS.Create(payload, typ, cty) の remarks：同じインスタンスを並行して使っても、ほかの呼び出しの JWS に混ざらない）")]
+        public void TypCtyArgs_Parallel()
+        {
+            JWS jws = new JWS_HS256(HmacKey);
+            ConcurrentBag<string> errors = new ConcurrentBag<string>();
+            CancellationTokenSource stop = new CancellationTokenSource();
+
+            Task writer = Task.Run(() =>
+            {
+                int n = 0;
+                while (!stop.IsCancellationRequested)
+                {
+                    jws.JWSHeader.typ = "w" + (n % 2);
+                    jws.JWSHeader.cty = (n % 2 == 0) ? null : "w";
+                    n++;
+                }
+            });
+
+            Parallel.For(0, 2000, i =>
+            {
+                string typ = "t" + i;
+                string cty = (i % 3 == 0) ? null : "c" + i;
+                string header = HeaderOf(jws.Create(NotUtf8, typ, cty));
+                string expected = "{\"alg\":\"HS256\",\"typ\":\"" + typ + "\"" + (cty == null ? "" : ",\"cty\":\"" + cty + "\"") + "}";
+                if (header != expected)
+                {
+                    errors.Add(i + " : " + header);
+                }
+            });
+
+            stop.Cancel();
+            writer.Wait();
+
+            Assert.That(errors, Is.Empty);
+        }
+
+        /// <summary>
+        /// 利用者が JWS を直に派生したクラスで、CreateWithHeaderJson を実装しなければ NotSupportedException、JWSHeader を設定していなければ InvalidOperationException。
+        /// 部品の派生は、null のペイロードを ArgumentNullException で断る。
+        /// </summary>
+        [Test]
+        [Basis("設計（JWS.Create(payload, typ, cty) の remarks：実装しない派生は NotSupportedException、JWSHeader が null なら InvalidOperationException。null は受けない）")]
+        public void TypCtyArgs_NotImplementedOrNull()
+        {
+            Assert.That(() => new HeaderOnlyJws().Create(NotUtf8, null, null), Throws.TypeOf<NotSupportedException>());
+            Assert.That(() => new StringOnlyJws().Create(NotUtf8, null, null), Throws.TypeOf<InvalidOperationException>());
+
+            foreach (string alg in new[] { "HS256", "RS256", "ES256" })
+            {
+                JWS signer = SignerAndVerifierOfComponent(alg).Item1;
+                Assert.That(() => signer.Create((byte[])null, "a", null), Throws.TypeOf<ArgumentNullException>(), alg);
+                Assert.That(() => signer.Create((string)null, "a", null), Throws.TypeOf<ArgumentNullException>(), alg);
+            }
         }
 
         #endregion

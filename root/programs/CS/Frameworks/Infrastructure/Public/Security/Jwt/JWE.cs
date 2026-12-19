@@ -39,6 +39,7 @@
 //*  2026/12/15  玄人 幸道         Decrypt で、鍵の復号が例外を投げても、乱数の CEK に差し替えて進め、認証タグで false にするようにした（RFC 7516 11.5。#819）
 //*  2026/12/19  玄人 幸道         平文をバイト列のまま暗号化・復号する Create(byte[])・Decrypt(jwtString, out byte[])・Decrypt(jwtString, typ, out byte[]) を足した。
 //*                                確かめの本体を、バイト列を返す DecryptCore に切り出した（文字列の口の振る舞いは変えない。RFC 7516 1・5.1 の手順 11。#826）
+//*  2026/12/19  玄人 幸道         ヘッダの typ・cty を引数で渡す Create(payloadJson, typ, cty)・Create(payload, typ, cty) を足した（#836）
 //**********************************************************************************
 
 using System;
@@ -102,14 +103,62 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 throw new ArgumentNullException(nameof(payload));
             }
 
-            // ヘッダー
-            string headerJson = JsonConvert.SerializeObject(
-                this.JWEHeader,
-                new JsonSerializerSettings()
-                {
-                    Formatting = Formatting.None,
-                    NullValueHandling = NullValueHandling.Ignore
-                });
+            return this.CreateCore(payload, JWS.SerializeHeader(this.JWEHeader));
+        }
+
+        /// <summary>JWE生成メソッド（ヘッダの typ・cty を引数で渡す版）</summary>
+        /// <param name="payloadJson">ペイロード部のJson文字列（UTF-8 のバイト列にして暗号化する）</param>
+        /// <param name="typ">ヘッダの typ（RFC 7516 4.1.11）。null なら出さない</param>
+        /// <param name="cty">ヘッダの cty（RFC 7516 4.1.12）。null なら出さない</param>
+        /// <returns>JWEの文字列表現</returns>
+        /// <remarks>振る舞いは Create(payload, typ, cty) の remarks のとおり（#836）。</remarks>
+        public string Create(string payloadJson, string typ, string cty)
+        {
+            if (payloadJson == null)
+            {
+                throw new ArgumentNullException(nameof(payloadJson));
+            }
+
+            return this.Create(CustomEncode.StringToByte(payloadJson, CustomEncode.UTF_8), typ, cty);
+        }
+
+        /// <summary>JWE生成メソッド（平文をバイト列で、ヘッダの typ・cty を引数で渡す版）</summary>
+        /// <param name="payload">平文（任意のバイト列。RFC 7516 1・5.1 の手順 11）</param>
+        /// <param name="typ">ヘッダの typ（RFC 7516 4.1.11）。null なら出さない</param>
+        /// <param name="cty">ヘッダの cty（RFC 7516 4.1.12）。null なら出さない</param>
+        /// <returns>JWEの文字列表現</returns>
+        /// <remarks>
+        /// 自由に利用できる（#836）。**JWEHeader（インスタンスのヘッダ）は書き換えない。**
+        /// その写しの typ・cty を引数の値にして暗号化するので、値が後の呼び出しに残らず、同じインスタンスを並行して使っても、ほかの呼び出しの JWE に混ざらない。
+        /// typ・cty のほかの値（alg・enc）は JWEHeader のとおり。JWEHeader の typ・cty を設定しておく従来の形も、そのまま使える。
+        /// **Create(null, typ, cty) は、string と byte[] の版のどちらか決まらずコンパイル エラーになる**（どちらも null は受けない）。
+        /// JWEHeader が null（利用者の派生が設定していない）なら InvalidOperationException。
+        /// </remarks>
+        public string Create(byte[] payload, string typ, string cty)
+        {
+            if (payload == null)
+            {
+                throw new ArgumentNullException(nameof(payload));
+            }
+
+            if (this.JWEHeader == null)
+            {
+                throw new InvalidOperationException("JWEHeader is not set.");
+            }
+
+            JWE_Header header = this.JWEHeader.ShallowCopy();
+            header.typ = typ;
+            header.cty = cty == null ? null : new JValue(cty);
+
+            return this.CreateCore(payload, JWS.SerializeHeader(header));
+        }
+
+        /// <summary>JWE生成の本体（ヘッダの JSON を受ける）</summary>
+        /// <param name="payload">平文（null でない）</param>
+        /// <param name="headerJson">ヘッダの JSON</param>
+        /// <returns>JWEの文字列表現</returns>
+        private string CreateCore(byte[] payload, string headerJson)
+        {
 
             byte[] headerBytes = CustomEncode.StringToByte(headerJson, CustomEncode.UTF_8);
             string headerEncoded = CustomEncode.ToBase64UrlString(headerBytes);
