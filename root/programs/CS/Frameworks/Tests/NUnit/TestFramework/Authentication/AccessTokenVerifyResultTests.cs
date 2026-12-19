@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/19  玄人 幸道         新規作成（#825）
+//*  2026/12/19  玄人 幸道         従来の Verify でも scope と scopes の両方を読み、配列でない roles・scopes で例外にならないことのテストを足した（#838）
 //**********************************************************************************
 
 using System;
@@ -467,6 +468,83 @@ namespace TestFramework.Authentication
             Assert.Throws<ArgumentNullException>(() => AccessToken.VerifyForResource(at, this._asPublic, "", new[] { Aud }, null), "iss");
             Assert.Throws<ArgumentNullException>(() => AccessToken.VerifyForResource(at, this._asPublic, Iss, new string[0], null), "auds");
             Assert.Throws<ArgumentNullException>(() => AccessToken.KindByBooleanClaim(""), "clientTokenClaimName");
+        }
+
+        #endregion
+
+        #region 従来の Verify の範囲（#838）
+
+        /// <summary>従来の Verify（jws・iss・auds を受ける版）で、検証して範囲と roles を読む</summary>
+        private bool LegacyVerify(string at, out List<string> roles, out List<string> scopes)
+        {
+            string sub;
+            JObject jobj;
+            return AccessToken.Verify(at, this._asPublic, Iss, new[] { Aud }, false, out sub, out roles, out scopes, out jobj);
+        }
+
+        /// <summary>
+        /// 従来の Verify も、範囲を scope（空白区切り）と scopes（配列）の和で返し、重なりを除く。VerifyForResource の Scopes と同じ。
+        /// scopes だけのトークン（今の汎用認証サイト）は、2026/12/19 より前と同じ値。
+        /// </summary>
+        /// <param name="scope">scope の値（null なら入れない）</param>
+        /// <param name="scopes">scopes の値（空白区切りで渡し、配列にする。null なら入れない）</param>
+        /// <param name="expected">期待する範囲（空白区切り）</param>
+        [TestCase("openid profile", null, "openid profile")]
+        [TestCase(null, "openid profile", "openid profile")]
+        [TestCase("openid  profile", "profile email", "openid profile email")]
+        [TestCase(null, null, "")]
+        [Basis("RFC 9068 2.2.3（scope は RFC 8693 4.2 の空白区切りの文字列）")]
+        [Basis("#838")]
+        public void LegacyVerify_ScopeAndScopes(string scope, string scopes, string expected)
+        {
+            JObject p = Payload();
+            if (scope != null)
+            {
+                p[OAuth2AndOIDCConst.scope] = scope;
+            }
+            if (scopes != null)
+            {
+                p[OAuth2AndOIDCConst.scopes] = new JArray(scopes.Split(' '));
+            }
+            string at = this.Sign(p);
+
+            List<string> roles, actual;
+            Assert.That(this.LegacyVerify(at, out roles, out actual), Is.True);
+
+            string[] expectedList = expected.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Assert.That(actual, Is.EqualTo(expectedList));
+            Assert.That(this.Verify(at).Scopes, Is.EqualTo(expectedList), "VerifyForResource と同じ");
+        }
+
+        /// <summary>
+        /// 従来の Verify は、roles・scopes が配列でなければ空にし、例外にしない（ほかの確かめどおり true を返す）。
+        /// 配列の、文字列でない要素は読まない。VerifyForResource と同じ読み方。
+        /// </summary>
+        [Test]
+        [Basis("設計：AccessToken.Verify の remarks（roles・scopes は文字列の配列のときだけ読む。配列でない値は空）")]
+        [Basis("#838")]
+        public void LegacyVerify_NonArrayRolesAndScopes_NotThrow()
+        {
+            List<string> roles, scopes;
+
+            foreach (JToken bad in new JToken[] { "admin", 1, new JObject { ["a"] = "b" } })
+            {
+                JObject p = Payload();
+                p[OAuth2AndOIDCConst.Scope_Roles] = bad.DeepClone();
+                p[OAuth2AndOIDCConst.scopes] = bad.DeepClone();
+                string at = this.Sign(p);
+
+                Assert.That(this.LegacyVerify(at, out roles, out scopes), Is.True, bad.ToString(Formatting.None));
+                Assert.That(roles, Is.Empty, bad.ToString(Formatting.None));
+                Assert.That(scopes, Is.Empty, bad.ToString(Formatting.None));
+            }
+
+            JObject q = Payload();
+            q[OAuth2AndOIDCConst.Scope_Roles] = new JArray("admin", true);
+            q[OAuth2AndOIDCConst.scopes] = new JArray("profile", 1);
+            Assert.That(this.LegacyVerify(this.Sign(q), out roles, out scopes), Is.True);
+            Assert.That(roles, Is.EqualTo(new[] { "admin" }), "文字列でない要素は読まない");
+            Assert.That(scopes, Is.EqualTo(new[] { "profile" }), "文字列でない要素は読まない");
         }
 
         #endregion

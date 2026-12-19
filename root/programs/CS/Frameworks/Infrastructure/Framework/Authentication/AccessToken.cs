@@ -48,6 +48,8 @@
 //*  2026/12/19  玄人 幸道         結果（AccessTokenVerifyResult：理由・種類・主体・scope・cnf）を返す VerifyForResource と、
 //*                                種類を真偽のクレームで見分ける KindByBooleanClaim を足した（RFC 9068 4・RFC 9700 4.15.1。#825）
 //*  2026/12/19  玄人 幸道         typ（at+jwt）を確かめるとき、JWE なら外側のヘッダではなく、復号した中の JWS のヘッダを見るようにした（#825）
+//*  2026/12/19  玄人 幸道         Verify（VerifyCore）でも、範囲を scope（空白区切り。RFC 9068 2.2.3）と scopes（配列）の両方から読み、
+//*                                roles・scopes は文字列の配列のときだけ読むようにした（VerifyForResource と同じ読み方。ReadScopes。#838）
 //**********************************************************************************
 
 using System;
@@ -82,7 +84,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///  - exp
         ///  - sub
         ///  - roles  (option)
-        ///  - scopes (option)
+        ///  - scope  (option。空白区切りの文字列。RFC 9068 2.2.3)
+        ///  - scopes (option。文字列の配列。汎用認証サイト)
         ///  - その他 (option)
         /// </param>
         /// <param name="sub">out string</param>
@@ -92,6 +95,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>検証結果</returns>
         /// <remarks>
         /// 検証鍵・iss は、設定（CmnClientParams / OAuth2AndOIDCParams）から判定する。
+        ///
+        /// **範囲（out scopes）は、scope（空白区切り。RFC 9068 2.2.3）と scopes（文字列の配列。汎用認証サイト）の和で、重なりを除く**
+        /// （VerifyForResource と同じ。#838）。2026/12/19 までは scopes だけを読み、scope しか持たないトークン（Keycloak など）では空だった。
+        /// roles・scopes は、文字列の配列のときだけ、その文字列の要素を読む（配列でない値は空。2026/12/19 までは、配列でない値で例外になりえた）。
+        /// ほかのオーバーロード（jws / iss / auds を受ける版）も同じ。
         ///
         /// **期待する iss（CmnClientParams.Isser。設定 SpRp_Issuer、空なら改名前の SpRp_Isser）が空なら false**
         /// （照合できないため。iss の照合は RFC 9068 4 で MUST）。aud と違い、設定が無いときに確かめない扱いにはしない。
@@ -282,14 +290,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
                 sub = (string)jobj[OAuth2AndOIDCConst.sub];
 
-                if (jobj[OAuth2AndOIDCConst.Scope_Roles] != null)
-                {
-                    roles = JsonConvert.DeserializeObject<List<string>>(jobj[OAuth2AndOIDCConst.Scope_Roles].ToString());
-                }
-                if (jobj[OAuth2AndOIDCConst.scopes] != null)
-                {
-                    scopes = JsonConvert.DeserializeObject<List<string>>(jobj[OAuth2AndOIDCConst.scopes].ToString());
-                }
+                // roles・scopes は、VerifyForResource と同じ読み方にする（文字列の配列だけ。scope と scopes の和。#838）。
+                // ReadStrings は文字列 1 つも読むが、roles・scopes は as JArray で渡すので、文字列 1 つ（"admin" など）は空になる
+                roles = AccessToken.ReadStrings(jobj[OAuth2AndOIDCConst.Scope_Roles] as JArray);
+                scopes = AccessToken.ReadScopes(jobj);
 
                 long unixTimeSeconds = DateTimeOffset.Now.ToUnixTimeSeconds();
 
@@ -512,14 +516,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             };
 
             // scope（空白区切りの文字列。RFC 9068 2.2.3）と scopes（文字列の配列。汎用認証サイト）の両方を読む
-            List<string> scopes = new List<string>();
-            string scope = CmnJwtToken.ReadStringClaim(jobj, OAuth2AndOIDCConst.scope);
-            if (scope != null)
-            {
-                scopes.AddRange(scope.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
-            }
-            scopes.AddRange(AccessToken.ReadStrings(jobj[OAuth2AndOIDCConst.scopes] as JArray));
-            result.Scopes = scopes.Distinct(StringComparer.Ordinal).ToList();
+            result.Scopes = AccessToken.ReadScopes(jobj);
 
             // cnf（送信者の縛り。RFC 8705 3.1 の x5t#S256・RFC 9449 6.1 の jkt）
             JObject cnf = jobj[OAuth2AndOIDCConst.cnf] as JObject;
@@ -612,7 +609,24 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
         }
 
+        /// <summary>範囲を読む：scope（空白区切りの文字列。RFC 9068 2.2.3）と scopes（文字列の配列。汎用認証サイト）の和（重なりを除く）</summary>
+        /// <param name="jobj">ペイロード</param>
+        /// <returns>範囲の一覧（無ければ空）</returns>
+        /// <remarks>Verify（VerifyCore）と VerifyForResource が使う（#825・#838）。scopes は配列のときだけ読み、文字列でない要素は読まない。</remarks>
+        private static List<string> ReadScopes(JObject jobj)
+        {
+            List<string> scopes = new List<string>();
+            string scope = CmnJwtToken.ReadStringClaim(jobj, OAuth2AndOIDCConst.scope);
+            if (scope != null)
+            {
+                scopes.AddRange(scope.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+            }
+            scopes.AddRange(AccessToken.ReadStrings(jobj[OAuth2AndOIDCConst.scopes] as JArray));
+            return scopes.Distinct(StringComparer.Ordinal).ToList();
+        }
+
         /// <summary>文字列か文字列の配列から、文字列だけを読む（ほかの型は読まない）</summary>
+        /// <remarks>aud は文字列 1 つも読む（RFC 7519 4.1.3）。roles・scopes は as JArray で渡し、配列のときだけ読む（#825・#838）。</remarks>
         /// <param name="token">JToken</param>
         /// <returns>文字列の一覧（無ければ空）</returns>
         private static List<string> ReadStrings(JToken token)

@@ -589,6 +589,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | リソースごとの分離にはならない | — | `OTR-THR-RFC9700-4.10-2`・`OTR-THR-OIDC-16.8-1` | |
 | `AccessToken` は、既定では `typ` を見ない（ID トークンも通る）。`requireAtJwt`・`OAuth2AndOidcRequireAtJwt` で確かめる | #805 | `OTR-REQ-RFC9068-4-1`・`OTR-THR-RFC8725-2.8-1` | 一部 |
 | 結果（`AccessTokenVerifyResult`）を返す `AccessToken.VerifyForResource`：既定で `typ` を確かめ、落ちた理由を返す。種類は呼び出し側の関数で見分け、`sub` から推測しない。失効は最後に確かめる | #825 | `OTR-REQ-RFC9068-4-1`〜`-4-4`・`-4-6`・`-4-7`・`OTR-THR-RFC9700-4.15-1`・`-4.10-2` | `scope`・`scopes`・`cnf` を返すことは行にしない（値を取り出すだけ：`AccessTokenVerifyResultTests.Valid_ReturnsVerifiedContents`） |
+| 従来の `AccessToken.Verify` も、範囲を `scope`（空白区切り）と `scopes`（配列）の和で返す。`roles`・`scopes` は文字列の配列のときだけ読む（`VerifyForResource` と同じ） | #838 | — | 行にしない（RFC 9068 2.2.3 の `scope` は、発行する側の SHOULD で、受ける側の要求ではない：`AccessTokenVerifyResultTests.LegacyVerify_ScopeAndScopes`・`LegacyVerify_NonArrayRolesAndScopes_NotThrow`） |
 | NumericDate は小数・指数表記も読む。`exp` と同じ秒は通す | #647・#661 | `OTR-REQ-RFC7519-2-1`・`-4.1.4-1` | |
 | JWT のペイロードと Basic は UTF-8 で読む（正しくない UTF-8 は断る） | #732・#820 | `OTR-REQ-RFC7519-7.2-1`・`OTR-REQ-RFC7617-2.1-1` | |
 | 外から来たクレームは `TryGetStringClaim` で取る | #662 | — | 行にしない（`invalid_request` を返すのは使う側（CIBA Core 13）。部品は値を取り出すだけ：`JwtTokenTests`） |

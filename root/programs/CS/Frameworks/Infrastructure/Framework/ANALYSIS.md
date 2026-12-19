@@ -595,7 +595,12 @@ DCR の口の認可、クライアント登録の持ち方。
   - **失効（取り消し・ログアウト）は、呼び出し側が渡す関数（`isRevoked`）で確かめる。** ほかの確かめがすべて通った後にだけ呼ぶ（台帳を引く回数を減らすため）
   - `Scopes` は、空白区切りの `scope`（RFC 9068 2.2.3）と、配列の `scopes`（汎用認証サイト）の和。`CnfX5tS256`・`CnfJkt` は、`cnf` の値を返すだけで、
     提示された証明書・DPoP の証明との照合はしない（mTLS は TLS の層の値を持つ呼び出し側、DPoP は `DPoPProof.VerifyForResource` が行う）
-  - `bool` を返す既存の版の振る舞いは変えていない
+  - `bool` を返す既存の版の振る舞いは変えていない（#825 の時点。範囲の読み方は、下の #838 で揃えた）
+- **`bool` を返す従来の `AccessToken.Verify` も、範囲（`out scopes`）を、空白区切りの `scope`（RFC 9068 2.2.3）と配列の `scopes`（汎用認証サイト）の和で返す**（重なりを除く。
+  `VerifyForResource` の `Scopes` と同じ。読み方は private の `ReadScopes` 1 つ。#838）。`roles`・`scopes` は、文字列の配列のときだけ、その文字列の要素を読む（配列でない値は空）。
+  **2026/12/19 までは `scopes` だけを読み**、`scope` しか持たないトークン（Keycloak・MultiPurposeAuthSite#589 の後の汎用認証サイト）では範囲が空だった。
+  範囲で認可している Web API（`MyBaseAsyncApiController`・`MyBaseAsyncApiControllerCore` が `UrnScopesClaim` に積む値を使うもの）では、通る要求が増えうる。
+  また、配列でない `roles`・`scopes` では例外になりえた（今は空にして、ほかの確かめどおりに結果を返す）
 
 ### 8.3 SAML2
 
