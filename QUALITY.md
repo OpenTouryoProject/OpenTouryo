@@ -156,7 +156,7 @@
 - [ ] **証明・アサーションを作る口**（`DPoPProof.Create` など）が、渡された署名器の `alg` と鍵を確かめているか（DPoP は非対称の署名だけ。ヘッダに入れる公開鍵が、署名器の鍵と組であること。RFC 9449 4.2。#807）。受ける側が断るので、部品どうしの E2E では気付けない
 - [ ] **ID トークンの `aud` の値が、すべて自分の `client_id` か**（含むだけでなく、信頼しない相手が並べば断る。OpenID Connect Core 1.0 3.1.3.7 の 3。アクセス トークン・JARM は含めばよい。`CmnJwtToken.AllAudsTrusted`・`ContainsAud` を取り違えない。#804）
 - [ ] **アクセス トークンを受ける口で、ID トークンなど別の種類の JWT を取り違えて受けないか**（RFC 9068 4 は `typ` が `at+jwt` であることを MUST とする。RFC 8725 2.8・3.11）。
-      `AccessToken.Verify` は、後方互換のため既定では `typ` を見ない。確かめるのは `requireAtJwt`・設定 `OAuth2AndOidcRequireAtJwt` を `true` にしたときだけ（`JWS.HasTyp`）。
+      `AccessToken.Verify` は、後方互換のため既定では `typ` を見ない。確かめるのは `requireAtJwt`・設定 `OAuth2AndOidcRequireAtJwt` を `true` にしたときだけ（`JWS.HasTyp`）。**JWE なら、外側のヘッダではなく、復号して署名を確かめた中の JWS の `typ` を見ているか**（外側のヘッダは署名で守られていない。#825）。
       新しい口に、既定で見ない形を広げていないか（#805）
 - [ ] **受けるすべての JWT（ID トークン・アクセス トークン・JARM の応答・要求オブジェクト・クライアントの assertion）で、`exp` と、在れば `nbf` を確かめているか**（RFC 7519 4.1.4・4.1.5）。
       一部の口だけが確かめ、ほかの口が抜けていた（#803。#756 の要求の一覧で見つかった。`iss`・`aud` を受けない `[Obsolete]` の版は、`aud` と同じく対象外）
@@ -197,6 +197,10 @@
 ### 全般（Open棟梁 の補足）
 
 - [ ] テストが変更した分岐を通っているかは、[`COVERAGE.md`](root/programs/CS/Frameworks/Tests/COVERAGE.md) の HTML で行を見る
+- [ ] **公開の口にオーバーロードを足すなら、既存の版と同じ引数の数で、呼び出し側が参照していないかもしれないアセンブリの型（`Framework` の口に `Public.Security` の `JWS` など）を使っていないか**（C# は引数の数の合う候補の型をすべて解決するので、既存の版を呼ぶだけで CS0012 になり、利用者のビルドが落ちる。単体テストは両方を参照するので気付けない。基盤の通しのビルド（`WCFService`）で見つかった。#825）。**`out` の型だけが違う版（`Decrypt(string, out string)` に `Decrypt(string, out byte[])`）・`null` を受けうる型だけが違う版（`Create(string)` に `Create(byte[])`）を足すなら、既存の `out var`・`out _`・`null` の呼び出しが CS0121 になることを、remarks・`ANALYSIS.md`・完了コメントに書いたか**（足すかは施主が決める。#826）
+- [ ] **鍵のオブジェクトを使い回す部品（`JWS`・`JWE`）を、要求の間で共有して並行に使う形を、サンプル・文書で勧めていないか**（インスタンスはスレッドセーフでない。並行して使うなら、スレッドごと（要求ごと）に作る。
+      `DPoPProof.Create` のように、受け取った部品の状態を呼び出しの間だけ書き換えて戻す形は、部品を並行して使わない前提でだけ成り立つ。
+      サンプルの `SpRp_MVC` が DPoP の署名器を静的な 1 つにして共有していた。#837・#839・#840）
 - [ ] 外から受ける値に当てる正規表現に、**照合の分け方が入力長の数だけある形**が無いか（同じ文字に当たる量指定の並び `\d+\.?\d*`、先頭で固定しない `0+$` など。読めない値を断るまでに入力長の 2 乗の時間がかかる。ReDoS。JavaScript・Dart・.NET の正規表現はどれも当たる。#766）
 - レビュー役を回すのは、[`AGENTS.md`](AGENTS.md)「Issue に対応する流れ」の段 3（`fixed` の前）。回し方は `QUALITY.common.md` 4 節「サブエージェントで回す」
 - LLM とは別系統の検査（CodeQL）は [`GitHubUsage.md`](GitHubUsage.md) 1 節

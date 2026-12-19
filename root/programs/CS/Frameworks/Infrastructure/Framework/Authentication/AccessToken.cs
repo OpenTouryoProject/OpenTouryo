@@ -45,6 +45,11 @@
 //*  2026/12/13  玄人 幸道         jws・iss・aud を受ける Verify：jws が null なら鍵を設定から選ぶことを remarks に書き、
 //*                                aud がオブジェクトなどのとき、例外ではなく false にした（CmnJwtToken.ContainsAud で照合する。IdToken の横展開。#786）
 //*  2026/12/15  玄人 幸道         nbf が在れば確かめるようにした（RFC 7519 4.1.5。#803）
+//*  2026/12/19  玄人 幸道         結果（AccessTokenVerifyResult：理由・種類・主体・scope・cnf）を返す VerifyForResource と、
+//*                                種類を真偽のクレームで見分ける KindByBooleanClaim を足した（RFC 9068 4・RFC 9700 4.15.1。#825）
+//*  2026/12/19  玄人 幸道         typ（at+jwt）を確かめるとき、JWE なら外側のヘッダではなく、復号した中の JWS のヘッダを見るようにした（#825）
+//*  2026/12/19  玄人 幸道         Verify（VerifyCore）でも、範囲を scope（空白区切り。RFC 9068 2.2.3）と scopes（配列）の両方から読み、
+//*                                roles・scopes は文字列の配列のときだけ読むようにした（VerifyForResource と同じ読み方。ReadScopes。#838）
 //**********************************************************************************
 
 using System;
@@ -79,7 +84,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///  - exp
         ///  - sub
         ///  - roles  (option)
-        ///  - scopes (option)
+        ///  - scope  (option。空白区切りの文字列。RFC 9068 2.2.3)
+        ///  - scopes (option。文字列の配列。汎用認証サイト)
         ///  - その他 (option)
         /// </param>
         /// <param name="sub">out string</param>
@@ -89,6 +95,11 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>検証結果</returns>
         /// <remarks>
         /// 検証鍵・iss は、設定（CmnClientParams / OAuth2AndOIDCParams）から判定する。
+        ///
+        /// **範囲（out scopes）は、scope（空白区切り。RFC 9068 2.2.3）と scopes（文字列の配列。汎用認証サイト）の和で、重なりを除く**
+        /// （VerifyForResource と同じ。#838）。2026/12/19 までは scopes だけを読み、scope しか持たないトークン（Keycloak など）では空だった。
+        /// roles・scopes は、文字列の配列のときだけ、その文字列の要素を読む（配列でない値は空。2026/12/19 までは、配列でない値で例外になりえた）。
+        /// ほかのオーバーロード（jws / iss / auds を受ける版）も同じ。
         ///
         /// **期待する iss（CmnClientParams.Isser。設定 SpRp_Issuer、空なら改名前の SpRp_Isser）が空なら false**
         /// （照合できないため。iss の照合は RFC 9068 4 で MUST）。aud と違い、設定が無いときに確かめない扱いにはしない。
@@ -106,6 +117,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 鍵・iss を指定する場合や、aud を別の値で確かめる場合は、jws / iss / auds を受けるオーバーロードを使う（#601）。
         ///
         /// **設定 OAuth2AndOidcRequireAtJwt が true なら、ヘッダの typ が at+jwt（application/at+jwt）でなければ false**（RFC 9068 4。#805）。
+        /// JWE なら、復号して署名を確かめた中の JWS のヘッダを見る（#825）。
         /// 無ければ（既定）typ を見ない（従来どおり）。そのときは、同じ発行者の ID トークンなども、iss・aud・exp が合えば通る。
         /// </remarks>
         public static bool Verify(string access_token,
@@ -192,6 +204,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="auds">期待する aud の集合（requireAtJwt を受けない版と同じ）</param>
         /// <param name="requireAtJwt">
         /// true なら、ヘッダの typ が at+jwt（application/at+jwt）でなければ false（RFC 9068 4。#805）。
+        /// JWE（Nested JWT）なら、外側の JWE のヘッダではなく、復号して署名を確かめた中の JWS のヘッダを見る（外側のヘッダは署名で守られていない。#825）。
         /// false なら typ を見ない（requireAtJwt を受けない版と同じ）
         /// </param>
         /// <param name="sub">out string</param>
@@ -251,15 +264,21 @@ namespace Touryo.Infrastructure.Framework.Authentication
             scopes = new List<string>();
             jobj = null;
 
-            // typ（at+jwt）は、求められたときだけ、署名の前に確かめる（RFC 9068 4。#805）
-            if (requireAtJwt && !JWS.HasTyp(access_token, JwtConst.AT_JWT))
+            // typ（at+jwt）は、求められたときだけ確かめる（RFC 9068 4。#805）。素の JWS なら署名の前に確かめる。
+            // JWE は、外側のヘッダが署名で守られていない（誰でも作れる）ので、復号した中の JWS で、署名の後に確かめる（#825。
+            //   2026/12/19 までは外側の JWE のヘッダだけを見て、中の JWS の typ を見ていなかった）
+            bool isJwe = AccessToken.IsJwe(access_token);
+            if (requireAtJwt && !isJwe && !JWS.HasTyp(access_token, JwtConst.AT_JWT))
             {
                 return false;
             }
 
             // JWS検証
             string jwtPayload = "";
-            if (CmnJwtToken.Verify(access_token, jws, out jwtPayload))
+            string alg;
+            string verifiedJws;
+            if (CmnJwtToken.Verify(access_token, jws, null, out jwtPayload, out alg, out verifiedJws)
+                && (!requireAtJwt || !isJwe || JWS.HasTyp(verifiedJws, JwtConst.AT_JWT)))
             {
                 jobj = ((JObject)JsonConvert.DeserializeObject(jwtPayload));
 
@@ -271,14 +290,10 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
                 sub = (string)jobj[OAuth2AndOIDCConst.sub];
 
-                if (jobj[OAuth2AndOIDCConst.Scope_Roles] != null)
-                {
-                    roles = JsonConvert.DeserializeObject<List<string>>(jobj[OAuth2AndOIDCConst.Scope_Roles].ToString());
-                }
-                if (jobj[OAuth2AndOIDCConst.scopes] != null)
-                {
-                    scopes = JsonConvert.DeserializeObject<List<string>>(jobj[OAuth2AndOIDCConst.scopes].ToString());
-                }
+                // roles・scopes は、VerifyForResource と同じ読み方にする（文字列の配列だけ。scope と scopes の和。#838）。
+                // ReadStrings は文字列 1 つも読むが、roles・scopes は as JArray で渡すので、文字列 1 つ（"admin" など）は空になる
+                roles = AccessToken.ReadStrings(jobj[OAuth2AndOIDCConst.Scope_Roles] as JArray);
+                scopes = AccessToken.ReadScopes(jobj);
 
                 long unixTimeSeconds = DateTimeOffset.Now.ToUnixTimeSeconds();
 
@@ -316,6 +331,353 @@ namespace Touryo.Infrastructure.Framework.Authentication
             // 認証に失敗
             return false;
         }
+        #endregion
+
+        #region VerifyForResource（結果を返す。資源サーバ向け。#825）
+
+        /// <summary>
+        /// アクセス トークンを、資源サーバの側で確かめ、結果（理由・種類・主体・scope・cnf）を返す。
+        /// ヘッダの typ が at+jwt であることも確かめる（RFC 9068 4）。失効は確かめない。
+        /// </summary>
+        /// <param name="access_token">アクセス トークン（JWS か、JWS を入れた JWE）</param>
+        /// <param name="jws">署名の検証に使う、発行者（認可サーバ）の鍵。**null は不可**（設定から選ばない）</param>
+        /// <param name="iss">期待する iss（発行者の Issuer）。完全に一致させる</param>
+        /// <param name="auds">
+        /// 期待する aud の集合。トークンの aud が、このいずれかを含めば通す。
+        /// aud に資源サーバの識別子が入る形式（RFC 9068）なら、資源サーバ自身の識別子。
+        /// aud に client_id が入る形式（汎用認証サイトなど）なら、受け付けるクライアントの client_id の一覧。
+        /// </param>
+        /// <param name="classifyKind">
+        /// トークンの種類を見分ける関数（確かめた後のペイロードを受ける）。認可サーバの約束で決める。
+        /// 真偽のクレームで見分けるなら KindByBooleanClaim で作る。null なら種類は Unknown
+        /// </param>
+        /// <returns>検証の結果（使ってよいかは IsValid だけで判断する）</returns>
+        /// <remarks>
+        /// 自由に利用できる。確かめる順と理由は、isRevoked・requireAtJwt を受ける版の remarks のとおり。
+        /// **名前を Verify にしないのは、既存の Verify（out を 4 つ受ける、設定を読む版）と引数の数が同じになり、
+        /// Public.Security を参照しない呼び出し側が、既存の版を呼ぶだけでビルドできなくなる（CS0012）ため**（#825）。
+        /// </remarks>
+        public static AccessTokenVerifyResult VerifyForResource(string access_token,
+            JWS jws, string iss, string[] auds,
+            Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind)
+        {
+            return AccessToken.VerifyForResource(access_token, jws, iss, auds, classifyKind, null, true);
+        }
+
+        /// <summary>
+        /// アクセス トークンを、資源サーバの側で確かめ、結果（理由・種類・主体・scope・cnf）を返す。
+        /// 失効の確かめと、typ（at+jwt）を確かめるかを指定できる。
+        /// </summary>
+        /// <param name="access_token">アクセス トークン（JWS か、JWS を入れた JWE）</param>
+        /// <param name="jws">署名の検証に使う、発行者（認可サーバ）の鍵。**null は不可**（設定から選ばない）</param>
+        /// <param name="iss">期待する iss（発行者の Issuer）。完全に一致させる</param>
+        /// <param name="auds">期待する aud の集合（トークンの aud が、このいずれかを含めば通す）</param>
+        /// <param name="classifyKind">トークンの種類を見分ける関数。null なら種類は Unknown</param>
+        /// <param name="isRevoked">
+        /// 失効を確かめる関数（確かめた後のペイロードを受け、失効していれば true。jti の失効の記録を引くなど）。
+        /// null なら確かめない。**ほかの確かめがすべて通った後にだけ呼ぶ**
+        /// </param>
+        /// <param name="requireAtJwt">
+        /// true なら、ヘッダの typ が at+jwt（application/at+jwt。大文字・小文字を区別しない）でなければ断る（RFC 9068 4）。
+        /// at+jwt を付けない認可サーバ（Keycloak の既定など）のトークンを受けるときだけ false にする
+        /// </param>
+        /// <returns>検証の結果（使ってよいかは IsValid だけで判断する）</returns>
+        /// <remarks>
+        /// 自由に利用できる（#825）。
+        ///
+        /// **確かめる順**（最初に落ちた理由を Reason に入れる）
+        /// | 順 | 確かめること | 落ちたときの Reason |
+        /// |---|---|---|
+        /// | 1 | typ が at+jwt（requireAtJwt が true のとき。RFC 9068 4。JWE（Nested JWT）なら、外側のヘッダではなく、署名の後に、復号した中の JWS のヘッダを見る（外側のヘッダは署名で守られていない）） | InvalidTyp |
+        /// | 2 | 署名（none・HS*・鍵の alg と違う alg を受けない。JWE なら復号も。CmnJwtToken.Verify の remarks） | InvalidSignature |
+        /// | 3 | ペイロードが JSON のオブジェクト | Malformed |
+        /// | 4 | iss が、期待する値と完全に一致する文字列（RFC 9068 4） | InvalidIssuer |
+        /// | 5 | exp が在り、過ぎていない（RFC 9068 4。CmnJwtToken.VerifyExpClaim。時計のずれの許容幅（ClockSkewSeconds）は掛けない。exp と同じ秒は通す（OTR-REQ-RFC7519-4.1.4-1）。RFC 9068 4 では許容幅は MAY） | Expired |
+        /// | 6 | nbf が在れば、時計のずれの許容幅を超えて未来でない（RFC 7519 4.1.5。CmnJwtToken.VerifyNbfClaimWithClockSkew） | NotYetValid |
+        /// | 7 | aud が、期待する値のいずれかを含む（RFC 9068 4。CmnJwtToken.ContainsAud） | InvalidAudience |
+        /// | 8 | isRevoked が true を返さない | Revoked |
+        ///
+        /// 落ちたら、資源サーバは RFC 6750 3.1 の invalid_token（401）を返す。
+        ///
+        /// **種類（Kind）は、すべて通った後に classifyKind で見分ける。部品は sub から推測しない**
+        /// （sub を利用者として引けたら利用者のトークンとみなす、とはしない。RFC 9700 4.15.1。MultiPurposeAuthSite#544 の取り違え）。
+        /// classifyKind が Unknown を返したら、そのまま Unknown を返す（使ってよいかとは別。IsValid は true）。
+        /// **利用者として扱うのは Kind が User のときだけにすること。**
+        ///
+        /// **署名の検証鍵は jws だけを使う。** 設定から選ぶ版（bool を返す設定の版）とは違い、null を設定へ倒さない（Framework の ANALYSIS.md 11 節の 6）。
+        /// JWE の復号は、bool を返す版と同じく、設定の秘密鍵（DecryptionAlg の alg）で行う（CmnJwtToken.Verify）。
+        /// 鍵の入れ替えに備えるなら、呼び出し側が、ヘッダの kid（JwtReader.TryReadKid）で鍵を選んでから渡す。
+        ///
+        /// bool を返す版との違い：typ を既定で確かめる、理由・種類・client_id・jti・cnf を返す、失効を確かめられる、鍵の null を受けない。
+        /// </remarks>
+        public static AccessTokenVerifyResult VerifyForResource(string access_token,
+            JWS jws, string iss, string[] auds,
+            Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind,
+            Func<JObject, bool> isRevoked, bool requireAtJwt)
+        {
+            if (jws == null)
+            {
+                throw new ArgumentNullException(nameof(jws));
+            }
+
+            if (string.IsNullOrEmpty(iss))
+            {
+                throw new ArgumentNullException(nameof(iss));
+            }
+
+            if (auds == null || auds.Length == 0)
+            {
+                throw new ArgumentNullException(nameof(auds));
+            }
+
+            // 1. typ（at+jwt）は、素の JWS なら署名の前に確かめる（RFC 9068 4。#805 と同じ判定）。
+            //    JWE は、外側のヘッダが署名で守られていない（誰でも作れる）ので、復号した中の JWS で、署名の後に確かめる（#825）
+            bool isJwe = AccessToken.IsJwe(access_token);
+            if (requireAtJwt && !isJwe && !JWS.HasTyp(access_token, JwtConst.AT_JWT))
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidTyp);
+            }
+
+            // 2. 署名（JWE なら復号も）。署名の検証鍵は渡されたものだけを使う
+            string jwtPayload;
+            string alg;
+            string verifiedJws;
+            if (!CmnJwtToken.Verify(access_token, jws, null, out jwtPayload, out alg, out verifiedJws))
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidSignature);
+            }
+
+            // 1'. JWE なら、署名を確かめた中の JWS の typ（#825）
+            if (requireAtJwt && isJwe && !JWS.HasTyp(verifiedJws, JwtConst.AT_JWT))
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidTyp);
+            }
+
+            // 3. ペイロードは JSON のオブジェクト（日付の形の文字列を DateTime にしない）
+            JObject jobj = AccessToken.ParsePayloadObject(jwtPayload);
+            if (jobj == null)
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.Malformed);
+            }
+
+            // 4. iss は、文字列で、期待する値と完全に一致する（大文字・小文字を区別する）
+            string tokenIss = CmnJwtToken.ReadStringClaim(jobj, OAuth2AndOIDCConst.iss);
+            if (!string.Equals(tokenIss, iss, StringComparison.Ordinal))
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidIssuer);
+            }
+
+            long unixTimeSeconds = DateTimeOffset.Now.ToUnixTimeSeconds();
+
+            // 5. exp（無い・読めない・過ぎたものは断る）
+            if (!CmnJwtToken.VerifyExpClaim(jobj[OAuth2AndOIDCConst.exp], unixTimeSeconds))
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.Expired);
+            }
+
+            // 6. nbf（在れば。読めない値は断る）
+            if (jobj[OAuth2AndOIDCConst.nbf] != null &&
+                !CmnJwtToken.VerifyNbfClaimWithClockSkew(jobj[OAuth2AndOIDCConst.nbf], unixTimeSeconds))
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.NotYetValid);
+            }
+
+            // 7. aud（期待する値のいずれかを含む。文字列でも文字列の配列でもなければ断る）
+            JToken aud = jobj[OAuth2AndOIDCConst.aud];
+            if (!CmnJwtToken.ContainsAud(aud, auds))
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidAudience);
+            }
+
+            // 8. 失効（ほかがすべて通ったときだけ、呼び出し側に問う）
+            if (isRevoked != null && isRevoked(jobj))
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.Revoked);
+            }
+
+            #region 確かめた後の中身
+
+            AccessTokenVerifyResult result = new AccessTokenVerifyResult
+            {
+                IsValid = true,
+                Reason = AccessTokenVerifyResult.Reasons.Valid,
+                // 種類は、呼び出し側の約束で見分ける（sub から推測しない。RFC 9700 4.15.1。#825）
+                Kind = classifyKind == null ? AccessTokenVerifyResult.Kinds.Unknown : classifyKind(jobj),
+                Subject = CmnJwtToken.ReadStringClaim(jobj, OAuth2AndOIDCConst.sub),
+                ClientId = CmnJwtToken.ReadStringClaim(jobj, OAuth2AndOIDCConst.client_id),
+                Issuer = tokenIss,
+                Audiences = AccessToken.ReadStrings(aud),
+                Roles = AccessToken.ReadStrings(jobj[OAuth2AndOIDCConst.Scope_Roles] as JArray),
+                Jti = CmnJwtToken.ReadStringClaim(jobj, OAuth2AndOIDCConst.jti),
+                IssuedAt = AccessToken.ReadNumericDate(jobj[OAuth2AndOIDCConst.iat]),
+                ExpiresAt = AccessToken.ReadNumericDate(jobj[OAuth2AndOIDCConst.exp]),
+                NotBefore = AccessToken.ReadNumericDate(jobj[OAuth2AndOIDCConst.nbf]),
+                Payload = jobj
+            };
+
+            // scope（空白区切りの文字列。RFC 9068 2.2.3）と scopes（文字列の配列。汎用認証サイト）の両方を読む
+            result.Scopes = AccessToken.ReadScopes(jobj);
+
+            // cnf（送信者の縛り。RFC 8705 3.1 の x5t#S256・RFC 9449 6.1 の jkt）
+            JObject cnf = jobj[OAuth2AndOIDCConst.cnf] as JObject;
+            if (cnf != null)
+            {
+                result.CnfX5tS256 = CmnJwtToken.ReadStringClaim(cnf, OAuth2AndOIDCConst.x5t_S256);
+                result.CnfJkt = CmnJwtToken.ReadStringClaim(cnf, OAuth2AndOIDCConst.jkt);
+            }
+
+            return result;
+
+            #endregion
+        }
+
+        /// <summary>トークンの種類を、真偽のクレームで見分ける関数を作る（#825）</summary>
+        /// <param name="clientTokenClaimName">
+        /// クライアントだけのトークンに、認可サーバが true で書くクレームの名前
+        /// （汎用認証サイトは urn:mpas:client_token。MultiPurposeAuthSite#544）
+        /// </param>
+        /// <returns>
+        /// VerifyForResource の classifyKind に渡す関数。
+        /// クレームが JSON の true なら Client、JSON の false か無ければ User、ほかの型（文字列の "true" など）なら Unknown
+        /// </returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        ///
+        /// **「無ければ User」は、認可サーバが、クライアントだけのトークンに必ずこのクレームを書くという約束に依る。**
+        /// 書かない認可サーバのトークンに使うと、client_credentials のトークンを利用者のトークンとみなす
+        /// （RFC 9700 4.15.1 の取り違え）。その認可サーバの約束に合った関数を、呼び出し側で作ること。
+        /// </remarks>
+        public static Func<JObject, AccessTokenVerifyResult.Kinds> KindByBooleanClaim(string clientTokenClaimName)
+        {
+            if (string.IsNullOrEmpty(clientTokenClaimName))
+            {
+                throw new ArgumentNullException(nameof(clientTokenClaimName));
+            }
+
+            return jobj =>
+            {
+                JToken value = jobj == null ? null : jobj[clientTokenClaimName];
+
+                if (value == null)
+                {
+                    return AccessTokenVerifyResult.Kinds.User;
+                }
+
+                if (value.Type != JTokenType.Boolean)
+                {
+                    return AccessTokenVerifyResult.Kinds.Unknown;
+                }
+
+                return (bool)value ? AccessTokenVerifyResult.Kinds.Client : AccessTokenVerifyResult.Kinds.User;
+            };
+        }
+
+        /// <summary>JWE（Compact Serialization の 5 つの区切り）か（#825）</summary>
+        /// <param name="access_token">アクセス トークン</param>
+        /// <returns>JWE なら true</returns>
+        private static bool IsJwe(string access_token)
+        {
+            return !string.IsNullOrEmpty(access_token) && access_token.Split('.').Length == 5;
+        }
+
+        /// <summary>落ちた結果を作る（理由のほかの値は入れない）</summary>
+        /// <param name="reason">理由</param>
+        /// <returns>結果</returns>
+        private static AccessTokenVerifyResult Fail(AccessTokenVerifyResult.Reasons reason)
+        {
+            return new AccessTokenVerifyResult
+            {
+                IsValid = false,
+                Reason = reason,
+                Kind = AccessTokenVerifyResult.Kinds.Unknown
+            };
+        }
+
+        /// <summary>ペイロードを JSON のオブジェクトとして読む（読めなければ null）</summary>
+        /// <param name="jwtPayload">ペイロードの文字列</param>
+        /// <returns>JObject</returns>
+        private static JObject ParsePayloadObject(string jwtPayload)
+        {
+            try
+            {
+                return JsonConvert.DeserializeObject(jwtPayload,
+                    new JsonSerializerSettings { DateParseHandling = DateParseHandling.None }) as JObject;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>範囲を読む：scope（空白区切りの文字列。RFC 9068 2.2.3）と scopes（文字列の配列。汎用認証サイト）の和（重なりを除く）</summary>
+        /// <param name="jobj">ペイロード</param>
+        /// <returns>範囲の一覧（無ければ空）</returns>
+        /// <remarks>Verify（VerifyCore）と VerifyForResource が使う（#825・#838）。scopes は配列のときだけ読み、文字列でない要素は読まない。</remarks>
+        private static List<string> ReadScopes(JObject jobj)
+        {
+            List<string> scopes = new List<string>();
+            string scope = CmnJwtToken.ReadStringClaim(jobj, OAuth2AndOIDCConst.scope);
+            if (scope != null)
+            {
+                scopes.AddRange(scope.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+            }
+            scopes.AddRange(AccessToken.ReadStrings(jobj[OAuth2AndOIDCConst.scopes] as JArray));
+            return scopes.Distinct(StringComparer.Ordinal).ToList();
+        }
+
+        /// <summary>文字列か文字列の配列から、文字列だけを読む（ほかの型は読まない）</summary>
+        /// <remarks>aud は文字列 1 つも読む（RFC 7519 4.1.3）。roles・scopes は as JArray で渡し、配列のときだけ読む（#825・#838）。</remarks>
+        /// <param name="token">JToken</param>
+        /// <returns>文字列の一覧（無ければ空）</returns>
+        private static List<string> ReadStrings(JToken token)
+        {
+            List<string> list = new List<string>();
+
+            if (token == null)
+            {
+                return list;
+            }
+
+            if (token.Type == JTokenType.String)
+            {
+                list.Add((string)token);
+                return list;
+            }
+
+            JArray array = token as JArray;
+            if (array != null)
+            {
+                foreach (JToken item in array)
+                {
+                    if (item.Type == JTokenType.String)
+                    {
+                        list.Add((string)item);
+                    }
+                }
+            }
+
+            return list;
+        }
+
+        /// <summary>NumericDate を UNIX 秒で読む（無い・読めなければ null。小数は切り捨てる）</summary>
+        /// <param name="value">JToken</param>
+        /// <returns>UNIX 秒</returns>
+        private static long? ReadNumericDate(JToken value)
+        {
+            decimal seconds;
+            if (value == null || !CmnJwtToken.TryReadNumericDate(value, true, out seconds))
+            {
+                return null;
+            }
+
+            if (seconds > long.MaxValue || seconds < long.MinValue)
+            {
+                return null;
+            }
+
+            return (long)decimal.Truncate(seconds);
+        }
+
         #endregion
     }
 }

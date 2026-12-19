@@ -24,11 +24,13 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
+//*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う口（Create(byte[])・Verify(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using System.Text;
 
 using Newtonsoft.Json.Linq;
 
@@ -402,6 +404,195 @@ namespace TestPublic.Security.Jwt
 
             Assert.That(JwkSet.GetJwkObject(set, "bilbo.baggins@hobbiton.example"), Is.Not.Null);
             Assert.That(JwkSet.GetJwkObject(set, "Bilbo.Baggins@hobbiton.example"), Is.Null);
+        }
+
+        #endregion
+
+        #region ペイロードをバイト列で扱う口（RFC 7515 2。#826）
+
+        /// <summary>UTF-8 として正しくないバイト列</summary>
+        private static readonly byte[] NotUtf8 = new byte[] { 0xFF, 0x00, 0xC3, 0x28, 0x80, 0x41, 0xFE };
+
+        /// <summary>方式ごとの、署名器と検証器（同じ鍵の組）</summary>
+        private static Tuple<JWS, JWS> SignerAndVerifierOfComponent(string alg)
+        {
+            switch (alg)
+            {
+                case "HS256":
+                    return Tuple.Create<JWS, JWS>(new JWS_HS256(HmacKey), new JWS_HS256(HmacKey));
+
+                case "RS256":
+                    JWS_RS256_Param rs = new JWS_RS256_Param();
+                    return Tuple.Create<JWS, JWS>(rs, new JWS_RS256_Param(rs.RsaPublicParameters));
+
+                default:
+                    JWS_ES256_Param es = new JWS_ES256_Param();
+                    return Tuple.Create<JWS, JWS>(es, new JWS_ES256_Param(es.ECDsaPublicParameters, false));
+            }
+        }
+
+        /// <summary>
+        /// 別の実装が作った JWS（RFC 7520 4.1）を、ペイロードを返す口で検証すると、RFC 7520 の平文のオクテット列（UTF-8）が返る。
+        /// 1 文字変えれば通らず、ペイロードは返さない。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7520 4（署名の例の平文：図 7）・4.1（RS256 の JWS）")]
+        [Basis("RFC 7515 5.2 の手順 8・10（署名を検証し、通らなければ無効）")]
+        public void Rfc7520_VerifyBytes()
+        {
+            string jws = null;
+            foreach (TestCaseData data in Rfc7520Signatures())
+            {
+                if ((string)data.Arguments[0] == "RS256")
+                {
+                    jws = (string)data.Arguments[2];
+                }
+            }
+
+            JWS verifier = JwsFactory.CreateFromJwk("RS256", JObject.Parse(Rfc7520RsaPublicJwk));
+            byte[] payload;
+            Assert.That(verifier.Verify(jws, out payload), Is.True);
+            Assert.That(payload, Is.EqualTo(Encoding.UTF8.GetBytes(
+                "It\u2019s a dangerous business, Frodo, going out your door. You step onto the road, and if you don't keep your feet, " +
+                "there\u2019s no knowing where you might be swept off to.")));
+
+            string[] parts = jws.Split('.');
+            Assert.That(verifier.Verify(parts[0] + "." + B64("{\"x\":1}") + "." + parts[2], out payload), Is.False);
+            Assert.That(payload, Is.Empty);
+        }
+
+        /// <summary>
+        /// 任意のバイト列（UTF-8 として正しくないもの・空）を、Create(byte[]) で署名し、Verify(…, out byte[]) で戻すと、元と一致する。
+        /// </summary>
+        /// <param name="alg">alg</param>
+        [TestCase("HS256")]
+        [TestCase("RS256")]
+        [TestCase("ES256")]
+        [Basis("RFC 7515 2（JWS Payload は任意のオクテット列）・5.1（作る）・5.2（検証する）")]
+        public void Bytes_RoundTrip(string alg)
+        {
+            Tuple<JWS, JWS> pair = SignerAndVerifierOfComponent(alg);
+
+            foreach (byte[] plain in new[] { NotUtf8, new byte[0] })
+            {
+                string jws = pair.Item1.Create(plain);
+
+                byte[] payload;
+                Assert.That(pair.Item2.Verify(jws, out payload), Is.True);
+                Assert.That(payload, Is.EqualTo(plain));
+                Assert.That(pair.Item2.Verify(jws), Is.True, "既存の検証の口も通る");
+            }
+        }
+
+        /// <summary>
+        /// 文字列の口（Create(string)）の出力は、文字列を UTF-8 にしたバイト列を Create(byte[]) に渡したものと同じ（HS256 は決定的）。
+        /// 既存の口の出力（ヘッダ・ペイロード・署名）が変わっていないことも、手で組み立てた JWS と比べて確かめる。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7515 5.1（JWS の作り方）・RFC 7518 3.2（HS256）、設計（JWS_HMACSHA.Create(string) の remarks）")]
+        public void StringAndBytes_SameJws()
+        {
+            const string json = "{\"sub\":\"日本語\"}";
+            JWS jws = new JWS_HS256(HmacKey);
+
+            string byString = jws.Create(json);
+            Assert.That(jws.Create(Encoding.UTF8.GetBytes(json)), Is.EqualTo(byString));
+            Assert.That(byString, Is.EqualTo(SignHs256("{\"alg\":\"HS256\",\"typ\":\"JWT\"}", json)));
+        }
+
+        /// <summary>ペイロードを返す口でも、typ を照合する版は Verify(jwtString, typ) と同じ規則で照合する。</summary>
+        [Test]
+        [Basis("RFC 7515 4.1.9（typ）、設計（JWS.Verify(jwtString, typ, out payload) の remarks）")]
+        public void Bytes_Typ()
+        {
+            JWS jws = new JWS_HS256(HmacKey);
+            string token = jws.Create(NotUtf8); // typ は初期値の JWT
+
+            byte[] payload;
+            Assert.That(jws.Verify(token, "jwt", out payload), Is.True);
+            Assert.That(payload, Is.EqualTo(NotUtf8));
+
+            Assert.That(jws.Verify(token, JwtConst.AT_JWT, out payload), Is.False);
+            Assert.That(payload, Is.Empty);
+        }
+
+        /// <summary>
+        /// ヘッダの cty は、既定では出さない（作る JWS の形は変わらない）。設定すれば出し、typ を null にすれば typ を出さない。
+        /// 検証の口は cty を見ないので、文字列でない cty も、従来どおり無視して検証する。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7515 4.1.9（typ）・4.1.10（cty。どちらも任意）・4（使わないヘッダは無視する）")]
+        [Basis("設計（JWS_Header.cty・typ の remarks：既定の cty は null で出さない、typ を null にすれば出さない）")]
+        public void Header_Cty()
+        {
+            JWS jws = new JWS_HS256(HmacKey);
+            jws.JWSHeader.typ = null;
+            jws.JWSHeader.cty = "example";
+            string token = jws.Create(NotUtf8);
+
+            Assert.That(Encoding.UTF8.GetString(CustomEncode.FromBase64UrlString(token.Split('.')[0])),
+                Is.EqualTo("{\"alg\":\"HS256\",\"cty\":\"example\"}"));
+
+            byte[] payload;
+            Assert.That(jws.Verify(token, out payload), Is.True);
+            Assert.That(payload, Is.EqualTo(NotUtf8));
+
+            Assert.That(jws.Verify(SignHs256("{\"alg\":\"HS256\",\"cty\":{\"x\":1}}", "{}")), Is.True,
+                "文字列でない cty でも、読み込みで例外にしない");
+        }
+
+        /// <summary>利用者が JWS を直に派生したクラス（Create(byte[]) を実装しない）</summary>
+        private class StringOnlyJws : JWS
+        {
+            public override string Create(string payloadJson) { return payloadJson; }
+
+            public override bool Verify(string jwtString) { return false; }
+        }
+
+        /// <summary>
+        /// Create(byte[]) を実装しない派生は NotSupportedException（抽象にしないので、既存の派生はビルドできる）。
+        /// 部品の派生は、null を ArgumentNullException で断る。
+        /// </summary>
+        [Test]
+        [Basis("設計（JWS.Create(byte[]) の remarks：実装しない派生は NotSupportedException。null は受けない）")]
+        public void Create_Bytes_NotImplementedOrNull()
+        {
+            Assert.That(() => new StringOnlyJws().Create(NotUtf8), Throws.TypeOf<NotSupportedException>());
+
+            foreach (string alg in new[] { "HS256", "RS256", "ES256" })
+            {
+                JWS signer = SignerAndVerifierOfComponent(alg).Item1;
+                Assert.That(() => signer.Create((byte[])null), Throws.TypeOf<ArgumentNullException>(), alg);
+            }
+        }
+
+        /// <summary>形を確かめずに true を返す派生（利用者が JWS を直に派生したもの）</summary>
+        private class AlwaysTrueJws : JWS
+        {
+            public override string Create(string payloadJson) { return payloadJson; }
+
+            public override bool Verify(string jwtString) { return true; }
+        }
+
+        /// <summary>
+        /// Verify(jwtString) が true でも、Compact Serialization の形でなければ、バイト列を返す版は
+        /// 例外でなく false と空の配列を返す。形が合えば、ペイロードを戻す。
+        /// </summary>
+        [Test]
+        [Basis("設計（JWS.Verify(jwtString, out byte[]) の remarks：形でなければ false と空の配列）")]
+        public void Bytes_DerivedWithoutShapeCheck_NotThrow()
+        {
+            byte[] payload;
+            foreach (string jws in new[] { "abc", "a.b", "a.b.c.d", "e30.***.c" })
+            {
+                Assert.That(new AlwaysTrueJws().Verify(jws, out payload), Is.False, jws);
+                Assert.That(payload, Is.Empty, jws);
+                Assert.That(new AlwaysTrueJws().Verify(jws, null, out payload), Is.False, jws);
+                Assert.That(payload, Is.Empty, jws);
+            }
+
+            Assert.That(new AlwaysTrueJws().Verify("e30.AAEC.sig", out payload), Is.True);
+            Assert.That(payload, Is.EqualTo(new byte[] { 0, 1, 2 }));
         }
 
         #endregion

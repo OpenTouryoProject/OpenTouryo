@@ -30,6 +30,7 @@
 //*  2026/11/29  玄人 幸道         par・ros のトークン要求と UserInfo に DPoP の証明を付け、token_type が DPoP でなければ断るようにした（#725）
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
 //*  2026/12/10  玄人 幸道         Request Object の有効期間・署名鍵・DPoP の鍵を Fapi1Controller と共有した（FAPI1 も使うため。振る舞いは変えない。#767）
+//*  2026/12/20  玄人 幸道         DPoP の署名器を、要求ごとに作る（Fapi1Controller.CreateDPoPSigner。JWS はスレッドセーフでない。#839）
 //**********************************************************************************
 
 using System;
@@ -335,7 +336,7 @@ namespace SpRp_MVC.Controllers
             // **private_key_jwt（aud は issuer。FAPI 2.0 Security Profile §5.3.2.1）か tls_client_auth（RFC 8705 §2）＋ PKCE の code_verifier**（OpenTouryo#676 の版）
             //   **トークンは送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1）：par_mtls は証明書に（RFC 8705 §3）、par・ros は DPoP の鍵に（RFC 9449。#725）
             bool mtls = s.Flow == FlowParMtls;
-            Tuple<JWS, JObject> dpop = mtls ? null : Fapi1Controller.DPoPKey.Value;
+            Tuple<JWS, JObject> dpop = mtls ? null : Fapi1Controller.CreateDPoPSigner();
             string tokenResponse;
             if (mtls)
             {

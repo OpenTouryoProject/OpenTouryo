@@ -12,8 +12,8 @@
       | oauth2（PAR ＋ private_key_jwt ＋ PKCE ＋ DPoP） | query | access_token を得る（**スタブは、JARM でない認可要求を断る**（MPAS#381）ので、断ることを見る） | state を書き換える |
       | oidc（PAR ＋ private_key_jwt ＋ PKCE ＋ DPoP） | query | ＋ id_token の検証・UserInfo | state を書き換える |
       | oidc（PAR ＋ private_key_jwt ＋ PKCE ＋ DPoP） | query.jwt（JARM） | 同上 | 応答（JWT）の署名を書き換える / 素の応答に落とす |
-      | pkce（平文のクエリ ＋ PKCE S256） | query | 同上（**スタブは、公開クライアントの認可要求を断る**（MPAS#498）ので、断ることを見る） | state を書き換える / **code_challenge を書き換える** |
-      | pkce（平文のクエリ ＋ PKCE S256） | query.jwt（JARM） | 同上（スタブは同上） | 応答（JWT）の署名を書き換える |
+      | pkce（平文のクエリ ＋ PKCE S256） | query | 同上（**どの IdP も、公開クライアントの認可要求を断る**（スタブは MPAS#498、Keycloak は realm の client policy。#771）ので、断ることを見る） | 無し（code まで進まない） |
+      | pkce（平文のクエリ ＋ PKCE S256） | query.jwt（JARM） | 同上 | 同上 |
 
       **oauth2・oidc は、署名した Request Object を PAR に預け、認可要求は client_id と request_uri だけ**（MPAS#498。#767）。
       **トークンは DPoP の鍵に縛られる**（MPAS#499。アプリが token_type を確かめる）。
@@ -40,8 +40,9 @@
       **SQL Server は要らない。**
 
     ＜IdP を Keycloak にする（-Idp KCK）＞
-      **ケースと対照は、response_mode=query のものと pkce を除いて同じ**（スタブは JARM でない認可要求と公開クライアントの認可要求を断るので、
-      正常を対照 NonJarm・PublicClient に替える。下の「ケース」。IdP ごとの違いの一覧は ..\README.md 2.5 節）。SpRp_MVC は、**環境変数（appSettings__SpRp_Issuer・appSettings__SpRp_DiscoveryUri）で issuer・Discovery だけを差し替えて**動かす
+      **ケースと対照は、response_mode=query のものを除いて同じ**（スタブは JARM でない認可要求を断るので、正常を対照 NonJarm に替える。
+      Keycloak の realm の client policy は、response_mode=jwt でない要求を断る確かめを外してある（#771）。下の「ケース」。IdP ごとの違いの一覧は ..\README.md 2.5 節）。
+      **pkce は、どちらの IdP も公開クライアントの認可要求を断る**（対照 PublicClient。断ったときのエラーは、スタブが invalid_request、Keycloak が invalid_client）。SpRp_MVC は、**環境変数（appSettings__SpRp_Issuer・appSettings__SpRp_DiscoveryUri）で issuer・Discovery だけを差し替えて**動かす
       （ASP.NET Core の構成は、環境変数が appsettings.json より優先する。差し替える値は Idp.ps1）。
       **Keycloak は ..\container\KCK\KckCompose.ps1 で起動する**（SpRp_MVC・SpRp_MVC_PKCE を、スタブと同じ client_id・鍵・戻り先で登録してある）。
 
@@ -101,6 +102,8 @@
      2026/12/10  玄人 幸道         oauth2・oidc は PAR に預けるので、認可要求が client_id・request_uri だけであることを見て、code_challenge の書き換えの対照を外した。
                                    スタブでは、pkce の正常を、公開クライアントの認可要求を IdP が断る対照（PublicClient）に替え、
                                    Start が預けられずに結果の画面を出したときも、断った理由を照合するようにした（MultiPurposeAuthSite#498・#499・#500。#767）
+     2026/12/19  玄人 幸道         Keycloak も realm の client policy で FAPI を強制するので、-Idp KCK でも pkce の正常を対照 PublicClient に替え、
+                                   pkce の書き換えの対照を省いた（断ったときのエラーは invalid_client。#771）
 #>
 [CmdletBinding()]
 param(
@@ -156,8 +159,9 @@ $appDll = Join-Path $here '..\DotNet\MVC\SpRp_MVC\bin\Debug\net10.0\SpRp_MVC.dll
 #            / Challenge（認可要求の code_challenge を書き換える。#670）
 #            / NonJarm（**スタブだけ**。JARM でない認可要求（response_mode=query）を、IdP が断ること。#710。
 #              oauth2・oidc は PAR に預けるときに断られる（Start が結果の画面を出す）。#767）
-#            / PublicClient（**スタブだけ**。pkce（秘密も鍵も持たない公開クライアント）の、署名した Request Object を伴わない認可要求を、
-#              IdP が断ること。MPAS#498（FAPI 1.0 Advanced §5.2.2 の 1。公開クライアントは 16 で認められない）。#767）
+#            / PublicClient（**どの IdP も**。pkce（秘密も鍵も持たない公開クライアント）の認可要求を、IdP が断ること。
+#              FAPI 1.0 Advanced §5.2.2 の 16 は公開クライアントを認めない。スタブは MPAS#498（署名した Request Object を伴わない。#767）、
+#              Keycloak は realm の client policy の confidential-client（#771））
 #   Expect : 結果の画面の NG の理由に含まれるべき文言（対照が、狙った確認で落ちたことを見る）
 $cases = @(
     @{ Flow = 'oauth2'; Mode = '';          Tamper = 'None' }
@@ -178,15 +182,25 @@ $cases = @(
 #   だから response_mode=query のケースは、正常（コードを受ける）にならない。**正常は「IdP が断る」対照（NonJarm）に替え、
 #   query での state・code_challenge の書き換えは省く**（query では、そこまで進まないので意味が無い）。Keycloak は query も通すので、そのまま回す。
 #   **oauth2・oidc は、PAR に預けるときに断られる**（MPAS は PAR の口でも認可要求と同じ確かめをする。RFC 9126 §2.1）。
-#   **pkce は、署名した Request Object を伴わない認可要求として、/authorize で断られる**（MPAS#498。JARM の確かめより先。#767）。
-#   **正常は「IdP が断る」対照（PublicClient）に替え、書き換えの対照は省く**（code まで進まない）
+#   **pkce は、どの IdP でも、公開クライアントの認可要求として /authorize で断られる**
+#   （スタブは署名した Request Object を伴わない要求として。MPAS#498。JARM の確かめより先。#767。Keycloak は client policy の confidential-client。#771）。
+#   **正常は「IdP が断る」対照（PublicClient）に替え、書き換えの対照は省く**（code まで進まない）。断ったときのエラーは IdP ごとに違う
+$cases = @($cases | Where-Object { $_.Flow -ne 'pkce' -or $_.Tamper -eq 'None' })
+foreach ($c in $cases)
+{
+    if ($c.Flow -eq 'pkce')
+    {
+        $c.Tamper = 'PublicClient'
+        $c.Expect = if ($Idp -eq 'KCK') { 'IdP がエラーを返しました : invalid_client' } else { 'IdP がエラーを返しました : invalid_request' }
+    }
+}
+
 if ($Idp -eq 'Stub')
 {
-    $cases = @($cases | Where-Object { ($_.Mode -ne '' -and $_.Flow -ne 'pkce') -or $_.Tamper -eq 'None' })
+    $cases = @($cases | Where-Object { $_.Mode -ne '' -or $_.Tamper -ne 'State' })
     foreach ($c in $cases)
     {
-        if ($c.Flow -eq 'pkce') { $c.Tamper = 'PublicClient'; $c.Expect = 'IdP がエラーを返しました : invalid_request' }
-        elseif ($c.Mode -eq '') { $c.Tamper = 'NonJarm'; $c.Expect = 'Request Object を預けられませんでした : invalid_request' }
+        if ($c.Flow -ne 'pkce' -and $c.Mode -eq '') { $c.Tamper = 'NonJarm'; $c.Expect = 'Request Object を預けられませんでした : invalid_request' }
     }
 }
 
