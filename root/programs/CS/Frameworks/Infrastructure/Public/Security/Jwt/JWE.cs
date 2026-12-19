@@ -37,7 +37,11 @@
 //*                                CEK の長さが違えば乱数の CEK に差し替えるようにした（RFC 7516 5.2・4.1.3・11.5。#818）
 //*  2026/12/15  玄人 幸道         Decrypt で、ヘッダ・復号した平文が UTF-8 として正しくなければ false にした（RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820）
 //*  2026/12/15  玄人 幸道         Decrypt で、鍵の復号が例外を投げても、乱数の CEK に差し替えて進め、認証タグで false にするようにした（RFC 7516 11.5。#819）
+//*  2026/12/19  玄人 幸道         平文をバイト列のまま暗号化・復号する Create(byte[])・Decrypt(jwtString, out byte[])・Decrypt(jwtString, typ, out byte[]) を足した。
+//*                                確かめの本体を、バイト列を返す DecryptCore に切り出した（文字列の口の振る舞いは変えない。RFC 7516 2。#826）
 //**********************************************************************************
+
+using System;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -76,8 +80,28 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <summary>JWE生成メソッド</summary>
         /// <param name="payloadJson">ペイロード部のJson文字列</param>
         /// <returns>JWEの文字列表現</returns>
+        /// <remarks>平文は、文字列を UTF-8 にしたバイト列（Create(byte[]) と同じ道で暗号化する。#826）。</remarks>
         public string Create(string payloadJson)
         {
+            return this.Create(CustomEncode.StringToByte(payloadJson, CustomEncode.UTF_8));
+        }
+
+        /// <summary>JWE生成メソッド（平文をバイト列で渡す版）</summary>
+        /// <param name="payload">平文（任意のバイト列。RFC 7516 2 の Plaintext）</param>
+        /// <returns>JWEの文字列表現</returns>
+        /// <remarks>
+        /// 自由に利用できる（#826）。平文は、UTF-8 の文字列でなくてもよい（RFC 7516 2：平文は任意のオクテット列）。
+        /// **ヘッダは JWEHeader のまま**で、typ の初期値は "JWT" である。JWT でない平文なら、暗号化の前に
+        /// JWEHeader.typ を null（出さない）か用途の値にし、要るなら JWEHeader.cty（中身の種類。RFC 7516 4.1.12）を設定する。
+        /// **Create(null) は、Create(string) と Create(byte[]) のどちらか決まらずコンパイル エラーになる**（どちらも null は受けない）。
+        /// </remarks>
+        public string Create(byte[] payload)
+        {
+            if (payload == null)
+            {
+                throw new ArgumentNullException(nameof(payload));
+            }
+
             // ヘッダー
             string headerJson = JsonConvert.SerializeObject(
                 this.JWEHeader,
@@ -103,8 +127,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             byte[] aadBytes = CustomEncode.StringToByte(headerEncoded, CustomEncode.us_ascii);
 
             // ペイロード（認証付き暗号（AEAD）による暗号化）
-            byte[] payloadBytes = CustomEncode.StringToByte(payloadJson, CustomEncode.UTF_8);
-            AeadResult result = this.CreateBody(cekBytes, ivBytes, aadBytes, payloadBytes); // 派生を呼ぶ
+            AeadResult result = this.CreateBody(cekBytes, ivBytes, aadBytes, payload); // 派生を呼ぶ
             byte[] encryptedPayloadBytes = result.Ciphert;
             string encryptedPayloadEncoded = CustomEncode.ToBase64UrlString(encryptedPayloadBytes);
 
@@ -142,12 +165,54 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// </remarks>
         public bool Decrypt(string jwtString, out string payloadJson)
         {
+            byte[] payloadBytes;
+            if (!this.DecryptCore(jwtString, out payloadBytes))
+            {
+                payloadJson = "";
+                return false;
+            }
+
+            // 平文は文字列で返すので、UTF-8 として正しくなければ断る（置き換え文字にしない。RFC 8725 3.7。#820）
+            string plain;
+            if (!JWS.TryDecodeUtf8(payloadBytes, out plain))
+            {
+                payloadJson = "";
+                return false;
+            }
+
+            payloadJson = plain;
+            return true;
+        }
+
+        /// <summary>JWE復号メソッド（平文をバイト列で返す版）</summary>
+        /// <param name="jwtString">JWEの文字列表現</param>
+        /// <param name="payload">平文のバイト列（失敗なら空の配列）</param>
+        /// <returns>復号の結果</returns>
+        /// <remarks>
+        /// 自由に利用できる（#826）。**平文を UTF-8 として確かめない**（RFC 7516 2：平文は任意のオクテット列）。そのほかの確かめ
+        /// （typ を照合しないこと・Compact Serialization の形・crit・zip・alg と enc・CEK の長さ・鍵の復号の誤り・認証タグ）は、
+        /// Decrypt(jwtString, out payloadJson) と同じ道を通る。
+        /// **Decrypt(jwtString, out var p)・out _ で呼ぶと、Decrypt(jwtString, out payloadJson) とのどちらか決まらずコンパイル エラーになる。**
+        /// out string / out byte[] と型を書いて呼ぶ（2026/12/19 にこの版を足す前は、out var で呼べた。#826）。
+        /// </remarks>
+        public bool Decrypt(string jwtString, out byte[] payload)
+        {
+            return this.DecryptCore(jwtString, out payload);
+        }
+
+        /// <summary>JWE の確かめと復号の本体（平文をバイト列で返す）</summary>
+        /// <param name="jwtString">JWEの文字列表現</param>
+        /// <param name="payloadBytes">平文のバイト列（失敗なら空の配列）</param>
+        /// <returns>復号の結果</returns>
+        /// <remarks>文字列の口とバイト列の口が、同じ確かめを通るように 1 つにした（#826）。平文の UTF-8 の確かめは、文字列の口が行う。</remarks>
+        private bool DecryptCore(string jwtString, out byte[] payloadBytes)
+        {
             try
             {
                 // Compact Serialization の形を確かめる（RFC 7516 5.2 の手順 1・2。#818）
                 if (!JWS.IsCompactSerialization(jwtString, JWE.CompactSerializationParts))
                 {
-                    payloadJson = "";
+                    payloadBytes = new byte[0];
                     return false;
                 }
 
@@ -158,7 +223,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 string headerJson;
                 if (!JWS.TryDecodeUtf8(CustomEncode.FromBase64UrlString(temp[0]), out headerJson))
                 {
-                    payloadJson = "";
+                    payloadBytes = new byte[0];
                     return false;
                 }
 
@@ -167,14 +232,14 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 // crit に挙がった拡張を処理できなければ断る（RFC 7516 4.1.13。#813）
                 if (!JWS.HasUnderstoodCritOrNone(headerJson))
                 {
-                    payloadJson = "";
+                    payloadBytes = new byte[0];
                     return false;
                 }
 
                 // zip は戻さないので、在れば断る（RFC 7516 4.1.3。#818）
                 if (!JWE.HasNoZip(headerJson))
                 {
-                    payloadJson = "";
+                    payloadBytes = new byte[0];
                     return false;
                 }
 
@@ -219,33 +284,33 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                     byte[] macBytes = CustomEncode.FromBase64UrlString(temp[4]);
 
                     // 復号化
-                    byte[] payloadBytes = this.DecryptBody( // 派生を呼ぶ
+                    byte[] plainBytes = this.DecryptBody( // 派生を呼ぶ
                         cekBytes, ivBytes, aadBytes, new AeadResult()
                         {
                             Ciphert = encryptedPayloadBytes,
                             Tag = macBytes
                         });
 
-                    // 平文は文字列で返すので、UTF-8 として正しくなければ断る（置き換え文字にしない。RFC 8725 3.7。#820）
-                    string plain;
-                    if (!JWS.TryDecodeUtf8(payloadBytes, out plain))
+                    // 認証タグが合わなければ、AES-CBC-HMAC は null を返し、AES-GCM は例外を投げる（下の catch）。
+                    // 以前は、null を UTF-8 の確かめ（#820）で false にしていた。バイト列の口のため、ここで断る（#826）
+                    if (plainBytes == null)
                     {
-                        payloadJson = "";
+                        payloadBytes = new byte[0];
                         return false;
                     }
 
-                    payloadJson = plain;
+                    payloadBytes = plainBytes;
                     return true;
                 }
                 else
                 {
-                    payloadJson = "";
+                    payloadBytes = new byte[0];
                     return false;
                 }
             }
             catch
             {
-                payloadJson = "";
+                payloadBytes = new byte[0];
                 return false;
             }
         }
@@ -269,27 +334,61 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// </remarks>
         public bool Decrypt(string jwtString, string typ, out string payloadJson)
         {
-            if (!string.IsNullOrEmpty(typ))
+            if (!JWE.HasExpectedTypOrNone(jwtString, typ))
             {
-                string actual;
-                try
-                {
-                    actual = JWS.GetHeaderTyp(jwtString);
-                }
-                catch
-                {
-                    // ヘッダが読めなければ、Decrypt と同じく失敗とする。
-                    actual = null;
-                }
-
-                if (actual == null || JWS.NormalizeTyp(actual) != JWS.NormalizeTyp(typ))
-                {
-                    payloadJson = "";
-                    return false;
-                }
+                payloadJson = "";
+                return false;
             }
 
             return this.Decrypt(jwtString, out payloadJson);
+        }
+
+        /// <summary>JWE復号メソッド（typ の照合付き。平文をバイト列で返す版）</summary>
+        /// <param name="jwtString">JWEの文字列表現</param>
+        /// <param name="typ">
+        /// 期待する typ。null または空文字なら照合せず、Decrypt(jwtString, out payload) と同じ。
+        /// </param>
+        /// <param name="payload">平文のバイト列（失敗なら空の配列）</param>
+        /// <returns>復号と typ の検証結果</returns>
+        /// <remarks>
+        /// 自由に利用できる（#826）。typ の照合の規則は Decrypt(jwtString, typ, out payloadJson) と同じ。
+        /// 平文を UTF-8 として確かめないこと、out var で呼べないことは Decrypt(jwtString, out payload) と同じ。
+        /// </remarks>
+        public bool Decrypt(string jwtString, string typ, out byte[] payload)
+        {
+            if (!JWE.HasExpectedTypOrNone(jwtString, typ))
+            {
+                payload = new byte[0];
+                return false;
+            }
+
+            return this.DecryptCore(jwtString, out payload);
+        }
+
+        /// <summary>ヘッダの typ が期待する値か（期待する値が null・空なら照合しない）</summary>
+        /// <param name="jwtString">JWEの文字列表現</param>
+        /// <param name="typ">期待する typ</param>
+        /// <returns>照合しないか、一致すれば true</returns>
+        /// <remarks>照合の規則は JWS.Verify(jwtString, typ) と同じ（RFC 7515 4.1.9）。ヘッダが読めなければ false（#615。#826 で切り出した）。</remarks>
+        private static bool HasExpectedTypOrNone(string jwtString, string typ)
+        {
+            if (string.IsNullOrEmpty(typ))
+            {
+                return true;
+            }
+
+            string actual;
+            try
+            {
+                actual = JWS.GetHeaderTyp(jwtString);
+            }
+            catch
+            {
+                // ヘッダが読めなければ、Decrypt と同じく失敗とする。
+                actual = null;
+            }
+
+            return actual != null && JWS.NormalizeTyp(actual) == JWS.NormalizeTyp(typ);
         }
 
         /// <summary>JWE の Compact Serialization の部分の数（ヘッダ・暗号化した CEK・IV・暗号文・認証タグ。RFC 7516 7.1）</summary>

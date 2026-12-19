@@ -38,6 +38,7 @@
 //*  2026/12/15  玄人 幸道         ヘッダの crit を確かめる HasUnderstoodCritOrNone を足した（RFC 7515 4.1.11・RFC 7516 4.1.13。#813）
 //*  2026/12/15  玄人 幸道         Compact Serialization の形を確かめる IsCompactSerialization を足し、Verify(jwtString, typ) で使うようにした（RFC 7515 5.2 の手順 1・2・6・7。#814）
 //*  2026/12/15  玄人 幸道         UTF-8 として正しいときだけ読む TryDecodeUtf8 を足し、GetHeaderTyp で使うようにした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
+//*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う Create(byte[])・Verify(jwtString, out byte[])・Verify(jwtString, typ, out byte[]) を足した（RFC 7515 2。#826）
 //**********************************************************************************
 
 using System;
@@ -64,6 +65,24 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <param name="payloadJson">ペイロード部のJson文字列</param>
         /// <returns>JWSの文字列表現</returns>
         public abstract string Create(string payloadJson);
+
+        /// <summary>JWS生成メソッド（ペイロードをバイト列で渡す版）</summary>
+        /// <param name="payload">ペイロード（任意のバイト列。RFC 7515 2 の JWS Payload）</param>
+        /// <returns>JWSの文字列表現</returns>
+        /// <remarks>
+        /// 自由に利用できる（#826）。ペイロードは、UTF-8 の文字列でなくてもよい（RFC 7515 2：任意のオクテット列）。
+        /// 部品の派生（JWS_RSA・JWS_ECDSA・JWS_HMACSHA）が実装し、Create(string) はこの版を呼ぶ。
+        /// **ヘッダは JWSHeader のまま**で、typ の初期値は "JWT" である。JWT でないペイロードなら、署名の前に
+        /// JWSHeader.typ を null（出さない）か用途の値にし、要るなら JWSHeader.cty（ペイロードの種類。RFC 7515 4.1.10）を設定する。
+        /// **Create(null) は、Create(string) と Create(byte[]) のどちらか決まらずコンパイル エラーになる**（どちらも null は受けない）。
+        /// 利用者が JWS を直に派生したクラスは、この版を実装しなければ NotSupportedException になる
+        /// （抽象にすると、既存の派生がビルドできなくなるため。2026/12/19 に足した）。
+        /// </remarks>
+        public virtual string Create(byte[] payload)
+        {
+            throw new NotSupportedException(
+                "Create(byte[]) is not implemented by " + this.GetType().FullName + ".");
+        }
 
         /// <summary>JWS検証メソッド</summary>
         /// <param name="jwtString">JWSの文字列表現</param>
@@ -123,6 +142,44 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             }
 
             return this.Verify(jwtString);
+        }
+
+        /// <summary>JWS検証メソッド（ペイロードをバイト列で返す版）</summary>
+        /// <param name="jwtString">JWSの文字列表現</param>
+        /// <param name="payload">署名を確かめたペイロードのバイト列（失敗なら空の配列）</param>
+        /// <returns>署名の検証結果</returns>
+        /// <remarks>
+        /// 自由に利用できる（#826）。確かめは Verify(jwtString) と同じ（typ を照合しない）。
+        /// **通ったときだけ、ペイロードを base64url から戻して返す**（UTF-8 としては確かめない。RFC 7515 2：任意のオクテット列）。
+        /// 例外の扱いも Verify(jwtString) と同じ（派生によっては、読めない JWS で例外を投げる）。
+        /// </remarks>
+        public bool Verify(string jwtString, out byte[] payload)
+        {
+            return JWS.ReadPayloadIfVerified(this.Verify(jwtString), jwtString, out payload);
+        }
+
+        /// <summary>JWS検証メソッド（typ の照合付き。ペイロードをバイト列で返す版）</summary>
+        /// <param name="jwtString">JWSの文字列表現</param>
+        /// <param name="typ">期待する typ。null または空文字なら照合せず、Verify(jwtString, out payload) と同じ</param>
+        /// <param name="payload">署名を確かめたペイロードのバイト列（失敗なら空の配列）</param>
+        /// <returns>署名と typ の検証結果</returns>
+        /// <remarks>自由に利用できる（#826）。確かめは Verify(jwtString, typ) と同じ。ペイロードの返し方は Verify(jwtString, out payload) と同じ。</remarks>
+        public bool Verify(string jwtString, string typ, out byte[] payload)
+        {
+            return JWS.ReadPayloadIfVerified(this.Verify(jwtString, typ), jwtString, out payload);
+        }
+
+        /// <summary>検証が通ったときだけ、ペイロードを戻す</summary>
+        /// <param name="verified">検証の結果</param>
+        /// <param name="jwtString">JWSの文字列表現（検証が通ったなら、Compact Serialization の形である）</param>
+        /// <param name="payload">ペイロードのバイト列（通らなければ空の配列）</param>
+        /// <returns>verified</returns>
+        private static bool ReadPayloadIfVerified(bool verified, string jwtString, out byte[] payload)
+        {
+            payload = verified
+                ? CustomEncode.FromBase64UrlString(jwtString.Split('.')[1])
+                : new byte[0];
+            return verified;
         }
 
         /// <summary>ヘッダの typ が、期待する値か（署名は見ない）</summary>
