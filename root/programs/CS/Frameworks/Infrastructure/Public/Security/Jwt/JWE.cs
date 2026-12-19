@@ -40,6 +40,7 @@
 //*  2026/12/19  玄人 幸道         平文をバイト列のまま暗号化・復号する Create(byte[])・Decrypt(jwtString, out byte[])・Decrypt(jwtString, typ, out byte[]) を足した。
 //*                                確かめの本体を、バイト列を返す DecryptCore に切り出した（文字列の口の振る舞いは変えない。RFC 7516 1・5.1 の手順 11。#826）
 //*  2026/12/19  玄人 幸道         ヘッダの typ・cty を引数で渡す Create(payloadJson, typ, cty)・Create(payload, typ, cty) を足した（#836）
+//*  2026/12/19  玄人 幸道         インスタンスはスレッドセーフでない前提を remarks に書き、「並行しても混ざらない」という書き方を改めた（#839）
 //**********************************************************************************
 
 using System;
@@ -54,6 +55,11 @@ using Touryo.Infrastructure.Public.Security.Aead;
 namespace Touryo.Infrastructure.Public.Security.Jwt
 {
     /// <summary>JWE</summary>
+    /// <remarks>
+    /// **インスタンスはスレッドセーフでない**（#839）。派生（JWE_RsaOaepAesGcm・JWE_Rsa15A128CbcHS256）は、作るときに作った鍵のオブジェクト
+    /// （ASymmetricCryptography の RSA）を呼び出しの間で使い回し、.NET はそのインスタンスのメンバーをスレッドセーフと約束していない。
+    /// **並行して使うなら、スレッドごと（呼び出しごと）にインスタンスを作る。**
+    /// </remarks>
     public abstract class JWE
     {
         #region mem & prop & constructor
@@ -129,7 +135,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <returns>JWEの文字列表現</returns>
         /// <remarks>
         /// 自由に利用できる（#836）。**JWEHeader（インスタンスのヘッダ）は書き換えない。**
-        /// その写しの typ・cty を引数の値にして暗号化するので、値が後の呼び出しに残らず、同じインスタンスを並行して使っても、ほかの呼び出しの JWE に混ざらない。
+        /// その写しの typ・cty を引数の値にして暗号化するので、値が後の呼び出しに残らない。
+        /// インスタンスはスレッドセーフでない（クラスの remarks。#839）。並行して使うなら、スレッドごとに作る。
         /// typ・cty のほかの値（alg・enc）は JWEHeader のとおり。JWEHeader の typ・cty を設定しておく従来の形も、そのまま使える。
         /// **Create(null, typ, cty) は、string と byte[] の版のどちらか決まらずコンパイル エラーになる**（どちらも null は受けない）。
         /// JWEHeader が null（利用者の派生が設定していない）なら InvalidOperationException。

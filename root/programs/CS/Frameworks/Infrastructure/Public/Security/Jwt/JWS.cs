@@ -41,6 +41,7 @@
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う Create(byte[])・Verify(jwtString, out byte[])・Verify(jwtString, typ, out byte[]) を足した（RFC 7515 2。#826）
 //*  2026/12/19  玄人 幸道         ヘッダの typ・cty を引数で渡す Create(payloadJson, typ, cty)・Create(payload, typ, cty) と、派生が署名する CreateWithHeaderJson を足した（#836）
 //*  2026/12/19  玄人 幸道         ヘッダの jwk も引数で渡す Create(payloadJson, typ, cty, jwk)・Create(payload, typ, cty, jwk) を足した（DPoPProof が署名器のヘッダを書き換えないように。#837）
+//*  2026/12/19  玄人 幸道         インスタンスはスレッドセーフでない前提を remarks に書き、「並行しても混ざらない」という書き方を改めた（#839）
 //**********************************************************************************
 
 using System;
@@ -54,6 +55,11 @@ using Touryo.Infrastructure.Public.Util;
 namespace Touryo.Infrastructure.Public.Security.Jwt
 {
     /// <summary>JWS</summary>
+    /// <remarks>
+    /// **インスタンスはスレッドセーフでない**（#839）。派生（JWS_RS*・JWS_PS*・JWS_ES*）は、作るときに作った鍵のオブジェクト（.NET の RSA・ECDsa）を
+    /// 呼び出しの間で使い回し、.NET はそのインスタンスのメンバーをスレッドセーフと約束していない。JWSHeader も、書き換えられる共有の状態である。
+    /// **並行して使うなら、スレッドごと（呼び出しごと）にインスタンスを作る**（鍵は JWK・RSAParameters などで持ち、そこから作る）。
+    /// </remarks>
     public abstract class JWS
     {
         /// <summary>JWSHeader</summary>
@@ -110,7 +116,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <returns>JWSの文字列表現</returns>
         /// <remarks>
         /// 自由に利用できる（#836）。**JWSHeader（インスタンスのヘッダ）は書き換えない。**
-        /// その写しの typ・cty を引数の値にして署名するので、値が後の呼び出しに残らず、同じインスタンスを並行して使っても、ほかの呼び出しの JWS に混ざらない。
+        /// その写しの typ・cty を引数の値にして署名するので、値が後の呼び出しに残らない（ヘッダを書き換える形と違い、署名の間にほかの呼び出しへ値が漏れない）。
+        /// インスタンスはスレッドセーフでない（クラスの remarks。#839）。並行して使うなら、スレッドごとに作る。
         /// typ・cty のほかの値（alg・kid・jku・jwk）は JWSHeader のとおり。JWSHeader の typ・cty を設定しておく従来の形も、そのまま使える。
         /// **Create(null, typ, cty) は、string と byte[] の版のどちらか決まらずコンパイル エラーになる**（どちらも null は受けない）。
         /// JWSHeader が null（利用者の派生が設定していない）なら InvalidOperationException。
@@ -158,7 +165,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <returns>JWSの文字列表現</returns>
         /// <remarks>
         /// 自由に利用できる（#837）。Create(payload, typ, cty) と同じく、**JWSHeader（インスタンスのヘッダ）は書き換えない**。
-        /// その写しの typ・cty・jwk を引数の値にして署名するので、同じインスタンスを並行して使っても、ほかの呼び出しの JWS に混ざらない
+        /// その写しの typ・cty・jwk を引数の値にして署名するので、値が後の呼び出しに残らない（インスタンスはスレッドセーフでない：クラスの remarks。#839）
         /// （DPoP の証明（DPoPProof.Create）は、この版で typ と jwk を入れる）。
         /// typ・cty・jwk のほかの値（alg・kid・jku）は JWSHeader のとおり。JWSHeader.jwk は使わない。
         /// **jwk に秘密鍵の項目（d・p・q・dp・dq・qi・oth・k。JwkOperator.IsPublicOnly）が在れば ArgumentException**

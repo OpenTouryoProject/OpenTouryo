@@ -84,6 +84,9 @@ JWS（抽象。JWSHeader / Create / Create(byte[]) / Create(payload, typ, cty[, 
                     └ それぞれ _Param（ECParameters） / _X509
 ```
 
+- **`JWS`・`JWE` のインスタンスはスレッドセーフでない**（#839）。派生は、作るときに作った鍵のオブジェクト（.NET の RSA・ECDsa。JWE は `ASymmetricCryptography` の RSA）を
+  呼び出しの間で使い回し、.NET はそのインスタンスのメンバーをスレッドセーフと約束していない。`JWSHeader`・`JWEHeader` も、書き換えられる共有の状態である。
+  **並行して使うなら、スレッドごと（呼び出しごと）にインスタンスを作る**（鍵は JWK・`RSAParameters` などで持つ）。`JWS_HS*` は、呼び出しごとに `HMAC` を作る
 - **ヘッダ（`JWSHeader`）は基底の `JWS` が持つ**（#615）。`alg` は方式で決まるので、派生の `Init` で作る
 - **`Verify(jwt)` は `typ` を照合しない。** 照合するなら `Verify(jwt, typ)`（#611）。
   照合は RFC 7515 4.1.9 の規則（大文字小文字を区別しない、`/` が無ければ `application/` を補う）。
@@ -102,7 +105,7 @@ JWS（抽象。JWSHeader / Create / Create(byte[]) / Create(payload, typ, cty[, 
   型は `jwk` と同じく `JToken`（検証でヘッダを読み込むとき、文字列でない `cty` でも例外にしない）。検証は `cty` を見ない
 - **`typ`・`cty` を、その呼び出しの引数で渡せる**（`Create(payloadJson, typ, cty)`・`Create(payload, typ, cty)`。string 版と byte[] 版。#836）。
   **インスタンスの `JWSHeader` は書き換えず**、その浅い複製（internal の `JWS_Header.ShallowCopy`）の `typ`・`cty` を引数の値にして作る。
-  値は後の呼び出しに残らず、同じインスタンスを並行して使っても混ざらない（プロパティで設定する形は、設定と `Create` の間に別のスレッドが書き換えうる）。
+  値は後の呼び出しに残らない（インスタンスのヘッダを書き換えない。インスタンスはスレッドセーフでないことは変わらない：上の項。#839）。
   引数が null ならそのヘッダを出さない（インスタンスの `typ`・`cty` は使わない）。ほかのヘッダ（`alg`・`kid` など）はインスタンスの値。
   署名の本体は、派生（`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA`）の protected の `CreateWithHeaderJson` 1 つで、既存の `Create(byte[])` もそこを通る（作る JWS は以前と同じ）。
   基底の `CreateWithHeaderJson` は抽象にせず `NotSupportedException`、`JWSHeader` が null なら `InvalidOperationException`（利用者が `JWS` を直に派生したクラス）。
@@ -300,6 +303,9 @@ net48 はこのパッケージを参照しない（BCL を使う）。
 13. **`SignedXml2.Verify` は、受ける署名の方式（`SignatureMethod`）の一覧を渡す版で、方式を限れる**（#822）。
     `Reference` の `DigestMethod` も、一覧の方式のハッシュ（`rsa-sha256` なら `sha256`）だけを受ける。**一覧を渡さない版は、従来どおり限らない**（`rsa-sha1` も受ける）。
     SAML の口（`SAML2Bindings.VerifyPost`）は、既定で `rsa-sha256`・`384`・`512` を渡す
+14. **`JWS`・`JWE` のインスタンスを、要求の間で共有して並行に使わない**（4 節。#839）。鍵のオブジェクトを使い回すので、.NET が保証しない使い方になる
+    （`JWS_HS*` は呼び出しごとに `HMAC` を作るが、`JWSHeader` は書き換えられる共有の状態なので、同じく共有しない）。
+    `typ` などを引数で渡す版（#836・#837）は、ヘッダの値が後の呼び出しに残らないようにするもので、スレッドセーフにするものではない
 
 ---
 

@@ -38,6 +38,7 @@
 //*                                publicJwk が signer の鍵と組でないなら、ArgumentException にした（RFC 9449 4.2。#807）
 //*  2026/12/19  玄人 幸道         Create で、signer の JWSHeader の typ・jwk を書き換えて戻すのをやめ、その呼び出しだけに渡す JWS.Create(payload, typ, cty, jwk) で作るようにした
 //*                                （同じ signer を並行して使うと、ヘッダが dpop+jwt と jwk のまま戻らず、ほかの JWS に混ざっていた。#837）
+//*  2026/12/19  玄人 幸道         signer はスレッドセーフでない前提を remarks に書き、「並行しても混ざらない」という書き方を改めた（#839）
 //**********************************************************************************
 
 using System;
@@ -120,7 +121,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// ヘッダ : typ=dpop+jwt、alg（signer が決める）、jwk（公開鍵）。
         /// ペイロード : jti、htm、htu、iat（数値）、ath（任意）、nonce（任意）。
         /// **signer の JWSHeader は書き換えない**（typ と jwk は JWS.Create(payload, typ, cty, jwk) で、その呼び出しだけに入れる）。
-        /// 同じ signer を並行して使っても、ほかの呼び出しの JWS・証明に混ざらない。
+        /// **signer（JWS）はスレッドセーフでない**（JWS の remarks。#839）。並行して証明を作るなら、signer をスレッドごと（要求ごと）に作る
+        /// （鍵は秘密鍵の JWK などで持ち、JwsFactory.CreateFromPrivateJwk で作る。同じ鍵なら、どの signer で作った証明も同じ jkt になる）。
         /// **2026/12/19 までは、signer の JWSHeader の typ / jwk を書き換えて戻していた**ので、同じ signer を並行して使うと、
         /// ヘッダが dpop+jwt と jwk のまま戻らず、ほかの JWS に混ざり、typ が JWT・jwk の無い証明ができることがあった（#837）。
         /// cty は出さない（signer の JWSHeader.cty も使わない）。kid・jku は signer の JWSHeader のとおり（従来と同じ）。
@@ -204,7 +206,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 payload.Add(OAuth2AndOIDCConst.nonce, nonce);
             }
 
-            // signer の JWSHeader は書き換えない（並行して使っても混ざらないように。#837）。
+            // signer の JWSHeader は書き換えない（値がほかの呼び出しに残らないように。#837）。
             string proof = signer.Create(JsonConvert.SerializeObject(payload), JwtConst.DPOP_JWT, null, publicJwk);
 
             // publicJwk が signer の鍵と組であることを、作った証明を検証し直して確かめる（#807）。

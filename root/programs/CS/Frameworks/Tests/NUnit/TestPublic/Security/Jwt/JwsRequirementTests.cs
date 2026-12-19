@@ -27,6 +27,7 @@
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う口（Create(byte[])・Verify(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
 //*  2026/12/19  玄人 幸道         ヘッダの typ・cty を引数で渡す口（Create(payload, typ, cty)）のテストを足した（#836）
 //*  2026/12/19  玄人 幸道         ヘッダの jwk も引数で渡す口（Create(payload, typ, cty, jwk)）のテストを足した（#837）
+//*  2026/12/19  玄人 幸道         並行のテストの説明と根拠を、インスタンスはスレッドセーフでない前提に合わせて直した（#839）
 //**********************************************************************************
 
 using System;
@@ -676,11 +677,13 @@ namespace TestPublic.Security.Jwt
         }
 
         /// <summary>
-        /// 1 つのインスタンスを並行して使い、呼び出しごとに違う typ・cty を渡しても、ほかの呼び出しの値は混ざらない。
+        /// 1 つのインスタンスで、呼び出しごとに違う typ・cty を渡しても、ほかの呼び出しの値は入らない。
         /// 並行して JWSHeader の typ・cty を書き換えるスレッドが居ても、引数の値になる。
+        /// 並行は、ヘッダの値がほかの呼び出しに漏れないこと（インスタンスのヘッダを書き換えないこと）を表に出すための手段で、
+        /// 並行して使ってよいと約束するものではない（インスタンスはスレッドセーフでない：JWS・JWE の remarks。#839）。
         /// </summary>
         [Test]
-        [Basis("設計（JWS.Create(payload, typ, cty) の remarks：同じインスタンスを並行して使っても、ほかの呼び出しの JWS に混ざらない）")]
+        [Basis("設計（JWS.Create(payload, typ, cty) の remarks：JWSHeader は書き換えず、写しの typ・cty を引数の値にする。値が後の呼び出しに残らない）")]
         public void TypCtyArgs_Parallel()
         {
             JWS jws = new JWS_HS256(HmacKey);
@@ -814,9 +817,13 @@ namespace TestPublic.Security.Jwt
             Assert.That(payload, Is.EqualTo(NotUtf8));
         }
 
-        /// <summary>1 つのインスタンスを並行して、jwk を渡す呼び出しと、従来の Create に使っても、互いのヘッダの値を持たない。</summary>
+        /// <summary>
+        /// 1 つのインスタンスで、jwk を渡す呼び出しと、従来の Create を混ぜても、互いのヘッダの値を持たない。
+        /// 並行は、ヘッダの値がほかの呼び出しに漏れないこと（インスタンスのヘッダを書き換えないこと）を表に出すための手段で、
+        /// 並行して使ってよいと約束するものではない（インスタンスはスレッドセーフでない：JWS・JWE の remarks。#839）。
+        /// </summary>
         [Test]
-        [Basis("設計（JWS.Create(payload, typ, cty, jwk) の remarks：同じインスタンスを並行して使っても、ほかの呼び出しの JWS に混ざらない）")]
+        [Basis("設計（JWS.Create(payload, typ, cty, jwk) の remarks：JWSHeader は書き換えず、写しの typ・cty・jwk を引数の値にする。値が後の呼び出しに残らない）")]
         [Basis("#837")]
         public void TypCtyJwkArgs_Parallel()
         {

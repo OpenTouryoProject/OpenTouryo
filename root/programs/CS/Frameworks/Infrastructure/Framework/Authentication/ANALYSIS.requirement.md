@@ -393,7 +393,7 @@ ID の `<仕様>` は `RFC9449`・`CIBA`・`RFC8628`。
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
 | OTR-REQ-RFC9449-2-1 | DPoP は安全な転送の代わりではない。常に HTTPS と一緒に使う | 各 DPoP の版 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（#806。`https` でなければ送らない。ループバックの `http` は通す） |
-| OTR-REQ-RFC9449-4.2-1 | 証明のヘッダは、`typ`（`dpop+jwt`）・`alg`・`jwk`（秘密鍵を含めない）を持つ | `DPoPProof.Create` | `DPoPProofTests.CreateAndVerify`・`Create_RejectsBadArguments`・`Create_DoesNotTouchSignerHeader`・`Create_SharedSignerInParallel` | 測る（秘密鍵の `jwk` は `ArgumentException`。署名器を共有して並行に使っても、すべての証明が `dpop+jwt` と `jwk` を持つ：#837。2026-12-19 までは、`typ` が `JWT`・`jwk` の無い証明ができることがあった） |
+| OTR-REQ-RFC9449-4.2-1 | 証明のヘッダは、`typ`（`dpop+jwt`）・`alg`・`jwk`（秘密鍵を含めない）を持つ | `DPoPProof.Create` | `DPoPProofTests.CreateAndVerify`・`Create_RejectsBadArguments`・`Create_DoesNotTouchSignerHeader`・`Create_SharedSignerInParallel` | 測る（秘密鍵の `jwk` は `ArgumentException`。署名器のヘッダを書き換えない：#837。2026-12-19 までは、署名器を共有して並行に使うと、`typ` が `JWT`・`jwk` の無い証明ができることがあった。署名器はスレッドセーフでないので、並行に使うなら要求ごとに作る：#839） |
 | OTR-REQ-RFC9449-4.2-2 | `alg` は非対称の署名のアルゴリズムで、`none`・MAC ではない | `DPoPProof.Create` | `DPoPProofTests.Create_RejectsMacSigner`・`Create_RejectsMismatchedPublicJwk` | 測る（#807。署名器の `alg` が非対称の署名でなければ、`ArgumentException`。`jwk` の種類が `alg` と合わない・署名器の鍵と組でないものも断る） |
 | OTR-REQ-RFC9449-4.2-3 | `jti` は、同じ文脈のほかの証明と同じ値になる確率が無視できる値（96 ビット以上の擬似乱数か UUID v4） | `DPoPProof.Create`（`CmnJwtToken.CreateJtiClaim`） | `DPoPAndGrantsRequirementTests.DPoP_JtiIsUnique` | 測る（UUID v4。122 ビットの乱数） |
 | OTR-REQ-RFC9449-4.2-4 | ペイロードは `jti`・`htm`・`htu`（クエリと素片を除く）・`iat` を持つ | `DPoPProof.Create` | `DPoPProofTests.CreateAndVerify`・`Htu_UnencodedCharacters` | 測る |
