@@ -98,6 +98,7 @@
      2026/12/04  玄人 幸道         -Idp Stub|KCK（既定は Stub）・-MpasRoot・-StubAppSettings を足した。スタブでは SAML2 を回さない（MultiPurposeAuthSite#463。#745）
      2026/12/04  玄人 幸道         スタブでも SAML2 を回す（MPAS が ACS を複数持てるようになった。MultiPurposeAuthSite#463。#745）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+     2026/12/20  玄人 幸道         Linux の上で、dotnet に渡すパスを / で区切る。結果を -OutputDir の e2e_BrowserLoginE2E.json にも書く（#764）
 #>
 [CmdletBinding()]
 param(
@@ -140,8 +141,15 @@ New-Item -ItemType Directory -Force $OutputDir | Out-Null
 . (Join-Path $here 'Idp.ps1')
 $idpInfo = Get-E2EIdp $Idp $here
 
-$e2eProj = Join-Path $here 'BrowserE2E\BrowserE2E.csproj'
-$e2eDll = Join-Path $here 'BrowserE2E\bin\Debug\net10.0\BrowserE2E.dll'
+# **外部のコマンド（dotnet）に渡すパスは、Linux の上では / で区切る**（PowerShell の Join-Path は \ をそのまま残す。#764）
+function ConvertTo-NativePath([string]$path)
+{
+    if (Test-E2EOnLinux) { return $path -replace '\\', '/' }
+    return $path
+}
+
+$e2eProj = ConvertTo-NativePath (Join-Path $here 'BrowserE2E\BrowserE2E.csproj')
+$e2eDll = ConvertTo-NativePath (Join-Path $here 'BrowserE2E\bin\Debug\net10.0\BrowserE2E.dll')
 
 # ------------------------------------------------------------------
 # 対象
@@ -235,7 +243,7 @@ function Start-App($t)
 
     if ($t.Host -eq 'Kestrel')
     {
-        $dll = Join-Path $t.Path 'bin\Debug\net10.0\MVC_Sample.dll'
+        $dll = ConvertTo-NativePath (Join-Path $t.Path 'bin\Debug\net10.0\MVC_Sample.dll')
         # **Linux の上では、設定の C:/root/... も、このリポジトリの root/... に差し替える**（Idp.ps1 の Get-E2EPathConfig。#703）
         $pathConfig = Get-E2EPathConfig (Join-Path $t.Path 'appsettings.json') $here
         foreach ($k in $pathConfig.Keys) { if (-not $appSettings.ContainsKey($k)) { $appSettings[$k] = $pathConfig[$k] } }
@@ -467,6 +475,10 @@ Write-Output ''
 Write-Output '================ サマリ ================'
 Write-Output ''
 Write-SummaryTable $rows
+
+# **結果を JSON で残す**（IdP どうしを CompareIdpE2E.ps1 で比べる。#764）
+Write-Output ''
+Write-E2EResult $rows 'BrowserLoginE2E' $Idp $OutputDir $PSBoundParameters
 
 $ngCount = @($rows | Where-Object { $_.結果 -ne 'OK' }).Count
 Write-Output ''
