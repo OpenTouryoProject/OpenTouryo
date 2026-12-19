@@ -108,8 +108,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         /// <summary>JWE生成メソッド（ヘッダの typ・cty を引数で渡す版）</summary>
         /// <param name="payloadJson">ペイロード部のJson文字列（UTF-8 のバイト列にして暗号化する）</param>
-        /// <param name="typ">ヘッダの typ（RFC 7516 4.1.11）。null なら出さない</param>
-        /// <param name="cty">ヘッダの cty（RFC 7516 4.1.12）。null なら出さない</param>
+        /// <param name="typ">ヘッダの typ（RFC 7516 4.1.11）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
+        /// <param name="cty">ヘッダの cty（RFC 7516 4.1.12）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
         /// <returns>JWEの文字列表現</returns>
         /// <remarks>振る舞いは Create(payload, typ, cty) の remarks のとおり（#836）。</remarks>
         public string Create(string payloadJson, string typ, string cty)
@@ -124,8 +124,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         /// <summary>JWE生成メソッド（平文をバイト列で、ヘッダの typ・cty を引数で渡す版）</summary>
         /// <param name="payload">平文（任意のバイト列。RFC 7516 1・5.1 の手順 11）</param>
-        /// <param name="typ">ヘッダの typ（RFC 7516 4.1.11）。null なら出さない</param>
-        /// <param name="cty">ヘッダの cty（RFC 7516 4.1.12）。null なら出さない</param>
+        /// <param name="typ">ヘッダの typ（RFC 7516 4.1.11）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
+        /// <param name="cty">ヘッダの cty（RFC 7516 4.1.12）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
         /// <returns>JWEの文字列表現</returns>
         /// <remarks>
         /// 自由に利用できる（#836）。**JWEHeader（インスタンスのヘッダ）は書き換えない。**

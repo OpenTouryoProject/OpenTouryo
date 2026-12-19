@@ -87,8 +87,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         /// <summary>JWS生成メソッド（ヘッダの typ・cty を引数で渡す版）</summary>
         /// <param name="payloadJson">ペイロード部のJson文字列（UTF-8 のバイト列にして署名する）</param>
-        /// <param name="typ">ヘッダの typ（RFC 7515 4.1.9）。null なら出さない</param>
-        /// <param name="cty">ヘッダの cty（RFC 7515 4.1.10）。null なら出さない</param>
+        /// <param name="typ">ヘッダの typ（RFC 7515 4.1.9）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
+        /// <param name="cty">ヘッダの cty（RFC 7515 4.1.10）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
         /// <returns>JWSの文字列表現</returns>
         /// <remarks>振る舞いは Create(payload, typ, cty) の remarks のとおり（#836）。</remarks>
         public string Create(string payloadJson, string typ, string cty)
@@ -103,8 +103,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         /// <summary>JWS生成メソッド（ペイロードをバイト列で、ヘッダの typ・cty を引数で渡す版）</summary>
         /// <param name="payload">ペイロード（任意のバイト列。RFC 7515 2 の JWS Payload）</param>
-        /// <param name="typ">ヘッダの typ（RFC 7515 4.1.9）。null なら出さない</param>
-        /// <param name="cty">ヘッダの cty（RFC 7515 4.1.10）。null なら出さない</param>
+        /// <param name="typ">ヘッダの typ（RFC 7515 4.1.9）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
+        /// <param name="cty">ヘッダの cty（RFC 7515 4.1.10）。null なら出さない。値は確かめず、空文字列もそのまま出す（インスタンスのヘッダに設定したときと同じ）</param>
         /// <returns>JWSの文字列表現</returns>
         /// <remarks>
         /// 自由に利用できる（#836）。**JWSHeader（インスタンスのヘッダ）は書き換えない。**

@@ -22,7 +22,7 @@ RFC 7518（JSON Web Algorithms）の 3 節 <https://www.rfc-editor.org/rfc/rfc75
 別の実装の例は RFC 7520（JOSE Cookbook）の 4 節 <https://www.rfc-editor.org/rfc/rfc7520>。
 ID の `<仕様>` は `RFC7515`・`RFC7518`。
 
-**部品が持つもの**：JWS の Compact Serialization の作成と検証（`JWS_HS*`・`JWS_RS*`・`JWS_PS*`・`JWS_ES*` の `Create`・`Verify`、`JWS.Verify(jwtString, typ)`。ペイロードをバイト列で渡す `Create(byte[])` と、検証してバイト列で返す `Verify(jwtString[, typ], out byte[])`：#826）、alg から検証器を作る口（`JwsFactory`）、JWK Set から kid で鍵を引く口（`JwkSet.GetJwkObject`）。
+**部品が持つもの**：JWS の Compact Serialization の作成と検証（`JWS_HS*`・`JWS_RS*`・`JWS_PS*`・`JWS_ES*` の `Create`・`Verify`、`JWS.Verify(jwtString, typ)`。ペイロードをバイト列で渡す `Create(byte[])` と、検証してバイト列で返す `Verify(jwtString[, typ], out byte[])`：#826。ヘッダの `typ`・`cty` をその呼び出しの引数で渡す `Create(payload, typ, cty)`：#836）、alg から検証器を作る口（`JwsFactory`）、JWK Set から kid で鍵を引く口（`JwkSet.GetJwkObject`）。
 **部品が持たないもの**：JWS JSON Serialization（RFC 7515 7.2）、署名の無い JWS（alg が `none`）の作成と受け入れ、ヘッダの `jku`・`x5u`・`x5c`・`jwk` から鍵を取ること（鍵は呼び出し側が渡す。DPoP の証明のヘッダの `jwk` は、`Framework.Authentication` の `DPoPProof` が取り出す）、`cty` による入れ子の JWT。
 **後の段**：JWK・JWK Thumbprint（2 節）、JWE（RFC 7516）・JWA の暗号（RFC 7518 4・5 節）。
 
@@ -44,7 +44,7 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 | OTR-REQ-RFC7515-4.1.4-1 | `kid` は大文字小文字を区別する（RFC 7517 4.5 も同じ） | `JwkSet.GetJwkObject` | `JwsRequirementTests.Kid_CaseSensitive` | 測る |
 | OTR-REQ-RFC7515-4.1.9-1 | `typ` はメディア タイプとして比べる（大文字小文字を区別しない。`application/` が無ければ付けたものとする） | `JWS.Verify(jwtString, typ)` | `JwsTypTests.Verify_AtJwt_Match`・`Verify_TokenWithApplicationPrefix_Match` | 測る（`Verify(jwtString)` は `typ` を照合しない：remarks。#611） |
 | OTR-REQ-RFC7515-4.1.2-1 | `jku` の JWK Set の取得は、TLS でサーバを確かめる（`x5u` も同じ：4.1.5。`x5c` は証明書の連なりを確かめる：4.1.6） | — | — | 測らない（部品はヘッダの `jku`・`x5u`・`x5c` から鍵を取らない） |
-| OTR-REQ-RFC7515-4.1.10-1 | `cty` が `JWT` なら、本文は入れ子の JWT | — | — | 測らない（部品は入れ子の JWT を扱わない。使う側。作る側は `JWSHeader.cty` で設定できる（既定は出さない。#826）が、検証は `cty` を見ない：`JwsRequirementTests.Header_Cty`） |
+| OTR-REQ-RFC7515-4.1.10-1 | `cty` が `JWT` なら、本文は入れ子の JWT | — | — | 測らない（部品は入れ子の JWT を扱わない。使う側。作る側は `JWSHeader.cty` で設定でき（既定は出さない。#826）、その呼び出しの引数でも渡せる（`Create(payload, typ, cty)`。#836：`JwsRequirementTests.TypCtyArgs_Header`）が、検証は `cty` を見ない：`JwsRequirementTests.Header_Cty`） |
 | OTR-REQ-RFC7515-2-1 | 本文（JWS Payload）は任意のオクテット列である（2 の定義。UTF-8 の文字列に限らない） | `JWS.Verify(jwtString[, typ], out byte[])` | `JwsRequirementTests.Rfc7520_VerifyBytes`（RFC 7520 4.1 の本文のオクテット列）・`Bytes_RoundTrip`・`Bytes_Typ` | 測る（#826。検証が通ったときだけ、本文を base64url から戻して返し、UTF-8 として確かめない。2026-12-19 より前は、検証の口が本文を返さず、利用者が自分で戻していた） |
 | OTR-REQ-RFC7518-3.2-1 | HS256・HS384・HS512 は、SHA-256・384・512 の HMAC | `JWS_HS*` | `JwsHmacTests.Rfc7515_A1`（RFC 7515 付録 A.1 の HS256） | 一部（HS384・HS512 は、作った JWS を自分で検証するだけ：`JwsHmacTests.CreateAndVerify`） |
 | OTR-REQ-RFC7518-3.2-2 | HMAC の鍵は、ハッシュの出力の大きさ以上でなければならない（HS256 なら 256 ビット） | `JWS_HS*`（`JwsFactory.GetMinHmacKeyBytes`） | `JoseKeyLengthTests.Hmac_ShortKey_Throws` | 測る（#816。短い鍵は、鍵から作る版・JWK から作る版とも、作るときに `ArgumentException`） |
@@ -153,7 +153,7 @@ RFC 7518（JSON Web Algorithms）の 4 節（鍵の暗号化）・5 節（本文
 別の実装の例は RFC 7516 の付録 A.1（RSA-OAEP と A256GCM）・A.2（RSA1_5 と A128CBC-HS256）。
 ID の `<仕様>` は `RFC7516`・`RFC7518`。
 
-**部品が持つもの**：Compact Serialization の JWE を作る口と復号する口（`JWE.Create`・`JWE.Decrypt`。平文をバイト列で渡す `Create(byte[])` と、バイト列で返す `Decrypt(jwtString[, typ], out byte[])`：#826。ヘッダの `cty` は `JWEHeader.cty` で設定でき、既定は出さない）。方式は 2 つ（`JWE_RsaOaepAesGcm_Param`・`_X509`：`RSA-OAEP` と `A256GCM`、`JWE_Rsa15A128CbcHS256_Param`・`_X509`：`RSA1_5` と `A128CBC-HS256`）。本文の暗号は `Aead`（`AeadA256Gcm`・`AeadA128CbcHS256` など）。
+**部品が持つもの**：Compact Serialization の JWE を作る口と復号する口（`JWE.Create`・`JWE.Decrypt`。平文をバイト列で渡す `Create(byte[])` と、バイト列で返す `Decrypt(jwtString[, typ], out byte[])`：#826。ヘッダの `cty` は `JWEHeader.cty` で設定でき、既定は出さない。`typ`・`cty` をその呼び出しの引数で渡す `Create(payload, typ, cty)`：#836、`JweRequirementTests.TypCtyArgs_Header`）。方式は 2 つ（`JWE_RsaOaepAesGcm_Param`・`_X509`：`RSA-OAEP` と `A256GCM`、`JWE_Rsa15A128CbcHS256_Param`・`_X509`：`RSA1_5` と `A128CBC-HS256`）。本文の暗号は `Aead`（`AeadA256Gcm`・`AeadA128CbcHS256` など）。
 **部品が持たないもの**：JSON Serialization（RFC 7516 7.2）と複数の受け手、鍵の暗号化のほかの方式（`dir`・`A*KW`・`ECDH-ES*`・`PBES2-*` など）、ヘッダの `jku`・`jwk`・`kid`・`x5u`・`x5c`・`x5t`・`x5t#S256`（作らず、読まない）。`typ` の照合は `JweTypTests` が受け持つ（RFC 7516 4.1.11。規則は 1 節の `typ` と同じ）。
 
 ### 3.1 復号する役（`JWE.Decrypt`）
