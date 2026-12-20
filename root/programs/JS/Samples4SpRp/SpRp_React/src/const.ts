@@ -32,6 +32,9 @@ const constants = Object.freeze({
     AuthRequestUrl: (env.VITE_SPRP_AUTHORIZE || `${AuthServerRootUrl}/authorize`) as string,
     TokenRequestUrl: (env.VITE_SPRP_TOKEN || `${AuthServerRootUrl}/token`) as string,
     UserInfoRequestUrl: (env.VITE_SPRP_USERINFO || `${AuthServerRootUrl}/userinfo`) as string,
+    // ログアウト（RP-Initiated Logout。#843）。戻り先は、IdP の SPA_Application・SPA_Hybrid に登録したもの
+    EndSessionRequestUrl: (env.VITE_SPRP_END_SESSION || `${AuthServerRootUrl}/end_session`) as string,
+    PostLogoutRedirectUri: `${FrontendHostRootUrl}/`,
     // Hybrid の id_token（フロント チャネル）の署名を確かめる鍵は、Discovery の jwks_uri から引く
     DiscoveryUrl: `${AuthServerRootUrl}/.well-known/openid-configuration`,
     ResourcesServerRootUrl,

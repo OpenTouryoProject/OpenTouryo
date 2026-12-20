@@ -42,7 +42,7 @@
 | UserInfo（`sub` の一致） | 自前 | ライブラリ（`loadUserInfo: true`） | ライブラリ |
 | refresh_token での更新 | 自前（クライアント認証なし。#752） | ライブラリ（`signinSilent`） | ライブラリ（`RequestAccessToken` が期限の近いときに更新する）。アプリから明示する口は無い |
 | リソース サーバの呼び出し（Bearer） | 自前 | 自前（`fetch` に付ける） | 取得はライブラリ、付けて送るのは自前 |
-| ログアウト | アプリの状態を消すだけ | RP-Initiated Logout | RP-Initiated Logout |
+| ログアウト | アプリの状態を消すだけ（Sign Out）と、RP-Initiated Logout（Logout。自前。#843） | RP-Initiated Logout | RP-Initiated Logout |
 
 ### MPAS（スタブ）と Keycloak の振る舞い
 
@@ -181,7 +181,8 @@
 | すること | 期待 |
 |---|---|
 | 戻ったときの URL（`/RedirectEndpoint#code=…`）を Network で拾い、**もう一度開く** | 「state が一致しません」（state は 1 度しか使わない） |
-| **Sign Out** を押す | **Sign In** に戻り、Session Storage の `access_token`・`user_info` が消える |
+| **Sign Out** を押す | **Sign In** に戻り、Session Storage の `access_token`・`user_info` が消える（IdP のセッションは残る） |
+| **Logout（RP-Initiated Logout）** を押す | IdP の `end_session` を通って戻り、**Sign In** に戻る。もう一度 Sign In を押すと、IdP がログインを求める（IdP のセッションも消えた。#843） |
 | 同じ URL を**新しいタブ**で開く | 未サインイン（sessionStorage はタブごと） |
 
 ---
@@ -256,8 +257,8 @@ dotnet run --no-build --no-launch-profile --urls https://localhost:44335
 
 | 組 | Open棟梁 の形の部品を使う版 | 使わない版 | 重なるフロー |
 |---|---|---|---|
-| React | `SpRp_React`：PKCE と Hybrid（`code id_token`。新しく使わない）。部品は **`src/touryo` にソースで持つ**（FrontendTemplates から取り込んだもの。npm の依存は react だけ） | `SpRp_React2`：PKCE と RP-Initiated Logout（oidc-client-ts） | **PKCE** |
-| Blazor | `SpRp_Blazor`：PKCE と Hybrid。部品は **`Touryo/OAuthOidc.cs` にソースで持つ** | `SpRp_Blazor2`：PKCE と RP-Initiated Logout（Blazor 標準の認証。中で oidc-client-js が動く） | **PKCE** |
+| React | `SpRp_React`：PKCE と Hybrid（`code id_token`。新しく使わない）、RP-Initiated Logout（#843）。部品は **`src/touryo` にソースで持つ**（FrontendTemplates から取り込んだもの。npm の依存は react だけ） | `SpRp_React2`：PKCE と RP-Initiated Logout（oidc-client-ts） | **PKCE**、RP-Initiated Logout（#843） |
+| Blazor | `SpRp_Blazor`：PKCE と Hybrid、RP-Initiated Logout（#843）。部品は **`Touryo/OAuthOidc.cs` にソースで持つ** | `SpRp_Blazor2`：PKCE と RP-Initiated Logout（Blazor 標準の認証。中で oidc-client-js が動く） | **PKCE**、RP-Initiated Logout（#843） |
 
 - MPAS に登録したクライアント（`client_id`）も、版ごとに別である
 
@@ -276,4 +277,4 @@ dotnet run --no-build --no-launch-profile --urls https://localhost:44335
 | UserInfo（sub の一致） | 自前 | ライブラリ（`loadUserInfo: true`） | ライブラリ |
 | refresh_token での更新 | 自前（クライアント認証なし。#752） | ライブラリ（`signinSilent`。自動の更新は止めてある） | ライブラリ（`RequestAccessToken` が、期限が近ければ更新してから返す）。**アプリから明示する口は無い** |
 | API の呼び出し（Bearer） | 自前 | 自前（`fetch` に access_token を付ける） | 取得はライブラリ（`RequestAccessToken`）、付けて送るのは自前（`HttpClient`） |
-| ログアウト | アプリの状態を消すだけ | RP-Initiated Logout（`signoutRedirect`） | RP-Initiated Logout（`NavigateToLogout`） |
+| ログアウト | 自前（RP-Initiated Logout。`id_token_hint`・`client_id`・`post_logout_redirect_uri` を送る。#843）。アプリの状態を消すだけのサインアウトも残す | RP-Initiated Logout（`signoutRedirect`） | RP-Initiated Logout（`NavigateToLogout`） |

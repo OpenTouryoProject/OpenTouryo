@@ -29,7 +29,7 @@
       | 対照：認可要求の state を書き換える | ライブラリが断り、トークン要求を送らない（SpRp_Blazor2 は、戻り先に留まって何もしない） |
       | 対照：認可要求の code_challenge を書き換える | トークン要求を IdP が断る（400。code_verifier と合わない。ブラウザが受けた応答で見る） |
 
-      **SpRp_React・SpRp_Blazor（#752）は、確かめることが違う**（サンプルの部品は、RP-Initiated Logout を持たず、Hybrid とリソース サーバの呼び出しを持つ）：
+      **SpRp_React・SpRp_Blazor（#752）は、確かめることが違う**（サンプルの部品は Hybrid を持つ。RP-Initiated Logout は #843 で足した）：
 
       | ケース | 確かめること |
       |---|---|
@@ -44,6 +44,7 @@
       | サインイン（Hybrid : code id_token） | SIGNED_IN（認可応答の id_token の署名・c_hash を部品が確かめる。IdP のセッションが残るので、ログインは求められない） |
       | API を Bearer で呼ぶ（Hybrid） | 同上（client_id は SPA_Hybrid） |
       | トークンの更新（Hybrid）・その後の呼び出し | 同上（更新に使う client_id は、サインインに使った SPA_Hybrid） |
+      | ログアウト（RP-Initiated Logout） | 上と同じ（logout のボタン。id_token_hint・client_id（SPA_Hybrid）・post_logout_redirect_uri を送る。#843） |
       | 対照（state・code_challenge） | 上と同じ |
 
       **リソース サーバ（CS\Samples4NetCore\Backend\ASPNETWebService）は、このスクリプトが起動し、終わったら止める**（SpRp_React・SpRp_Blazor を回すとき）。
@@ -121,6 +122,7 @@
      2026/12/10  玄人 幸道         鍵の入れ替え（-KeyRotation。リソース サーバを動かしたまま、SpRp_React で前後を見る）を足した（#752）
      2026/12/20  玄人 幸道         Linux の上で回せるようにした（パスの区切り・リソース サーバの設定の読み替え・静的 Web 資産の目録を読ませない）。-UseBuiltResourceServer と、結果の JSON を足した（#764）
      2026/12/20  玄人 幸道         SpRp_React2・SpRp_Blazor2 も、リソース サーバを呼ぶ（Api を true に）。SpRp_Blazor2 は更新のケースを回さない（#843）
+     2026/12/20  玄人 幸道         SpRp_React・SpRp_Blazor の、ログアウト（RP-Initiated Logout）のケースを、説明の表に足した（#843）
 #>
 param(
     [ValidateSet('React2', 'Blazor2', 'React', 'Blazor', 'All')]

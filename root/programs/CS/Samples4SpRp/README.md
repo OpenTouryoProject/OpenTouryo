@@ -84,9 +84,9 @@ realm は「サンプルの設定を変えずに通る」ように作り、**MPA
 | net | **MVC2（net10.0 のみ。Open棟梁 の部品を使わない）** | **OIDC**（ASP.NET Core の OpenIdConnect。PAR ＋ PKCE、`client_secret`・`private_key_jwt`、RP-Initiated Logout）・**SAML2**（ITfoxtec。SP 起点） | **済**（#762。SAML2 は、Open棟梁 の部品の不適合を #763 で直して通った。4.3 節） | [`DotNet/MVC2/`](DotNet/MVC2/) |
 | net | WebForms（net48 のみ） | 同上 | **一部**：既存の `WebForms_Sample`（C#・VB）の外部ログイン（OIDC・SAML2）をスタブで通す（2.1 節）。専用のサンプルは未 | `Samples/` の `WebForms_Sample` |
 | net | WinForms | 同上 | **一部**：既存の WS クライアント（`WSClientWin_sample`・`WSClientWinCone_sample`、VB・.NET 10 版）の外部ログインを、ROPC から PKCE（LIR）に替えた。専用のサンプルは未 | `Samples/WS_sample/WSClient_sample/` ほか |
-| browser | SPA（React・Blazor） | PKCE | **済**（Bearer でのリソース アクセスを含む。4.1 節。#752 で、E2E（2.8.1 節）と refresh_token での更新を足した） | [`JS/Samples4SpRp/`](../../JS/Samples4SpRp/) |
+| browser | SPA（React・Blazor） | PKCE、RP-Initiated Logout | **済**（Bearer でのリソース アクセスを含む。4.1 節。#752 で、E2E（2.8.1 節）と refresh_token での更新を足した。#843 で RP-Initiated Logout を足した） | [`JS/Samples4SpRp/`](../../JS/Samples4SpRp/) |
 | browser | **SPA（React。Open棟梁 の部品を使わない）** | **認可コード ＋ PKCE**（oidc-client-ts）、RP-Initiated Logout | **済**（#762。refresh_token での更新を含む。4.4 節） | [`JS/Samples4SpRp/SpRp_React2/`](../../JS/Samples4SpRp/SpRp_React2/) |
-| browser | **SPA（Blazor。Open棟梁 の部品を使わない）** | **認可コード ＋ PKCE**（Blazor 標準の認証）、RP-Initiated Logout | **済**（#762。トークンの更新は、アプリから明示する口が無いので確かめていない。4.5 節） | [`JS/Samples4SpRp/SpRp_Blazor2/`](../../JS/Samples4SpRp/SpRp_Blazor2/) |
+| browser | **SPA（Blazor。Open棟梁 の部品を使わない）** | **認可コード ＋ PKCE**（Blazor 標準の認証）、RP-Initiated Logout | **済**（#762。トークンの更新は、アプリから明示する口が無いので確かめていない（E2E も回さない。#843。見直しは #845）。4.5 節） | [`JS/Samples4SpRp/SpRp_Blazor2/`](../../JS/Samples4SpRp/SpRp_Blazor2/) |
 | browser | SPA（React・Blazor） | **Hybrid（`code id_token`）**（**新しく使わない**） | **済**（#668。MPAS の自己テストから移した。4.1 節）。`code token`・`code id_token token` は扱わない（Implicit 相当） | 同上 |
 
 > **CLI に SAML2・AuthZCode・AuthNCode を載せていないのは、秘密を守れないからである。**
@@ -350,7 +350,7 @@ cd ..\..\E2E
 .\ExternalLoginE2E.ps1 -Idp KCK    # 外部ログイン（OIDC・SAML2 の 10 件）
 .\BrowserLoginE2E.ps1 -Idp KCK     # 外部ログインの戻りを、ヘッドレス ブラウザで（2.6 節。3 対象 × 3 件）
 .\Mvc2E2E.ps1 -Idp KCK            # Open棟梁 の部品を使わない RP（2.7 節。OIDC の 7 件。SAML2 は回さない）
-.\Spa2E2E.ps1 -Idp KCK             # SPA（2.8 節。React2・Blazor2・React・Blazor × chromium の 34 件。リソース サーバも起動する）
+.\Spa2E2E.ps1 -Idp KCK             # SPA（2.8 節。React2・Blazor2・React・Blazor × chromium の 48 件。リソース サーバも起動する）
 ```
 
 | 値 | 内容 |
@@ -562,26 +562,48 @@ cd root\programs\CS\Samples4SpRp\E2E
 | ケース | 確かめること |
 |---|---|
 | 対照：サインインの前 | `SIGNED_OUT` |
+| 対照：トークン無しで API を呼ぶ | リソース サーバの `UserName` が「未認証」（#843） |
 | サインイン（認可コード ＋ PKCE） | IdP の画面（ログイン・同意）を通って戻り、`SIGNED_IN`。クレームに `sub`・`email`（UserInfo）、access_token がある |
 | 再読み込み | `SIGNED_IN` のまま（利用者を sessionStorage に持つ） |
-| トークンの更新（refresh_token） | 公開クライアントの更新（RFC 6749 6。クライアント認証を求めない）を、IdP が受ける（MPAS は MultiPurposeAuthSite#506 で受けるようになった）。4.4 節。**Blazor2 は対象外**（更新をアプリから明示する口が無い。4.5 節） |
+| API を Bearer で呼ぶ | 2.8.1 節と同じ（`UserName` が `sub`、送った Bearer の指紋が画面の指紋と同じ。#843） |
+| トークンの更新（refresh_token） | 公開クライアントの更新（RFC 6749 6。クライアント認証を求めない）を、IdP が受け、access_token の指紋が変わる（MPAS は MultiPurposeAuthSite#506 で受けるようになった）。4.4 節。**Blazor2 は回さない**（更新をアプリから明示する口が無い。4.5 節。確かめていないものを OK と数えない。#843） |
+| API を Bearer で呼ぶ（更新した access_token） | 2.8.1 節と同じ（Blazor2 は回さない。#843） |
 | ログアウト（RP-Initiated Logout） | `end_session` から戻り `SIGNED_OUT`。もう一度サインインすると、IdP がログインを求める（IdP のセッションも消えた） |
 | 対照：認可要求の `state` を書き換える | ライブラリが断り、**トークン要求を送らない**（React2 は `No matching state found in storage`、Blazor2 は戻り先に留まり何もしない。4.5 節）。IdP はそのまま返すので、戻りの `state` を書き換えたのと同じ |
 | 対照：認可要求の `code_challenge` を書き換える | **トークン要求を IdP が断る**（400、`invalid_grant`。MPAS は `Invalid code_verifier.`、Keycloak は `PKCE verification failed: Code mismatch`） |
+
+**ライブラリ 2 つ（Open棟梁 の形の部品・使わない版）× IdP 2 つ（スタブ・Keycloak）で、ケースを対称（ミラー）にした**（#843。MVC の 2.4.1 節と同じ考え方）。
+IdP による違いは無い（`CompareIdpE2E.ps1`。`IdpCaseDiff.psd1` の `Spa2E2E` は空）。
+
+| ケース | `SpRp_React`・`SpRp_Blazor`（2.8.1 節） | `SpRp_React2` | `SpRp_Blazor2` |
+|---|---|---|---|
+| 対照：サインインの前・トークン無しで API を呼ぶ | ○ | ○ | ○ |
+| サインイン（認可コード ＋ PKCE）・再読み込み・API を Bearer で呼ぶ | ○ | ○ | ○ |
+| トークンの更新・更新した access_token で API を呼ぶ | ○ | ○ | **—**（更新をアプリから明示する口が無い。#845） |
+| ログアウト（RP-Initiated Logout） | ○（Hybrid の後。#843） | ○ | ○ |
+| 対照：`state`・`code_challenge` を書き換える | ○ | ○ | ○ |
+| サインアウト（アプリだけ） | ○ | **—**（ライブラリの口は RP-Initiated Logout だけ） | **—**（同左） |
+| Hybrid（`code id_token`）のサインイン・API・更新 | ○ | **—**（oidc-client-ts は認可コード ＋ PKCE だけ。`response_type` が `code` でなければ断る） | **—**（Blazor 標準の認証は Hybrid を断る） |
+
+| E2E（chromium） | スタブ | Keycloak |
+|---|---|---|
+| `SpRp_React2` | 10 件 | 10 件 |
+| `SpRp_Blazor2` | 8 件 | 8 件 |
+| `SpRp_React`・`SpRp_Blazor` | 各 15 件 | 各 15 件 |
 
 - **対照は、画面の文言ではなく、ブラウザが IdP のトークン要求に送ったものと、その応答で判定する**（Blazor 標準の認証は、失敗の理由を「There was an error signing in.」とぼかす）
 - **戻り先は IdP の 302 で着くので、そこでは書き換えられない**（Playwright のルートが掛かるのは、リダイレクトの最初の URL だけ）。対照は、認可要求の側で書き換える
 - NG の画面は `-OutputDir` に `spa_<ブラウザ>_<ケース>.png` で残る
 
 **前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`-Idp KCK` なら Keycloak（`KckCompose.ps1`））、`JS\Samples4SpRp\SpRp_React2` の `node_modules`（`StartUp.bat` が `npm ci` する）、ポート 5177・5178 が空いている（React・Blazor は 2.8.1 節）。
-**PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762）。
+**PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762・#843）。
 **CI の `linux-stub`・`linux-kck` が、4 つの SPA を chromium で回す**（#764。`-UseBuiltResourceServer`：リソース サーバをビルドせず、ビルドのジョブが作った `ASPNETWebService` の出力を使う。
 SPA の `npm ci`・`BrowserE2E` のビルド・chromium の導入は、ジョブの「Set up browser E2E」が行う）。**firefox（`-Browser all`）と `-KeyRotation` は手元だけ**。
 
 ### 2.8.1 Open棟梁 の形の SPA（`SpRp_React`・`SpRp_Blazor`。#752）
 
 **サンプルの中の部品（`src/touryo`・`Touryo/`。4.1 節）で、サインインからリソース サーバの呼び出しまでを確かめる**（`--kind react|blazor`）。
-**部品は、RP-Initiated Logout を持たず、Hybrid とリソース サーバの呼び出しを持つ**ので、ケースが上と違う。
+**部品は Hybrid と、アプリだけのサインアウトも持つ**ので、ケースが上より多い（上の 2×2 の表）。
 
 | ケース | 確かめること |
 |---|---|
@@ -596,9 +618,10 @@ SPA の `npm ci`・`BrowserE2E` のビルド・chromium の導入は、ジョブ
 | サインイン（Hybrid : `code id_token`） | `SIGNED_IN`（認可応答の id_token の署名・`c_hash` を部品が確かめる）。**IdP のセッションが残るので、IdP は 302 ですぐ戻す**（E2E は、戻り先を開いたことで見る） |
 | API を Bearer で呼ぶ（Hybrid） | 同上（client_id は `SPA_Hybrid`） |
 | トークンの更新（Hybrid）・その後の呼び出し | 同上（**更新に使う client_id は、サインインに使った `SPA_Hybrid`**。部品が保存しておく） |
+| ログアウト（RP-Initiated Logout） | 上と同じ（`end_session` から戻り `SIGNED_OUT`、もう一度サインインすると IdP がログインを求める）。部品は `id_token_hint`（更新で受けた id_token）・`client_id`（`SPA_Hybrid`）・`post_logout_redirect_uri` を送る（#843） |
 | 対照（`state`・`code_challenge`） | 上と同じ（`state` は部品が「state が一致しません」で断り、トークン要求を送らない） |
 
-- **画面に、E2E が読む目印（`data-testid`）と状態の行を足した**（`state`・`claim-sub`・`claim-email`・`has-access-token`・`has-refresh-token`・`access-token-hash`・`signin`・`signin-hybrid`・`signout`・`renew`・`message`・`callapi`・`api-result`・`error`）。名前は SPA2 と揃えた。
+- **画面に、E2E が読む目印（`data-testid`）と状態の行を足した**（`state`・`claim-sub`・`claim-email`・`has-access-token`・`has-refresh-token`・`access-token-hash`・`signin`・`signin-hybrid`・`signout`・`logout`・`renew`・`message`・`callapi`・`api-result`・`error`）。名前は SPA2 と揃えた（SPA2 のログアウトは `signout`）。
   **access_token そのものは出さず、指紋（SHA-256 の先頭 8 桁）を出す**（更新で入れ替わったことと、Bearer に使ったものを見るため）
 - **リソース サーバの結果は、画面ではなく、ブラウザが受けた応答で読む**（前の結果が画面に残っていると、描き直しの前に読んで取り違える）
 - **リソース サーバは、スクリプトが起動し、終わったら止める**（ビルドしてから `dotnet ASPNETWebService.dll --urls https://localhost:44335`）。
@@ -607,7 +630,7 @@ SPA の `npm ci`・`BrowserE2E` のビルド・chromium の導入は、ジョブ
 
 **前提** : 上の前提に加えて、**ポート 5173・44335 が空いている**、`JS\Samples4SpRp\SpRp_React` の `node_modules`、
 **リソース サーバが参照する DLL**（`root\programs` で `1_BuildAll.ps1`。基盤と `WSServer_sample`）、開発用の HTTPS の証明書（`dotnet dev-certs https`）。
-**PowerShell 5.1 と 7 の両方で、スタブ・Keycloak とも通ることを確かめた**（#752）。
+**PowerShell 5.1 と 7 の両方で、スタブ・Keycloak とも通ることを確かめた**（#752・#843）。
 
 ## 3. 設定（サンプルと IdP で揃える値）
 
@@ -978,7 +1001,7 @@ cd root\programs\JS\Samples4SpRp\SpRp_React2
 | `userStore` | sessionStorage | sessionStorage（明示） | 既定と同じ。タブを閉じると消える |
 
 - **`main.tsx` で `StrictMode` にしない**（開発時に effect が 2 回走ると、戻りの処理が同じ code・state を 2 回使い、2 回目が失敗する）
-- リソース サーバの呼び出しは、手で確かめるためのボタンである（E2E では見ていない。ASPNETWebService の CORS は `AllowAnyOrigin`）
+- リソース サーバの呼び出しは、E2E（2.8 節）でも見る（#843。リソース サーバの `OAuth2AndOidcClientIDs` に client_id を足し、Keycloak のクライアントに audience mapper を足した。ASPNETWebService の CORS は `AllowAnyOrigin`）
 
 **MPAS を相手にして分かったこと**（#762）
 

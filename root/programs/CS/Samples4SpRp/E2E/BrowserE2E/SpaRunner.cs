@@ -35,6 +35,7 @@
 //*  2026/12/10  玄人 幸道         Bearer の結果に access_token の kid を出す（鍵の入れ替えの E2E。#752）
 //*  2026/12/20  玄人 幸道         Open棟梁 の部品を使わない SPA にも、リソース サーバの呼び出し（トークン無しの対照・Bearer・更新の後）を足した。
 //*                                更新のボタンが無い SPA（SpRp_Blazor2）は、更新のケースを回さない（OK と数えない。#843）
+//*  2026/12/20  玄人 幸道         Open棟梁 の形の SPA に、ログアウト（RP-Initiated Logout）のケースを足した（#843）
 //**********************************************************************************
 
 using System;
@@ -73,6 +74,8 @@ namespace BrowserE2E
     ///   5. 正常：サインアウト（**アプリの状態を消すだけ**。IdP のセッションは残る）→ SIGNED_OUT。再読み込みしても SIGNED_OUT
     ///   6. 正常：サインイン（Hybrid : code id_token）→ SIGNED_IN（IdP のセッションが残るので、ログインは求められない）。Bearer で呼べる。
     ///      更新（client_id は SPA_Hybrid）し、更新した access_token で呼べる
+    ///   6'. 正常：ログアウト（RP-Initiated Logout。部品の createLogoutRequestUrl。#843）→ SIGNED_OUT。もう一度サインインすると、IdP がログインを求める
+    ///      （部品を使わない SPA の 5 と同じ確かめ方。client_id は SPA_Hybrid、id_token_hint は更新で受けた id_token）
     ///   7・8. 対照：上の 6・7 と同じ（認可コード ＋ PKCE のボタンで）
     /// </remarks>
     public static class SpaRunner
@@ -216,6 +219,8 @@ namespace BrowserE2E
                             {
                                 allOk &= await CaseAsync(page, name, "API を Bearer で呼ぶ（Hybrid。更新した access_token）", async () => await CallApiAsync(page, await TextAsync(page, "claim-sub")));
                             }
+                            // **IdP のセッションも消す**（部品を使わない SPA と同じケース。#843）
+                            allOk &= await CaseAsync(page, name, "ログアウト（RP-Initiated Logout）", () => SignOutAsync(page, "logout"));
                         }
                     }
                 }
@@ -384,9 +389,10 @@ namespace BrowserE2E
             return "OK：公開クライアントの更新を受けた。access_token の指紋 " + before + " → " + after;
         }
 
-        private static async Task<string> SignOutAsync(IPage page)
+        /// <summary>ログアウト（RP-Initiated Logout）。button は押すボタン（部品を使わない SPA は signout、Open棟梁 の形の SPA は logout。#843）</summary>
+        private static async Task<string> SignOutAsync(IPage page, string button = "signout")
         {
-            await page.GetByTestId("signout").ClickAsync();
+            await page.GetByTestId(button).ClickAsync();
 
             // **押した直後は、まだアプリの URL のまま。** それを「戻った」と取り違えると、待ちがずれる
             //   （#762 の ph6 で、ログアウトは済んで SIGNED_OUT の画面なのに、待ちが切れて NG になったことが 1 回あった）。
