@@ -82,6 +82,7 @@
      2026/12/09  玄人 幸道         form_post の画面を、大文字・小文字を区別せずに読むようにした（Keycloak。#762）
      2026/12/09  玄人 幸道         SAML2 の既知の不適合（C14N・NameIDPolicy）を正常のケースに戻し、応答の改ざん・InResponseTo の対照を戻した（#763 の直しで作ったスタブ。#762）
      2026/12/20  玄人 幸道         誤った秘密・鍵の対照（WrongSecret・WrongKey）を足した。設定を替えてアプリを起こし直す（#845）
+     2026/12/20  玄人 幸道         refresh_token での更新（oidc / refresh・oidc-pkjwt / refresh。クライアント認証あり）を足した（#845）
      2026/12/10  玄人 幸道         鍵の入れ替えの部品を StubKeyRotation.ps1 に切り出した（Spa2E2E・ExternalLoginE2E も使う。#752）
 #>
 param(
@@ -144,6 +145,10 @@ $cases = @(
     @{ Scheme = 'oidc';       Par = $true;  Tamper = 'RequestUri'; Expect = 'IdP' }
     @{ Scheme = 'oidc';       Par = $true;  Tamper = 'Logout' }
     @{ Scheme = 'oidc-pkjwt'; Par = $true;  Tamper = 'None' }
+    #   Refresh（正常にサインインしてから、結果の画面の「更新」で refresh_token を使う。秘密を持つクライアントは、更新でもサインインと同じ方法で認証する。
+    #   RFC 6749 §6。#845。MvcOidcE2E.ps1 と対）。**更新の対照は回さない**（..\README.md の「クライアントの種別ごとの確かめ」）
+    @{ Scheme = 'oidc';       Par = $true;  Tamper = 'Refresh' }
+    @{ Scheme = 'oidc-pkjwt'; Par = $true;  Tamper = 'Refresh' }
     @{ Scheme = 'oidc-nopar'; Par = $false; Tamper = 'None' }
     @{ Scheme = 'oidc-nopar'; Par = $false; Tamper = 'Challenge';  Expect = 'invalid_grant' }
     #   誤った秘密・鍵（#845。MvcOidcE2E.ps1 と対）。AppConfig の環境変数でアプリを起こし直して回す。**正常の後に回す**（MPAS は、連続した認証の失敗を数える。#305）
@@ -166,8 +171,8 @@ $cases = @(
 
 foreach ($c in $cases)
 {
-    $c.Name = $c.Scheme + $(if ($c.Tamper -eq 'Logout') { ' / logout' } elseif ($c.Tamper -eq 'NoNameIdPolicy') { ' / NameIDPolicy なし' } else { '' })
-    $c.Kind = if ($c.Tamper -eq 'None' -or $c.Tamper -eq 'Logout' -or $c.Tamper -eq 'NoNameIdPolicy') { '正常' }
+    $c.Name = $c.Scheme + $(if ($c.Tamper -eq 'Logout') { ' / logout' } elseif ($c.Tamper -eq 'Refresh') { ' / refresh' } elseif ($c.Tamper -eq 'NoNameIdPolicy') { ' / NameIDPolicy なし' } else { '' })
+    $c.Kind = if ($c.Tamper -eq 'None' -or $c.Tamper -eq 'Logout' -or $c.Tamper -eq 'Refresh' -or $c.Tamper -eq 'NoNameIdPolicy') { '正常' }
         else { '対照（' + $c.Tamper + '）' }
 }
 
@@ -590,6 +595,24 @@ function Invoke-Case($c, [string]$password)
         if (-not $email) { return @{ Ng = 'クレームに email が無い（UserInfo を得ていない）' } }
         $refresh = Get-TableValue $a.Body 'tokens' 'refresh_token'
         $detail = "response_mode=$mode、sub・email を得た、refresh_token $(if ($refresh) { 'あり' } else { 'なし' })"
+
+        if ($c.Tamper -eq 'Refresh')
+        {
+            # ---- 更新（#845）：結果の画面の「更新」（POST /Home/Refresh）→ 結果の画面。access_token が入れ替わり、印（refreshed）が出る
+            #   アプリは、更新でもクライアント認証をし、新しい access_token で UserInfo を呼んで sub を照合する（失敗は Error の画面）
+            if (-not $refresh) { return @{ Ng = "$($idpInfo.Name) が refresh_token を返さない（scope に offline_access）" } }
+            $old = Get-TableValue $a.Body 'tokens' 'access_token'
+            $r = Send-Http $client 'POST' "$appBase/Home/Refresh" @{ __RequestVerificationToken = (Get-Field $a.Body '__RequestVerificationToken') }
+            $r = Invoke-AppFollow $client $r
+            $b = Read-AppResult $r
+            if (-not $b) { return @{ Ng = "更新の後が結果の画面ではない（$($r.Status) $(($r.Url -split '\?')[0])）" } }
+            if ($b.Result -ne 'OK') { return @{ Ng = "更新できない : $($b.Message)" } }
+            if ($b.Body -notmatch 'id="refreshed"') { return @{ Ng = '更新した印（refreshed）が無い' } }
+            $new = Get-TableValue $b.Body 'tokens' 'access_token'
+            if (-not $new -or $new -eq $old) { return @{ Ng = '更新しても access_token が入れ替わらない' } }
+            $how = if ($c.Scheme -eq 'oidc-pkjwt') { 'private_key_jwt' } else { 'client_secret_post' }
+            return @{ Ng = ''; Detail = "refresh_token で更新した（$how で認証）。access_token が入れ替わり、UserInfo の sub が同じ" }
+        }
 
         if ($c.Tamper -ne 'Logout') { return @{ Ng = ''; Detail = $detail; IdToken = (Get-TableValue $a.Body 'tokens' 'id_token') } }
 

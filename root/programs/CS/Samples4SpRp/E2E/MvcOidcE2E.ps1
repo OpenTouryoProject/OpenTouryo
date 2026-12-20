@@ -13,7 +13,10 @@
       | pkjwt（oidc-pkjwt。PAR ＋ private_key_jwt） | 同上 | 別の鍵で client_assertion に署名する（PAR が断られる。#845） |
       | secret_nopar（oidc-nopar。PAR なし ＋ client_secret_post） | 同上（認可要求に code_challenge（S256）が載る） | code_challenge を書き換える / 秘密を書き換える（トークン要求が断られる。#845） |
 
+      | secret / refresh・pkjwt / refresh（oidc / refresh・oidc-pkjwt / refresh） | サインインの後、結果の画面の「更新」で、サインインと同じ方法で認証して更新する（access_token が入れ替わる。RFC 6749 §6。#845） | —（下の「更新の対照」） |
+
       **対にしないもの**：SpRp_MVC2 のログアウト（RP-Initiated Logout）と SAML2（SpRp_MVC には無い）。
+      **更新の対照は回さない**（誤った秘密で起こし直すと、SpRp_MVC はサーバのセッションごと refresh_token が消える。..\README.md の「クライアントの種別ごとの確かめ」）。
 
       **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**（MvcFapi1E2E.ps1 と同じ考え方）。
       - State       : 戻りの state を書き換える。**アプリが断る**（RFC 6749 §10.12）
@@ -81,6 +84,7 @@
      ----------  ----------------  -------------------------------------------------
      2026/12/20  玄人 幸道         新規（#772。MvcFapi2E2E.ps1 と同じ作り。ケースは Mvc2E2E.ps1 の OIDC と対）
      2026/12/20  玄人 幸道         誤った秘密・鍵の対照（WrongSecret・WrongKey）を足した。設定を替えてアプリを起こし直す（#845）
+     2026/12/20  玄人 幸道         refresh_token での更新（secret / refresh・pkjwt / refresh。クライアント認証あり）を足した（#845）
 #>
 [CmdletBinding()]
 param(
@@ -141,6 +145,8 @@ $cases = @(
     @{ Flow = 'secret';       Par = $true;  Tamper = 'State';      Expect = 'state が' }
     @{ Flow = 'secret';       Par = $true;  Tamper = 'RequestUri' }
     @{ Flow = 'pkjwt';        Par = $true;  Tamper = 'None' }
+    @{ Flow = 'secret';       Par = $true;  Tamper = 'Refresh' }
+    @{ Flow = 'pkjwt';        Par = $true;  Tamper = 'Refresh' }
     @{ Flow = 'secret_nopar'; Par = $false; Tamper = 'None' }
     @{ Flow = 'secret_nopar'; Par = $false; Tamper = 'Challenge';  Expect = 'invalid_grant' }
     # **誤った秘密・鍵（#845）**：設定（AppConfig）を替えて、アプリを起こし直して回す。**正常の後に回す**（MPAS は、連続した認証の失敗を数え、成功で消す。#305）
@@ -152,8 +158,8 @@ $cases = @(
 
 foreach ($c in $cases)
 {
-    $c.Name = $c.Flow
-    $c.Kind = if ($c.Tamper -eq 'None') { '正常' } else { '対照（' + $c.Tamper + '）' }
+    $c.Name = $c.Flow + $(if ($c.Tamper -eq 'Refresh') { ' / refresh' } else { '' })
+    $c.Kind = if ($c.Tamper -eq 'None' -or $c.Tamper -eq 'Refresh') { '正常' } else { '対照（' + $c.Tamper + '）' }
 }
 
 if ($SkipControl) { $cases = @($cases | Where-Object { $_.Tamper -eq 'None' }) }
@@ -399,6 +405,26 @@ function Invoke-Case($c, [string]$password)
         if ($c.Tamper -eq 'None')
         {
             if ($result -ne 'OK') { return $text }
+            return ''
+        }
+
+        if ($c.Tamper -eq 'Refresh')
+        {
+            # ---- 更新（#845）：結果の画面の「更新」（POST /Oidc/Refresh）→ 結果の画面。access_token の指紋が変わり、印（refreshed）が出る
+            #   アプリは、更新でもクライアント認証をし、新しい access_token で UserInfo を呼んで sub を照合する（失敗は NG の結果）
+            if ($result -ne 'OK') { return "サインインできない : $text" }
+            if ($res.Body -notmatch 'id="refresh-token" data-has="true"') { return "$($idpInfo.Name) が refresh_token を返さない（scope に offline_access）" }
+            $old = [regex]::Match($res.Body, 'id="access-token-hash">([^<]*)<').Groups[1].Value
+            $r2 = Send-Http $client 'POST' "$appBase/Oidc/Refresh" @{ __RequestVerificationToken = (Get-Field $res.Body '__RequestVerificationToken') }
+            if ($r2.Status -ne 200) { return "更新が $($r2.Status)" }
+            $m2 = [regex]::Match($r2.Body, 'id="result" data-result="(OK|NG)">([^<]*)<')
+            if (-not $m2.Success) { return '更新の後が結果の画面ではない' }
+            if ($m2.Groups[1].Value -ne 'OK') { return "更新できない : $([System.Net.WebUtility]::HtmlDecode($m2.Groups[2].Value))" }
+            if ($r2.Body -notmatch 'id="refreshed"') { return '更新した印（refreshed）が無い' }
+            $new = [regex]::Match($r2.Body, 'id="access-token-hash">([^<]*)<').Groups[1].Value
+            if (-not $new -or $new -eq $old) { return '更新しても access_token（の指紋）が入れ替わらない' }
+            $how = if ($c.Flow -eq 'pkjwt') { 'private_key_jwt' } else { 'client_secret_post' }
+            $script:caseDetail = "refresh_token で更新した（$how で認証）。access_token が入れ替わり、UserInfo の sub が同じ"
             return ''
         }
 
