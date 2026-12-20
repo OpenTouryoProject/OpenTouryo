@@ -84,10 +84,10 @@ realm は「サンプルの設定を変えずに通る」ように作り、**MPA
 | PKCE の書き換えの対照 | `MvcOidcE2E.ps1` の `secret_nopar`・`Mvc2E2E.ps1` の `oidc-nopar`（両方） | 4 つの SPA、`SpRp_CLI` の PKCE（`CliLoginE2E.ps1` の `対照（code_challenge）`。#845）。両方 | `SpRp_CLI2` は回さない（ライブラリの既定で PAR を使い、`code_challenge` が URL に載らない） |
 | PKCE を付けない要求（格下げ） | — | `SpRp_CLI` の PKCE（`対照（PKCE なし）`。#845）。両方。**スタブも Keycloak も、認可要求には code を返し、`code_verifier` を付けたトークン要求を断る**（RFC 9700 2.1.1） | コンフィデンシャルは回さない（PKCE の要否は、クライアントの認証とは別の扱い） |
 | refresh_token の更新 | ROPC の 1 件（Basic で認証。Keycloak だけ）。**認可コード フロー**：`MvcOidcE2E.ps1` の `secret / refresh`・`pkjwt / refresh` と、`Mvc2E2E.ps1` の `oidc / refresh`・`oidc-pkjwt / refresh`（サインインと同じ方法で認証して更新する。両方。#845）。認証を付けない更新・誤った秘密での更新が断られる対照は回さない（アプリを起こし直すと、`SpRp_MVC` はサーバのセッションごと refresh_token が消える） | 4 つの SPA のうち 3 つ（`client_id` だけ。両方。`SpRp_Blazor2` は口が無い）、CLI・CLI2（Keycloak だけ。スタブの登録（device）が refresh_token を返さない） | コンフィデンシャルは #845 で足す |
-| 取り消し（RFC 7009） | — | `SpRp_CLI` の Device・PKCE（Keycloak だけ） | 別の Issue（#845 の完了のときに起票する） |
-| 送信者の拘束（DPoP・mTLS） | 正常の側だけ（`MvcFapi1E2E.ps1`・`MvcFapi2E2E.ps1`）。証明を付けない要求を断る対照は無い | （拘束を登録したクライアントが無い） | 同上 |
+| 取り消し（RFC 7009） | — | `SpRp_CLI` の Device・PKCE（Keycloak だけ） | #847（秘密を持つクライアントの取り消し） |
+| 送信者の拘束（DPoP・mTLS） | 正常の側だけ（`MvcFapi1E2E.ps1`・`MvcFapi2E2E.ps1`）。証明を付けない要求を断る対照は無い | （拘束を登録したクライアントが無い） | #848（証明を付けない要求・違うクライアント証明書の対照） |
 | 資源サーバに Bearer で呼ぶ | `RsBearerE2E.ps1`（`SpRp_CLI_Batch`。断る側も。両方。2.9 節） | 4 つの SPA（両方。断る側は `RsBearerE2E.ps1` が受け持つ） | — |
-| ログアウト（RP-Initiated Logout） | `Mvc2E2E.ps1` の `oidc / logout` だけ（`SpRp_MVC` はアプリのサインアウトだけ） | 4 つの SPA（両方。2.8 節）。CLI には無い | 同上 |
+| ログアウト（RP-Initiated Logout） | `Mvc2E2E.ps1` の `oidc / logout` だけ（`SpRp_MVC` はアプリのサインアウトだけ） | 4 つの SPA（両方。2.8 節）。CLI には無い | #849（`SpRp_MVC` の一般の OIDC のログアウト） |
 
 ## 1. 計画と進み具合
 
