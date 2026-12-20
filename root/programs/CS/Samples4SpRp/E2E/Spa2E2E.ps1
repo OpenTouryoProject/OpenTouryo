@@ -19,9 +19,12 @@
       | ケース | 確かめること |
       |---|---|
       | 対照：サインインの前 | SIGNED_OUT |
+      | 対照：トークン無しで API を呼ぶ | リソース サーバの UserName が「未認証」（#843） |
       | サインイン（認可コード ＋ PKCE） | IdP の画面を通って戻り、SIGNED_IN。クレームに sub・email（UserInfo）、access_token がある |
       | 再読み込み | SIGNED_IN のまま（利用者を sessionStorage に持つ） |
-      | トークンの更新（refresh_token） | 公開クライアントの更新（RFC 6749 6。クライアント認証を求めない）を、IdP が受ける（MPAS は MultiPurposeAuthSite#506 で受けるようになった）。**SpRp_Blazor2 は対象外**（更新をアプリから明示する口が無い） |
+      | API を Bearer で呼ぶ | 下の SpRp_React・SpRp_Blazor と同じ（#843） |
+      | トークンの更新（refresh_token） | 公開クライアントの更新（RFC 6749 6。クライアント認証を求めない）を、IdP が受ける（MPAS は MultiPurposeAuthSite#506 で受けるようになった）。access_token が入れ替わる。**SpRp_Blazor2 は回さない**（更新をアプリから明示する口が無い。OK と数えない。#843） |
+      | API を Bearer で呼ぶ（更新した access_token） | 新しい access_token を送り、受け付けられる（SpRp_React2 だけ。#843） |
       | ログアウト（RP-Initiated Logout） | end_session から戻り SIGNED_OUT。もう一度サインインすると、IdP がログインを求める |
       | 対照：認可要求の state を書き換える | ライブラリが断り、トークン要求を送らない（SpRp_Blazor2 は、戻り先に留まって何もしない） |
       | 対照：認可要求の code_challenge を書き換える | トークン要求を IdP が断る（400。code_verifier と合わない。ブラウザが受けた応答で見る） |
@@ -117,6 +120,7 @@
      2026/12/10  玄人 幸道         SpRp_React・SpRp_Blazor のトークンの更新と、更新した access_token での呼び出しを足した（#752）
      2026/12/10  玄人 幸道         鍵の入れ替え（-KeyRotation。リソース サーバを動かしたまま、SpRp_React で前後を見る）を足した（#752）
      2026/12/20  玄人 幸道         Linux の上で回せるようにした（パスの区切り・リソース サーバの設定の読み替え・静的 Web 資産の目録を読ませない）。-UseBuiltResourceServer と、結果の JSON を足した（#764）
+     2026/12/20  玄人 幸道         SpRp_React2・SpRp_Blazor2 も、リソース サーバを呼ぶ（Api を true に）。SpRp_Blazor2 は更新のケースを回さない（#843）
 #>
 param(
     [ValidateSet('React2', 'Blazor2', 'React', 'Blazor', 'All')]
@@ -163,8 +167,8 @@ $npm = $(if (Test-E2EOnLinux) { 'npm' } else { 'npm.cmd' })
 # 対象（Kind は BrowserE2E の --kind。Callback は IdP に登録した戻り先。Node は React（npm でビルドし、vite preview で配る）。
 #   Api はリソース サーバを呼ぶか（#752）。**SpRp_React と SpRp_Blazor は同じポート（5173）なので、順に動かす**）
 $allTargets = @(
-    @{ Name = 'React2';  Kind = 'react2';  Port = 5177; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_React2');  Callback = '/callback'; Node = $true; Api = $false }
-    @{ Name = 'Blazor2'; Kind = 'blazor2'; Port = 5178; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_Blazor2'); Callback = '/authentication/login-callback'; Node = $false; Api = $false }
+    @{ Name = 'React2';  Kind = 'react2';  Port = 5177; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_React2');  Callback = '/callback'; Node = $true; Api = $true }
+    @{ Name = 'Blazor2'; Kind = 'blazor2'; Port = 5178; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_Blazor2'); Callback = '/authentication/login-callback'; Node = $false; Api = $true }
     @{ Name = 'React';   Kind = 'react';   Port = 5173; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_React');   Callback = '/RedirectEndpoint'; Node = $true; Api = $true }
     @{ Name = 'Blazor';  Kind = 'blazor';  Port = 5173; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_Blazor');  Callback = '/RedirectEndpoint'; Node = $false; Api = $true }
 )
@@ -357,7 +361,8 @@ if (-not $password) { $lack += "テスト利用者のパスワードを読めま
 if ($KeyRotation)
 {
     if ($Idp -ne 'Stub') { $lack += '-KeyRotation は、-Idp Stub だけ（スタブを起こし直す）' }
-    if (@($targets | Where-Object { -not $_.Api }).Count -gt 0) { $lack += '-KeyRotation は、-App React か Blazor（リソース サーバを呼ぶ SPA）' }
+    # **Open棟梁 の形の SPA だけ**（#752 で確かめた形。SpRp_React2・SpRp_Blazor2 もリソース サーバを呼ぶようになったが（#843）、入れ替えの前後は回していない）
+    if (@($targets | Where-Object { $_.Kind -notin @('react', 'blazor') }).Count -gt 0) { $lack += '-KeyRotation は、-App React か Blazor（Open棟梁 の形の SPA）' }
     $resourceSource = Get-StubResourceSource $MpasRoot
     $lack += @(Test-StubRotationResource $resourceSource)
 }
@@ -384,7 +389,7 @@ if ($LASTEXITCODE -ne 0) { Write-Output "  NG  ブラウザ本体を取得でき
 Write-Output "  OK  ブラウザ本体（$Browser）"
 
 # ------------------------------------------------------------------
-# リソース サーバ（#752。SpRp_React・SpRp_Blazor を回すとき）
+# リソース サーバ（#752。どの SPA も呼ぶ。SpRp_React2・SpRp_Blazor2 は #843）
 # ------------------------------------------------------------------
 $rsProc = $null
 if ($needApi)

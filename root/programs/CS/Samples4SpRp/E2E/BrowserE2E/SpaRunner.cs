@@ -33,6 +33,8 @@
 //*  2026/12/10  玄人 幸道         Open棟梁 の形の SPA の、トークンの更新と、更新した access_token での呼び出しを足した。
 //*                                リソース サーバの応答は、画面ではなくブラウザが受けた応答で読む（#752）
 //*  2026/12/10  玄人 幸道         Bearer の結果に access_token の kid を出す（鍵の入れ替えの E2E。#752）
+//*  2026/12/20  玄人 幸道         Open棟梁 の部品を使わない SPA にも、リソース サーバの呼び出し（トークン無しの対照・Bearer・更新の後）を足した。
+//*                                更新のボタンが無い SPA（SpRp_Blazor2）は、更新のケースを回さない（OK と数えない。#843）
 //**********************************************************************************
 
 using System;
@@ -50,10 +52,12 @@ namespace BrowserE2E
     /// <remarks>
     /// 画面は data-testid の要素で読む（state・signin・renew・signout・claim-sub・claim-email・has-access-token・has-refresh-token・result・error・message）。
     /// 確かめること（ブラウザごと。1 つの文脈で順に）：
-    ///   1. 対照：サインインの前は SIGNED_OUT
+    ///   1. 対照：サインインの前は SIGNED_OUT。トークン無しでリソース サーバを呼ぶと「未認証」（#843）
     ///   2. 正常：サインイン（IdP の画面を通る）→ 戻り先で SIGNED_IN、id_token・UserInfo のクレーム（sub・email）、access_token
     ///   3. 正常：再読み込みしても SIGNED_IN（利用者を sessionStorage に持つ）
-    ///   4. 正常：トークンの更新（refresh_token。公開クライアントの更新は認証を求めない。RFC 6749 6）。更新のボタンが無い SPA は対象外
+    ///   3'. 正常：リソース サーバを Bearer で呼ぶと、UserName が sub（下の Open棟梁 の形の 4 と同じ。#843）
+    ///   4. 正常：トークンの更新（refresh_token。公開クライアントの更新は認証を求めない。RFC 6749 6）→ access_token が入れ替わる。更新した access_token で 3' と同じ。
+    ///      **更新のボタンが無い SPA（SpRp_Blazor2）は、このケースを回さない**（確かめていないものを OK と数えない。#843）
     ///   5. 正常：ログアウト（RP-Initiated Logout）→ SIGNED_OUT。もう一度サインインすると、IdP がログインを求める
     ///   6. 対照：認可要求の state を書き換えると（IdP はそのまま返す）、ライブラリが断る
     ///   7. 対照：認可要求の code_challenge を書き換えると、トークン要求が断られる
@@ -142,12 +146,23 @@ namespace BrowserE2E
                         {
                             IPage page = await context.NewPageAsync();
                             allOk &= await CaseAsync(page, name, "対照：サインインの前", () => SignedOutAsync(page));
+                            allOk &= await CaseAsync(page, name, "対照：トークン無しで API を呼ぶ", () => CallApiAsync(page, null));
                             bool signedIn = await CaseAsync(page, name, "サインイン（認可コード ＋ PKCE）", () => SignInAsync(page, true));
                             allOk &= signedIn;
                             if (signedIn)
                             {
                                 allOk &= await CaseAsync(page, name, "再読み込み", () => ReloadAsync(page));
-                                allOk &= await CaseAsync(page, name, "トークンの更新（refresh_token）", () => RenewAsync(page));
+                                allOk &= await CaseAsync(page, name, "API を Bearer で呼ぶ", async () => await CallApiAsync(page, await TextAsync(page, "claim-sub")));
+                                // **更新のボタンが無い SPA（SpRp_Blazor2）は、回さない**（Blazor 標準の認証は、更新をアプリから明示する口を持たない。#843）
+                                if (await page.GetByTestId("renew").CountAsync() > 0)
+                                {
+                                    bool renewed = await CaseAsync(page, name, "トークンの更新（refresh_token）", () => RenewAsync(page));
+                                    allOk &= renewed;
+                                    if (renewed)
+                                    {
+                                        allOk &= await CaseAsync(page, name, "API を Bearer で呼ぶ（更新した access_token）", async () => await CallApiAsync(page, await TextAsync(page, "claim-sub")));
+                                    }
+                                }
                                 allOk &= await CaseAsync(page, name, "ログアウト（RP-Initiated Logout）", () => SignOutAsync(page));
                             }
                         }
@@ -349,9 +364,9 @@ namespace BrowserE2E
 
         private static async Task<string> RenewAsync(IPage page)
         {
-            // **更新のボタンが無い SPA**（SpRp_Blazor2。Blazor 標準の認証は、更新をアプリから明示する口を持たない）
-            if (await page.GetByTestId("renew").CountAsync() == 0) { return "OK：対象外（更新をアプリから明示する口が無い）"; }
-            if (await TextAsync(page, "has-refresh-token") != "あり") { return "OK：refresh_token が無いので、更新は確かめていない"; }
+            // **更新のボタンが無い SPA（SpRp_Blazor2）では呼ばない**（呼び出し側で回さない。#843）
+            if (await TextAsync(page, "has-refresh-token") != "あり") { return "refresh_token が無い（サインインの応答に無かった）"; }
+            string before = await TextAsync(page, "access-token-hash");
             await page.GetByTestId("renew").ClickAsync();
             await page.WaitForSelectorAsync("[data-testid=message], [data-testid=error]", new PageWaitForSelectorOptions { Timeout = 30000 });
             string error = await ErrorAsync(page);
@@ -359,7 +374,14 @@ namespace BrowserE2E
             //   MPAS は MultiPurposeAuthSite#506 で受けるようになった（以前は Invalid credential. で断った）。Keycloak は受ける
             if (error != "") { return "更新できない：" + error; }
             string message = await TextAsync(page, "message");
-            return message.Contains("更新しました") ? "OK：公開クライアントの更新を受けた" : "更新の結果が違う：" + message;
+            if (!message.Contains("更新しました")) { return "更新の結果が違う：" + message; }
+
+            // 指紋が描き直されるのを待つ（次の「更新した access_token」で、送った Bearer と画面の指紋を比べる。#843）
+            string after = before;
+            DateTime until = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < until && after == before) { after = await TextAsync(page, "access-token-hash"); if (after == before) { await Task.Delay(200); } }
+            if (after == before || after == "") { return "access_token が入れ替わっていない（指紋 " + before + "）"; }
+            return "OK：公開クライアントの更新を受けた。access_token の指紋 " + before + " → " + after;
         }
 
         private static async Task<string> SignOutAsync(IPage page)

@@ -595,7 +595,7 @@
     {
       "clientId": "82380c378ee848f49fbec812a8e068aa",
       "name": "SpRp_React2",
-      "description": "SpRp_React2 (oidc-client-ts, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app.",
+      "description": "SpRp_React2 (oidc-client-ts, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app. The audience mapper puts the client_id in aud of the access_token, which the resource server (ASPNETWebService) checks (#843).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -609,12 +609,20 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5177/"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "82380c378ee848f49fbec812a8e068aa", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
     },
     {
       "clientId": "6c0db9723553420c983f1785a6439a4e",
       "name": "SpRp_Blazor2",
-      "description": "SpRp_Blazor2 (Blazor standard authentication, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app.",
+      "description": "SpRp_Blazor2 (Blazor standard authentication, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app. The audience mapper puts the client_id in aud of the access_token, which the resource server (ASPNETWebService) checks (#843).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -628,7 +636,15 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5178/authentication/logout-callback"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "6c0db9723553420c983f1785a6439a4e", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
     },
     {
       "clientId": "d121a0484fd8423eb6bf8d1df6bc0d35",
