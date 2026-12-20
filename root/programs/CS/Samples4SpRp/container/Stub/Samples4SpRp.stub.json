@@ -8,6 +8,12 @@
     //   **ROPC は、OAuth 2.0 Security BCP（RFC 9700 2.4）で使ってはならないとされる。** MPAS の自己テストから移したので、スタブでだけ開ける。
     "EnableResourceOwnerPasswordCredentialsGrantType": "true",
 
+    // ---- サインインの画面の、送信元ごとの上限を外す（MPAS#569。雛形は 60 秒に 30 回）。
+    //   **E2E は、同じアドレス（localhost）から短い間に何度もサインインする**ので、上限に当たると 429 で戻らない
+    //   （CI の linux-stub の CliLoginE2E.ps1 で、SpRp_CLI2 の pkce が 429 で NG になった。手元は回す速さによって当たらない）。
+    //   **上限そのものは、E2E では確かめない**（MPAS の E2E が確かめる）。0 は「制限しない」（MPAS の Config.RateLimitSignInPerIpPermits）
+    "RateLimitSignInPerIpPermits": "0",
+
     "OAuth2ClientsInformation": {
 
       // ======== SpRp_MVC（DotNet/MVC。4.2 節） ========
