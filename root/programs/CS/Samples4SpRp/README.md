@@ -351,6 +351,7 @@ cd ..\..\E2E
 .\BrowserLoginE2E.ps1 -Idp KCK     # 外部ログインの戻りを、ヘッドレス ブラウザで（2.6 節。3 対象 × 3 件）
 .\Mvc2E2E.ps1 -Idp KCK            # Open棟梁 の部品を使わない RP（2.7 節。OIDC の 7 件。SAML2 は回さない）
 .\Spa2E2E.ps1 -Idp KCK             # SPA（2.8 節。React2・Blazor2・React・Blazor × chromium の 48 件。リソース サーバも起動する）
+.\RsBearerE2E.ps1 -Idp KCK         # 資源サーバを Bearer で呼ぶ（2.9 節。5 件。ブラウザは使わない）
 ```
 
 | 値 | 内容 |
@@ -392,6 +393,8 @@ cd ..\..\E2E
 | `SpRp_MVC2` の SAML2（#762） | 回す | **回さない**（realm に、`SpRp_MVC2` の SAML2 の client を登録していない） |
 | PKCE の対照（`code_challenge` の書き換え）の応答（`SpRp_React2`・`SpRp_Blazor2`・`SpRp_React`・`SpRp_Blazor`） | 400、`invalid_grant`・`Invalid code_verifier.` | 400、`invalid_grant`・`PKCE verification failed: Code mismatch`（E2E は `invalid_grant` で見る） |
 | SPA の access_token の `aud`（`SPA_Application`・`SPA_Hybrid`。#752） | client_id が入る（リソース サーバは `aud` を `OAuth2AndOidcClientIDs` と照合する） | **既定では入らない**ので、realm の 2 つのクライアントに audience mapper（`aud` ＝ client_id）を足した |
+| 資源サーバに送る access_token の `typ`（#844） | `at+jwt`（RFC 9068 2.1） | **既定では `JWT`** なので、資源サーバを呼ぶクライアント（`SPA_Application`・`SPA_Hybrid`・`SpRp_React2`・`SpRp_Blazor2`・`SpRp_CLI_Batch`・`SpRp_RS_Outsider`）に属性 `access.token.header.type.rfc9068` を付けた（資源サーバは `typ` を確かめる。2.9 節） |
+| `SpRp_CLI_Batch` の access_token の `aud`（#844） | client_id が入る | **既定では入らない**ので、audience mapper（`aud` ＝ client_id）を足した（`SpRp_RS_Outsider` も同じ） |
 | SPA の Hybrid（`SPA_Hybrid`。#752） | `redirect_uri_token` に戻り先を登録（`Samples4SpRp.stub.json`） | **Implicit を開ける**（`implicitFlowEnabled`。Keycloak は、`response_type` に `id_token` を含む要求に、それを求める） |
 | form_post の画面（`SpRp_MVC2`） | 小文字のタグ | **大文字のタグ**（`<FORM METHOD="POST" …>`。E2E は大文字・小文字を区別せずに読む） |
 | `private_key_jwt` の `kid`（`SpRp_MVC2`） | `kid` が登録と違っても受ける（登録の `kid` は、`SpRp_MVC` と同じ `EsH_…` で、RFC 7638 の値ではない） | **`kid` で鍵を選ぶ**（realm の `SpRp_MVC2_PKJWT` は、同じ公開鍵を、サンプルが付ける RFC 7638 の `kid` で登録した） |
@@ -419,6 +422,7 @@ cd ..\..\E2E
 | `CliLoginE2E.ps1`（同上。net10.0） | 14 件 | 12 件 | `jwtbearer`（2 件。Keycloak では回さない）。**この run の後に `SpRp_CLI2` を足した**（#762。スタブ・Keycloak とも 4 件） |
 | `Mvc2E2E.ps1`（同上。この run の後に足した。#762） | 12 件 | 7 件 | `SpRp_MVC2` の SAML2（5 件。Keycloak では回さない） |
 | `ExternalLoginE2E.ps1 -Lang CS`（同上。net10.0） | 2 件 | 2 件 | 無し |
+| `RsBearerE2E.ps1`（同上。この run の後に足した。#844） | 5 件 | 5 件 | 無し |
 | `ExternalLoginE2E.ps1 -Only 'net48'`（win-stub・win-kck） | 8 件 | 8 件 | 無し |
 | `CliLoginE2E.ps1 -Only 'net48'`（win-stub だけ） | 10 件 | — | win-kck では回さない（CLI の Keycloak の回は linux-kck の net10.0） |
 
@@ -632,6 +636,38 @@ SPA の `npm ci`・`BrowserE2E` のビルド・chromium の導入は、ジョブ
 **リソース サーバが参照する DLL**（`root\programs` で `1_BuildAll.ps1`。基盤と `WSServer_sample`）、開発用の HTTPS の証明書（`dotnet dev-certs https`）。
 **PowerShell 5.1 と 7 の両方で、スタブ・Keycloak とも通ることを確かめた**（#752・#843）。
 
+## 2.9 資源サーバの E2E（[`E2E/RsBearerE2E.ps1`](E2E/RsBearerE2E.ps1)。SpRp → IdP → RS。#844）
+
+**資源サーバ（`Samples4NetCore/Backend/ASPNETWebService`。基盤の Web API の Bearer）が、IdP の実際のトークンで、受けるものを受け、断るものを断るか**を確かめる。
+断る側は、単体テスト（`Framework.Authentication` の `AccessToken.Verify`）が受け持つ確かめを、通しで見る。
+**ブラウザは使わない**（HttpClient）。**テストのトークンは、IdP から直に取る**（`SpRp_CLI_Batch` の ROPC と、`SpRp_RS_Outsider` の client credentials。**サンプルの書き方としては勧めない**）。
+
+```powershell
+cd root\programs\CS\Samples4SpRp\E2E
+.\RsBearerE2E.ps1                 # スタブ（5 件）
+.\RsBearerE2E.ps1 -Idp KCK        # Keycloak（5 件。2.5 節）
+```
+
+| ケース | トークン | 確かめること |
+|---|---|---|
+| 対照：トークン無し | 付けない | `UserName` が「未認証」 |
+| 正常：アクセス トークン | `SpRp_CLI_Batch` の ROPC（利用者 `tanaka`。`scope` は `openid profile email`） | `UserName` がアクセス トークンの `sub`、`Scopes` に要求した範囲（`profile`・`email`）がある（RFC 9068 2.2.3 の `scope` を読む。#838） |
+| 対照：署名を書き換える | 上のアクセス トークンの署名の 1 文字を替える | `UserName` が「未認証」（RFC 7515 5.2） |
+| 対照：ID トークンを送る | 上の ROPC の応答の id_token（`aud` は同じ client_id。`typ` は `JWT`） | `UserName` が「未認証」（`typ` が `at+jwt` でない。RFC 9068 4。#805） |
+| 対照：一覧に無いクライアント | `SpRp_RS_Outsider` の client credentials（`aud` はその client_id） | `UserName` が「未認証」（`aud` が資源サーバの `OAuth2AndOidcClientIDs` に無い。RFC 9068 4。#655） |
+
+- **資源サーバは、確かめに通らないトークンも通し、`UserName` を「未認証」にする**（`JsonController` の属性が `None | Bearer`）。**#844 で、このままにすると決めた**（SPA のトークン無しの対照（2.8 節）と、Bearer を付けない疎通が、この形に頼る）。
+  なので、断ったかは状態コードではなく `UserName` で見る
+- **資源サーバのサンプルは、`typ` を確かめる**（設定 `OAuth2AndOidcRequireAtJwt` = `true`。#844）。**基盤の既定は `false`**（後方互換。#805）で、
+  そのままだと ID トークンが利用者として通る（設定を `false` にして回し、「ID トークンを送る」が NG になることを確かめた）。MPAS は `at+jwt` を出し、Keycloak はクライアントの属性で出す（2.5 節）
+- **期限の切れたトークンは見ない**（待つか IdP の設定を替えることになる。単体テストが受け持つ。#803）
+- **部品を直に使う資源サーバ（`AccessToken.VerifyForResource`。#825）は、ここでは見ない**（基盤の Web API に乗る資源サーバだけ。直に使う例は別の Issue）
+- **資源サーバは、スクリプトが起動し、終わったら止める**（2.8.1 節と同じ。`-UseBuiltResourceServer` も同じ）
+
+**前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`SpRp_CLI_Batch`・`SpRp_RS_Outsider` と、ROPC を開ける設定）か Keycloak（`KckCompose.ps1`）、
+テスト利用者のパスワード（スタブは MPAS の `appsettings.json` の `TestUserPWD`。`-MpasRoot` か環境変数 `OT_MPAS_PATH`）、**ポート 44335 が空いている**、資源サーバが参照する DLL（2.8.1 節と同じ）。
+**PowerShell 5.1 と 7 の両方で、スタブ・Keycloak とも通ることを確かめた**（#844）。**CI の `linux-stub`・`linux-kck` も回す**。
+
 ## 3. 設定（サンプルと IdP で揃える値）
 
 **サンプル側の設定と、IdP のクライアントの登録は、1 文字も違ってはならない。**
@@ -650,6 +686,7 @@ SPA の `npm ci`・`BrowserE2E` のビルド・chromium の導入は、ジョブ
 | MVC（`DotNet/MVC`）の一般の OIDC（`secret`・`secret_nopar`。#772） | **雛形に無い**：`SpRp_MVC_OIDC`（同上。normal、`client_secret`） | `f554a6bb256678d3e04fa51c7dee4a84` | `https://localhost:44336/Oidc/Callback` |
 | MVC（`DotNet/MVC`）の一般の OIDC（`pkjwt`。#772） | **雛形に無い**：`SpRp_MVC_OIDC_PKJWT`（同上。normal、`private_key_jwt`。鍵は `SpRp_MVC` と同じ） | `e6edac08bcb687298340e3e05322e5c2` | 同上 |
 | CLI（`DotNet/CLI`）の `cc`・`jwtbearer`・`ropc` | **雛形に無い**：`SpRp_CLI_Batch`（同上。normal、秘密と `jwk_rsa_publickey`） | `b9582fe575bf4ba9984f3fc81147408c` | （使わない） |
+| 資源サーバの E2E（`E2E/RsBearerE2E.ps1`。#844）の対照 | **雛形に無い**：`SpRp_RS_Outsider`（同上。normal、`client_secret`、client credentials だけ）。**資源サーバの `OAuth2AndOidcClientIDs` に、わざと入れない** | `f0b591fa93d4be65c87d292c8a515090` | （使わない） |
 | SPA（`JS/Samples4SpRp/`）の Hybrid | **雛形に無い**：`SPA_Hybrid`（同上。normal、秘密なし） | `2ee77c67c8624f39a423c9b6c319c106` | **`redirect_uri_token`** = `http://localhost:5173/RedirectEndpoint`（Hybrid はこちらを使う） |
 | MVC2（`DotNet/MVC2`。#762）の `oidc`・`oidc-nopar` | **雛形に無い**：`SpRp_MVC2_OIDC`（同上。normal、`client_secret`、`post_logout_redirect_uri`） | `451b773771194b45a06f251ff7f99e07` | `https://localhost:44337/signin-oidc`・`https://localhost:44337/signin-oidc-nopar`（2 つ） |
 | MVC2（`DotNet/MVC2`。#762）の `oidc-pkjwt` | **雛形に無い**：`SpRp_MVC2_PKJWT`（同上。normal、`private_key_jwt`） | `053988dc8e0442e7a0890a074580ff0d` | `https://localhost:44337/signin-oidc-pkjwt` |
@@ -1261,6 +1298,8 @@ DTD の追加は、どの対象もサインインしない（部品が DTD を�
   **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）と、Open棟梁 の形の SPA（React・Blazor）は `E2E/Spa2E2E.ps1`**（2.8 節。#762・#752。`-Idp KCK` でも回る。CI の `linux-stub`・`linux-kck` が chromium で回す。#764）
   **refresh_token の更新**（#752）：秘密を持つクライアント（`SpRp_CLI` の `ropc`）は、CI の `linux-kck` の `CliLoginE2E.ps1` で回る（MPAS は ROPC の応答に refresh_token を付けないので、`linux-stub` では更新まで進まない。2.2 節）。
   SPA（React・Blazor）の更新は `Spa2E2E.ps1` が確かめ、CI の `linux-stub`・`linux-kck` でも回る（#764）。
+  **資源サーバ（`ASPNETWebService`）が受けるもの・断るものは `E2E/RsBearerE2E.ps1`**（2.9 節。#844。CI の `linux-stub`・`linux-kck` も回す）。
+  **資源サーバの設定（`OAuth2AndOidcClientIDs`・`OAuth2AndOidcRequireAtJwt`）を変えたら、これと `Spa2E2E.ps1` を、スタブと Keycloak で回す**
   **鍵の入れ替え（`-KeyRotation`。`Spa2E2E.ps1`・`ExternalLoginE2E.ps1`・`Mvc2E2E.ps1`）は手元だけ**（スタブを止めて起こし直す。4.7 節。**施主に確かめてから回す**）
   **書き換えた SAML の応答（`ExternalLoginE2E.ps1 -Tamper`。#753）も、いまは手元だけ**（4.8 節。CI には載せていない）
   **Assertion だけを署名した応答（`ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned`。#769）は、CI の `linux-kck` が net10.0 で回す**（結果は IdP の比較に入れない）
