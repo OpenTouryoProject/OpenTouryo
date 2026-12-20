@@ -25,6 +25,9 @@
 
       **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**（MvcFapi1E2E.ps1 と同じ考え方）。
       **戻り（IdP → アプリ。form_post）の手前で止め、値を書き換えてからアプリへ届ける。**
+      **誤った秘密・鍵の対照（WrongSecret・WrongKey。#845）は、設定を環境変数で替えてアプリを起こし直す**（MvcOidcE2E.ps1 と対。
+      oidc-nopar のトークン要求・oidc-pkjwt の PAR の要求のクライアント認証を、IdP が invalid_client で断る。RFC 6749 §5.2・RFC 9126 §2.3。
+      Keycloak は、トークン要求では unauthorized_client、PAR の要求では invalid_request（Authentication failed.）を返すので、それも受ける）。
 
     ＜前提（このスクリプトは起動しない）＞
       | 前提 | 確かめ方 |
@@ -78,6 +81,7 @@
      2026/12/09  玄人 幸道         Linux の上で、SAML2 の署名の鍵のパスも差し替えるようにした（CI の linux-stub に載せた。#762）
      2026/12/09  玄人 幸道         form_post の画面を、大文字・小文字を区別せずに読むようにした（Keycloak。#762）
      2026/12/09  玄人 幸道         SAML2 の既知の不適合（C14N・NameIDPolicy）を正常のケースに戻し、応答の改ざん・InResponseTo の対照を戻した（#763 の直しで作ったスタブ。#762）
+     2026/12/20  玄人 幸道         誤った秘密・鍵の対照（WrongSecret・WrongKey）を足した。設定を替えてアプリを起こし直す（#845）
      2026/12/10  玄人 幸道         鍵の入れ替えの部品を StubKeyRotation.ps1 に切り出した（Spa2E2E・ExternalLoginE2E も使う。#752）
 #>
 param(
@@ -142,6 +146,11 @@ $cases = @(
     @{ Scheme = 'oidc-pkjwt'; Par = $true;  Tamper = 'None' }
     @{ Scheme = 'oidc-nopar'; Par = $false; Tamper = 'None' }
     @{ Scheme = 'oidc-nopar'; Par = $false; Tamper = 'Challenge';  Expect = 'invalid_grant' }
+    #   誤った秘密・鍵（#845。MvcOidcE2E.ps1 と対）。AppConfig の環境変数でアプリを起こし直して回す。**正常の後に回す**（MPAS は、連続した認証の失敗を数える。#305）
+    @{ Scheme = 'oidc-nopar'; Par = $false; Tamper = 'WrongSecret'; Expect = 'invalid_client|unauthorized_client'
+       AppConfig = @{ SpRp__Oidc__ClientSecret = 'WrongSecretForE2E-WrongSecretForE2E-1234567' } }
+    @{ Scheme = 'oidc-pkjwt'; Par = $true;  Tamper = 'WrongKey';    Expect = "invalid_client|invalid_request.{0,40}Authentication failed"
+       AppConfig = @{ SpRp__OidcPrivateKeyJwt__RsaPfxFilePath = 'C:/root/files/resource/X509/SHA256RSAClientCert.pfx'; SpRp__OidcPrivateKeyJwt__RsaPfxPassword = 'test' } }
     #   SAML2（ITfoxtec）。Unsigned（署名しない要求。MPAS はメタデータで WantAuthnRequestsSigned="true" を広告し、断る）
     #   / Response（応答の属性の値を書き換える。署名の検証で落ちる）/ InResponseTo（要求の ID を控えた Cookie を消す。アプリの照合で落ちる）
     #   / NoNameIdPolicy（NameIDPolicy の無い要求。SAML 2.0 Core 3.4.1 では任意なので、通るのが正常）
@@ -484,6 +493,21 @@ function Invoke-Case($c, [string]$password)
     try
     {
         $r = Send-Http $client 'GET' "$appBase/Home/Login?scheme=$($c.Scheme)" $null
+
+        # **対照（WrongKey）は、PAR の要求のクライアント認証で断られる**（認可要求まで進まない。#845）。
+        #   ASP.NET Core の OIDC は、PAR が断られると例外にする（OnRemoteFailure を通らない）。理由の文言は、エラーの画面か、アプリのログに出る
+        if ($c.Tamper -eq 'WrongKey')
+        {
+            if ($r.Status -ge 300 -and $r.Status -lt 400 -and $r.Location.StartsWith($idpInfo.Authorize)) { return @{ Ng = '別の鍵で署名したのに、PAR が通った' } }
+            $why = "$($r.Body) $(Get-Content -Raw "$log.err" -ErrorAction SilentlyContinue) $(Get-Content -Raw $log -ErrorAction SilentlyContinue)"
+            if ($why -match $c.Expect)
+            {
+                $code = if ($Matches[0].StartsWith('invalid_request')) { 'invalid_request（Authentication failed）' } else { $Matches[0] }
+                return @{ Ng = ''; Detail = "PAR が $code で断られた（Login が $($r.Status)）" }
+            }
+            return @{ Ng = "PAR は通らなかったが、理由が分からない（Login が $($r.Status)）" }
+        }
+
         if ($r.Status -lt 300 -or $r.Status -ge 400 -or -not $r.Location.StartsWith($idpInfo.Authorize))
         {
             return @{ Ng = "Login の後が $($r.Status)（$($idpInfo.Authorize) へのリダイレクトではない）" }
@@ -540,6 +564,13 @@ function Invoke-Case($c, [string]$password)
         {
             if ($a.Result -eq 'OK') { return @{ Ng = 'request_uri を書き換えたのに OK になった' } }
             return @{ Ng = ''; Detail = "request_uri を書き換えると NG（$($a.Message.Substring(0, [Math]::Min(60, $a.Message.Length)))…）" }
+        }
+
+        if ($c.Tamper -eq 'WrongSecret')
+        {
+            if ($a.Result -eq 'OK') { return @{ Ng = '秘密を書き換えたのに OK になった' } }
+            if ($a.Message -notmatch $c.Expect) { return @{ Ng = "NG だが、理由が違う（期待 : $($c.Expect)。実際 : $($a.Message)）" } }
+            return @{ Ng = ''; Detail = "トークン要求が $($Matches[0]) で断られた" }
         }
 
         if ($c.Tamper -eq 'State' -or $c.Tamper -eq 'Challenge')
@@ -728,7 +759,8 @@ $results = @()
 $log = Join-Path $OutputDir 'app_SpRp_MVC2.log'
 $proc = $null
 
-try
+# **アプリを起こす**（$extra：ケースが替える設定。誤った秘密・鍵の対照。#845）。起きなければ $null
+function Start-SpRpApp([hashtable]$extra)
 {
     # **コンテンツ ルートを合わせるため、出力フォルダを作業ディレクトリにする**（appsettings.json の Kestrel の節で 44337 を待ち受ける）
     $dllFull = (Resolve-Path $appDll).Path
@@ -742,6 +774,7 @@ try
         $envConfig['SpRp__OidcPrivateKeyJwt__RsaPfxFilePath'] = Convert-E2EPath 'C:/root/files/resource/X509/SHA256RSA_Client.pfx' $here
         $envConfig['SpRp__Saml2__SigningPfxFilePath'] = Convert-E2EPath 'C:/root/files/resource/X509/SHA256RSA_Client.pfx' $here
     }
+    if ($extra) { foreach ($k in $extra.Keys) { $envConfig[$k] = Convert-E2EPath $extra[$k] $here } }
     foreach ($k in $envConfig.Keys) { [Environment]::SetEnvironmentVariable($k, $envConfig[$k]) }
     try
     {
@@ -770,9 +803,30 @@ try
 
     if (-not $up)
     {
+        Stop-SpRpApp $proc
+        return $null
+    }
+    return $proc
+}
+
+function Stop-SpRpApp($p)
+{
+    if ($p -and -not $p.HasExited)
+    {
+        $p.Kill()
+        $p.WaitForExit(10000) | Out-Null
+    }
+}
+
+try
+{
+    $proc = Start-SpRpApp $null
+    if (-not $proc)
+    {
         Write-Output "  NG  SpRp_MVC2 が起動しない（ログ : $log）"
         exit 1
     }
+    $current = $null
 
     Write-Output ''
     Write-Output "=== SpRp_MVC2（$appBase） ==="
@@ -787,6 +841,14 @@ try
     {
         try
         {
+            # **設定を替えるケースは、アプリを起こし直す**（替えた設定は、そのケースの間だけ。#845）
+            if ($c.AppConfig -ne $current)
+            {
+                Stop-SpRpApp $proc
+                $proc = Start-SpRpApp $c.AppConfig
+                $current = $c.AppConfig
+                if (-not $proc) { throw "設定を替えた SpRp_MVC2 が起動しない（ログ : $log）" }
+            }
             $r = Invoke-Case $c $password
         }
         catch
@@ -802,11 +864,7 @@ try
 }
 finally
 {
-    if ($proc -and -not $proc.HasExited)
-    {
-        $proc.Kill()
-        $proc.WaitForExit(10000) | Out-Null
-    }
+    Stop-SpRpApp $proc
 }
 
 Write-Output ''

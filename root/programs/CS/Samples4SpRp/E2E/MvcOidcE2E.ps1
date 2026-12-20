@@ -10,8 +10,8 @@
       | flow（SpRp_MVC2 のスキーム） | 正常 | 対照（書き換えると NG になること） |
       |---|---|---|
       | secret（oidc。PAR ＋ client_secret_post） | id_token の検証・UserInfo | state を書き換える / request_uri を書き換える |
-      | pkjwt（oidc-pkjwt。PAR ＋ private_key_jwt） | 同上 | — |
-      | secret_nopar（oidc-nopar。PAR なし ＋ client_secret_post） | 同上（認可要求に code_challenge（S256）が載る） | code_challenge を書き換える |
+      | pkjwt（oidc-pkjwt。PAR ＋ private_key_jwt） | 同上 | 別の鍵で client_assertion に署名する（PAR が断られる。#845） |
+      | secret_nopar（oidc-nopar。PAR なし ＋ client_secret_post） | 同上（認可要求に code_challenge（S256）が載る） | code_challenge を書き換える / 秘密を書き換える（トークン要求が断られる。#845） |
 
       **対にしないもの**：SpRp_MVC2 のログアウト（RP-Initiated Logout）と SAML2（SpRp_MVC には無い）。
 
@@ -20,6 +20,11 @@
       - RequestUri  : 認可要求の request_uri を書き換える。**IdP が断る**（RFC 9126 §4。code を持った戻りがアプリに届かなければ OK）
       - Challenge   : 認可要求（PAR なし）の code_challenge を書き換える。**IdP がトークン要求を invalid_grant で断る**（RFC 7636 §4.6）
                       PAR では PKCE は PAR の要求（裏の通信）に載るので、ブラウザ側から書き換えられない（Mvc2E2E.ps1 と同じ理由で、PAR なしの版で行う）
+      - WrongSecret : 秘密を書き換えた設定でアプリを起こし直す（PAR なしの版。トークン要求のクライアント認証。**IdP が断る**。RFC 6749 §2.3.1・§5.2。#845）
+      - WrongKey    : client_assertion を署名する鍵を、登録と違う鍵（SHA256RSAClientCert.pfx）にして起こし直す（PAR の要求のクライアント認証。**IdP が断る**。RFC 7523 §3。#845）
+                      **秘密を持つクライアントの対照**（クライアントの種別の軸。..\README.md の「クライアントの種別ごとの確かめ」）。
+                      理由は invalid_client（RFC 6749 §5.2・RFC 9126 §2.3）。**Keycloak は、トークン要求では unauthorized_client、
+                      PAR の要求では invalid_request（Authentication failed.）を返す**ので、それも受ける（IdP の違い。..\README.md 2.5 節）
 
     ＜前提（このスクリプトは起動しない）＞
       | 前提 | 確かめ方 |
@@ -75,6 +80,7 @@
      日時        更新者            内容
      ----------  ----------------  -------------------------------------------------
      2026/12/20  玄人 幸道         新規（#772。MvcFapi2E2E.ps1 と同じ作り。ケースは Mvc2E2E.ps1 の OIDC と対）
+     2026/12/20  玄人 幸道         誤った秘密・鍵の対照（WrongSecret・WrongKey）を足した。設定を替えてアプリを起こし直す（#845）
 #>
 [CmdletBinding()]
 param(
@@ -137,6 +143,11 @@ $cases = @(
     @{ Flow = 'pkjwt';        Par = $true;  Tamper = 'None' }
     @{ Flow = 'secret_nopar'; Par = $false; Tamper = 'None' }
     @{ Flow = 'secret_nopar'; Par = $false; Tamper = 'Challenge';  Expect = 'invalid_grant' }
+    # **誤った秘密・鍵（#845）**：設定（AppConfig）を替えて、アプリを起こし直して回す。**正常の後に回す**（MPAS は、連続した認証の失敗を数え、成功で消す。#305）
+    @{ Flow = 'secret_nopar'; Par = $false; Tamper = 'WrongSecret'; Expect = 'invalid_client|unauthorized_client'
+       AppConfig = @{ SpRp_OidcClientSecret = 'WrongSecretForE2E-WrongSecretForE2E-1234567' } }
+    @{ Flow = 'pkjwt';        Par = $true;  Tamper = 'WrongKey';    Expect = "invalid_client|invalid_request.{0,40}Authentication failed"
+       AppConfig = @{ SpRp_RsaPfxFilePath = 'C:/root/files/resource/X509/SHA256RSAClientCert.pfx'; SpRp_RsaPfxPassword = 'test' } }
 )
 
 foreach ($c in $cases)
@@ -326,8 +337,19 @@ function Invoke-Case($c, [string]$password)
         {
             $m = [regex]::Match($r.Body, 'id="result" data-result="(OK|NG)">([^<]*)<')
             $why = if ($m.Success) { [System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value) } else { "$($r.Status)" }
+            # **対照（WrongKey）は、PAR の要求のクライアント認証で断られる**（認可要求まで進まない。#845）
+            if ($c.Tamper -eq 'WrongKey' -and $m.Success -and $m.Groups[1].Value -eq 'NG')
+            {
+                if ($why -match $c.Expect)
+                {
+                    $code = if ($Matches[0].StartsWith('invalid_request')) { 'invalid_request（Authentication failed）' } else { $Matches[0] }
+                    $script:caseDetail = "PAR が $code で断られた"; return ''
+                }
+                return "NG だが、理由が違う（期待 : $($c.Expect)。実際 : $why）"
+            }
             return "Start の後が $($idpInfo.Authorize) へのリダイレクトではない（$why）"
         }
+        if ($c.Tamper -eq 'WrongKey') { return '別の鍵で署名したのに、PAR が通った' }
 
         # **PAR なら、認可要求は client_id と request_uri だけ**（RFC 9126 §4）。**PAR なしなら、code_challenge（S256）が載る**（RFC 7636 §4.3）
         $authorizeUrl = $r.Location
@@ -382,7 +404,8 @@ function Invoke-Case($c, [string]$password)
 
         # **対照：NG になり、しかも狙った確認で落ちたこと**（別の理由で落ちたのなら、狙いは確かめられていない）
         if ($result -eq 'OK') { return "書き換えたのに OK になった（$($c.Tamper)）" }
-        if (-not $text.Contains($c.Expect)) { return "NG だが、理由が違う（期待 : $($c.Expect)。実際 : $text）" }
+        if ($text -notmatch $c.Expect) { return "NG だが、理由が違う（期待 : $($c.Expect)。実際 : $text）" }
+        if ($c.Tamper -eq 'WrongSecret') { $script:caseDetail = "トークン要求が $($Matches[0]) で断られた" }
         return ''
     }
     finally
@@ -463,7 +486,8 @@ $results = @()
 $log = Join-Path $OutputDir 'app_SpRp_MVC_Oidc.log'
 $proc = $null
 
-try
+# **アプリを起こす**（$extra：ケースが替える設定。誤った秘密・鍵の対照。#845）。起きなければ $null
+function Start-SpRpApp([hashtable]$extra)
 {
     # **コンテンツ ルートを合わせるため、出力フォルダを作業ディレクトリにする**（appsettings.json の Kestrel の節で 44336 を待ち受ける）
     $dllFull = (Resolve-Path $appDll).Path
@@ -472,6 +496,7 @@ try
     #   **Linux の上では、設定の C:/root/... も、このリポジトリの root/... に差し替える**（Idp.ps1 の Get-E2EPathConfig。#703）
     $envConfig = Get-E2EPathConfig (Join-Path (Split-Path $dllFull) 'appsettings.json') $here
     foreach ($k in $idpInfo.Config.Keys) { $envConfig[$k] = $idpInfo.Config[$k] }
+    if ($extra) { foreach ($k in $extra.Keys) { $envConfig[$k] = Convert-E2EPath $extra[$k] $here } }
     foreach ($k in $envConfig.Keys) { [Environment]::SetEnvironmentVariable("appSettings__$k", $envConfig[$k]) }
     try
     {
@@ -501,17 +526,47 @@ try
 
     if (-not $up)
     {
+        Stop-SpRpApp $proc
+        return $null
+    }
+    return $proc
+}
+
+function Stop-SpRpApp($p)
+{
+    if ($p -and -not $p.HasExited)
+    {
+        $p.Kill()
+        $p.WaitForExit(10000) | Out-Null
+    }
+}
+
+try
+{
+    $proc = Start-SpRpApp $null
+    if (-not $proc)
+    {
         Write-Output "  NG  SpRp_MVC が起動しない（ログ : $log）"
         exit 1
     }
+    $current = $null
 
     Write-Output ''
     Write-Output "=== SpRp_MVC（$appBase）の一般の OIDC ==="
 
     foreach ($c in $cases)
     {
+        $script:caseDetail = ''
         try
         {
+            # **設定を替えるケースは、アプリを起こし直す**（替えた設定は、そのケースの間だけ。#845）
+            if ($c.AppConfig -ne $current)
+            {
+                Stop-SpRpApp $proc
+                $proc = Start-SpRpApp $c.AppConfig
+                $current = $c.AppConfig
+                if (-not $proc) { throw "設定を替えた SpRp_MVC が起動しない（ログ : $log）" }
+            }
             $ng = Invoke-Case $c $password
         }
         catch
@@ -521,6 +576,7 @@ try
 
         $ok = [string]::IsNullOrEmpty($ng)
         $detail = if (-not $ok) { $ng }
+            elseif ($script:caseDetail) { $script:caseDetail }
             elseif ($c.Tamper -eq 'None') { 'id_token を検証し、UserInfo を得た' }
             elseif ($c.Tamper -eq 'RequestUri') { 'request_uri を書き換えると、IdP が断る（code が届かない）' }
             else { "$($c.Tamper) を書き換えると NG（$($c.Expect)…）" }
@@ -531,11 +587,7 @@ try
 }
 finally
 {
-    if ($proc -and -not $proc.HasExited)
-    {
-        $proc.Kill()
-        $proc.WaitForExit(10000) | Out-Null
-    }
+    Stop-SpRpApp $proc
 }
 
 Write-Output ''
