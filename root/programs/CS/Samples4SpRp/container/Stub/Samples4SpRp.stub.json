@@ -103,6 +103,16 @@
         "jwk_rsa_publickey": "eyJrdHkiOiJSU0EiLCJhbGciOiJSUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ"
       },
 
+      // ======== 資源サーバの E2E（E2E/RsBearerE2E.ps1。#844）の対照：資源サーバの一覧に無いクライアント ========
+      // **資源サーバ（ASPNETWebService）の OAuth2AndOidcClientIDs に、わざと入れない**（aud がこの client_id のアクセス トークンを、資源サーバが断ること）。
+      //   client_credentials だけに使う（client_mode は normal）。**値はテスト専用。**
+      "f0b591fa93d4be65c87d292c8a515090": {
+        "client_name": "SpRp_RS_Outsider",
+        "client_secret": "KwviDU2It_fESApn404RMy-nsfgxdHcLxARrISVXKiM",
+        "redirect_uri_code": "-",
+        "redirect_uri_token": "-"
+      },
+
       // ======== SPA（JS/Samples4SpRp/SpRp_React・JS/Samples4SpRp/SpRp_Blazor）の Hybrid（code id_token。4.1 節） ========
       // **MPAS は Hybrid の戻り先を redirect_uri_token から引く**（雛形の SPA_Application はそこが空なので、別のクライアントにした）。
       //   **秘密を持たない**（パブリック。code は PKCE で引き換える）。CORS のオリジンは、秘密を持たないクライアントの戻り先から導かれる。
