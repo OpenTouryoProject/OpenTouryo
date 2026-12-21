@@ -20,7 +20,7 @@
 
 //**********************************************************************************
 //* クラス名        ：ResourceController
-//* クラス日本語名  ：部品（AccessToken.VerifyForResource）を直に使って、Bearer を確かめる資源サーバの例
+//* クラス日本語名  ：部品（結果を返す AccessToken.Verify）を直に使って、Bearer を確かめる資源サーバの例
 //*
 //* 作成日時        ：－
 //* 作成者          ：玄人 幸道
@@ -29,13 +29,19 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/21  玄人 幸道         新規作成（#846）
+//*  2026/12/21  玄人 幸道         部品の名前が VerifyForResource から Verify に戻ったのに追随し、種類を見分ける関数を、
+//*                                部品の KindByRule()（設定 OAuth2AndOidcTokenKindRule）で作るようにした（#851）
+//*  2026/12/21  玄人 幸道         期待する aud を、属性に乗る口と同じく OAuth2AndOidcClientID と OAuth2AndOidcClientIDs を合わせて読み、
+//*                                無い・形が誤っていれば、設定の誤りとして InvalidOperationException にした（#851）
 //**********************************************************************************
 
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -48,7 +54,7 @@ using Touryo.Infrastructure.Public.Util;
 namespace ASPNETWebService.Controllers
 {
     /// <summary>
-    /// 部品（AccessToken.VerifyForResource）を直に使って、Bearer を確かめる資源サーバの例（#846）。
+    /// 部品（結果を返す AccessToken.Verify の、引数で受ける版）を直に使って、Bearer を確かめる資源サーバの例（#846）。
     /// </summary>
     /// <remarks>
     /// **基盤の Web API の属性（MyBaseAsyncApiController）には乗らない。** 属性に頼らず、資源サーバが自分で確かめる形の手本である。
@@ -59,10 +65,10 @@ namespace ASPNETWebService.Controllers
     /// | 確かめに通らないとき | **401 と WWW-Authenticate: Bearer error="invalid_token"**（RFC 6750 3.1） | 200 で、UserName が「未認証」 |
     /// | トークンが無いとき | 401 と WWW-Authenticate: Bearer（error を付けない。RFC 6750 3.1） | 200 で、UserName が「未認証」 |
     /// | 検証鍵 | ヘッダの kid で、jwks_uri（SpRp_JwkSetUri）から引いた鍵を、この口が選んで渡す | 部品が設定から選ぶ |
-    /// | トークンの種類（利用者か、クライアントだけか） | **設定 SpRp_TokenKindRule で見分け、利用者として扱うのは Kind が User のときだけ** | 見分けない（sub を UserName にする） |
+    /// | トークンの種類（利用者か、クライアントだけか） | **設定 OAuth2AndOidcTokenKindRule で見分け（属性に乗る口と同じ設定）、利用者として扱うのは Kind が User のときだけ** | 同じ設定で見分け、Client なら UserName を「未認証」にする（#851） |
     ///
-    /// **期待する値は、属性に乗る口と同じ設定から読み、引数で渡す**：iss は SpRp_Issuer、aud は OAuth2AndOidcClientIDs、
-    /// typ（at+jwt）を確かめるかは OAuth2AndOidcRequireAtJwt（VerifyForResource の既定は確かめる）。
+    /// **期待する値は、属性に乗る口と同じ設定から読み、引数で渡す**：iss は SpRp_Issuer、aud は OAuth2AndOidcClientID と OAuth2AndOidcClientIDs を合わせたもの（ReadExpectedAuds。**無い・形が誤っていれば設定の誤り**で、属性に乗る口のように確かめずに通すことはしない）、
+    /// typ（at+jwt）を確かめるかは OAuth2AndOidcRequireAtJwt、トークンの種類の見分け方は OAuth2AndOidcTokenKindRule（AccessToken.KindByRule()）。
     ///
     /// **扱わないもの**：JWE（Nested JWT）の kid（外側のヘッダは署名で守られていないので、この例は素の JWS だけを受ける）、
     /// 失効の確かめ（isRevoked を null にする）、送信者の拘束（cnf。結果の CnfJkt・CnfX5tS256 を見ない）。
@@ -104,19 +110,19 @@ namespace ASPNETWebService.Controllers
 
             // 2. 検証鍵を選ぶ：ヘッダの alg と kid を読み、jwks_uri（SpRp_JwkSetUri）から kid の JWK を引く。
             //    **受ける alg は、この資源サーバが決めた非対称の alg だけ**（none・HS* を受けない。RFC 8725 3.1）。
-            //    **ヘッダは、まだ署名で確かめていない。** ここで読んだ値は鍵を選ぶのにだけ使い、確かめは VerifyForResource に任せる
+            //    **ヘッダは、まだ署名で確かめていない。** ここで読んだ値は鍵を選ぶのにだけ使い、確かめは AccessToken.Verify に任せる
             JWS jws = await ResourceController.SelectVerificationKeyAsync(token);
             if (jws == null)
             {
                 return this.InvalidToken("NoVerificationKey");
             }
 
-            // 3. 部品で確かめる（typ・署名・iss・exp・nbf・aud の順。VerifyForResource の remarks）
-            AccessTokenVerifyResult result = AccessToken.VerifyForResource(
+            // 3. 部品で確かめる（typ・署名・iss・exp・nbf・aud の順。AccessToken.Verify の remarks）
+            AccessTokenVerifyResult result = AccessToken.Verify(
                 token, jws,
                 CmnClientParams.Isser,
-                (OAuth2AndOIDCParams.ClientIDs ?? new System.Collections.Generic.List<string>()).ToArray(),
-                ResourceController.CreateKindClassifier(GetConfigParameter.GetConfigValue("SpRp_TokenKindRule")),
+                ResourceController.ReadExpectedAuds(),
+                AccessToken.KindByRule(),
                 null,
                 OAuth2AndOIDCParams.RequireAtJwt);
 
@@ -167,6 +173,42 @@ namespace ASPNETWebService.Controllers
             return token.Length == 0 ? null : token;
         }
 
+        /// <summary>期待する aud（この資源サーバが受ける client_id）を、設定から読む</summary>
+        /// <returns>期待する aud の一覧（空白だけの値は除く）</returns>
+        /// <remarks>
+        /// 属性に乗る口（設定を読む AccessToken.Verify）と同じく、OAuth2AndOidcClientID（単数）と OAuth2AndOidcClientIDs（一覧）を合わせる。
+        /// **一覧が文字列の配列の形でなければ、設定の誤り**とする（net10.0 の構成のバインドは、形が違っても例外にせず、要素を飛ばすため。
+        /// 部品の CmnJwtToken.ReadConfiguredClientIDs と同じ判定）。
+        /// **どちらも無ければ、設定の誤り**とする（属性に乗る口は、後方互換で aud を確かめずに通すが、手本としては aud を確かめない資源サーバを勧めない。RFC 9068 4）。
+        /// </remarks>
+        /// <exception cref="InvalidOperationException">設定が無い・形が誤っている</exception>
+        private static string[] ReadExpectedAuds()
+        {
+            List<string> auds = new List<string>();
+
+            string clientID = OAuth2AndOIDCParams.ClientID;
+            if (!string.IsNullOrWhiteSpace(clientID))
+            {
+                auds.Add(clientID);
+            }
+
+            IConfigurationSection section = GetConfigParameter.GetAnyConfigSection("appSettings:OAuth2AndOidcClientIDs");
+            if (section.GetChildren().Any(x => x.GetChildren().Any()) ||
+                (!string.IsNullOrWhiteSpace(section.Value) && !section.GetChildren().Any()))
+            {
+                throw new InvalidOperationException("OAuth2AndOidcClientIDs must be an array of strings.");
+            }
+
+            auds.AddRange(OAuth2AndOIDCParams.ClientIDs.Where(x => !string.IsNullOrWhiteSpace(x)));
+
+            if (auds.Count == 0)
+            {
+                throw new InvalidOperationException("OAuth2AndOidcClientID or OAuth2AndOidcClientIDs is required.");
+            }
+
+            return auds.ToArray();
+        }
+
         /// <summary>トークンのヘッダの kid で、jwks_uri から検証鍵を選ぶ</summary>
         /// <param name="token">アクセス トークン（素の JWS）</param>
         /// <returns>検証鍵（選べなければ null）</returns>
@@ -191,48 +233,6 @@ namespace ASPNETWebService.Controllers
 
             JObject jwk = await RemoteJwkSetStore.GetJwkAsync(kid);
             return jwk == null ? null : JwsFactory.CreateFromJwk(alg, jwk);
-        }
-
-        /// <summary>設定 SpRp_TokenKindRule から、トークンの種類を見分ける関数を作る</summary>
-        /// <param name="rule">
-        /// "BooleanClaim:&lt;クレーム&gt;"：クレームが JSON の true なら Client（部品の AccessToken.KindByBooleanClaim。MPAS は urn:mpas:client_token）。
-        /// "PresenceClaim:&lt;クレーム&gt;"：クレームが在れば Client、無ければ User（この例が作る関数。Keycloak は client credentials のトークンに client_id を書く）。
-        /// 空・ほかの形なら null（種類は Unknown。利用者としては扱わない）
-        /// </param>
-        /// <returns>VerifyForResource の classifyKind に渡す関数</returns>
-        /// <remarks>
-        /// **見分け方は、認可サーバの約束で決める**（部品は sub から推測しない。RFC 9700 4.15.1）。
-        /// 「無ければ User」は、認可サーバが、クライアントだけのトークンに必ずそのクレームを書くという約束に依る。
-        /// </remarks>
-        private static Func<JObject, AccessTokenVerifyResult.Kinds> CreateKindClassifier(string rule)
-        {
-            if (string.IsNullOrEmpty(rule))
-            {
-                return null;
-            }
-
-            int i = rule.IndexOf(':');
-            if (i <= 0 || i == rule.Length - 1)
-            {
-                return null;
-            }
-
-            string kind = rule.Substring(0, i);
-            string claim = rule.Substring(i + 1);
-
-            if (kind == "BooleanClaim")
-            {
-                return AccessToken.KindByBooleanClaim(claim);
-            }
-
-            if (kind == "PresenceClaim")
-            {
-                return jobj => jobj != null && jobj[claim] != null
-                    ? AccessTokenVerifyResult.Kinds.Client
-                    : AccessTokenVerifyResult.Kinds.User;
-            }
-
-            return null;
         }
     }
 }

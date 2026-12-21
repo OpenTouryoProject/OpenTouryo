@@ -675,14 +675,15 @@ SPA の `npm ci`・`BrowserE2E` のビルド・chromium の導入は、ジョブ
 
 ```powershell
 cd root\programs\CS\Samples4SpRp\E2E
-.\RsBearerE2E.ps1                 # スタブ（5 件）
-.\RsBearerE2E.ps1 -Idp KCK        # Keycloak（5 件。2.5 節）
+.\RsBearerE2E.ps1                 # スタブ（12 件）
+.\RsBearerE2E.ps1 -Idp KCK        # Keycloak（12 件。2.5 節）
 ```
 
 | ケース | トークン | 確かめること |
 |---|---|---|
 | 対照：トークン無し | 付けない | `UserName` が「未認証」 |
 | 正常：アクセス トークン | `SpRp_CLI_Batch` の ROPC（利用者 `tanaka`。`scope` は `openid profile email`） | `UserName` がアクセス トークンの `sub`、`Scopes` に要求した範囲（`profile`・`email`）がある（RFC 9068 2.2.3 の `scope` を読む。#838） |
+| 正常：クライアントだけのトークン | `SpRp_CLI_Batch` の client credentials | `UserName` が「未認証」（確かめには通るが、`sub` はクライアントを表すので、利用者の名前にしない。RFC 9700 4.15.1。#851） |
 | 対照：署名を書き換える | 上のアクセス トークンの署名の 1 文字を替える | `UserName` が「未認証」（RFC 7515 5.2） |
 | 対照：ID トークンを送る | 上の ROPC の応答の id_token（`aud` は同じ client_id。`typ` は `JWT`） | `UserName` が「未認証」（`typ` が `at+jwt` でない。RFC 9068 4。#805） |
 | 対照：一覧に無いクライアント | `SpRp_RS_Outsider` の client credentials（`aud` はその client_id） | `UserName` が「未認証」（`aud` が資源サーバの `OAuth2AndOidcClientIDs` に無い。RFC 9068 4。#655） |
@@ -692,7 +693,25 @@ cd root\programs\CS\Samples4SpRp\E2E
 - **資源サーバのサンプルは、`typ` を確かめる**（設定 `OAuth2AndOidcRequireAtJwt` = `true`。#844）。**基盤の既定は `false`**（後方互換。#805）で、
   そのままだと ID トークンが利用者として通る（設定を `false` にして回し、「ID トークンを送る」が NG になることを確かめた）。MPAS は `at+jwt` を出し、Keycloak はクライアントの属性で出す（2.5 節）
 - **期限の切れたトークンは見ない**（待つか IdP の設定を替えることになる。単体テストが受け持つ。#803）
-- **部品を直に使う資源サーバ（`AccessToken.VerifyForResource`。#825）は、ここでは見ない**（基盤の Web API に乗る資源サーバだけ。直に使う例は別の Issue）
+- **トークンの種類（利用者か、クライアントだけか）は、設定 `OAuth2AndOidcTokenKindRule` で見分ける**（基盤の Web API と、下の直に使う口の両方が読む。#851）。
+  見分け方は IdP の約束で決める：**MPAS は `BooleanClaim:urn:mpas:client_token`**（`appsettings.json`）、**Keycloak は `PresenceClaim:client_id`**（`-Idp KCK` のとき、スクリプトが環境変数で替える。
+  Keycloak は client credentials のトークンにだけ `client_id` を書くことを、この E2E で確かめた。#846）。設定が無ければ見分けず、基盤の Web API は従来どおり `sub` を `UserName` にする
+
+**部品を直に使う口**（`GET api/resource/claims`。`Controllers/ResourceController.cs`。#846）にも、同じトークンを当てる（結果の表の対象「ASPNETWebService（直に）」）。
+基盤の Web API の属性に乗らず、結果を返す `AccessToken.Verify`（引数で受ける版）を直に使う手本で、**断ると 401** を返す（`WWW-Authenticate: Bearer error="invalid_token"`。RFC 6750 3.1）。
+検証鍵は、ヘッダの `alg`（RS256・ES256 だけ）と `kid` で、`SpRp_JwkSetUri` から引いた鍵をこの口が選んで渡す。期待する `iss`・`aud`・`typ`・種類の見分け方は、属性に乗る口と同じ設定から読む。
+
+| ケース（直に） | トークン | 確かめること |
+|---|---|---|
+| 対照：トークン無し | 付けない | 401、`WWW-Authenticate` が `Bearer`（`error` を付けない。RFC 6750 3.1） |
+| 正常：アクセス トークン | 上の ROPC のアクセス トークン | 200、`kind` が `User`、`userName` が `sub`、`scopes` に `profile`・`email` |
+| 正常：クライアントだけのトークン | `SpRp_CLI_Batch` の client credentials | 200、`kind` が `Client`、`userName` が無く、`clientId` が `SpRp_CLI_Batch`（RFC 9700 4.15.1） |
+| 対照：署名を書き換える | 上と同じ | 401 `invalid_token`、`reason` が `InvalidSignature` |
+| 対照：ID トークンを送る | 上と同じ | 401 `invalid_token`、`reason` が `InvalidTyp` |
+| 対照：一覧に無いクライアント | 上と同じ | 401 `invalid_token`、`reason` が `InvalidAudience` |
+
+- 応答の `reason` は、E2E が断った理由を見るために返す（サンプルだから）。実際の資源サーバでは、理由はログに書き、相手には `invalid_token` だけを返す方がよい
+- **扱わないもの**：JWE（Nested JWT）、失効の確かめ、送信者の拘束（`cnf`）
 - **資源サーバは、スクリプトが起動し、終わったら止める**（2.8.1 節と同じ。`-UseBuiltResourceServer` も同じ）
 
 **前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`SpRp_CLI_Batch`・`SpRp_RS_Outsider` と、ROPC を開ける設定）か Keycloak（`KckCompose.ps1`）、

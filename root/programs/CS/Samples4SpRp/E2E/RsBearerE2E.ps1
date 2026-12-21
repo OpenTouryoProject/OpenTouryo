@@ -12,6 +12,7 @@
       |---|---|---|
       | 対照：トークン無し | 付けない | UserName が「未認証」 |
       | 正常：アクセス トークン | SpRp_CLI_Batch の ROPC（利用者 tanaka。scope は openid profile email） | UserName がアクセス トークンの sub、Scopes に要求した範囲（profile・email）がある（RFC 9068 2.2.3 の scope を読む。#838） |
+      | 正常：クライアントだけのトークン | SpRp_CLI_Batch の client credentials | UserName が「未認証」（確かめには通るが、sub はクライアントを表すので、利用者の名前にしない。RFC 9700 4.15.1。見分け方は設定 OAuth2AndOidcTokenKindRule。#851） |
       | 対照：署名を書き換える | 上のアクセス トークンの署名の 1 文字を替える | UserName が「未認証」（RFC 7515 5.2） |
       | 対照：ID トークンを送る | 上の ROPC の応答の id_token（aud は同じ client_id。typ は JWT） | UserName が「未認証」（typ が at+jwt でない。RFC 9068 4。設定 OAuth2AndOidcRequireAtJwt。#805） |
       | 対照：一覧に無いクライアント | SpRp_RS_Outsider の client credentials（aud はその client_id） | UserName が「未認証」（aud が OAuth2AndOidcClientIDs に無い。RFC 9068 4。#655） |
@@ -27,14 +28,15 @@
       |---|---|---|
       | 対照：トークン無し | 付けない | 401、WWW-Authenticate が Bearer（error を付けない。RFC 6750 3.1） |
       | 正常：アクセス トークン | 上の ROPC のアクセス トークン | 200、Kind が User、userName が sub、Scopes に profile・email |
-      | 正常：クライアントだけのトークン | SpRp_CLI_Batch の client credentials | 200、Kind が Client、clientId が SpRp_CLI_Batch（RFC 9700 4.15.1。見分け方は設定 SpRp_TokenKindRule） |
+      | 正常：クライアントだけのトークン | SpRp_CLI_Batch の client credentials | 200、Kind が Client、clientId が SpRp_CLI_Batch（RFC 9700 4.15.1。見分け方は設定 OAuth2AndOidcTokenKindRule） |
       | 対照：署名を書き換える | 上と同じ | 401 invalid_token、reason が InvalidSignature |
       | 対照：ID トークンを送る | 上と同じ | 401 invalid_token、reason が InvalidTyp |
       | 対照：一覧に無いクライアント | 上と同じ | 401 invalid_token、reason が InvalidAudience |
 
       **資源サーバ（CS\Samples4NetCore\Backend\ASPNETWebService）は、このスクリプトが起動し、終わったら止める**（Spa2E2E.ps1 と同じ形）。
       -Idp KCK なら、Bearer を確かめる発行者と鍵（appSettings の SpRp_Issuer・SpRp_JwkSetUri）を、環境変数で Keycloak に替える。
-      トークンの種類の見分け方（SpRp_TokenKindRule）も、PresenceClaim:client_id に替える（Keycloak は client credentials のトークンに client_id を書く。#846）。
+      トークンの種類の見分け方（OAuth2AndOidcTokenKindRule。基盤の Web API と直に使う口の両方が読む）も、PresenceClaim:client_id に替える
+      （Keycloak は client credentials のトークンに client_id を書く。#846・#851）。
 
     ＜前提＞
       | 前提 | 中身 |
@@ -231,7 +233,7 @@ function Start-ResourceServer
         $vars['appSettings__SpRp_Issuer'] = $idpInfo.Issuer
         $vars['appSettings__SpRp_JwkSetUri'] = $idpInfo.WebConfig['SpRp_JwkSetUri']
         #   Keycloak は、client credentials のトークンに client_id を書き、利用者のトークンには書かない（#846）
-        $vars['appSettings__SpRp_TokenKindRule'] = 'PresenceClaim:client_id'
+        $vars['appSettings__OAuth2AndOidcTokenKindRule'] = 'PresenceClaim:client_id'
     }
     $saved = @{}
     foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
@@ -351,6 +353,12 @@ try
     try { $ropc = Request-Token $batch @{ grant_type = 'password'; username = $ropcUser; password = $password; scope = $scope } }
     catch { $ropcError = $_.Exception.Message }
 
+    # client credentials：一覧に在るクライアントの、クライアントだけのトークン（#846・#851）
+    $clientToken = $null
+    $clientError = ''
+    try { $clientToken = (Request-Token $batch @{ grant_type = 'client_credentials'; scope = 'profile' }).access_token }
+    catch { $clientError = $_.Exception.Message }
+
     Add-Case '対照：トークン無し' { Test-Rejected '' 'Authorization が無い' }
 
     Add-Case '正常：アクセス トークン' {
@@ -363,6 +371,14 @@ try
         $miss = @(@('profile', 'email') | Where-Object { $have -notcontains $_ })
         if ($miss.Count -gt 0) { return "Scopes に $($miss -join '・') が無い（Scopes $($c.scopes)）" }
         return "OK：UserName が sub、Scopes に profile・email（typ $($h.typ)・Scopes $($c.scopes)）"
+    }
+
+    Add-Case '正常：クライアントだけのトークン' {
+        if (-not $clientToken) { return "client credentials でトークンを取れない（$clientError）" }
+        $p = Read-JwtPart $clientToken 1
+        $c = Invoke-Claims $clientToken
+        if ($c.userName -ne $unauth) { return "利用者として扱った（UserName $($c.userName)・sub $($p.sub)。Kind が Client なら「$unauth」のはず）" }
+        return "OK：UserName は「$unauth」（Kind が Client。sub $($p.sub) を利用者の名前にしない。RFC 9700 4.15.1）"
     }
 
     Add-Case '対照：署名を書き換える' {
@@ -416,8 +432,8 @@ try
     } $direct
 
     Add-Case '正常：クライアントだけのトークン' {
-        $t = (Request-Token $batch @{ grant_type = 'client_credentials'; scope = 'profile' }).access_token
-        $r = Invoke-Direct $t
+        if (-not $clientToken) { return "client credentials でトークンを取れない（$clientError）" }
+        $r = Invoke-Direct $clientToken
         if ($r.Status -ne 200 -or -not $r.Json) { return "受け付けない（$($r.Status) $($r.Body)）" }
         if ($r.Json.kind -ne 'Client') { return "Kind が Client でない（$($r.Body)）" }
         if ($r.Json.userName) { return "利用者として扱った（userName $($r.Json.userName)）" }

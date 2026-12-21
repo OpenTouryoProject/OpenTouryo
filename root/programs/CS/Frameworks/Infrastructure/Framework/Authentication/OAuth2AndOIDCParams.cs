@@ -142,7 +142,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// 設定のキーは OAuth2AndOidcTokenKindRule。AccessToken.KindByRule() が読み、基盤の Web API（MyBaseAsyncApiController）が使う（RFC 9700 4.15.1。#851）。
         /// 値は "BooleanClaim:&lt;クレーム&gt;"（汎用認証サイトは BooleanClaim:urn:mpas:client_token）か "PresenceClaim:&lt;クレーム&gt;"（Keycloak は PresenceClaim:client_id）。
-        /// **認可サーバの約束で決める。** 無ければ空（見分けない。基盤の Web API は従来どおり sub を利用者の名前にする）。
+        /// **認可サーバの約束で決める。** 無ければ空（見分けない。基盤の Web API は従来どおり sub を利用者の名前にする。
+        /// **設定しないと、クライアントだけのトークンの sub も利用者の名前になる**ので、client credentials を出す認可サーバなら設定する）。
         /// 形が違えば FrameworkException。
         /// </remarks>
         public static string TokenKindRule

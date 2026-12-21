@@ -442,7 +442,8 @@ namespace Touryo.Infrastructure.Business.Presentation
 
                                 // クライアントだけのトークン（client_credentials）の sub は、利用者ではなくクライアントを表す。
                                 // 利用者の名前（ClaimTypes.Name）に入れない（GetClaims は「未認証」を返す。RFC 9700 4.15.1。#851）。
-                                // 種類を見分けない（設定 OAuth2AndOidcTokenKindRule が無い。Unknown）なら、従来どおり sub を入れる。
+                                // 種類を見分けない（設定 OAuth2AndOidcTokenKindRule が無い。Unknown）なら、従来どおり sub を入れる（後方互換）。
+                                // **設定しないと、クライアントだけのトークンの sub も利用者の名前になる**（取り違えは、設定で防ぐ。Business の ANALYSIS.md 5 節）。
                                 if (result.Kind != AccessTokenVerifyResult.Kinds.Client)
                                 {
                                     claims.Add(new Claim(ClaimTypes.Name, result.Subject));

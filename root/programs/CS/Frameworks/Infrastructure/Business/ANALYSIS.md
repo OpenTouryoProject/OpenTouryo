@@ -109,7 +109,10 @@
   - **トークンの種類は、設定 `OAuth2AndOidcTokenKindRule` の規則で見分ける**（`AccessToken.KindByRule()`。汎用認証サイトは `BooleanClaim:urn:mpas:client_token`、
     Keycloak は `PresenceClaim:client_id`。[`Framework/ANALYSIS.md`](../Framework/ANALYSIS.md) 8.2 節）。**クライアントだけのトークン（`Client`）なら、`sub` を利用者の名前（`ClaimTypes.Name`）に入れない**
     （`GetClaims` の `userName` は「未認証」。`sub` はクライアントを表すので、利用者と取り違えない。RFC 9700 4.15.1）。
-    **設定が無ければ見分けず（`Unknown`）、従来どおり `sub` を入れる**（後方互換。設定の形が違えば `FrameworkException`）
+    **設定が無ければ見分けず（`Unknown`）、従来どおり `sub` を入れる**（後方互換。設定の形が違えば `FrameworkException`）。
+    **つまり、設定しないと、クライアントだけのトークン（client credentials）の `sub` も利用者の名前になり、RFC 9700 4.15 の取り違えは防げない。**
+    `AccessTokenVerifyResult.Kinds.Unknown` は「`Subject` を利用者として扱わない」とするが、基盤の Web API は後方互換のため、この注意の例外にしている（#851）。
+    クライアントだけのトークンを出す認可サーバ（汎用認証サイト・Keycloak など）のトークンを受けるなら、設定する
   - 確かめた後は、従来のクレームに加えて、種類（`OAuth2AndOIDCConst.UrnTokenKindClaim`。`User`・`Client`・`Unknown`）と、在れば `client_id`（`UrnClientIdClaim`）を積む
   - 確かめに通らなければ、従来どおり、`None | Bearer` なら未認証で通し、`Bearer` だけなら 401
 - 画面の入口・出口で `ACCESS` ログを書き、`MyUserInfo` を組み立てる

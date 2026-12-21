@@ -620,6 +620,54 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
+        /// 設定を読む版の aud：単数の OAuth2AndOidcClientID だけでも照合する。一覧（OAuth2AndOidcClientIDs）の形が誤っていれば、
+        /// すべて InvalidAudience（設定の誤りを「確かめない」側に倒さない）。bool を返す版と同じ。
+        /// </summary>
+        [Test]
+        [Basis("設計：AccessToken.Verify（設定を読む版）の remarks（aud は OAuth2AndOIDCParams.ClientID / ClientIDs。ClientIDs が壊れていれば InvalidAudience）")]
+        [Basis("#655")]
+        [Basis("#851")]
+        public void SettingsVerify_ClientIdSingularAndMalformed()
+        {
+            Func<string, bool> legacy = at =>
+            {
+                string sub; List<string> roles; List<string> scopes; JObject jobj;
+                return AccessToken.Verify(at, out sub, out roles, out scopes, out jobj);
+            };
+
+            string valid = SignBySettingsKey(Payload(), JwtConst.AT_JWT);
+            JObject otherAud = Payload();
+            otherAud[OAuth2AndOIDCConst.aud] = "https://other.example.com/";
+            string otherAudToken = SignBySettingsKey(otherAud, JwtConst.AT_JWT);
+
+            // 単数の OAuth2AndOidcClientID だけ
+            WithConfig(new Dictionary<string, string>
+            {
+                { "SpRp_Issuer", Iss },
+                { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                { "OAuth2AndOidcClientID", Aud },
+            }, () =>
+            {
+                Assert.That(AccessToken.Verify(valid, null).IsValid, Is.True, "単数の設定と一致");
+                Assert.That(legacy(valid), Is.True);
+                Assert.That(AccessToken.Verify(otherAudToken, null).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidAudience), "単数の設定と違う");
+                Assert.That(legacy(otherAudToken), Is.False);
+            });
+
+            // 一覧の要素が、文字列でなくオブジェクト（net10.0 のバインドは、例外にせず要素を飛ばす）
+            WithConfig(new Dictionary<string, string>
+            {
+                { "SpRp_Issuer", Iss },
+                { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                { "OAuth2AndOidcClientIDs:0:x", Aud },
+            }, () =>
+            {
+                Assert.That(AccessToken.Verify(valid, null).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidAudience), "一覧の形が誤っている");
+                Assert.That(legacy(valid), Is.False);
+            });
+        }
+
+        /// <summary>
         /// 設定（OAuth2AndOidcTokenKindRule）の規則で見分ける：KindByRule() は、設定が無ければ null、形が違えば FrameworkException。
         /// </summary>
         [Test]
@@ -642,6 +690,22 @@ namespace TestFramework.Authentication
             {
                 Assert.That(AccessToken.Verify(clientToken, AccessToken.KindByRule()).Kind,
                     Is.EqualTo(AccessTokenVerifyResult.Kinds.Client), "設定の規則で見分ける");
+            });
+
+            // PresenceClaim（Keycloak の約束）：client_id が在れば Client、無ければ User
+            JObject user = Payload();
+            user.Remove(OAuth2AndOIDCConst.client_id);
+            string userToken = SignBySettingsKey(user, JwtConst.AT_JWT);
+            string withClientId = SignBySettingsKey(Payload(), JwtConst.AT_JWT);
+
+            settings["OAuth2AndOidcTokenKindRule"] = "PresenceClaim:" + OAuth2AndOIDCConst.client_id;
+            WithConfig(settings, () =>
+            {
+                AccessTokenVerifyResult r = AccessToken.Verify(userToken, AccessToken.KindByRule());
+                Assert.That(r.IsValid, Is.True);
+                Assert.That(r.Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.User), "client_id が無い");
+                Assert.That(AccessToken.Verify(withClientId, AccessToken.KindByRule()).Kind,
+                    Is.EqualTo(AccessTokenVerifyResult.Kinds.Client), "client_id が在る");
             });
 
             settings.Remove("OAuth2AndOidcTokenKindRule");
