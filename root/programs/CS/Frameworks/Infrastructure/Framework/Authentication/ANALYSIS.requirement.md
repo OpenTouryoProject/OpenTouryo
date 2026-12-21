@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-19（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-21（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -229,6 +229,8 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | OTR-REQ-OIDC-CORE-3.1.3.7-1 | ID トークンが暗号化されていれば、登録の鍵と alg で復号する（3.1.3.7 の 1） | `CmnJwtToken.Verify`（`jwe` を受ける版） | `JwtTokenTests.CmnJwtToken_Verify_NestedJwt`・`CmnJwtToken_Verify_PlainJwsWithJwe` | 測る（#683。暗号化を取り決めたのに素の JWS なら断る（SHOULD）） |
 | OTR-REQ-OIDC-CORE-3.1.3.7-2 | `iss` は、OP の Issuer Identifier と完全に一致する | `IdToken.Verify` | `JwtTokenTests.IdToken_Verify`・`JwtRequirementTests.IssAud_CaseSensitive` | 測る（期待する `iss` が空なら断る。#779） |
 | OTR-REQ-OIDC-CORE-3.1.3.7-3 | `aud` は自分の `client_id` を含む。含まない、または**信頼しない相手が並んでいれば、断る** | `IdToken.Verify`（`aud` の値は、すべて渡した `aud`・設定の `client_id` でなければ断る。`CmnJwtToken.AllAudsTrusted`） | `JwtTokenTests.IdToken_UntrustedAudInArray_Rejects`・`IdToken_Verify`・`Verify_AudNotString`・`CmnClientParamsTests.IdTokenAndResponseObject_VerifyAudByClientIDs` | 測る（#804。2026/12/17 までは、含めば、ほかの値が並んでいても通していた） |
+| OTR-REQ-OIDC-CORE-3.1.3.7-4 | `azp` が在ることになる拡張（この仕様の範囲の外）を使うなら、その拡張の定めで `azp` を確かめる（SHOULD） | — | — | 測らない（**部品は `azp` を使う拡張を持たない**。2 節は、そうした拡張を使わない実装に、`azp` を使わず、在っても無視することを勧める。`IdToken.Verify` は `azp` を読まない） |
+| OTR-REQ-OIDC-CORE-3.1.3.7-5 | 4 の確かめは、`azp` が在れば、それが自分の `client_id` であることを含めてよい（MAY。その中で SHOULD） | — | — | 測らない（4 と同じ。拡張を使う利用者が、`IdToken.Verify` の `out` の `jobj` から `azp` を読んで確かめる） |
 | OTR-REQ-OIDC-CORE-3.1.3.7-6 | 署名を、ヘッダの `alg` で、OP の鍵で確かめる | `IdToken.Verify`・`CmnJwtToken.Verify` | `JwtTokenTests.IdToken_Verify`・`IdToken_Verify_PlainAsymmetricAlgs`・`CmnJwtToken_Verify_AlgMismatch`・`JwtRequirementTests.AlgNone_Rejected` | 測る（#683。**どの鍵が OP の鍵かは、使う側**が `jws` か設定で決める） |
 | OTR-REQ-OIDC-CORE-3.1.3.7-8 | `alg` が HS256・HS384・HS512 なら、`client_secret` の UTF-8 のバイト列を鍵にする | — | `JwtTokenTests.CmnJwtToken_Verify_UnexpectedAlg`（HS256 を断る） | 測らない（**部品は MAC の ID トークンを受けない**。`CmnJwtToken.Verify` の remarks。条件つきの要求で、受けないことは仕様に反しない） |
 | OTR-REQ-OIDC-CORE-3.1.3.7-9 | いまの時刻は、`exp` より前 | `IdToken.Verify`（`CmnJwtToken.VerifyExpClaim`） | `JwtTokenTests.IdToken_Verify` | 測る（OTR-REQ-RFC7519-4.1.4-1 と同じ 1 秒の余裕） |
@@ -282,13 +284,13 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-RFC9068-4-1 | ヘッダの `typ` が `at+jwt`・`application/at+jwt` でなければ断る | `AccessToken.Verify`（`requireAtJwt` を受ける版・設定を読む版）・`AccessToken.VerifyForResource`・`JWS.HasTyp` | `JwtTokenTests.AccessToken_Verify_RequireAtJwt`・`CmnClientParamsTests.AccessToken_VerifyAtJwtBySettings`・`AccessTokenVerifyResultTests.Reason_InvalidTyp`・`NestedJwe_TypOfInnerJws` | 一部（`bool` を返す版は、`requireAtJwt`・設定 `OAuth2AndOidcRequireAtJwt` を true にしたときだけ確かめる。既定は見ない（`at+jwt` を付けない認可サーバのトークンを受けている利用者のため。#805）。`VerifyForResource`（結果を返す。#825）は、既定で確かめる。JWE なら、どちらも、署名を確かめた中の JWS の `typ` を見る（#825）） |
-| OTR-REQ-RFC9068-4-2 | `iss` が、認可サーバの issuer と完全に一致する | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`JwtRequirementTests.IssAud_CaseSensitive`・`AccessTokenVerifyResultTests.Reason_InvalidIssuer` | 測る（期待する `iss` が空なら断る。#779。`VerifyForResource` は `ArgumentNullException`） |
-| OTR-REQ-RFC9068-4-3 | `aud` が、リソース サーバ自身の識別子を含まなければ断る | `AccessToken.Verify`（`auds` を受ける版）・`AccessToken.VerifyForResource` | `JwtTokenTests.AccessToken_Verify`・`AccessTokenVerifyResultTests.Reason_InvalidAudience` | 一部（OTR-REQ-RFC7519-4.1.3-1 と同じ。設定を読む版は、`client_id` の設定が無ければ見ない。#655。`VerifyForResource` は、`auds` が空なら `ArgumentNullException`） |
+| OTR-REQ-RFC9068-4-1 | ヘッダの `typ` が `at+jwt`・`application/at+jwt` でなければ断る | `AccessToken.Verify`（`bool` を返す版（Obsolete）・結果を返す版）・`JWS.HasTyp` | `JwtTokenTests.AccessToken_Verify_RequireAtJwt`・`CmnClientParamsTests.AccessToken_VerifyAtJwtBySettings`・`AccessTokenVerifyResultTests.Reason_InvalidTyp`・`NestedJwe_TypOfInnerJws` | 一部（`bool` を返す版は、`requireAtJwt`・設定 `OAuth2AndOidcRequireAtJwt` を true にしたときだけ確かめる。既定は見ない（`at+jwt` を付けない認可サーバのトークンを受けている利用者のため。#805）。結果を返す版（#825・#851）は、引数で受ける版は `requireAtJwt` で必ず指定し、設定を読む版は同じ設定に従う。JWE なら、どちらも、署名を確かめた中の JWS の `typ` を見る（#825）） |
+| OTR-REQ-RFC9068-4-2 | `iss` が、認可サーバの issuer と完全に一致する | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`JwtRequirementTests.IssAud_CaseSensitive`・`AccessTokenVerifyResultTests.Reason_InvalidIssuer` | 測る（期待する `iss` が空なら断る。#779。結果を返す、引数で受ける版は `ArgumentNullException`） |
+| OTR-REQ-RFC9068-4-3 | `aud` が、リソース サーバ自身の識別子を含まなければ断る | `AccessToken.Verify`（`auds` を受ける版・設定を読む版） | `JwtTokenTests.AccessToken_Verify`・`AccessTokenVerifyResultTests.Reason_InvalidAudience` | 一部（OTR-REQ-RFC7519-4.1.3-1 と同じ。設定を読む版は、`client_id` の設定が無ければ見ない。#655。結果を返す、引数で受ける版は、`auds` が空なら `ArgumentNullException`） |
 | OTR-REQ-RFC9068-4-4 | 署名を、ヘッダの `alg` で確かめる。`alg` が `none` なら断る | `AccessToken.Verify`・`CmnJwtToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`AccessToken_Verify_PlainAsymmetricAlgs`・`JwtRequirementTests.AlgNone_Rejected`・`AccessTokenVerifyResultTests.Reason_InvalidSignature` | 測る |
 | OTR-REQ-RFC9068-4-5 | 認可サーバが示した鍵を使う | — | — | 測らない（**使う側**が `jws` か設定で決める） |
 | OTR-REQ-RFC9068-4-6 | いまの時刻は、`exp` より前 | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`AccessTokenVerifyResultTests.Reason_Expired_NotYetValid` | 測る（OTR-REQ-RFC7519-4.1.4-1 と同じ 1 秒の余裕） |
-| OTR-REQ-RFC9068-4-7 | 失敗なら、RFC 6750 3.1 の `invalid_token` で返す | `AccessToken.VerifyForResource`（`Reason`） | `AccessTokenVerifyResultTests` の `Reason_*` | 測らない（**使う側**が応答を返す。部品は、`VerifyForResource` で、落ちた理由（`Reason`）を返す。#825） |
+| OTR-REQ-RFC9068-4-7 | 失敗なら、RFC 6750 3.1 の `invalid_token` で返す | `AccessToken.Verify`（結果を返す版の `Reason`） | `AccessTokenVerifyResultTests` の `Reason_*` | 測らない（**使う側**が応答を返す。部品は、結果を返す `Verify` で、落ちた理由（`Reason`）を返す。#825） |
 
 ### 2.7 集計（2026-12-17）
 
@@ -588,8 +590,9 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | `AccessToken.Verify` の設定の版は、`client_id` が在れば `aud` を確かめる。空白だけの設定は無いのと同じ | #655 | `OTR-REQ-RFC7519-4.1.3-1`・`OTR-REQ-RFC9068-4-3` | |
 | リソースごとの分離にはならない | — | `OTR-THR-RFC9700-4.10-2`・`OTR-THR-OIDC-16.8-1` | |
 | `AccessToken` は、既定では `typ` を見ない（ID トークンも通る）。`requireAtJwt`・`OAuth2AndOidcRequireAtJwt` で確かめる | #805 | `OTR-REQ-RFC9068-4-1`・`OTR-THR-RFC8725-2.8-1` | 一部 |
-| 結果（`AccessTokenVerifyResult`）を返す `AccessToken.VerifyForResource`：既定で `typ` を確かめ、落ちた理由を返す。種類は呼び出し側の関数で見分け、`sub` から推測しない。失効は最後に確かめる | #825 | `OTR-REQ-RFC9068-4-1`〜`-4-4`・`-4-6`・`-4-7`・`OTR-THR-RFC9700-4.15-1`・`-4.10-2` | `scope`・`scopes`・`cnf` を返すことは行にしない（値を取り出すだけ：`AccessTokenVerifyResultTests.Valid_ReturnsVerifiedContents`） |
-| 従来の `AccessToken.Verify` も、範囲を `scope`（空白区切り）と `scopes`（配列）の和で返す。`roles`・`scopes` は文字列の配列のときだけ読む（`VerifyForResource` と同じ） | #838 | — | 行にしない（RFC 9068 2.2.3 の `scope` は、発行する側の SHOULD で、受ける側の要求ではない：`AccessTokenVerifyResultTests.LegacyVerify_ScopeAndScopes`・`LegacyVerify_NonArrayRolesAndScopes_NotThrow`） |
+| 結果（`AccessTokenVerifyResult`）を返す `AccessToken.Verify`（#825 の `VerifyForResource`）：`typ` を確かめるかを指定し、落ちた理由を返す。種類は呼び出し側の関数で見分け、`sub` から推測しない。失効は最後に確かめる | #825 | `OTR-REQ-RFC9068-4-1`〜`-4-4`・`-4-6`・`-4-7`・`OTR-THR-RFC9700-4.15-1`・`-4.10-2` | `scope`・`scopes`・`cnf` を返すことは行にしない（値を取り出すだけ：`AccessTokenVerifyResultTests.Valid_ReturnsVerifiedContents`） |
+| 従来の `AccessToken.Verify` も、範囲を `scope`（空白区切り）と `scopes`（配列）の和で返す。`roles`・`scopes` は文字列の配列のときだけ読む（結果を返す `Verify` と同じ） | #838 | — | 行にしない（RFC 9068 2.2.3 の `scope` は、発行する側の SHOULD で、受ける側の要求ではない：`AccessTokenVerifyResultTests.LegacyVerify_ScopeAndScopes`・`LegacyVerify_NonArrayRolesAndScopes_NotThrow`） |
+| `bool` を返す `AccessToken.Verify` を `[Obsolete]` にし、結果を返す `VerifyForResource` を `Verify` のオーバーロードに戻した。設定を読む版（2 引数）は、`bool` を返す設定の版と同じ設定で確かめる。種類を見分ける関数は、`KindByPresenceClaim`・`KindByRule`（設定 `OAuth2AndOidcTokenKindRule`）でも作れる | #851 | `OTR-THR-RFC9700-4.15-1`・`OTR-REQ-RFC9068-4-1`〜`-4-3` | `AccessTokenVerifyResultTests.SettingsVerify_SameAsLegacy`・`SettingsKindByRule`・`Kind_ByPresenceClaim`・`Kind_ByRule` |
 | NumericDate は小数・指数表記も読む。`exp` と同じ秒は通す | #647・#661 | `OTR-REQ-RFC7519-2-1`・`-4.1.4-1` | |
 | JWT のペイロードと Basic は UTF-8 で読む（正しくない UTF-8 は断る） | #732・#820 | `OTR-REQ-RFC7519-7.2-1`・`OTR-REQ-RFC7617-2.1-1` | |
 | 外から来たクレームは `TryGetStringClaim` で取る | #662 | — | 行にしない（`invalid_request` を返すのは使う側（CIBA Core 13）。部品は値を取り出すだけ：`JwtTokenTests`） |

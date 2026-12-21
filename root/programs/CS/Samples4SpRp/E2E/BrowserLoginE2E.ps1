@@ -98,6 +98,8 @@
      2026/12/04  玄人 幸道         -Idp Stub|KCK（既定は Stub）・-MpasRoot・-StubAppSettings を足した。スタブでは SAML2 を回さない（MultiPurposeAuthSite#463。#745）
      2026/12/04  玄人 幸道         スタブでも SAML2 を回す（MPAS が ACS を複数持てるようになった。MultiPurposeAuthSite#463。#745）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+     2026/12/20  玄人 幸道         Linux の上で、dotnet に渡すパスを / で区切る。結果を -OutputDir の e2e_BrowserLoginE2E.json にも書く（#764）
+     2026/12/20  玄人 幸道         Linux の上で、log4net の構成の C:\root\... を読み替えた写しを使う（アクセス ログを読む場所に書かせる。#764）
 #>
 [CmdletBinding()]
 param(
@@ -140,8 +142,15 @@ New-Item -ItemType Directory -Force $OutputDir | Out-Null
 . (Join-Path $here 'Idp.ps1')
 $idpInfo = Get-E2EIdp $Idp $here
 
-$e2eProj = Join-Path $here 'BrowserE2E\BrowserE2E.csproj'
-$e2eDll = Join-Path $here 'BrowserE2E\bin\Debug\net10.0\BrowserE2E.dll'
+# **外部のコマンド（dotnet）に渡すパスは、Linux の上では / で区切る**（PowerShell の Join-Path は \ をそのまま残す。#764）
+function ConvertTo-NativePath([string]$path)
+{
+    if (Test-E2EOnLinux) { return $path -replace '\\', '/' }
+    return $path
+}
+
+$e2eProj = ConvertTo-NativePath (Join-Path $here 'BrowserE2E\BrowserE2E.csproj')
+$e2eDll = ConvertTo-NativePath (Join-Path $here 'BrowserE2E\bin\Debug\net10.0\BrowserE2E.dll')
 
 # ------------------------------------------------------------------
 # 対象
@@ -227,6 +236,18 @@ function Get-AccessLogPath($t)
     return (Convert-E2EPath $f.Groups[1].Value $here) + '.' + (Get-Date -Format 'yyyy-MM-dd') + '.log'
 }
 
+# **Linux の上では、log4net の構成（XML）の中の C:\root\... も読み替えた写しを、-OutputDir に作る**（#764）。
+#   appsettings.json の値は Get-E2EPathConfig で読み替えるが、構成の中の出力先（ACCESS の File など）はそのままなので、
+#   ログが作業フォルダの下に「C:\root\...」という名前で書かれ、Get-AccessLogPath の場所にできない。**元の構成は変えない**
+function New-E2ELog4NetConf([string]$conf, [string]$name)
+{
+    $text = [regex]::Replace([IO.File]::ReadAllText($conf), '(value=")(C:[\\/]+root[\\/][^"]*)(")',
+        { param($m) $m.Groups[1].Value + (Convert-E2EPath $m.Groups[2].Value $here) + $m.Groups[3].Value })
+    $copy = Join-Path $OutputDir "log4net_$name.xml"
+    [IO.File]::WriteAllText($copy, $text, (New-Object Text.UTF8Encoding $false))
+    return $copy
+}
+
 function Start-App($t)
 {
     $safe = ($t.Name -replace '[^A-Za-z0-9.]', '_')
@@ -235,10 +256,14 @@ function Start-App($t)
 
     if ($t.Host -eq 'Kestrel')
     {
-        $dll = Join-Path $t.Path 'bin\Debug\net10.0\MVC_Sample.dll'
+        $dll = ConvertTo-NativePath (Join-Path $t.Path 'bin\Debug\net10.0\MVC_Sample.dll')
         # **Linux の上では、設定の C:/root/... も、このリポジトリの root/... に差し替える**（Idp.ps1 の Get-E2EPathConfig。#703）
         $pathConfig = Get-E2EPathConfig (Join-Path $t.Path 'appsettings.json') $here
         foreach ($k in $pathConfig.Keys) { if (-not $appSettings.ContainsKey($k)) { $appSettings[$k] = $pathConfig[$k] } }
+        if ((Test-E2EOnLinux) -and $appSettings.ContainsKey('FxLog4NetConfFile') -and (Test-Path $appSettings['FxLog4NetConfFile']))
+        {
+            $appSettings['FxLog4NetConfFile'] = New-E2ELog4NetConf $appSettings['FxLog4NetConfFile'] $safe
+        }
         foreach ($k in $appSettings.Keys) { [Environment]::SetEnvironmentVariable("appSettings__$k", $appSettings[$k]) }
         try
         {
@@ -467,6 +492,10 @@ Write-Output ''
 Write-Output '================ サマリ ================'
 Write-Output ''
 Write-SummaryTable $rows
+
+# **結果を JSON で残す**（IdP どうしを CompareIdpE2E.ps1 で比べる。#764）
+Write-Output ''
+Write-E2EResult $rows 'BrowserLoginE2E' $Idp $OutputDir $PSBoundParameters
 
 $ngCount = @($rows | Where-Object { $_.結果 -ne 'OK' }).Count
 Write-Output ''

@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Framework.Authentication の OAuth 2.0・OIDC・SAML 2.0）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-19（#756 で作成。#825 でリソース サーバの側のトークンの種類。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-21（#756 で作成。#825 でリソース サーバの側のトークンの種類（#851 で設定から選ぶ形）。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md) / 対になる脅威の一覧: [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)（JOSE と JWT の確かめ。RFC 8725）
@@ -40,7 +40,7 @@
 | OTR-THR-RFC9700-4.12-1 | AS | 307 のリダイレクトで、サインインのフォームの資格情報がクライアントへ転送される（§4.12） | 307 を使わない（MUST NOT） | — | — | 測らない（使う側。部品はリダイレクトの応答を作らない） | `THR-RFC9700-4.12-1` |
 | OTR-THR-RFC9700-4.13-1 | AS・RS | 逆プロキシの後ろで、ヘッダを偽って送り元やクライアント証明書を装う（§4.13） | 逆プロキシがヘッダを消毒する（MUST） | — | — | 測らない（配備で決まる） | `THR-RFC9700-4.13-1` |
 | OTR-THR-RFC9700-4.14-1 | クライアント | 漏れたリフレッシュ トークンで、トークンを出させ続ける（§4.14） | 秘密を持つクライアントは、更新にクライアント認証を使う（RFC 6749 6。§4.14.2） | `UpdateAccessTokenByRefreshTokenAsync` | `OAuth2AndOIDCClientRequestsTests.ConfidentialClient_RefreshAndRevoke_Authenticated` | 測る（入れ替え・送信者への縛り・失効は AS の役で、使う側） | `THR-RFC9700-4.14-1` |
-| OTR-THR-RFC9700-4.15-1 | AS | クライアントが利用者を装う（`client_credentials` のトークンの `sub`。§4.15） | クライアントに `client_id` などを左右させない（SHOULD NOT） | `AccessToken.VerifyForResource`（`Kind`）・`KindByBooleanClaim` | `AccessTokenVerifyResultTests.Kind_ByBooleanClaim`・`Kind_WithoutClassifier_IsUnknown` | 一部（発行する側の対策は使う側（部品はトークンを発行しない）。リソース サーバの側で、クライアントのトークンの `sub` を利用者と取り違えないよう、`VerifyForResource` は種類を呼び出し側の関数（認可サーバの約束）で見分け、`sub` から推測しない（#825）） | `THR-RFC9700-4.15-1` |
+| OTR-THR-RFC9700-4.15-1 | AS | クライアントが利用者を装う（`client_credentials` のトークンの `sub`。§4.15） | クライアントに `client_id` などを左右させない（SHOULD NOT） | `AccessToken.Verify`（結果を返す版の `Kind`）・`KindByBooleanClaim`・`KindByPresenceClaim`・`KindByRule` | `AccessTokenVerifyResultTests.Kind_ByBooleanClaim`・`Kind_WithoutClassifier_IsUnknown`・`Kind_ByPresenceClaim`・`Kind_ByRule`・`SettingsKindByRule` | 一部（発行する側の対策は使う側（部品はトークンを発行しない）。リソース サーバの側で、クライアントのトークンの `sub` を利用者と取り違えないよう、結果を返す `Verify` は種類を呼び出し側の関数（認可サーバの約束）で見分け、`sub` から推測しない（#825）。関数は、設定 `OAuth2AndOidcTokenKindRule` の規則からも作れる（`KindByRule()`。#851）。`bool` を返す版は種類を見分けないので `[Obsolete]`（#851）） | `THR-RFC9700-4.15-1` |
 | OTR-THR-RFC9700-4.16-1 | AS | クリックジャッキング（§4.16） | 認可エンドポイントなどの画面を枠に入れさせない（MUST） | — | — | 測らない（使う側。画面は部品の外） | `THR-RFC9700-4.16-1` |
 | OTR-THR-RFC9700-4.17-1 | クライアント・AS | postMessage の応答を、攻撃者のオリジンが受け取る（§4.17） | 受け手・送り手のオリジンを完全一致で比べる（MUST） | — | — | 測らない（対応しない機能。部品は `web_message` を持たない） | `THR-RFC9700-4.17-1` |
 

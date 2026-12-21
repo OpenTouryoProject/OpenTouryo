@@ -31,6 +31,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2012/12/17  西野 大介         新規作成
 //*  2017/02/28  西野 大介         ExceptionDispatchInfoを取り入れた。
+//*  2026/12/21  玄人 幸道         アクセス トークンを、結果を返す AccessToken.Verify で確かめるようにした（bool を返す版は Obsolete。#851）
 //**********************************************************************************
 
 using System;
@@ -169,12 +170,9 @@ namespace Touryo.Infrastructure.Business.Transmission
                     string access_token = (string)context;
                     if (!string.IsNullOrEmpty(access_token))
                     {
-                        string sub = "";
-                        List<string> roles = null;
-                        List<string> scopes = null;
-                        JObject jobj = null;
-
-                        if (AccessToken.Verify(access_token, out sub, out roles, out scopes, out jobj))
+                        // 結果を返す AccessToken.Verify（設定を読む版）で確かめる（bool を返す版は Obsolete。#851）。
+                        // ここでは主体を使わないので、種類は見分けない（null）。主体を使うなら、Kind が User のときだけにする（RFC 9700 4.15.1）
+                        if (AccessToken.Verify(access_token, null).IsValid)
                         {
                             // 認証成功
                             Debug.WriteLine("認証成功");

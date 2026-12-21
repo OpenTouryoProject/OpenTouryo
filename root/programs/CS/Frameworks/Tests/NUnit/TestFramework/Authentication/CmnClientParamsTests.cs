@@ -42,6 +42,7 @@
 //*  2026/12/17  玄人 幸道         AccessToken.Verify（設定を読む版）が、OAuth2AndOidcRequireAtJwt で typ（at+jwt）を確かめるテストを足した（#805）
 //*  2026/12/17  玄人 幸道         OAuth2AndOIDCClient が、OAuth2AndOidcRequireHttps で送り先の URL が https かを確かめるテストを足した（#806）
 //*  2026/12/17  玄人 幸道         同じ設定で、鍵の取得（GetJwkSetAsync）も確かめることを足した（#811）
+//*  2026/12/21  玄人 幸道         bool を返す AccessToken.Verify を Obsolete にしたので、警告（CS0618）を抑えた（振る舞いは従来どおり確かめる。#851）
 //**********************************************************************************
 
 using System;
@@ -65,6 +66,9 @@ using Touryo.Infrastructure.Public.Util;
 using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Framework.Exceptions;
 using Touryo.Infrastructure.Public.Security.Jwt;
+
+// bool を返す AccessToken.Verify（Obsolete。#851）の振る舞いも、従来どおり確かめる
+#pragma warning disable CS0618
 
 namespace TestFramework.Authentication
 {

@@ -326,7 +326,7 @@
     {
       "clientId": "b9582fe575bf4ba9984f3fc81147408c",
       "name": "SpRp_CLI_Batch",
-      "description": "SpRp_CLI cc / ropc (confidential, client_secret_basic). jwtbearer (RFC 7523 2.1) is not supported by Keycloak.",
+      "description": "SpRp_CLI cc / ropc (confidential). No jwtbearer in Keycloak. RsBearerE2E test tokens (#844): typ at+jwt, aud = client_id (listed in the resource server).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -338,7 +338,46 @@
       "serviceAccountsEnabled": true,
       "consentRequired": false,
       "redirectUris": [],
-      "webOrigins": []
+      "webOrigins": [],
+      "attributes": {
+        "access.token.header.type.rfc9068": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "b9582fe575bf4ba9984f3fc81147408c", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
+    },
+    {
+      "clientId": "f0b591fa93d4be65c87d292c8a515090",
+      "name": "SpRp_RS_Outsider",
+      "description": "RsBearerE2E (#844) control: a client NOT listed in the resource server's OAuth2AndOidcClientIDs (cc only). Its access token (aud = this client_id) must not be accepted. Test only.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "KwviDU2It_fESApn404RMy-nsfgxdHcLxARrISVXKiM",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "consentRequired": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "access.token.header.type.rfc9068": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "f0b591fa93d4be65c87d292c8a515090", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
     },
     {
       "clientId": "75d74cb5a4ae44e3afec154623f0cbb4",
@@ -555,7 +594,9 @@
       "redirectUris": [ "http://localhost:5173/RedirectEndpoint" ],
       "webOrigins": [ "http://localhost:5173" ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "access.token.header.type.rfc9068": "true",
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/"
       },
       "protocolMappers": [
         {
@@ -581,7 +622,9 @@
       "redirectUris": [ "http://localhost:5173/RedirectEndpoint" ],
       "webOrigins": [ "http://localhost:5173" ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "access.token.header.type.rfc9068": "true",
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/"
       },
       "protocolMappers": [
         {
@@ -595,7 +638,7 @@
     {
       "clientId": "82380c378ee848f49fbec812a8e068aa",
       "name": "SpRp_React2",
-      "description": "SpRp_React2 (oidc-client-ts, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app.",
+      "description": "SpRp_React2 (oidc-client-ts, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app. The audience mapper puts the client_id in aud of the access_token, which the resource server (ASPNETWebService) checks (#843).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -607,14 +650,23 @@
       "redirectUris": [ "http://localhost:5177/callback" ],
       "webOrigins": [ "http://localhost:5177" ],
       "attributes": {
+        "access.token.header.type.rfc9068": "true",
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5177/"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "82380c378ee848f49fbec812a8e068aa", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
     },
     {
       "clientId": "6c0db9723553420c983f1785a6439a4e",
       "name": "SpRp_Blazor2",
-      "description": "SpRp_Blazor2 (Blazor standard authentication, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app.",
+      "description": "SpRp_Blazor2 (Blazor standard authentication, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app. The audience mapper puts the client_id in aud of the access_token, which the resource server (ASPNETWebService) checks (#843).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -626,9 +678,18 @@
       "redirectUris": [ "http://localhost:5178/authentication/login-callback" ],
       "webOrigins": [ "http://localhost:5178" ],
       "attributes": {
+        "access.token.header.type.rfc9068": "true",
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5178/authentication/logout-callback"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "6c0db9723553420c983f1785a6439a4e", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
     },
     {
       "clientId": "d121a0484fd8423eb6bf8d1df6bc0d35",

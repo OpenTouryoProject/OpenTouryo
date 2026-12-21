@@ -24,10 +24,13 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/20  玄人 幸道         新規作成（SpRp_MVC2 と同じフローを、Open棟梁 の部品で行う。#772）
+//*  2026/12/20  玄人 幸道         refresh_token での更新（Refresh。秘密を持つクライアントは更新でも認証する）を足した（#845）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 
 using Microsoft.AspNetCore.Http;
@@ -66,6 +69,7 @@ namespace SpRp_MVC.Controllers
     ///   （E2E が `code_challenge` を書き換えられるように。PAR では裏の通信に載るので書き換えられない）
     /// - **トークンは送信者に縛らない**（DPoP・MTLS は使わない。`token_type` は `Bearer`）。JARM・暗号化した id_token も使わない
     /// - 戻りの確かめ（`state`・`iss`・id_token・UserInfo の `sub`）は、`Fapi2Controller` と同じ
+    /// - **refresh_token が返れば、結果の画面から更新できる**（`Refresh`。#845）。**秘密を持つクライアントは、更新でもサインインと同じ方法で認証する**（RFC 6749 §6）
     /// </remarks>
     public class OidcController : Controller
     {
@@ -85,6 +89,9 @@ namespace SpRp_MVC.Controllers
 
         /// <summary>セッションのキー（認可要求から戻りまでの間だけ置く）</summary>
         private const string SessionKey = "SpRp_MVC.Oidc";
+
+        /// <summary>セッションのキー（更新に使う refresh_token など。サインインの後に置く。#845）</summary>
+        private const string TokenSessionKey = "SpRp_MVC.Oidc.Token";
 
         #endregion
 
@@ -139,7 +146,7 @@ namespace SpRp_MVC.Controllers
                 { OAuth2AndOIDCConst.response_type, OAuth2AndOIDCConst.AuthorizationCodeResponseType },
                 { OAuth2AndOIDCConst.client_id, s.ClientId },
                 { OAuth2AndOIDCConst.redirect_uri, OidcController.RedirectUri },
-                { OAuth2AndOIDCConst.scope, GetConfigParameter.GetConfigValue("SpRp_Scope") },
+                { OAuth2AndOIDCConst.scope, GetConfigParameter.GetConfigValue("SpRp_OidcScope") },
                 { OAuth2AndOIDCConst.state, s.State },
                 { OAuth2AndOIDCConst.nonce, s.Nonce },
                 { OAuth2AndOIDCConst.code_challenge, OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod(s.CodeVerifier) },
@@ -355,6 +362,138 @@ namespace SpRp_MVC.Controllers
 
             #endregion
 
+            #region 更新の準備（#845）
+
+            // **refresh_token は、サーバのセッションに置く**（画面には出さない）。更新でも同じ方法で認証するので、flow を一緒に置く
+            string refreshToken = (string)token[OAuth2AndOIDCConst.RefreshToken];
+            result.AccessTokenHash = OidcController.Fingerprint(accessToken);
+            result.CanRefresh = !string.IsNullOrEmpty(refreshToken);
+            if (result.CanRefresh)
+            {
+                this.HttpContext.Session.SetString(TokenSessionKey, JsonConvert.SerializeObject(new JObject
+                {
+                    { "flow", s.Flow },
+                    { "client_id", clientId },
+                    { "refresh_token", refreshToken },
+                    { "sub", (string)claims[OAuth2AndOIDCConst.sub] },
+                }));
+            }
+
+            #endregion
+
+            return null;
+        }
+
+        #endregion
+
+        #region 更新（#845）
+
+        /// <summary>refresh_token で access_token を更新する（RFC 6749 §6）</summary>
+        /// <returns>IActionResult（結果の画面）</returns>
+        /// <remarks>
+        /// **秘密を持つクライアントは、更新でもクライアント認証をする**（RFC 6749 §6。サインインと同じ方法：
+        /// `secret`・`secret_nopar` は client_secret_post、`pkjwt` は private_key_jwt）。
+        /// 応答の refresh_token が在れば入れ替える（RFC 9700 §4.14.2）。**新しい access_token で UserInfo を呼び、`sub` がサインインのときと同じかを見る**。
+        /// 更新の応答の id_token は使わない（`SpRp_MVC2` と同じ）。
+        /// </remarks>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Refresh()
+        {
+            Fapi1Result result = new Fapi1Result { Profile = Profile, ResponseMode = "（更新）", Refreshed = true };
+
+            try
+            {
+                result.Error = await this.HandleRefreshAsync(result);
+            }
+            catch (Exception ex)
+            {
+                result.Error = "例外 : " + ex.GetType().Name + " : " + ex.Message;
+            }
+
+            result.Ok = result.Error == null;
+            result.Refreshed = result.Ok;
+            return this.View("Result", result);
+        }
+
+        private async Task<string> HandleRefreshAsync(Fapi1Result result)
+        {
+            string saved = this.HttpContext.Session.GetString(TokenSessionKey);
+            if (string.IsNullOrEmpty(saved))
+            {
+                return "refresh_token がありません（サインインしていないか、セッションが切れた）。";
+            }
+
+            JObject t = JObject.Parse(saved);
+            string flow = (string)t["flow"];
+            string clientId = (string)t["client_id"];
+            string issuer = CmnClientParams.Isser;
+            result.Flow = flow;
+            result.PushedTo = OidcController.PushedToOf(flow);
+
+            Discovery discovery = await Discovery.LoadAsync(CmnClientParams.SpRp_DiscoveryUri, issuer);
+
+            string tokenResponse;
+            if (flow == FlowPkjwt)
+            {
+                result.AuthMethod = "private_key_jwt";
+                tokenResponse = await OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(
+                    discovery.TokenEndpoint, clientId, null, Fapi1Controller.CreateClientAssertion(clientId, issuer),
+                    (string)t["refresh_token"], OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, null);
+            }
+            else
+            {
+                result.AuthMethod = "client_secret_post";
+                tokenResponse = await OAuth2AndOIDCClient.UpdateAccessTokenByRefreshTokenAsync(
+                    discovery.TokenEndpoint, clientId, OidcController.ClientSecret, null,
+                    (string)t["refresh_token"], OAuth2AndOIDCEnum.AuthMethods.client_secret_post, null);
+            }
+
+            JObject token = Fapi1Controller.ParseJson(tokenResponse);
+            if (token == null)
+            {
+                return "更新の応答を JSON として読めません。";
+            }
+
+            if (token.ContainsKey(OAuth2AndOIDCConst.error))
+            {
+                return "更新が断られました : " + (string)token[OAuth2AndOIDCConst.error]
+                    + " " + (string)token[OAuth2AndOIDCConst.error_description];
+            }
+
+            string accessToken = (string)token[OAuth2AndOIDCConst.AccessToken];
+            if (string.IsNullOrEmpty(accessToken))
+            {
+                return "更新の応答に access_token がありません。";
+            }
+
+            result.TokenType = (string)token[OAuth2AndOIDCConst.token_type];
+            result.AccessTokenHash = OidcController.Fingerprint(accessToken);
+
+            // **新しい access_token で UserInfo を呼び、sub がサインインのときと同じか**（OpenID Connect Core 1.0 §5.3.2）
+            JObject userInfo = Fapi1Controller.ParseJson(
+                await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken));
+            if (userInfo == null || userInfo.ContainsKey(OAuth2AndOIDCConst.error))
+            {
+                return "更新した access_token で、UserInfo が断られました。";
+            }
+
+            if ((string)userInfo[OAuth2AndOIDCConst.sub] != (string)t["sub"])
+            {
+                return "更新した access_token の UserInfo の sub が、サインインのときと違います。";
+            }
+
+            result.UserInfo = userInfo.ToString(Formatting.Indented);
+
+            // **応答の refresh_token が在れば入れ替える**（RFC 9700 §4.14.2）
+            string refreshToken = (string)token[OAuth2AndOIDCConst.RefreshToken];
+            if (!string.IsNullOrEmpty(refreshToken))
+            {
+                t["refresh_token"] = refreshToken;
+            }
+            this.HttpContext.Session.SetString(TokenSessionKey, t.ToString(Formatting.None));
+            result.CanRefresh = true;
+
             return null;
         }
 
@@ -371,6 +510,17 @@ namespace SpRp_MVC.Controllers
             return flow == FlowPkjwt
                 ? GetConfigParameter.GetConfigValue("SpRp_OidcPkjwtClientID")
                 : GetConfigParameter.GetConfigValue("SpRp_OidcClientID");
+        }
+
+        /// <summary>access_token の指紋（SHA-256 の先頭 16 文字。トークンそのものは画面に出さない。#845）</summary>
+        /// <param name="accessToken">access_token</param>
+        /// <returns>指紋</returns>
+        private static string Fingerprint(string accessToken)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                return Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(accessToken))).Substring(0, 16);
+            }
         }
 
         /// <summary>flow の預け先（画面の表示）</summary>

@@ -7,6 +7,7 @@
       目印の名前は SpRp_Blazor2 と同じ（state・claim-sub・claim-email・has-access-token・signin・signout）。
       **トークンの更新（refresh_token）のボタンを足した**（#752。renew・has-refresh-token・message）。
       **access_token の指紋（SHA-256 の先頭 8 桁）を出す**（access-token-hash。更新で入れ替わったことを、トークンを出さずに見る）。
+      **ログアウト（RP-Initiated Logout）のボタンを足した**（#843。logout。IdP のセッションも消す）。Sign Out（signout）は、アプリだけのサインアウトのまま。
 *@
 @using System.Text.Json
 @using SpRp_Blazor.Touryo
@@ -17,6 +18,7 @@
 {
     <button type="button" class="btn btn-link" data-testid="signout" @onclick="SignOutAsync">Sign Out（@DisplayName(userInfo)）</button>
     <button type="button" class="btn btn-link" data-testid="renew" @onclick="RenewAsync">Refresh（refresh_token）</button>
+    <button type="button" class="btn btn-link" data-testid="logout" @onclick="LogoutAsync">Logout（RP-Initiated Logout）</button>
 }
 else
 {
@@ -98,6 +100,13 @@ else
         }
     }
 
+    // ログアウト（RP-Initiated Logout。IdP の end_session へ移る。#843）
+    private async Task LogoutAsync()
+    {
+        Navigation.NavigateTo(await OAuthOidc.CreateLogoutRequestUrlAsync(), forceLoad: true);
+    }
+
+    // アプリだけのサインアウト（IdP のセッションは残る）
     private async Task SignOutAsync()
     {
         await OAuthOidc.ClearSignInStatusAsync();

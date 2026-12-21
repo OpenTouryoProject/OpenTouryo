@@ -12,6 +12,7 @@
 //*  2026/11/05  玄人 幸道         id_token の exp を、小数の NumericDate でも読むようにした（#647 のレビューの指摘）
 //*  2026/11/07  玄人 幸道         Hybrid（code id_token）を足した（#668。汎用認証サイトの自己テストから移した）
 //*  2026/12/10  玄人 幸道         refresh_token での更新（RefreshAccessTokenAsync）を足した（#752）
+//*  2026/12/20  玄人 幸道         ログアウト（RP-Initiated Logout。CreateLogoutRequestUrlAsync）を足した（#843）
 //**********************************************************************************
 
 using System.Buffers.Text;
@@ -65,6 +66,15 @@ namespace SpRp_Blazor.Touryo;
 /// **nonce は確かめない**（§12.2：更新で返る id_token は nonce を持たなくてよい）。
 /// **更新に使う client_id は、サインインに使ったもの**（PKCE か Hybrid か。保存しておく）。
 ///
+/// ＜ログアウト（RP-Initiated Logout。#843）＞ React 版と同じ。
+/// **IdP の end_session へ移り、IdP のセッションも消す**（OpenID Connect RP-Initiated Logout 1.0 §2）。アプリの状態は、移る前に消す。
+/// | パラメタ | 何のため |
+/// |---|---|
+/// | id_token_hint | サインインで受けた id_token（更新で受けたら、それに替える）。どの利用者・どのクライアントのセッションかを IdP に示す（§2 の RECOMMENDED） |
+/// | client_id | サインインに使ったもの（PKCE か Hybrid か）。post_logout_redirect_uri を、どのクライアントの登録と照らすかを示す |
+/// | post_logout_redirect_uri | 戻り先（IdP に登録したものと同じ。§3） |
+/// **アプリだけのサインアウト（ClearSignInStatusAsync。IdP のセッションは残る）も残す。**
+///
 /// ＜保存先＞ **sessionStorage**（JS 相互運用）。state・nonce・code_verifier は認可の往復だけに使い、使ったら消す。
 /// access_token も sessionStorage に置くので、**XSS があれば読まれる**（サンプルの簡素さを優先した）。
 /// </remarks>
@@ -80,6 +90,8 @@ public class OAuthOidc
     private const string KeyRefreshToken = "refresh_token";
     private const string KeyClientId = "client_id";
     private const string KeyUserInfo = "user_info";
+    /// <summary>ログアウトの id_token_hint に使う（#843）</summary>
+    private const string KeyIdToken = "id_token";
 
     /// <summary>乱数の文字（RFC 7636 §4.1 の unreserved の部分集合）</summary>
     private const string RandomChars = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -229,6 +241,8 @@ public class OAuthOidc
 
         await SetItemAsync(KeyAccessToken, accessToken);
         await SetItemAsync(KeyUserInfo, userInfo.GetRawText());
+        // ログアウトの id_token_hint に使う（#843）
+        await SetItemAsync(KeyIdToken, idToken);
         // 更新に使う（#752）
         await SetItemAsync(KeyClientId, clientId);
         string? refreshToken = GetString(token, "refresh_token");
@@ -470,6 +484,8 @@ public class OAuthOidc
         }
 
         await SetItemAsync(KeyAccessToken, accessToken);
+        // 更新の応答に id_token があれば、ログアウトの id_token_hint もそれに替える（#843）
+        if (!string.IsNullOrEmpty(idToken)) { await SetItemAsync(KeyIdToken, idToken); }
         string? newRefreshToken = GetString(data, "refresh_token");
         if (!string.IsNullOrEmpty(newRefreshToken)) { await SetItemAsync(KeyRefreshToken, newRefreshToken); }
         return !string.IsNullOrEmpty(idToken);
@@ -514,10 +530,25 @@ public class OAuthOidc
         return string.IsNullOrEmpty(json) ? null : JsonDocument.Parse(json).RootElement.Clone();
     }
 
-    /// <summary>サインインの状態を消す（サインアウト）</summary>
+    /// <summary>ログアウト（RP-Initiated Logout。#843）の URL を作り、アプリの状態を消す</summary>
+    /// <returns>IdP の end_session の URL（呼び出し側が、そこへ移る）</returns>
+    /// <remarks>確かめることは、クラスの remarks の「ログアウト」。**状態は、URL を作ってから消す**（id_token・client_id を使うため）。</remarks>
+    public async Task<string> CreateLogoutRequestUrlAsync()
+    {
+        Dictionary<string, string> query = new();
+        string? idToken = await GetItemAsync(KeyIdToken);
+        if (!string.IsNullOrEmpty(idToken)) { query["id_token_hint"] = idToken; }
+        query["client_id"] = await GetItemAsync(KeyClientId) ?? Constants.ClientId;
+        query["post_logout_redirect_uri"] = Constants.PostLogoutRedirectUri;
+        await ClearSignInStatusAsync();
+        return Constants.EndSessionRequestUrl + "?"
+            + string.Join("&", query.Select(kv => kv.Key + "=" + Uri.EscapeDataString(kv.Value)));
+    }
+
+    /// <summary>サインインの状態を消す（アプリだけのサインアウト。IdP のセッションは残る）</summary>
     public async Task ClearSignInStatusAsync()
     {
-        foreach (string key in new[] { KeyFlow, KeyState, KeyNonce, KeyCodeVerifier, KeyAccessToken, KeyRefreshToken, KeyClientId, KeyUserInfo })
+        foreach (string key in new[] { KeyFlow, KeyState, KeyNonce, KeyCodeVerifier, KeyAccessToken, KeyRefreshToken, KeyClientId, KeyUserInfo, KeyIdToken })
         {
             await RemoveItemAsync(key);
         }

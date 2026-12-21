@@ -19,14 +19,17 @@
       | ケース | 確かめること |
       |---|---|
       | 対照：サインインの前 | SIGNED_OUT |
+      | 対照：トークン無しで API を呼ぶ | リソース サーバの UserName が「未認証」（#843） |
       | サインイン（認可コード ＋ PKCE） | IdP の画面を通って戻り、SIGNED_IN。クレームに sub・email（UserInfo）、access_token がある |
       | 再読み込み | SIGNED_IN のまま（利用者を sessionStorage に持つ） |
-      | トークンの更新（refresh_token） | 公開クライアントの更新（RFC 6749 6。クライアント認証を求めない）を、IdP が受ける（MPAS は MultiPurposeAuthSite#506 で受けるようになった）。**SpRp_Blazor2 は対象外**（更新をアプリから明示する口が無い） |
+      | API を Bearer で呼ぶ | 下の SpRp_React・SpRp_Blazor と同じ（#843） |
+      | トークンの更新（refresh_token） | 公開クライアントの更新（RFC 6749 6。クライアント認証を求めない）を、IdP が受ける（MPAS は MultiPurposeAuthSite#506 で受けるようになった）。access_token が入れ替わる。**SpRp_Blazor2 は回さない**（更新をアプリから明示する口が無い。OK と数えない。#843） |
+      | API を Bearer で呼ぶ（更新した access_token） | 新しい access_token を送り、受け付けられる（SpRp_React2 だけ。#843） |
       | ログアウト（RP-Initiated Logout） | end_session から戻り SIGNED_OUT。もう一度サインインすると、IdP がログインを求める |
       | 対照：認可要求の state を書き換える | ライブラリが断り、トークン要求を送らない（SpRp_Blazor2 は、戻り先に留まって何もしない） |
       | 対照：認可要求の code_challenge を書き換える | トークン要求を IdP が断る（400。code_verifier と合わない。ブラウザが受けた応答で見る） |
 
-      **SpRp_React・SpRp_Blazor（#752）は、確かめることが違う**（サンプルの部品は、RP-Initiated Logout を持たず、Hybrid とリソース サーバの呼び出しを持つ）：
+      **SpRp_React・SpRp_Blazor（#752）は、確かめることが違う**（サンプルの部品は Hybrid を持つ。RP-Initiated Logout は #843 で足した）：
 
       | ケース | 確かめること |
       |---|---|
@@ -41,6 +44,7 @@
       | サインイン（Hybrid : code id_token） | SIGNED_IN（認可応答の id_token の署名・c_hash を部品が確かめる。IdP のセッションが残るので、ログインは求められない） |
       | API を Bearer で呼ぶ（Hybrid） | 同上（client_id は SPA_Hybrid） |
       | トークンの更新（Hybrid）・その後の呼び出し | 同上（更新に使う client_id は、サインインに使った SPA_Hybrid） |
+      | ログアウト（RP-Initiated Logout） | 上と同じ（logout のボタン。id_token_hint・client_id（SPA_Hybrid）・post_logout_redirect_uri を送る。#843） |
       | 対照（state・code_challenge） | 上と同じ |
 
       **リソース サーバ（CS\Samples4NetCore\Backend\ASPNETWebService）は、このスクリプトが起動し、終わったら止める**（SpRp_React・SpRp_Blazor を回すとき）。
@@ -59,6 +63,12 @@
       | node_modules（SpRp_React2・SpRp_React） | JS\Samples4SpRp\SpRp_React2・SpRp_React で npm ci（StartUp.bat が行う） |
       | ポート 5177・5178・5173 | 空いている（IdP に登録した戻り先の URL で動かす） |
       | リソース サーバ（SpRp_React・SpRp_Blazor） | **ポート 44335 が空いている**（このスクリプトが起動する）。参照する DLL があること（root\programs で 1_BuildAll.ps1。基盤と WSServer_sample）。開発用の HTTPS の証明書（dotnet dev-certs https） |
+
+    ＜Linux の上で回す（#764。CI の linux-stub・linux-kck）＞
+      **リソース サーバの設定の C:/root/... を、このリポジトリの root/... に読み替える**（ほかの E2E と同じく、Idp.ps1 の Get-E2EPathConfig で環境変数に渡す）。
+      **外部のコマンド（dotnet・node）に渡すパスは / で区切る。**
+      CI は、リソース サーバをビルドのジョブ（Windows）で作って渡すので、-UseBuiltResourceServer でビルドを省く（基盤の DLL を Linux に渡さない）。
+      結果は -OutputDir の e2e_Spa2E2E.json にも書く（CompareIdpE2E.ps1 で IdP どうしを比べる。#726）。
 
 .PARAMETER App
     React2 / Blazor2 / React / Blazor / All（既定。4 つとも）
@@ -85,6 +95,10 @@
     鍵の入れ替え（#752）。SpRp_React のケースを、スタブを新しい署名の鍵で起こし直す前と後で回し（リソース サーバは動かしたまま）、
     後の access_token の kid が新しい JWK Set のものに替わったかを見る。-Idp Stub だけ。終われば元の鍵で起こし直す（..\README.md 4.7 節）
 
+.PARAMETER UseBuiltResourceServer
+    リソース サーバをビルドせず、ビルドしてある出力（CS\Samples4NetCore\Backend\ASPNETWebService\ASPNETWebService\bin\Debug\net10.0）を使う（#764。CI の Linux のジョブ）。
+    参照する DLL（基盤・WSServer_sample）の確かめも省く
+
 .EXAMPLE
     .\Spa2E2E.ps1
 
@@ -106,6 +120,9 @@
      2026/12/10  玄人 幸道         Open棟梁 の形の SpRp_React・SpRp_Blazor を足した。リソース サーバを起動・停止する（#752）
      2026/12/10  玄人 幸道         SpRp_React・SpRp_Blazor のトークンの更新と、更新した access_token での呼び出しを足した（#752）
      2026/12/10  玄人 幸道         鍵の入れ替え（-KeyRotation。リソース サーバを動かしたまま、SpRp_React で前後を見る）を足した（#752）
+     2026/12/20  玄人 幸道         Linux の上で回せるようにした（パスの区切り・リソース サーバの設定の読み替え・静的 Web 資産の目録を読ませない）。-UseBuiltResourceServer と、結果の JSON を足した（#764）
+     2026/12/20  玄人 幸道         SpRp_React2・SpRp_Blazor2 も、リソース サーバを呼ぶ（Api を true に）。SpRp_Blazor2 は更新のケースを回さない（#843）
+     2026/12/20  玄人 幸道         SpRp_React・SpRp_Blazor の、ログアウト（RP-Initiated Logout）のケースを、説明の表に足した（#843）
 #>
 param(
     [ValidateSet('React2', 'Blazor2', 'React', 'Blazor', 'All')]
@@ -118,7 +135,8 @@ param(
     [string]$StubAppSettings,
     [string]$OutputDir = (Join-Path ([IO.Path]::GetTempPath()) 'OpenTouryoSpRpSpa2E2E'),
     [switch]$Headed,
-    [switch]$KeyRotation
+    [switch]$KeyRotation,
+    [switch]$UseBuiltResourceServer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -137,18 +155,26 @@ New-Item -ItemType Directory -Force $OutputDir | Out-Null
 . (Join-Path $here 'StubKeyRotation.ps1')
 $idpInfo = Get-E2EIdp $Idp $here
 
-$e2eProj = Join-Path $here 'BrowserE2E\BrowserE2E.csproj'
-$e2eDll = Join-Path $here 'BrowserE2E\bin\Debug\net10.0\BrowserE2E.dll'
+# **外部のコマンド（dotnet・node）に渡すパスは、Linux の上では / で区切る**（PowerShell の Join-Path は \ をそのまま残す。#764）
+function ConvertTo-NativePath([string]$path)
+{
+    if (Test-E2EOnLinux) { return $path -replace '\\', '/' }
+    return $path
+}
+
+$e2eProj = ConvertTo-NativePath (Join-Path $here 'BrowserE2E\BrowserE2E.csproj')
+$e2eDll = ConvertTo-NativePath (Join-Path $here 'BrowserE2E\bin\Debug\net10.0\BrowserE2E.dll')
 $npm = $(if (Test-E2EOnLinux) { 'npm' } else { 'npm.cmd' })
 
 # 対象（Kind は BrowserE2E の --kind。Callback は IdP に登録した戻り先。Node は React（npm でビルドし、vite preview で配る）。
 #   Api はリソース サーバを呼ぶか（#752）。**SpRp_React と SpRp_Blazor は同じポート（5173）なので、順に動かす**）
 $allTargets = @(
-    @{ Name = 'React2';  Kind = 'react2';  Port = 5177; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_React2');  Callback = '/callback'; Node = $true; Api = $false }
-    @{ Name = 'Blazor2'; Kind = 'blazor2'; Port = 5178; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_Blazor2'); Callback = '/authentication/login-callback'; Node = $false; Api = $false }
+    @{ Name = 'React2';  Kind = 'react2';  Port = 5177; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_React2');  Callback = '/callback'; Node = $true; Api = $true }
+    @{ Name = 'Blazor2'; Kind = 'blazor2'; Port = 5178; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_Blazor2'); Callback = '/authentication/login-callback'; Node = $false; Api = $true }
     @{ Name = 'React';   Kind = 'react';   Port = 5173; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_React');   Callback = '/RedirectEndpoint'; Node = $true; Api = $true }
     @{ Name = 'Blazor';  Kind = 'blazor';  Port = 5173; Dir = (Join-Path $progRoot 'JS\Samples4SpRp\SpRp_Blazor');  Callback = '/RedirectEndpoint'; Node = $false; Api = $true }
 )
+foreach ($t in $allTargets) { $t.Dir = ConvertTo-NativePath $t.Dir }
 $targets = @($allTargets | Where-Object { $App -eq 'All' -or $_.Name -eq $App })
 # **-KeyRotation は SpRp_React だけ**（リソース サーバを動かしたまま、スタブの鍵を入れ替える。#752）
 if ($KeyRotation -and $App -eq 'All') { $targets = @($allTargets | Where-Object { $_.Name -eq 'React' }) }
@@ -157,8 +183,8 @@ $needApi = @($targets | Where-Object { $_.Api }).Count -gt 0
 # リソース サーバ（#752。SpRp_React・SpRp_Blazor が Bearer で呼ぶ）
 $rsUrl = 'https://localhost:44335'
 $rsPort = 44335
-$rsDir = Join-Path $progRoot 'CS\Samples4NetCore\Backend\ASPNETWebService\ASPNETWebService'
-$rsDll = Join-Path $rsDir 'bin\Debug\net10.0\ASPNETWebService.dll'
+$rsDir = ConvertTo-NativePath (Join-Path $progRoot 'CS\Samples4NetCore\Backend\ASPNETWebService\ASPNETWebService')
+$rsDll = ConvertTo-NativePath (Join-Path $rsDir 'bin\Debug\net10.0\ASPNETWebService.dll')
 
 # ------------------------------------------------------------------
 # 小物
@@ -243,6 +269,13 @@ function Start-ResourceServer
     $log = Join-Path $OutputDir 'app_ResourceServer.log'
     $hidden = Get-E2EHiddenWindow
     $vars = @{ ASPNETCORE_ENVIRONMENT = 'Development' }
+    #   **Linux の上では、設定の C:/root/... も、このリポジトリの root/... に差し替える**（Idp.ps1 の Get-E2EPathConfig。#764）
+    $pathConfig = Get-E2EPathConfig (Join-Path $rsDir 'appsettings.json') $here
+    foreach ($k in $pathConfig.Keys) { $vars["appSettings__$k"] = $pathConfig[$k] }
+    #   **Linux の上では、静的 Web 資産の目録（ASPNETWebService.staticwebassets.runtime.json）を読ませない**（#764）。
+    #   Development では ASP.NET Core が目録を読み、Windows でビルドした目録の C:\... は Linux で絶対パスにならず、起動で落ちる
+    #   （ArgumentException：The path must be absolute）。無いファイルを指せば、目録が無いものとして読まない（リソース サーバは静的な資産を配らない）
+    if (Test-E2EOnLinux) { $vars['ASPNETCORE_STATICWEBASSETS'] = Join-Path $OutputDir 'no-staticwebassets.runtime.json' }
     if ($Idp -eq 'KCK')
     {
         $vars['appSettings__SpRp_Issuer'] = $idpInfo.Issuer
@@ -293,9 +326,17 @@ foreach ($t in $targets)
 if ($needApi)
 {
     if (Test-PortInUse $rsPort) { $lack += "ポート $rsPort が使用中（リソース サーバを別に動かしていないか。このスクリプトが起動する）" }
-    $fxDll = Join-Path $progRoot 'CS\Frameworks\Infrastructure\Build_netcore100\net10.0\OpenTouryo.Framework.dll'
-    $wsDll = Join-Path $progRoot 'CS\Samples4NetCore\Legacy\WS_sample\Build\net10.0\WSServer_sample.dll'
-    if (-not (Test-Path $fxDll) -or -not (Test-Path $wsDll)) { $lack += "リソース サーバが参照する DLL がありません（root\programs で 1_BuildAll.ps1。基盤と WSServer_sample）" }
+    if ($UseBuiltResourceServer)
+    {
+        # **ビルドしてある出力を使う**（#764。CI の Linux のジョブは、ビルドのジョブから受け取る）
+        if (-not (Test-Path $rsDll)) { $lack += "リソース サーバがビルドされていません（$rsDll。-UseBuiltResourceServer を外せば、このスクリプトがビルドする）" }
+    }
+    else
+    {
+        $fxDll = Join-Path $progRoot 'CS\Frameworks\Infrastructure\Build_netcore100\net10.0\OpenTouryo.Framework.dll'
+        $wsDll = Join-Path $progRoot 'CS\Samples4NetCore\Legacy\WS_sample\Build\net10.0\WSServer_sample.dll'
+        if (-not (Test-Path $fxDll) -or -not (Test-Path $wsDll)) { $lack += "リソース サーバが参照する DLL がありません（root\programs で 1_BuildAll.ps1。基盤と WSServer_sample）" }
+    }
 }
 
 # **テスト利用者のパスワード**：スタブの土台の appsettings.json の TestUserPWD（BrowserLoginE2E.ps1 と同じ）。Keycloak は realm の定義の値
@@ -322,7 +363,8 @@ if (-not $password) { $lack += "テスト利用者のパスワードを読めま
 if ($KeyRotation)
 {
     if ($Idp -ne 'Stub') { $lack += '-KeyRotation は、-Idp Stub だけ（スタブを起こし直す）' }
-    if (@($targets | Where-Object { -not $_.Api }).Count -gt 0) { $lack += '-KeyRotation は、-App React か Blazor（リソース サーバを呼ぶ SPA）' }
+    # **Open棟梁 の形の SPA だけ**（#752 で確かめた形。SpRp_React2・SpRp_Blazor2 もリソース サーバを呼ぶようになったが（#843）、入れ替えの前後は回していない）
+    if (@($targets | Where-Object { $_.Kind -notin @('react', 'blazor') }).Count -gt 0) { $lack += '-KeyRotation は、-App React か Blazor（Open棟梁 の形の SPA）' }
     $resourceSource = Get-StubResourceSource $MpasRoot
     $lack += @(Test-StubRotationResource $resourceSource)
 }
@@ -349,15 +391,18 @@ if ($LASTEXITCODE -ne 0) { Write-Output "  NG  ブラウザ本体を取得でき
 Write-Output "  OK  ブラウザ本体（$Browser）"
 
 # ------------------------------------------------------------------
-# リソース サーバ（#752。SpRp_React・SpRp_Blazor を回すとき）
+# リソース サーバ（#752。どの SPA も呼ぶ。SpRp_React2・SpRp_Blazor2 は #843）
 # ------------------------------------------------------------------
 $rsProc = $null
 if ($needApi)
 {
     Write-Output ''
     Write-Output "=== リソース サーバ（$rsUrl。Bearer の発行者は $($idpInfo.Name)） ==="
-    & dotnet build $rsDir -c Debug --nologo -v q *> (Join-Path $OutputDir 'build_ResourceServer.log')
-    if ($LASTEXITCODE -ne 0) { Write-Output "  NG  ビルドできません（$(Join-Path $OutputDir 'build_ResourceServer.log')）"; exit 2 }
+    if (-not $UseBuiltResourceServer)
+    {
+        & dotnet build $rsDir -c Debug --nologo -v q *> (Join-Path $OutputDir 'build_ResourceServer.log')
+        if ($LASTEXITCODE -ne 0) { Write-Output "  NG  ビルドできません（$(Join-Path $OutputDir 'build_ResourceServer.log')）"; exit 2 }
+    }
     $rsProc = Start-ResourceServer
     $up = $false
     for ($i = 0; $i -lt 60; $i++)
@@ -514,6 +559,10 @@ Write-Output ''
 Write-Output '================ サマリ ================'
 Write-Output ''
 Write-SummaryTable $rows
+
+# **結果を JSON で残す**（IdP どうしを CompareIdpE2E.ps1 で比べる。#764）
+Write-Output ''
+Write-E2EResult $rows 'Spa2E2E' $Idp $OutputDir $PSBoundParameters
 
 $ngCount = @($rows | Where-Object { $_.結果 -ne 'OK' }).Count
 Write-Output ''

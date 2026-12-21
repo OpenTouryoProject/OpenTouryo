@@ -45,6 +45,12 @@ public static class Constants
     /// <summary>UserInfo エンドポイント（設定の SpRp:UserInfoRequestUrl。#752）</summary>
     public static string UserInfoRequestUrl { get; private set; } = AuthServerRootUrl + "/userinfo";
 
+    /// <summary>ログアウト（RP-Initiated Logout）の口（設定の SpRp:EndSessionRequestUrl。#843）</summary>
+    public static string EndSessionRequestUrl { get; private set; } = AuthServerRootUrl + "/end_session";
+
+    /// <summary>ログアウトの後の戻り先（IdP の SPA_Application・SPA_Hybrid に登録したもの。#843）</summary>
+    public const string PostLogoutRedirectUri = FrontendHostRootUrl + "/";
+
     /// <summary>Discovery（Hybrid の id_token の署名を確かめる鍵は、ここの jwks_uri から引く。#668）</summary>
     /// <remarks>issuer ＋ /.well-known/openid-configuration（OpenID Connect Discovery 1.0 §4。IdP によらない）</remarks>
     public static string DiscoveryUrl => Issuer + "/.well-known/openid-configuration";
@@ -63,5 +69,6 @@ public static class Constants
         AuthRequestUrl = configuration["SpRp:AuthRequestUrl"] ?? AuthRequestUrl;
         TokenRequestUrl = configuration["SpRp:TokenRequestUrl"] ?? TokenRequestUrl;
         UserInfoRequestUrl = configuration["SpRp:UserInfoRequestUrl"] ?? UserInfoRequestUrl;
+        EndSessionRequestUrl = configuration["SpRp:EndSessionRequestUrl"] ?? EndSessionRequestUrl;
     }
 }

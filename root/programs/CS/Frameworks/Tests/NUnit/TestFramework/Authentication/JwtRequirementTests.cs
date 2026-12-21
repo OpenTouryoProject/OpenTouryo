@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/15  玄人 幸道         nbf を確かめるテスト（ID トークン・アクセス トークン・JARM の応答）を足した（#803）
+//*  2026/12/21  玄人 幸道         bool を返す AccessToken.Verify を Obsolete にしたので、警告（CS0618）を抑えた（振る舞いは従来どおり確かめる。#851）
 //**********************************************************************************
 
 using System;
@@ -41,6 +42,9 @@ using TestCommon;
 using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Public.Security.Jwt;
 using Touryo.Infrastructure.Public.Str;
+
+// bool を返す AccessToken.Verify（Obsolete。#851）の振る舞いも、従来どおり確かめる
+#pragma warning disable CS0618
 
 namespace TestFramework.Authentication
 {

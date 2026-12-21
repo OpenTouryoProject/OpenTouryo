@@ -24,13 +24,16 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/15  玄人 幸道         新規作成（#610）
+//*  2026/12/21  玄人 幸道         後始末の削除が失敗したら、やり直し、それでも消せなければ出力に書いて通すようにした（#850）
 //**********************************************************************************
 
 #if !NETCOREAPP
 using System;
 using System.Diagnostics;
+using System.ComponentModel;
 using System.Linq;
 using System.Security.Principal;
+using System.Threading;
 
 using NUnit.Framework;
 
@@ -50,6 +53,10 @@ namespace TestPublic.Logging
     ///
     /// **CustomEventLog.Delete は、ソースが属するログごと消す。**
     /// Application などの既存のログに属するソースを渡してはならない（テストでも渡さない）。
+    ///
+    /// **後始末の削除は、GitHub のランナーで、たまに Access denied（Win32 のエラー 5）になる**（#850）。
+    /// 少し待ってやり直し、それでも消せなければ、テストの結果にせず、テストの出力に書く
+    /// （後始末の失敗は、確かめる対象の不具合ではない。残ったログは、次のテストの後始末で消す）。
     /// </remarks>
     [TestFixture]
     public class CustomEventLogTests
@@ -75,14 +82,42 @@ namespace TestPublic.Logging
             this._source = "OTNUnit_" + Guid.NewGuid().ToString("N").Substring(0, 8);
         }
 
+        /// <summary>後始末の削除をやり直す回数</summary>
+        private const int CleanupAttempts = 5;
+
+        /// <summary>後始末の削除をやり直すまでの待ち（ミリ秒）</summary>
+        private const int CleanupWaitMilliseconds = 200;
+
         /// <summary>作ったソースとログを消す（テストが途中で失敗しても）。</summary>
+        /// <remarks>
+        /// 削除が Win32Exception で失敗したら、やり直す。それでも消せなければ、テストの出力に書いて通す（#850）。
+        /// </remarks>
         [TearDown]
         public void TearDown()
         {
             if (this._source == null) { return; }
 
-            if (EventLog.SourceExists(this._source)) { EventLog.DeleteEventSource(this._source); }
-            if (EventLog.Exists(LogName)) { EventLog.Delete(LogName); }
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    if (EventLog.SourceExists(this._source)) { EventLog.DeleteEventSource(this._source); }
+                    if (EventLog.Exists(LogName)) { EventLog.Delete(LogName); }
+                    return;
+                }
+                catch (Win32Exception ex)
+                {
+                    if (attempt >= CleanupAttempts)
+                    {
+                        TestContext.Out.WriteLine(
+                            "後始末で、イベント ソース（" + this._source + "）かログ（" + LogName + "）を消せなかった（"
+                            + attempt + " 回試した。#850）: " + ex.Message);
+                        return;
+                    }
+
+                    Thread.Sleep(CleanupWaitMilliseconds);
+                }
+            }
         }
 
         /// <summary>ソースが無ければ、指定のログに作る。</summary>

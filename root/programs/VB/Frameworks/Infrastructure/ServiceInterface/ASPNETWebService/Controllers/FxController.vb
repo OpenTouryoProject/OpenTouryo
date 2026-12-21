@@ -31,6 +31,7 @@
 '*  ----------  ----------------  -------------------------------------------------
 '*  2017/08/18  西野 大介         新規作成
 '*  2021/05/18  西野 大介         ASP.NET WebAPI（JSON）の例外処理の問題を修正
+'*  2026/12/21  玄人 幸道         アクセス トークンを、結果を返す AccessToken.Verify で確かめるようにした（Boolean を返す版は Obsolete。#851）
 '**********************************************************************************
 
 Imports System.Web.Http
@@ -206,12 +207,9 @@ Namespace ASPNETWebService.Controllers
                     ' System.Stringの場合
                     Dim access_token As String = DirectCast(context, String)
                     If Not String.IsNullOrEmpty(access_token) Then
-                        Dim [sub] As String = ""
-                        Dim roles As List(Of String) = Nothing
-                        Dim scopes As List(Of String) = Nothing
-                        Dim jobj As JObject = Nothing
-
-                        If AccessToken.Verify(access_token, [sub], roles, scopes, jobj) Then
+                        ' 結果を返す AccessToken.Verify（設定を読む版）で確かめる（Boolean を返す版は Obsolete。#851）。
+                        ' ここでは主体を使わないので、種類は見分けない（Nothing）。主体を使うなら、Kind が User のときだけにする（RFC 9700 4.15.1）
+                        If AccessToken.Verify(access_token, Nothing).IsValid Then
                             ' 認証成功
                             Debug.WriteLine("認証成功")
                             ' 認証失敗（認証必須ならエラーにする。

@@ -7,6 +7,7 @@
 //   目印の名前は SpRp_React2 と同じ（state・claim-sub・claim-email・has-access-token・signin・signout）。
 //   **トークンの更新（refresh_token）のボタンを足した**（#752。renew・has-refresh-token・message）。
 //   **access_token の指紋（SHA-256 の先頭 8 桁）を出す**（access-token-hash。更新で入れ替わったことを、トークンを出さずに見る）。
+//   **ログアウト（RP-Initiated Logout）のボタンを足した**（#843。logout。IdP のセッションも消す）。Sign Out（signout）は、アプリだけのサインアウトのまま。
 // ---------------------------------------------------------------
 
 import { useEffect, useState } from 'react';
@@ -39,9 +40,15 @@ export default function SignIn() {
     }
   };
 
+  // アプリだけのサインアウト（IdP のセッションは残る）
   const signOut = () => {
     oauth_oidc.clearSignInStatus();
     setUserInfo(null);
+  };
+
+  // ログアウト（RP-Initiated Logout。IdP の end_session へ移る。#843）
+  const logout = () => {
+    window.location.href = oauth_oidc.createLogoutRequestUrl();
   };
 
   // refresh_token で access_token を更新する（#752）
@@ -62,7 +69,8 @@ export default function SignIn() {
       {userInfo
         ? <>
             <button type="button" data-testid="signout" onClick={signOut}>Sign Out（{userInfo.email ?? userInfo.sub}）</button>{' '}
-            <button type="button" data-testid="renew" onClick={renew}>Refresh（refresh_token）</button>
+            <button type="button" data-testid="renew" onClick={renew}>Refresh（refresh_token）</button>{' '}
+            <button type="button" data-testid="logout" onClick={logout}>Logout（RP-Initiated Logout）</button>
           </>
         : <>
             <button type="button" data-testid="signin" onClick={() => signIn('pkce')}>Sign In</button>{' '}
