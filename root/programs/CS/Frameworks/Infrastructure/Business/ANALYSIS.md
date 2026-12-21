@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — 業務フレームワーク（Infrastructure/Business）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Business`（`RichClient/` を除く） / 最終更新: 2026-10-16
+対象: `root/programs/CS/Frameworks/Infrastructure/Business`（`RichClient/` を除く） / 最終更新: 2026-12-21
 
 上位: [`Infrastructure/ANALYSIS.md`](../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../ANALYSIS.md)
 下位: [`RichClient/ANALYSIS.md`](RichClient/ANALYSIS.md)（`OpenTouryo.Business.RichClient`）
@@ -105,7 +105,13 @@
 | `CmnTableAdapter` | 三層データバインドの TableAdapter | net48 |
 
 - **`MyBaseAsyncApiController` は、ファイルが 2 つで、クラス名が同じ**（TFM でどちらか一方だけが入る）。
-  net10.0 版は `Bearer` のとき `AccessToken.Verify` でアクセス トークンを検証する
+  どちらも、`Bearer` のとき、結果を返す `AccessToken.Verify`（設定を読む版）でアクセス トークンを確かめる（#851。それまでは `bool` を返す版）
+  - **トークンの種類は、設定 `OAuth2AndOidcTokenKindRule` の規則で見分ける**（`AccessToken.KindByRule()`。汎用認証サイトは `BooleanClaim:urn:mpas:client_token`、
+    Keycloak は `PresenceClaim:client_id`。[`Framework/ANALYSIS.md`](../Framework/ANALYSIS.md) 8.2 節）。**クライアントだけのトークン（`Client`）なら、`sub` を利用者の名前（`ClaimTypes.Name`）に入れない**
+    （`GetClaims` の `userName` は「未認証」。`sub` はクライアントを表すので、利用者と取り違えない。RFC 9700 4.15.1）。
+    **設定が無ければ見分けず（`Unknown`）、従来どおり `sub` を入れる**（後方互換。設定の形が違えば `FrameworkException`）
+  - 確かめた後は、従来のクレームに加えて、種類（`OAuth2AndOIDCConst.UrnTokenKindClaim`。`User`・`Client`・`Unknown`）と、在れば `client_id`（`UrnClientIdClaim`）を積む
+  - 確かめに通らなければ、従来どおり、`None | Bearer` なら未認証で通し、`Bearer` だけなら 401
 - 画面の入口・出口で `ACCESS` ログを書き、`MyUserInfo` を組み立てる
 
 ---
