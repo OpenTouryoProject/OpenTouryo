@@ -329,6 +329,7 @@ jobs:
 
       # 認証の E2E のジョブ（下の linux-kck・linux-stub）へ、SpRp の E2E が動かすサンプルの net10.0 の出力を渡す（#703 ph3）。
       # 1_BuildAll.ps1 がビルドしたもの（11_Build_SpRp_sample.bat・5_Build_CLICore_sample.bat・10_Build_WebAppCore_sample.bat）。
+      # ASPNETWebService（6_Build_WSSrvCore_sample.bat）は、SPA の E2E（Spa2E2E.ps1）と資源サーバの E2E（RsBearerE2E.ps1。#844）が呼ぶリソース サーバ（#764）。
       - name: Upload net10.0 samples for Linux STS E2E
         if: always()
         uses: actions/upload-artifact@v7
@@ -342,6 +343,7 @@ jobs:
             root/programs/CS/Samples4NetCore/Legacy/CLI_sample/DAG_Login_CLI/DAG_Login_CLI/bin/Debug/net10.0/
             root/programs/CS/Samples4NetCore/Legacy/CLI_sample/LIR_Login_CLI/LIR_Login_CLI/bin/Debug/net10.0/
             root/programs/CS/Samples4NetCore/Backend/MVC_Sample/MVC_Sample/bin/Debug/net10.0/
+            root/programs/CS/Samples4NetCore/Backend/ASPNETWebService/ASPNETWebService/bin/Debug/net10.0/
           if-no-files-found: error
           retention-days: 1
 
@@ -567,6 +569,9 @@ jobs:
   # --------------------------------------------------------------------
   # Samples4SpRp\E2E の 4 本を、IdP（STS）を Keycloak（-Idp KCK）にして回す。Linux の上では、各 E2E が net10.0 の対象だけに絞る。
   # 加えて、Open棟梁 の部品を使わない RP（SpRp_MVC2。Mvc2E2E.ps1）を回す（#762。SAML2 のケースはスタブだけ。IdpCaseDiff.psd1）。
+  # SpRp_MVC の一般の OIDC（MvcOidcE2E.ps1。ケースは Mvc2E2E.ps1 の OIDC と対）も回す（#772）。
+  # ヘッドレス ブラウザの E2E（Spa2E2E.ps1・BrowserLoginE2E.ps1 の net10.0。chromium だけ）も回す（#764）。
+  # 資源サーバを IdP のトークンを Bearer に付けて呼ぶ E2E（RsBearerE2E.ps1。ブラウザは使わない）も回す（#844）。
   # 判定は各 E2E が行う（終了コード 0 = 全部 OK、1 = NG あり、2 = 前提が足りない）。
   # Keycloak で回らないケース（CLI の jwtbearer・FAPI2 の ros）は、MPAS のスタブの回（linux-stub）で回す。
   # **DB は使わない**（4 本とも、辿る画面は DB を読まない）。
@@ -591,6 +596,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # **E2E のポート（443 で始まる https のポート）を、一時ポートの割り当てから外す**（#842）。
+      #   Linux の一時ポートの範囲（既定 32768〜60999）に入っているので、ジョブの中の外向きの接続がたまたま使うと、
+      #   アプリが待ち受けられず落ちる（Address already in use。IPv6 の割り当てにも効く）。明示して待ち受けることは、今までどおりできる
+      - name: Reserve the E2E ports
+        shell: bash
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=44300-44399
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
@@ -638,6 +652,12 @@ jobs:
         working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./MvcFapi2E2E.ps1 -Idp KCK -Mtls -OutputDir "${{ runner.temp }}/E2E/fapi2"
 
+      - name: E2E OIDC (SpRp_MVC)
+        if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./MvcOidcE2E.ps1 -Idp KCK -OutputDir "${{ runner.temp }}/E2E/oidc"
+
       - name: E2E CLI login
         if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
         shell: pwsh
@@ -665,6 +685,47 @@ jobs:
         working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./Mvc2E2E.ps1 -Idp KCK -OutputDir "${{ runner.temp }}/E2E/mvc2"
 
+      # ヘッドレス ブラウザの E2E の準備（#764）：SPA（React）の node_modules、BrowserE2E のビルド、Playwright の chromium と OS の依存。
+      #   Node は ubuntu-latest に入っているものを使う（新しいアクションは足さない）。ブラウザは chromium だけ（firefox は手元で回す）
+      - name: Set up browser E2E
+        id: browser
+        if: ${{ !cancelled() && steps.kck.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs
+        run: |
+          node --version
+          foreach ($d in 'JS/Samples4SpRp/SpRp_React2', 'JS/Samples4SpRp/SpRp_React')
+          {
+              Push-Location $d
+              try { npm ci --no-audit --no-fund; if ($LASTEXITCODE -ne 0) { throw "npm ci が失敗しました（$d）" } }
+              finally { Pop-Location }
+          }
+          dotnet build CS/Samples4SpRp/E2E/BrowserE2E/BrowserE2E.csproj -c Debug --nologo -v q
+          if ($LASTEXITCODE -ne 0) { throw 'BrowserE2E をビルドできません' }
+          ./CS/Samples4SpRp/E2E/BrowserE2E/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright の chromium を入れられません' }
+
+      # SPA（React2・Blazor2・React・Blazor）。リソース サーバは、ビルドのジョブが作ったものを使う（-UseBuiltResourceServer。#764）
+      - name: E2E SPA (headless browser)
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./Spa2E2E.ps1 -Idp KCK -UseBuiltResourceServer -OutputDir "${{ runner.temp }}/E2E/spa"
+
+      # 資源サーバ（ASPNETWebService）を、IdP のトークンを Bearer に付けて呼ぶ（受けるもの・断るもの。#844）。ブラウザは使わない
+      - name: E2E resource server (Bearer)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./RsBearerE2E.ps1 -Idp KCK -UseBuiltResourceServer -OutputDir "${{ runner.temp }}/E2E/rs"
+
+      # 外部ログインの戻りの Cookie（SameSite）を、アプリを 127.0.0.1、IdP を localhost で開いて確かめる（#743・#764。net10.0 の MVC_Sample だけ）
+      - name: E2E external login (headless browser)
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./BrowserLoginE2E.ps1 -Idp KCK -Only "net10.0" -OutputDir "${{ runner.temp }}/E2E/browser"
+
       - name: Collect Keycloak log
         if: always()
         shell: bash
@@ -685,6 +746,9 @@ jobs:
   # --------------------------------------------------------------------
   # Samples4SpRp\E2E の 4 本を、IdP を MPAS のスタブ（-Idp Stub。既定）にして回す。Keycloak で回らない CLI の jwtbearer・FAPI2 の ros も、ここで回る。
   # 加えて、Open棟梁 の部品を使わない RP（SpRp_MVC2。Mvc2E2E.ps1。OIDC と SAML2）を回す（#762）。
+  # SpRp_MVC の一般の OIDC（MvcOidcE2E.ps1。ケースは Mvc2E2E.ps1 の OIDC と対）も回す（#772）。
+  # ヘッドレス ブラウザの E2E（Spa2E2E.ps1・BrowserLoginE2E.ps1 の net10.0。chromium だけ）も回す（#764）。
+  # 資源サーバを IdP のトークンを Bearer に付けて呼ぶ E2E（RsBearerE2E.ps1。ブラウザは使わない）も回す（#844）。
   # スタブは、MPAS の container/Stub を pwsh で起動する（MultiPurposeAuthSite#401）。MPAS の場所は環境変数 OT_MPAS_PATH。
   # **DB は使わない**（スタブは組み込みのストアで動く）。
   #
@@ -703,12 +767,21 @@ jobs:
     timeout-minutes: 40
     env:
       MPAS_REPO: OpenTouryoProject/MultiPurposeAuthSite
-      MPAS_REF: f9150ea70c6fe021a880c8c52771f88f698eab83
+      MPAS_REF: f63cd53a2e3bd71348b08c31f33ad207a40fcc51
       STUB_TEST_USER_PWD: 'Test-User-Pwd-1!'
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      # **E2E のポート（443 で始まる https のポート）を、一時ポートの割り当てから外す**（#842）。
+      #   Linux の一時ポートの範囲（既定 32768〜60999）に入っているので、ジョブの中の外向きの接続がたまたま使うと、
+      #   アプリが待ち受けられず落ちる（Address already in use。IPv6 の割り当てにも効く）。明示して待ち受けることは、今までどおりできる
+      - name: Reserve the E2E ports
+        shell: bash
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=44300-44399
+          sysctl net.ipv4.ip_local_port_range net.ipv4.ip_local_reserved_ports
 
       - name: Checkout MultiPurposeAuthSite
         uses: actions/checkout@v7
@@ -798,6 +871,12 @@ jobs:
         working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./MvcFapi2E2E.ps1 -Mtls -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/fapi2"
 
+      - name: E2E OIDC (SpRp_MVC)
+        if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./MvcOidcE2E.ps1 -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/oidc"
+
       - name: E2E CLI login
         if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
         shell: pwsh
@@ -817,6 +896,47 @@ jobs:
         shell: pwsh
         working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./Mvc2E2E.ps1 -StubAppSettings "$env:STUB_APPSETTINGS" -OutputDir "${{ runner.temp }}/E2E/mvc2"
+
+      # ヘッドレス ブラウザの E2E の準備（#764）：SPA（React）の node_modules、BrowserE2E のビルド、Playwright の chromium と OS の依存。
+      #   Node は ubuntu-latest に入っているものを使う（新しいアクションは足さない）。ブラウザは chromium だけ（firefox は手元で回す）
+      - name: Set up browser E2E
+        id: browser
+        if: ${{ !cancelled() && steps.stub.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs
+        run: |
+          node --version
+          foreach ($d in 'JS/Samples4SpRp/SpRp_React2', 'JS/Samples4SpRp/SpRp_React')
+          {
+              Push-Location $d
+              try { npm ci --no-audit --no-fund; if ($LASTEXITCODE -ne 0) { throw "npm ci が失敗しました（$d）" } }
+              finally { Pop-Location }
+          }
+          dotnet build CS/Samples4SpRp/E2E/BrowserE2E/BrowserE2E.csproj -c Debug --nologo -v q
+          if ($LASTEXITCODE -ne 0) { throw 'BrowserE2E をビルドできません' }
+          ./CS/Samples4SpRp/E2E/BrowserE2E/bin/Debug/net10.0/playwright.ps1 install --with-deps chromium
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright の chromium を入れられません' }
+
+      # SPA（React2・Blazor2・React・Blazor）。リソース サーバは、ビルドのジョブが作ったものを使う（-UseBuiltResourceServer。#764）
+      - name: E2E SPA (headless browser)
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./Spa2E2E.ps1 -StubAppSettings "$env:STUB_APPSETTINGS" -UseBuiltResourceServer -OutputDir "${{ runner.temp }}/E2E/spa"
+
+      # 資源サーバ（ASPNETWebService）を、IdP のトークンを Bearer に付けて呼ぶ（受けるもの・断るもの。#844）。ブラウザは使わない
+      - name: E2E resource server (Bearer)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./RsBearerE2E.ps1 -StubAppSettings "$env:STUB_APPSETTINGS" -UseBuiltResourceServer -OutputDir "${{ runner.temp }}/E2E/rs"
+
+      # 外部ログインの戻りの Cookie（SameSite）を、アプリを 127.0.0.1、IdP を localhost で開いて確かめる（#743・#764。net10.0 の MVC_Sample だけ）
+      - name: E2E external login (headless browser)
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./BrowserLoginE2E.ps1 -StubAppSettings "$env:STUB_APPSETTINGS" -Only "net10.0" -OutputDir "${{ runner.temp }}/E2E/browser"
 
       - name: Collect the stub log
         if: always()
@@ -1194,7 +1314,7 @@ jobs:
     timeout-minutes: 75
     env:
       MPAS_REPO: OpenTouryoProject/MultiPurposeAuthSite
-      MPAS_REF: f9150ea70c6fe021a880c8c52771f88f698eab83
+      MPAS_REF: f63cd53a2e3bd71348b08c31f33ad207a40fcc51
       STUB_TEST_USER_PWD: 'Test-User-Pwd-1!'
 
     steps:

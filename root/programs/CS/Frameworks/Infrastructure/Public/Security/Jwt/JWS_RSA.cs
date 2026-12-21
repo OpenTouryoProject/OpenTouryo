@@ -39,6 +39,7 @@
 //*  2026/12/15  玄人 幸道         Verify で、ヘッダに crit が在れば false にした（RFC 7515 4.1.11。#813）
 //*  2026/12/15  玄人 幸道         Verify で、Compact Serialization の形でなければ false にした（RFC 7515 5.2 の手順 1・2・6・7。#814）
 //*  2026/12/15  玄人 幸道         Verify で、ヘッダが UTF-8 として正しくなければ false にした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
+//*  2026/12/19  玄人 幸道         ペイロードをバイト列で渡す Create(byte[]) を足し、Create(string) はそれを呼ぶようにした（RFC 7515 2。#826）
 //**********************************************************************************
 
 using System;
@@ -110,8 +111,23 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <summary>RSnnnのJWS生成メソッド</summary>
         /// <param name="payloadJson">ペイロード部のJson文字列</param>
         /// <returns>JWSの文字列表現</returns>
+        /// <remarks>ペイロードは、文字列を UTF-8 にしたバイト列（Create(byte[]) と同じ道で署名する。#826）。</remarks>
         public override string Create(string payloadJson)
         {
+            return this.Create(CustomEncode.StringToByte(payloadJson, CustomEncode.UTF_8));
+        }
+
+        /// <summary>RSnnnのJWS生成メソッド（ペイロードをバイト列で渡す版）</summary>
+        /// <param name="payload">ペイロード（任意のバイト列。RFC 7515 2 の JWS Payload）</param>
+        /// <returns>JWSの文字列表現</returns>
+        /// <remarks>自由に利用できる（#826）。振る舞いは JWS.Create(byte[]) の remarks のとおり。</remarks>
+        public override string Create(byte[] payload)
+        {
+            if (payload == null)
+            {
+                throw new ArgumentNullException(nameof(payload));
+            }
+
             // ヘッダー
             string headerJson = JsonConvert.SerializeObject(
                 this.JWSHeader,
@@ -125,8 +141,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             string headerEncoded = CustomEncode.ToBase64UrlString(headerBytes);
 
             // ペイロード
-            byte[] payloadBytes = CustomEncode.StringToByte(payloadJson, CustomEncode.UTF_8);
-            string payloadEncoded = CustomEncode.ToBase64UrlString(payloadBytes);
+            string payloadEncoded = CustomEncode.ToBase64UrlString(payload);
 
             // 署名
             byte[] temp = CustomEncode.StringToByte(headerEncoded + "." + payloadEncoded, CustomEncode.UTF_8);

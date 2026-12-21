@@ -36,6 +36,7 @@
 //*  2026/12/13  玄人 幸道         jti を、綴りの違う CreateJitClaim ではなく CreateJtiClaim で作るようにした（#786）
 //*  2026/12/15  玄人 幸道         Create で、signer の alg が非対称の署名でない・publicJwk の鍵の種類が合わない・
 //*                                publicJwk が signer の鍵と組でないなら、ArgumentException にした（RFC 9449 4.2。#807）
+//*  2026/12/20  玄人 幸道         signer の JWSHeader を作る間だけ書き換えて戻すので、signer を並行して使わないことを remarks に書いた（#839。#837 の変更は #840 で取り下げた）
 //**********************************************************************************
 
 using System;
@@ -117,6 +118,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// ヘッダ : typ=dpop+jwt、alg（signer が決める）、jwk（公開鍵）。
         /// ペイロード : jti、htm、htu、iat（数値）、ath（任意）、nonce（任意）。
         /// signer の JWSHeader の typ / jwk は、作る間だけ書き換え、元に戻す。
+        /// **このため、signer を並行して使わない**（JWS はスレッドセーフでない：JWS の remarks。#839）。並行して証明を作るなら、signer をスレッドごと（要求ごと）に作る
+        /// （鍵は秘密鍵の JWK などで持ち、JwsFactory.CreateFromPrivateJwk で作る。同じ鍵なら、どの signer で作った証明も同じ jkt になる）。
         /// 証明は要求ごとに作ること（jti を使い回すと、サーバに断られる）。
         /// htu は、http / https の絶対 URL を UriOperator.GetUrlWithoutQueryAndFragment（TryCreateAbsoluteUri）で読む。
         /// **2026/12/02 から、スキーム・ホスト・ポート・パスに、符号化していない空白・非 ASCII・"|" などを含む htu は ArgumentException**

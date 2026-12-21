@@ -8,6 +8,132 @@
   "accessTokenLifespan": 300,
   "oauth2DeviceCodeLifespan": 600,
   "oauth2DevicePollingInterval": 5,
+  "clientProfiles": {
+    "profiles": [
+      {
+        "name": "sprp-fapi-1-advanced-dpop",
+        "description": "fapi-1-advanced without secure-response-type (accepts response_mode=query.jwt) and holder-of-key-enforcer, with dpop-bind-enforcer (OpenTouryo#771)",
+        "executors": [
+          {
+            "executor": "secure-session",
+            "configuration": {}
+          },
+          {
+            "executor": "confidential-client",
+            "configuration": {}
+          },
+          {
+            "executor": "secure-client-authenticator",
+            "configuration": {
+              "allowed-client-authenticators": [
+                "client-jwt",
+                "client-x509"
+              ],
+              "default-client-authenticator": "client-jwt"
+            }
+          },
+          {
+            "executor": "secure-client-uris",
+            "configuration": {}
+          },
+          {
+            "executor": "secure-request-object",
+            "configuration": {
+              "available-period": "3600",
+              "verify-nbf": true
+            }
+          },
+          {
+            "executor": "secure-signature-algorithm",
+            "configuration": {
+              "default-algorithm": "PS256"
+            }
+          },
+          {
+            "executor": "secure-signature-algorithm-signed-jwt",
+            "configuration": {
+              "require-client-assertion": false
+            }
+          },
+          {
+            "executor": "consent-required",
+            "configuration": {
+              "auto-configure": true
+            }
+          },
+          {
+            "executor": "full-scope-disabled",
+            "configuration": {
+              "auto-configure": true
+            }
+          },
+          {
+            "executor": "dpop-bind-enforcer",
+            "configuration": {
+              "auto-configure": "true",
+              "enforce-authorization-code-binding-to-dpop": "false",
+              "allow-only-refresh-token-binding": "false"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "clientPolicies": {
+    "policies": [
+      {
+        "name": "sprp-fapi1",
+        "description": "SpRp_MVC and SpRp_MVC_PKCE (OpenTouryo#771)",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "client-attributes",
+            "configuration": {
+              "is-negative-logic": false,
+              "attributes": "[{\"key\":\"sprp.fapi\",\"value\":\"fapi1\"}]"
+            }
+          }
+        ],
+        "profiles": [
+          "sprp-fapi-1-advanced-dpop"
+        ]
+      },
+      {
+        "name": "sprp-fapi2-dpop",
+        "description": "SpRp_MVC_FAPI2 (OpenTouryo#771)",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "client-attributes",
+            "configuration": {
+              "is-negative-logic": false,
+              "attributes": "[{\"key\":\"sprp.fapi\",\"value\":\"fapi2-dpop\"}]"
+            }
+          }
+        ],
+        "profiles": [
+          "fapi-2-dpop-security-profile"
+        ]
+      },
+      {
+        "name": "sprp-fapi2-mtls",
+        "description": "SpRp_MVC_FAPI2_MTLS (OpenTouryo#771, #835)",
+        "enabled": true,
+        "conditions": [
+          {
+            "condition": "client-attributes",
+            "configuration": {
+              "is-negative-logic": false,
+              "attributes": "[{\"key\":\"sprp.fapi\",\"value\":\"fapi2-mtls\"}]"
+            }
+          }
+        ],
+        "profiles": [
+          "fapi-2-security-profile"
+        ]
+      }
+    ]
+  },
   "users": [
     {
       "username": "tanaka",
@@ -200,7 +326,7 @@
     {
       "clientId": "b9582fe575bf4ba9984f3fc81147408c",
       "name": "SpRp_CLI_Batch",
-      "description": "SpRp_CLI cc / ropc (confidential, client_secret_basic). jwtbearer (RFC 7523 2.1) is not supported by Keycloak.",
+      "description": "SpRp_CLI cc / ropc (confidential). No jwtbearer in Keycloak. RsBearerE2E test tokens (#844): typ at+jwt, aud = client_id (listed in the resource server).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -212,7 +338,46 @@
       "serviceAccountsEnabled": true,
       "consentRequired": false,
       "redirectUris": [],
-      "webOrigins": []
+      "webOrigins": [],
+      "attributes": {
+        "access.token.header.type.rfc9068": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "b9582fe575bf4ba9984f3fc81147408c", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
+    },
+    {
+      "clientId": "f0b591fa93d4be65c87d292c8a515090",
+      "name": "SpRp_RS_Outsider",
+      "description": "RsBearerE2E (#844) control: a client NOT listed in the resource server's OAuth2AndOidcClientIDs (cc only). Its access token (aud = this client_id) must not be accepted. Test only.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "KwviDU2It_fESApn404RMy-nsfgxdHcLxARrISVXKiM",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "consentRequired": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "access.token.header.type.rfc9068": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "f0b591fa93d4be65c87d292c8a515090", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
     },
     {
       "clientId": "75d74cb5a4ae44e3afec154623f0cbb4",
@@ -230,6 +395,8 @@
       "redirectUris": [ "https://localhost:44336/Fapi1/Callback" ],
       "webOrigins": [],
       "attributes": {
+        "sprp.fapi": "fapi1",
+        "dpop.bound.access.tokens": "true",
         "pkce.code.challenge.method": "S256",
         "token.endpoint.auth.signing.alg": "PS256",
         "authorization.signed.response.alg": "RS256",
@@ -253,6 +420,7 @@
       "redirectUris": [ "https://localhost:44336/Fapi1/Callback" ],
       "webOrigins": [],
       "attributes": {
+        "sprp.fapi": "fapi1",
         "pkce.code.challenge.method": "S256",
         "authorization.signed.response.alg": "RS256"
       }
@@ -273,6 +441,8 @@
       "redirectUris": [ "https://localhost:44336/Fapi2/Callback" ],
       "webOrigins": [],
       "attributes": {
+        "sprp.fapi": "fapi2-dpop",
+        "dpop.bound.access.tokens": "true",
         "pkce.code.challenge.method": "S256",
         "require.pushed.authorization.requests": "true",
         "request.object.signature.alg": "PS256",
@@ -301,6 +471,8 @@
       "redirectUris": [ "https://localhost:44336/Fapi2/Callback" ],
       "webOrigins": [],
       "attributes": {
+        "sprp.fapi": "fapi2-mtls",
+        "tls.client.certificate.bound.access.tokens": "true",
         "x509.subjectdn": "CN=MPAS Test Client",
         "x509.casubjectdn": "CN=MPAS Test Client",
         "x509.allow.regex.pattern.comparison": "false",
@@ -313,6 +485,53 @@
         "use.jwks.url": "false",
         "use.jwks.string": "true",
         "jwks.string": "{\"keys\":[{\"kty\":\"RSA\",\"alg\":\"PS256\",\"use\":\"sig\",\"n\":\"rmLnq3chsnu8k11V_acJ9EAxcHU8w6B74LmNm0WFVEQWXm9t8m6QSfdBTzej-1zEbezZYNYSsJFCgo7Yn-N1WcADSMgy6XhYbT8nbbpQ79TmkI_uiSUvKrrxRiSm2IT9RwZ7V7ftUebmB9bbC0OODZ_TbL0ZUhMlWNq0nAn0pbqebZ2Jl1XtLDTq9UrylAueRguvzE72z5BXwU18KO2yjyu4AJJH9OZ-SfRKGyYpSrw8GjDXL6nNnp5MOfNMoy1xUeHkLV_2ZUH-2KXWxBVrPmXEX3Vmyp7eVIakWfkk3ixn5sfCfLrzFHFj_21e_teOVQTeXQIQqJq7AZCGu6iqQQ\",\"e\":\"AQAB\",\"kid\":\"EsH_qKo5ycKyU6slnhEYFCvkdaYtVQxcJlo_ZZsuIBw\"},{\"kty\":\"RSA\",\"alg\":\"RSA-OAEP\",\"use\":\"enc\",\"n\":\"rmLnq3chsnu8k11V_acJ9EAxcHU8w6B74LmNm0WFVEQWXm9t8m6QSfdBTzej-1zEbezZYNYSsJFCgo7Yn-N1WcADSMgy6XhYbT8nbbpQ79TmkI_uiSUvKrrxRiSm2IT9RwZ7V7ftUebmB9bbC0OODZ_TbL0ZUhMlWNq0nAn0pbqebZ2Jl1XtLDTq9UrylAueRguvzE72z5BXwU18KO2yjyu4AJJH9OZ-SfRKGyYpSrw8GjDXL6nNnp5MOfNMoy1xUeHkLV_2ZUH-2KXWxBVrPmXEX3Vmyp7eVIakWfkk3ixn5sfCfLrzFHFj_21e_teOVQTeXQIQqJq7AZCGu6iqQQ\",\"e\":\"AQAB\",\"kid\":\"EsH_qKo5ycKyU6slnhEYFCvkdaYtVQxcJlo_ZZsuIBw-enc\"}]}"
+      }
+    },
+    {
+      "clientId": "f554a6bb256678d3e04fa51c7dee4a84",
+      "name": "SpRp_MVC_OIDC",
+      "description": "SpRp_MVC OidcController secret / secret_nopar (client_secret_post, PKCE S256, PAR not required). The pair of SpRp_MVC2_OIDC. #772.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "5cxWUqWGNBh4EE0VF3a6iLB3YGLQUsSSEha9vhb2dG0",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [
+        "https://localhost:44336/Oidc/Callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    },
+    {
+      "clientId": "e6edac08bcb687298340e3e05322e5c2",
+      "name": "SpRp_MVC_OIDC_PKJWT",
+      "description": "SpRp_MVC OidcController pkjwt (private_key_jwt PS256, the same key as SpRp_MVC; PKCE S256, PAR). The pair of SpRp_MVC2_PKJWT. #772.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-jwt",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "consentRequired": false,
+      "redirectUris": [
+        "https://localhost:44336/Oidc/Callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "token.endpoint.auth.signing.alg": "PS256",
+        "use.jwks.url": "false",
+        "use.jwks.string": "true",
+        "jwks.string": "{\"keys\":[{\"kty\":\"RSA\",\"alg\":\"PS256\",\"use\":\"sig\",\"n\":\"rmLnq3chsnu8k11V_acJ9EAxcHU8w6B74LmNm0WFVEQWXm9t8m6QSfdBTzej-1zEbezZYNYSsJFCgo7Yn-N1WcADSMgy6XhYbT8nbbpQ79TmkI_uiSUvKrrxRiSm2IT9RwZ7V7ftUebmB9bbC0OODZ_TbL0ZUhMlWNq0nAn0pbqebZ2Jl1XtLDTq9UrylAueRguvzE72z5BXwU18KO2yjyu4AJJH9OZ-SfRKGyYpSrw8GjDXL6nNnp5MOfNMoy1xUeHkLV_2ZUH-2KXWxBVrPmXEX3Vmyp7eVIakWfkk3ixn5sfCfLrzFHFj_21e_teOVQTeXQIQqJq7AZCGu6iqQQ\",\"e\":\"AQAB\",\"kid\":\"EsH_qKo5ycKyU6slnhEYFCvkdaYtVQxcJlo_ZZsuIBw\"}]}"
       }
     },
     {
@@ -375,7 +594,9 @@
       "redirectUris": [ "http://localhost:5173/RedirectEndpoint" ],
       "webOrigins": [ "http://localhost:5173" ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "access.token.header.type.rfc9068": "true",
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/"
       },
       "protocolMappers": [
         {
@@ -401,7 +622,9 @@
       "redirectUris": [ "http://localhost:5173/RedirectEndpoint" ],
       "webOrigins": [ "http://localhost:5173" ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "access.token.header.type.rfc9068": "true",
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/"
       },
       "protocolMappers": [
         {
@@ -415,7 +638,7 @@
     {
       "clientId": "82380c378ee848f49fbec812a8e068aa",
       "name": "SpRp_React2",
-      "description": "SpRp_React2 (oidc-client-ts, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app.",
+      "description": "SpRp_React2 (oidc-client-ts, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app. The audience mapper puts the client_id in aud of the access_token, which the resource server (ASPNETWebService) checks (#843).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -427,14 +650,23 @@
       "redirectUris": [ "http://localhost:5177/callback" ],
       "webOrigins": [ "http://localhost:5177" ],
       "attributes": {
+        "access.token.header.type.rfc9068": "true",
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5177/"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "82380c378ee848f49fbec812a8e068aa", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
     },
     {
       "clientId": "6c0db9723553420c983f1785a6439a4e",
       "name": "SpRp_Blazor2",
-      "description": "SpRp_Blazor2 (Blazor standard authentication, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app.",
+      "description": "SpRp_Blazor2 (Blazor standard authentication, without the OpenTouryo parts. #762). Public, PKCE S256. CORS origin is the app. The audience mapper puts the client_id in aud of the access_token, which the resource server (ASPNETWebService) checks (#843).",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -446,9 +678,18 @@
       "redirectUris": [ "http://localhost:5178/authentication/login-callback" ],
       "webOrigins": [ "http://localhost:5178" ],
       "attributes": {
+        "access.token.header.type.rfc9068": "true",
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5178/authentication/logout-callback"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.client.audience": "6c0db9723553420c983f1785a6439a4e", "access.token.claim": "true", "id.token.claim": "false", "introspection.token.claim": "true" }
+        }
+      ]
     },
     {
       "clientId": "d121a0484fd8423eb6bf8d1df6bc0d35",

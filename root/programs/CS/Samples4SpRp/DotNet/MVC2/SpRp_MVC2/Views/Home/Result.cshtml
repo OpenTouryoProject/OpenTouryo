@@ -29,6 +29,18 @@
         }
     </table>
 
+    @if ((bool)ViewData["Refreshed"])
+    {
+        <p id="refreshed">refresh_token で更新しました（クライアント認証あり。#845）</p>
+    }
+    @if (tokens.Any(t => t.Key == "refresh_token"))
+    {
+        <form method="post" action="@Url.Action("Refresh", "Home")">
+            @Html.AntiForgeryToken()
+            <button id="refresh" type="submit">更新（refresh_token）</button>
+        </form>
+    }
+
     <p><a id="logout" href="@Url.Action("Logout", "Home")">ログアウト（RP-Initiated Logout）</a> ・ <a href="/">戻る</a></p>
 </body>
 </html>

@@ -30,7 +30,10 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/01/29  西野 大介         新規作成
 //*  2026/10/15  玄人 幸道         typ を設定できるようにした（readonly を外した。#615）
+//*  2026/12/19  玄人 幸道         cty（中身の種類。RFC 7516 4.1.12）を足した（既定は出さない。#826）
 //**********************************************************************************
+
+using Newtonsoft.Json.Linq;
 
 namespace Touryo.Infrastructure.Public.Security.Jwt
 {
@@ -61,5 +64,17 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 以前は readonly で、設定できず、復号時にもヘッダの値が読み込まれなかった。
         /// </remarks>
         public string typ = JwtConst.JWT;
+
+        /// <summary>
+        /// cty=中身（平文）の種類（RFC 7516 4.1.12）
+        /// </summary>
+        /// <remarks>
+        /// 暗号化の前に設定できる（#826）。既定は null で、ヘッダに出さない（既存の JWE の形は変わらない）。
+        /// JWT でない平文を Create(byte[]) で暗号化するときなどに、用途の値を入れる（"application/" は省いてよい）。
+        /// Nested JWT（中が JWS）なら "JWT"（RFC 7519 5.2）。復号の口は cty を見ない。
+        /// 型を JToken にしているのは、復号時のヘッダの読み込みで、文字列でない値が来ても例外にしないため
+        /// （JWS_Header.jwk と同じ。文字列はそのまま代入できる）。
+        /// </remarks>
+        public JToken cty = null;
     }
 }
