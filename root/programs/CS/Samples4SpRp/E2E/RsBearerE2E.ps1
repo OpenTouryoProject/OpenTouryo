@@ -19,8 +19,22 @@
       **資源サーバは、確かめに通らないトークンも通し、UserName を「未認証」にする**（コントローラの属性が None | Bearer。#844 で、このままにすると決めた）。
       なので、断ったかは状態コードではなく UserName で見る。**期限の切れたトークンは見ない**（待つか IdP の設定を替えることになる。単体テストが受け持つ。#803）。
 
+      **部品を直に使う口（api/resource/claims。Controllers/ResourceController.cs。#846）にも、同じトークンを当てる**（対象「ASPNETWebService（直に）」）。
+      こちらは、断ると 401 と WWW-Authenticate: Bearer error="invalid_token"（RFC 6750 3.1）を返し、本文の reason に理由（AccessTokenVerifyResult.Reasons）を入れる。
+      トークンの種類（利用者か、クライアントだけか）を見分けるので、**クライアントだけのトークンが通るケース**を足した。
+
+      | ケース（直に） | トークン | 確かめること |
+      |---|---|---|
+      | 対照：トークン無し | 付けない | 401、WWW-Authenticate が Bearer（error を付けない。RFC 6750 3.1） |
+      | 正常：アクセス トークン | 上の ROPC のアクセス トークン | 200、Kind が User、userName が sub、Scopes に profile・email |
+      | 正常：クライアントだけのトークン | SpRp_CLI_Batch の client credentials | 200、Kind が Client、clientId が SpRp_CLI_Batch（RFC 9700 4.15.1。見分け方は設定 SpRp_TokenKindRule） |
+      | 対照：署名を書き換える | 上と同じ | 401 invalid_token、reason が InvalidSignature |
+      | 対照：ID トークンを送る | 上と同じ | 401 invalid_token、reason が InvalidTyp |
+      | 対照：一覧に無いクライアント | 上と同じ | 401 invalid_token、reason が InvalidAudience |
+
       **資源サーバ（CS\Samples4NetCore\Backend\ASPNETWebService）は、このスクリプトが起動し、終わったら止める**（Spa2E2E.ps1 と同じ形）。
       -Idp KCK なら、Bearer を確かめる発行者と鍵（appSettings の SpRp_Issuer・SpRp_JwkSetUri）を、環境変数で Keycloak に替える。
+      トークンの種類の見分け方（SpRp_TokenKindRule）も、PresenceClaim:client_id に替える（Keycloak は client credentials のトークンに client_id を書く。#846）。
 
     ＜前提＞
       | 前提 | 中身 |
@@ -57,6 +71,7 @@
     作成者          ：玄人 幸道
     更新履歴        ：
      2026/12/20  玄人 幸道         新規作成（#844）
+     2026/12/21  玄人 幸道         部品を直に使う口（api/resource/claims）のケースを足した（#846）
 #>
 param(
     [ValidateSet('Stub', 'KCK')]
@@ -138,11 +153,12 @@ function Send-Http([string]$method, [string]$url, [hashtable]$form, [string]$aut
     try
     {
         $res = $client.SendAsync($req).GetAwaiter().GetResult()
-        return [pscustomobject]@{ Status = [int]$res.StatusCode; Body = $res.Content.ReadAsStringAsync().GetAwaiter().GetResult() }
+        $www = (@($res.Headers.WwwAuthenticate | ForEach-Object { $_.ToString() }) -join ', ')
+        return [pscustomobject]@{ Status = [int]$res.StatusCode; Body = $res.Content.ReadAsStringAsync().GetAwaiter().GetResult(); WwwAuthenticate = $www }
     }
     catch
     {
-        return [pscustomobject]@{ Status = -1; Body = $_.Exception.GetBaseException().Message }
+        return [pscustomobject]@{ Status = -1; Body = $_.Exception.GetBaseException().Message; WwwAuthenticate = '' }
     }
 }
 
@@ -181,6 +197,26 @@ function Test-Rejected([string]$token, [string]$why)
     return "受け付けた（UserName $($c.userName)。$why のはず）"
 }
 
+# 部品を直に使う口（api/resource/claims。#846）を呼ぶ（$token が空なら Authorization を付けない）
+function Invoke-Direct([string]$token)
+{
+    $auth = $(if ($token) { "Bearer $token" } else { '' })
+    $r = Send-Http 'GET' "$rsUrl/api/resource/claims" $null $auth
+    $json = $null
+    if ($r.Body) { try { $json = $r.Body | ConvertFrom-Json } catch { } }
+    return [pscustomobject]@{ Status = $r.Status; WwwAuthenticate = $r.WwwAuthenticate; Json = $json; Body = $r.Body }
+}
+
+# 直に：断る側。401・WWW-Authenticate の error が invalid_token・reason が期待どおり（RFC 6750 3.1）
+function Test-DirectRejected([string]$token, [string]$reason, [string]$why)
+{
+    $r = Invoke-Direct $token
+    if ($r.Status -ne 401) { return "受け付けた（$($r.Status) $($r.Body)。$why のはず）" }
+    if ($r.WwwAuthenticate -notmatch 'error="invalid_token"') { return "WWW-Authenticate に invalid_token が無い（$($r.WwwAuthenticate)）" }
+    if (-not $r.Json -or $r.Json.reason -ne $reason) { return "理由が $reason でない（$($r.Body)。$why のはず）" }
+    return "OK：401 invalid_token、reason $reason（$why）"
+}
+
 # リソース サーバの起動（Spa2E2E.ps1 の Start-ResourceServer と同じ。プロセスを返す）
 function Start-ResourceServer
 {
@@ -194,6 +230,8 @@ function Start-ResourceServer
     {
         $vars['appSettings__SpRp_Issuer'] = $idpInfo.Issuer
         $vars['appSettings__SpRp_JwkSetUri'] = $idpInfo.WebConfig['SpRp_JwkSetUri']
+        #   Keycloak は、client credentials のトークンに client_id を書き、利用者のトークンには書かない（#846）
+        $vars['appSettings__SpRp_TokenKindRule'] = 'PresenceClaim:client_id'
     }
     $saved = @{}
     foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
@@ -294,13 +332,13 @@ Write-Output '  OK  起動した'
 # 実行
 # ------------------------------------------------------------------
 $rows = @()
-function Add-Case([string]$name, [scriptblock]$check)
+function Add-Case([string]$name, [scriptblock]$check, [string]$target = 'ASPNETWebService')
 {
     try { $detail = & $check } catch { $detail = 'NG：' + $_.Exception.Message }
     $ok = ([string]$detail).StartsWith('OK')
     $detail = [string]$detail -replace '^OK：?', ''
-    $script:rows += [pscustomobject]@{ 対象 = 'ASPNETWebService'; ケース = $name; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }
-    Write-Output ("  {0,-4}{1}  {2}" -f $(if ($ok) { 'OK' } else { 'NG' }), $name, $detail)
+    $script:rows += [pscustomobject]@{ 対象 = $target; ケース = $name; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }
+    Write-Output ("  {0,-4}{1}{2}  {3}" -f $(if ($ok) { 'OK' } else { 'NG' }), $(if ($target -ne 'ASPNETWebService') { '（直に）' } else { '' }), $name, $detail)
 }
 
 Write-Output ''
@@ -343,11 +381,68 @@ try
         Test-Rejected $ropc.id_token "typ が at+jwt でない（typ $($h.typ)）"
     }
 
+    $outsiderToken = $null
+    $outsiderError = ''
+    try { $outsiderToken = (Request-Token $outsider @{ grant_type = 'client_credentials'; scope = 'profile' }).access_token }
+    catch { $outsiderError = $_.Exception.Message }
+
     Add-Case '対照：一覧に無いクライアント' {
-        $cc = Request-Token $outsider @{ grant_type = 'client_credentials'; scope = 'profile' }
-        $p = Read-JwtPart $cc.access_token 1
-        Test-Rejected $cc.access_token "aud が一覧に無い（aud $(@($p.aud) -join '・')）"
+        if (-not $outsiderToken) { return "client credentials でトークンを取れない（$outsiderError）" }
+        $p = Read-JwtPart $outsiderToken 1
+        Test-Rejected $outsiderToken "aud が一覧に無い（aud $(@($p.aud) -join '・')）"
     }
+
+    # ---- 部品を直に使う口（api/resource/claims。#846） ----
+    $direct = 'ASPNETWebService（直に）'
+
+    Add-Case '対照：トークン無し' {
+        $r = Invoke-Direct ''
+        if ($r.Status -ne 401) { return "受け付けた（$($r.Status) $($r.Body)）" }
+        if ($r.WwwAuthenticate -ne 'Bearer') { return "WWW-Authenticate が Bearer だけでない（$($r.WwwAuthenticate)。トークンが無いときは error を付けない）" }
+        return 'OK：401、WWW-Authenticate は Bearer（error を付けない。RFC 6750 3.1）'
+    } $direct
+
+    Add-Case '正常：アクセス トークン' {
+        if (-not $ropc) { return "ROPC でトークンを取れない（$ropcError）" }
+        $p = Read-JwtPart $ropc.access_token 1
+        $r = Invoke-Direct $ropc.access_token
+        if ($r.Status -ne 200 -or -not $r.Json) { return "受け付けない（$($r.Status) $($r.Body)）" }
+        if ($r.Json.kind -ne 'User') { return "Kind が User でない（$($r.Body)）" }
+        if ($r.Json.userName -ne $p.sub) { return "userName が sub と違う（userName $($r.Json.userName)・sub $($p.sub)）" }
+        $have = @($r.Json.scopes)
+        $miss = @(@('profile', 'email') | Where-Object { $have -notcontains $_ })
+        if ($miss.Count -gt 0) { return "Scopes に $($miss -join '・') が無い（Scopes $($have -join ' ')）" }
+        return "OK：Kind が User、userName が sub、Scopes に profile・email（Scopes $($have -join ' ')）"
+    } $direct
+
+    Add-Case '正常：クライアントだけのトークン' {
+        $t = (Request-Token $batch @{ grant_type = 'client_credentials'; scope = 'profile' }).access_token
+        $r = Invoke-Direct $t
+        if ($r.Status -ne 200 -or -not $r.Json) { return "受け付けない（$($r.Status) $($r.Body)）" }
+        if ($r.Json.kind -ne 'Client') { return "Kind が Client でない（$($r.Body)）" }
+        if ($r.Json.userName) { return "利用者として扱った（userName $($r.Json.userName)）" }
+        if ($r.Json.clientId -ne $batch.Id) { return "clientId が SpRp_CLI_Batch でない（$($r.Body)）" }
+        return 'OK：Kind が Client、userName は無く、clientId が SpRp_CLI_Batch（RFC 9700 4.15.1）'
+    } $direct
+
+    Add-Case '対照：署名を書き換える' {
+        if (-not $ropc) { return "ROPC でトークンを取れない（$ropcError）" }
+        $parts = $ropc.access_token.Split('.')
+        $first = $parts[2].Substring(0, 1)
+        $parts[2] = $(if ($first -eq 'A') { 'B' } else { 'A' }) + $parts[2].Substring(1)
+        Test-DirectRejected ($parts -join '.') 'InvalidSignature' '署名が合わない'
+    } $direct
+
+    Add-Case '対照：ID トークンを送る' {
+        if (-not $ropc) { return "ROPC でトークンを取れない（$ropcError）" }
+        if (-not $ropc.id_token) { return 'ROPC の応答に id_token が無い' }
+        Test-DirectRejected $ropc.id_token 'InvalidTyp' 'typ が at+jwt でない'
+    } $direct
+
+    Add-Case '対照：一覧に無いクライアント' {
+        if (-not $outsiderToken) { return "client credentials でトークンを取れない（$outsiderError）" }
+        Test-DirectRejected $outsiderToken 'InvalidAudience' 'aud が一覧に無い'
+    } $direct
 }
 finally
 {
