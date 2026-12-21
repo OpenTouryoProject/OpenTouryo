@@ -50,6 +50,9 @@
 //*  2026/12/19  玄人 幸道         typ（at+jwt）を確かめるとき、JWE なら外側のヘッダではなく、復号した中の JWS のヘッダを見るようにした（#825）
 //*  2026/12/19  玄人 幸道         Verify（VerifyCore）でも、範囲を scope（空白区切り。RFC 9068 2.2.3）と scopes（配列）の両方から読み、
 //*                                roles・scopes は文字列の配列のときだけ読むようにした（VerifyForResource と同じ読み方。ReadScopes。#838）
+//*  2026/12/21  玄人 幸道         結果を返す VerifyForResource（未配布）を Verify のオーバーロードに戻し（7 引数の版。5 引数の版は、
+//*                                bool を返す設定の版と引数の数が重なり CS0012 になるので落とした）、設定を読む版（2 引数）と、
+//*                                種類を見分ける関数を作る KindByPresenceClaim・KindByRule を足し、bool を返す Verify を Obsolete にした（#851）
 //**********************************************************************************
 
 using System;
@@ -97,7 +100,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 検証鍵・iss は、設定（CmnClientParams / OAuth2AndOIDCParams）から判定する。
         ///
         /// **範囲（out scopes）は、scope（空白区切り。RFC 9068 2.2.3）と scopes（文字列の配列。汎用認証サイト）の和で、重なりを除く**
-        /// （VerifyForResource と同じ。#838）。2026/12/19 までは scopes だけを読み、scope しか持たないトークン（Keycloak など）では空だった。
+        /// （結果を返す Verify と同じ。#838）。2026/12/19 までは scopes だけを読み、scope しか持たないトークン（Keycloak など）では空だった。
         /// roles・scopes は、文字列の配列のときだけ、その文字列の要素を読む（配列でない値は空。2026/12/19 までは、配列でない値で例外になりえた）。
         /// ほかのオーバーロード（jws / iss / auds を受ける版）も同じ。
         ///
@@ -120,6 +123,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// JWE なら、復号して署名を確かめた中の JWS のヘッダを見る（#825）。
         /// 無ければ（既定）typ を見ない（従来どおり）。そのときは、同じ発行者の ID トークンなども、iss・aud・exp が合えば通る。
         /// </remarks>
+        [Obsolete("This overload does not tell user tokens from client-only tokens (RFC 9700 4.15.1). Use Verify(string, Func<JObject, AccessTokenVerifyResult.Kinds>) or Verify(string, JWS, string, string[], Func<JObject, AccessTokenVerifyResult.Kinds>, Func<JObject, bool>, bool), which return AccessTokenVerifyResult.")]
         public static bool Verify(string access_token,
             out string sub, out List<string> roles, out List<string> scopes, out JObject jobj)
         {
@@ -189,6 +193,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **RFC 9068 4 のとおり typ を確かめるなら、requireAtJwt を受ける版に true を渡す**（#805）。
         /// Keycloakの access_token を検証する場合は、Keycloak 側で aud を付与する設定（Audience mapper）が要る。
         /// </remarks>
+        [Obsolete("This overload does not tell user tokens from client-only tokens (RFC 9700 4.15.1). Use Verify(string, Func<JObject, AccessTokenVerifyResult.Kinds>) or Verify(string, JWS, string, string[], Func<JObject, AccessTokenVerifyResult.Kinds>, Func<JObject, bool>, bool), which return AccessTokenVerifyResult.")]
         public static bool Verify(string access_token,
             JWS jws, string iss, string[] auds,
             out string sub, out List<string> roles, out List<string> scopes, out JObject jobj)
@@ -218,6 +223,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// at+jwt を付けない認可サーバのトークンを受けるなら、false を渡す。
         /// typ の照合は JWS.HasTyp（大文字・小文字を区別しない。RFC 7515 4.1.9）。
         /// </remarks>
+        [Obsolete("This overload does not tell user tokens from client-only tokens (RFC 9700 4.15.1). Use Verify(string, Func<JObject, AccessTokenVerifyResult.Kinds>) or Verify(string, JWS, string, string[], Func<JObject, AccessTokenVerifyResult.Kinds>, Func<JObject, bool>, bool), which return AccessTokenVerifyResult.")]
         public static bool Verify(string access_token,
             JWS jws, string iss, string[] auds, bool requireAtJwt,
             out string sub, out List<string> roles, out List<string> scopes, out JObject jobj)
@@ -290,7 +296,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
                 sub = (string)jobj[OAuth2AndOIDCConst.sub];
 
-                // roles・scopes は、VerifyForResource と同じ読み方にする（文字列の配列だけ。scope と scopes の和。#838）。
+                // roles・scopes は、結果を返す Verify と同じ読み方にする（文字列の配列だけ。scope と scopes の和。#838）。
                 // ReadStrings は文字列 1 つも読むが、roles・scopes は as JArray で渡すので、文字列 1 つ（"admin" など）は空になる
                 roles = AccessToken.ReadStrings(jobj[OAuth2AndOIDCConst.Scope_Roles] as JArray);
                 scopes = AccessToken.ReadScopes(jobj);
@@ -333,43 +339,42 @@ namespace Touryo.Infrastructure.Framework.Authentication
         }
         #endregion
 
-        #region VerifyForResource（結果を返す。資源サーバ向け。#825）
+        #region Verify（結果を返す。資源サーバ向け。#825・#851）
 
         /// <summary>
-        /// アクセス トークンを、資源サーバの側で確かめ、結果（理由・種類・主体・scope・cnf）を返す。
-        /// ヘッダの typ が at+jwt であることも確かめる（RFC 9068 4）。失効は確かめない。
+        /// アクセス トークンを、設定（鍵・iss・aud・typ）で確かめ、結果（理由・種類・主体・scope・cnf）を返す（#851）。
         /// </summary>
         /// <param name="access_token">アクセス トークン（JWS か、JWS を入れた JWE）</param>
-        /// <param name="jws">署名の検証に使う、発行者（認可サーバ）の鍵。**null は不可**（設定から選ばない）</param>
-        /// <param name="iss">期待する iss（発行者の Issuer）。完全に一致させる</param>
-        /// <param name="auds">
-        /// 期待する aud の集合。トークンの aud が、このいずれかを含めば通す。
-        /// aud に資源サーバの識別子が入る形式（RFC 9068）なら、資源サーバ自身の識別子。
-        /// aud に client_id が入る形式（汎用認証サイトなど）なら、受け付けるクライアントの client_id の一覧。
-        /// </param>
         /// <param name="classifyKind">
-        /// トークンの種類を見分ける関数（確かめた後のペイロードを受ける）。認可サーバの約束で決める。
-        /// 真偽のクレームで見分けるなら KindByBooleanClaim で作る。null なら種類は Unknown
+        /// トークンの種類を見分ける関数。null なら種類は Unknown。
+        /// 設定（OAuth2AndOidcTokenKindRule）で選ぶなら KindByRule() を渡す
         /// </param>
         /// <returns>検証の結果（使ってよいかは IsValid だけで判断する）</returns>
         /// <remarks>
-        /// 自由に利用できる。確かめる順と理由は、isRevoked・requireAtJwt を受ける版の remarks のとおり。
-        /// **名前を Verify にしないのは、既存の Verify（out を 4 つ受ける、設定を読む版）と引数の数が同じになり、
-        /// Public.Security を参照しない呼び出し側が、既存の版を呼ぶだけでビルドできなくなる（CS0012）ため**（#825）。
+        /// 自由に利用できる。**bool を返す設定の版（Obsolete）と、同じ設定・同じ鍵で確かめる。**
+        /// | 項目 | 読むもの |
+        /// |---|---|
+        /// | 検証鍵 | 設定から選ぶ（CmnJwtToken.Verify に jws を渡さない。kid で jwks_uri（SpRp_JwkSetUri）か JwkSetFilePath の JWK、引けなければ証明書。JWE は復号してから中の JWS で選ぶ） |
+        /// | iss | CmnClientParams.Isser（設定 SpRp_Issuer）。**空なら InvalidIssuer**（#779） |
+        /// | aud | 設定の client_id（OAuth2AndOIDCParams.ClientID / ClientIDs）のいずれかを含むこと。**どちらも無ければ確かめない**（従来どおり。4.0 で断る予定。#656）。ClientIDs の JSON が壊れていれば InvalidAudience |
+        /// | typ（at+jwt） | 設定 OAuth2AndOidcRequireAtJwt（無ければ確かめない。従来どおり。#805） |
+        ///
+        /// 失効は確かめない（確かめるなら、引数で受ける版に isRevoked を渡す）。確かめる順と、種類の扱いは、引数で受ける版の remarks のとおり。
+        /// **引数の数を 2 にしたのは、bool を返す版（5・8・9）と重ねないため**（同じ数だと、Public.Security を参照しない呼び出し側が CS0012 になる。#825・#851）。
         /// </remarks>
-        public static AccessTokenVerifyResult VerifyForResource(string access_token,
-            JWS jws, string iss, string[] auds,
+        public static AccessTokenVerifyResult Verify(string access_token,
             Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind)
         {
-            return AccessToken.VerifyForResource(access_token, jws, iss, auds, classifyKind, null, true);
+            return AccessToken.VerifyResultCore(access_token, null, CmnClientParams.Isser,
+                AccessToken.VerifyAudBySettings, classifyKind, null, OAuth2AndOIDCParams.RequireAtJwt);
         }
 
         /// <summary>
         /// アクセス トークンを、資源サーバの側で確かめ、結果（理由・種類・主体・scope・cnf）を返す。
-        /// 失効の確かめと、typ（at+jwt）を確かめるかを指定できる。
+        /// 鍵・iss・aud・失効の確かめ・typ（at+jwt）を確かめるかを、引数で指定する。
         /// </summary>
         /// <param name="access_token">アクセス トークン（JWS か、JWS を入れた JWE）</param>
-        /// <param name="jws">署名の検証に使う、発行者（認可サーバ）の鍵。**null は不可**（設定から選ばない）</param>
+        /// <param name="jws">署名の検証に使う、発行者（認可サーバ）の鍵。**null は不可**（設定から選ばない。設定から選ぶなら、設定を読む版を使う）</param>
         /// <param name="iss">期待する iss（発行者の Issuer）。完全に一致させる</param>
         /// <param name="auds">期待する aud の集合（トークンの aud が、このいずれかを含めば通す）</param>
         /// <param name="classifyKind">トークンの種類を見分ける関数。null なら種類は Unknown</param>
@@ -383,7 +388,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// </param>
         /// <returns>検証の結果（使ってよいかは IsValid だけで判断する）</returns>
         /// <remarks>
-        /// 自由に利用できる（#825）。
+        /// 自由に利用できる（#825。#851 で、名前を VerifyForResource から Verify に戻した）。
         ///
         /// **確かめる順**（最初に落ちた理由を Reason に入れる）
         /// | 順 | 確かめること | 落ちたときの Reason |
@@ -404,13 +409,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// classifyKind が Unknown を返したら、そのまま Unknown を返す（使ってよいかとは別。IsValid は true）。
         /// **利用者として扱うのは Kind が User のときだけにすること。**
         ///
-        /// **署名の検証鍵は jws だけを使う。** 設定から選ぶ版（bool を返す設定の版）とは違い、null を設定へ倒さない（Framework の ANALYSIS.md 11 節の 6）。
+        /// **署名の検証鍵は jws だけを使う。** 設定から選ぶのは設定を読む版（2 引数）だけで、この版は null を設定へ倒さない（Framework の ANALYSIS.md 11 節の 6）。
         /// JWE の復号は、bool を返す版と同じく、設定の秘密鍵（DecryptionAlg の alg）で行う（CmnJwtToken.Verify）。
         /// 鍵の入れ替えに備えるなら、呼び出し側が、ヘッダの kid（JwtReader.TryReadKid）で鍵を選んでから渡す。
         ///
         /// bool を返す版との違い：typ を既定で確かめる、理由・種類・client_id・jti・cnf を返す、失効を確かめられる、鍵の null を受けない。
         /// </remarks>
-        public static AccessTokenVerifyResult VerifyForResource(string access_token,
+        public static AccessTokenVerifyResult Verify(string access_token,
             JWS jws, string iss, string[] auds,
             Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind,
             Func<JObject, bool> isRevoked, bool requireAtJwt)
@@ -430,6 +435,26 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 throw new ArgumentNullException(nameof(auds));
             }
 
+            return AccessToken.VerifyResultCore(access_token, jws, iss,
+                // aud は、期待する値のいずれかを含む（文字列でも文字列の配列でもなければ断る）
+                audToken => CmnJwtToken.ContainsAud(audToken, auds),
+                classifyKind, isRevoked, requireAtJwt);
+        }
+
+        /// <summary>結果を返す Verify の共通部分（#825・#851）</summary>
+        /// <param name="access_token">アクセス トークン</param>
+        /// <param name="jws">検証鍵（null なら設定から選ぶ。設定を読む版だけが null を渡す）</param>
+        /// <param name="iss">期待する iss（空なら InvalidIssuer）</param>
+        /// <param name="verifyAud">aud の確認</param>
+        /// <param name="classifyKind">種類を見分ける関数（null なら Unknown）</param>
+        /// <param name="isRevoked">失効を確かめる関数（null なら確かめない）</param>
+        /// <param name="requireAtJwt">typ が at+jwt であることを求めるか</param>
+        /// <returns>検証の結果</returns>
+        private static AccessTokenVerifyResult VerifyResultCore(string access_token,
+            JWS jws, string iss, Func<JToken, bool> verifyAud,
+            Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind,
+            Func<JObject, bool> isRevoked, bool requireAtJwt)
+        {
             // 1. typ（at+jwt）は、素の JWS なら署名の前に確かめる（RFC 9068 4。#805 と同じ判定）。
             //    JWE は、外側のヘッダが署名で守られていない（誰でも作れる）ので、復号した中の JWS で、署名の後に確かめる（#825）
             bool isJwe = AccessToken.IsJwe(access_token);
@@ -438,7 +463,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidTyp);
             }
 
-            // 2. 署名（JWE なら復号も）。署名の検証鍵は渡されたものだけを使う
+            // 2. 署名（JWE なら復号も）。署名の検証鍵は渡されたもの（設定を読む版は null で、設定から選ぶ）
             string jwtPayload;
             string alg;
             string verifiedJws;
@@ -461,8 +486,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
 
             // 4. iss は、文字列で、期待する値と完全に一致する（大文字・小文字を区別する）
+            //    期待する iss が空なら、照合できないので断る（設定を読む版で SpRp_Issuer が無いとき。null どうしを一致させない。#779）
             string tokenIss = CmnJwtToken.ReadStringClaim(jobj, OAuth2AndOIDCConst.iss);
-            if (!string.Equals(tokenIss, iss, StringComparison.Ordinal))
+            if (string.IsNullOrEmpty(iss) || !string.Equals(tokenIss, iss, StringComparison.Ordinal))
             {
                 return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidIssuer);
             }
@@ -482,9 +508,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return AccessToken.Fail(AccessTokenVerifyResult.Reasons.NotYetValid);
             }
 
-            // 7. aud（期待する値のいずれかを含む。文字列でも文字列の配列でもなければ断る）
+            // 7. aud（引数で受ける版は、期待する値のいずれかを含む。設定を読む版は、設定の client_id で。#655）
             JToken aud = jobj[OAuth2AndOIDCConst.aud];
-            if (!CmnJwtToken.ContainsAud(aud, auds))
+            if (!verifyAud(aud))
             {
                 return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidAudience);
             }
@@ -537,7 +563,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// （汎用認証サイトは urn:mpas:client_token。MultiPurposeAuthSite#544）
         /// </param>
         /// <returns>
-        /// VerifyForResource の classifyKind に渡す関数。
+        /// 結果を返す Verify の classifyKind に渡す関数。
         /// クレームが JSON の true なら Client、JSON の false か無ければ User、ほかの型（文字列の "true" など）なら Unknown
         /// </returns>
         /// <remarks>
@@ -571,6 +597,88 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return (bool)value ? AccessTokenVerifyResult.Kinds.Client : AccessTokenVerifyResult.Kinds.User;
             };
         }
+
+        /// <summary>トークンの種類を、クレームが在るかで見分ける関数を作る（#851）</summary>
+        /// <param name="clientTokenClaimName">
+        /// クライアントだけのトークンに、認可サーバが書くクレームの名前（Keycloak は client credentials のトークンに client_id を書く）
+        /// </param>
+        /// <returns>結果を返す Verify の classifyKind に渡す関数。クレームが在れば（値によらず）Client、無ければ User</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        ///
+        /// **「無ければ User」は、認可サーバが、クライアントだけのトークンに必ずこのクレームを書き、利用者のトークンには書かないという約束に依る。**
+        /// 利用者のトークンにも書く認可サーバ（client_id を常に書く RFC 9068 2.2 の形など）に使うと、利用者のトークンを Client とみなす。
+        /// その認可サーバの約束に合った関数を、呼び出し側で作ること（KindByBooleanClaim の remarks と同じ）。
+        /// </remarks>
+        public static Func<JObject, AccessTokenVerifyResult.Kinds> KindByPresenceClaim(string clientTokenClaimName)
+        {
+            if (string.IsNullOrEmpty(clientTokenClaimName))
+            {
+                throw new ArgumentNullException(nameof(clientTokenClaimName));
+            }
+
+            return jobj => jobj != null && jobj[clientTokenClaimName] != null
+                ? AccessTokenVerifyResult.Kinds.Client
+                : AccessTokenVerifyResult.Kinds.User;
+        }
+
+        /// <summary>規則の文字列から、トークンの種類を見分ける関数を作る（#851）</summary>
+        /// <param name="rule">
+        /// "BooleanClaim:&lt;クレーム&gt;"（KindByBooleanClaim。汎用認証サイトは BooleanClaim:urn:mpas:client_token）か、
+        /// "PresenceClaim:&lt;クレーム&gt;"（KindByPresenceClaim。Keycloak は PresenceClaim:client_id）。
+        /// クレームの名前は、最初の ':' の後ろ全部（urn: の ':' を含められる）
+        /// </param>
+        /// <returns>結果を返す Verify の classifyKind に渡す関数。rule が null・空なら null（種類は Unknown）</returns>
+        /// <remarks>
+        /// 自由に利用できる。**形が違えば ArgumentException**（見分けないまま通すと、設定の誤りに気付けないため）。
+        /// 規則の名前は、大文字・小文字を区別する。
+        /// </remarks>
+        public static Func<JObject, AccessTokenVerifyResult.Kinds> KindByRule(string rule)
+        {
+            if (string.IsNullOrEmpty(rule))
+            {
+                return null;
+            }
+
+            int i = rule.IndexOf(':');
+            string name = i > 0 ? rule.Substring(0, i) : "";
+            string claim = i > 0 ? rule.Substring(i + 1) : "";
+
+            if (claim.Length != 0)
+            {
+                if (name == AccessToken.BooleanClaimRule)
+                {
+                    return AccessToken.KindByBooleanClaim(claim);
+                }
+
+                if (name == AccessToken.PresenceClaimRule)
+                {
+                    return AccessToken.KindByPresenceClaim(claim);
+                }
+            }
+
+            throw new ArgumentException(
+                "The rule must be \"" + AccessToken.BooleanClaimRule + ":<claim>\" or \"" + AccessToken.PresenceClaimRule + ":<claim>\".",
+                nameof(rule));
+        }
+
+        /// <summary>設定（OAuth2AndOidcTokenKindRule）の規則から、トークンの種類を見分ける関数を作る（#851）</summary>
+        /// <returns>結果を返す Verify の classifyKind に渡す関数。設定が無ければ null（種類は Unknown）</returns>
+        /// <remarks>
+        /// 自由に利用できる。KindByRule(OAuth2AndOIDCParams.TokenKindRule) と同じ。
+        /// **設定の形が違えば FrameworkException**（OAuth2AndOIDCParams.TokenKindRule）。
+        /// 基盤の Web API（MyBaseAsyncApiController）が、設定を読む Verify に渡す。
+        /// </remarks>
+        public static Func<JObject, AccessTokenVerifyResult.Kinds> KindByRule()
+        {
+            return AccessToken.KindByRule(OAuth2AndOIDCParams.TokenKindRule);
+        }
+
+        /// <summary>KindByRule の規則の名前：真偽のクレーム（KindByBooleanClaim）</summary>
+        internal const string BooleanClaimRule = "BooleanClaim";
+
+        /// <summary>KindByRule の規則の名前：クレームが在るか（KindByPresenceClaim）</summary>
+        internal const string PresenceClaimRule = "PresenceClaim";
 
         /// <summary>JWE（Compact Serialization の 5 つの区切り）か（#825）</summary>
         /// <param name="access_token">アクセス トークン</param>
@@ -612,7 +720,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>範囲を読む：scope（空白区切りの文字列。RFC 9068 2.2.3）と scopes（文字列の配列。汎用認証サイト）の和（重なりを除く）</summary>
         /// <param name="jobj">ペイロード</param>
         /// <returns>範囲の一覧（無ければ空）</returns>
-        /// <remarks>Verify（VerifyCore）と VerifyForResource が使う（#825・#838）。scopes は配列のときだけ読み、文字列でない要素は読まない。</remarks>
+        /// <remarks>bool を返す Verify（VerifyCore）と、結果を返す Verify（VerifyResultCore）が使う（#825・#838）。scopes は配列のときだけ読み、文字列でない要素は読まない。</remarks>
         private static List<string> ReadScopes(JObject jobj)
         {
             List<string> scopes = new List<string>();

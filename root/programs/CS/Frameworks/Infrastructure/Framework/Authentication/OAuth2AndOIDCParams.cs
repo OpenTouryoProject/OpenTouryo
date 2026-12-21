@@ -38,6 +38,7 @@
 //*  2026/12/17  玄人 幸道         RequireAtJwt（設定 OAuth2AndOidcRequireAtJwt。アクセス トークンの typ が at+jwt であることを求めるか）を足した（RFC 9068 4。#805）
 //*  2026/12/17  玄人 幸道         RequireHttps（設定 OAuth2AndOidcRequireHttps。送り先の URL が https かを確かめるか）を足した（RFC 6749 10.8 など。#806）
 //*  2026/12/17  玄人 幸道         RequireHttps が、鍵・メタデータの取得にも掛かることを remarks に書いた（#811）
+//*  2026/12/21  玄人 幸道         TokenKindRule（設定 OAuth2AndOidcTokenKindRule。アクセス トークンの種類を見分ける規則）を足した（#851）
 //**********************************************************************************
 
 using System;
@@ -134,6 +135,40 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 }
 
                 return require;
+            }
+        }
+
+        /// <summary>TokenKindRule（アクセス トークンの種類（利用者か、クライアントだけか）を見分ける規則）</summary>
+        /// <remarks>
+        /// 設定のキーは OAuth2AndOidcTokenKindRule。AccessToken.KindByRule() が読み、基盤の Web API（MyBaseAsyncApiController）が使う（RFC 9700 4.15.1。#851）。
+        /// 値は "BooleanClaim:&lt;クレーム&gt;"（汎用認証サイトは BooleanClaim:urn:mpas:client_token）か "PresenceClaim:&lt;クレーム&gt;"（Keycloak は PresenceClaim:client_id）。
+        /// **認可サーバの約束で決める。** 無ければ空（見分けない。基盤の Web API は従来どおり sub を利用者の名前にする）。
+        /// 形が違えば FrameworkException。
+        /// </remarks>
+        public static string TokenKindRule
+        {
+            get
+            {
+                const string key = "OAuth2AndOidcTokenKindRule";
+                string value = GetConfigParameter.GetConfigValue(key);
+
+                if (string.IsNullOrEmpty(value))
+                {
+                    return "";
+                }
+
+                try
+                {
+                    AccessToken.KindByRule(value);
+                }
+                catch (ArgumentException)
+                {
+                    throw new FrameworkException(
+                        FrameworkExceptionMessage.ERROR_IN_WRITING_OF_FX_SWITCH2[0],
+                        String.Format(FrameworkExceptionMessage.ERROR_IN_WRITING_OF_FX_SWITCH2[1], key));
+                }
+
+                return value;
             }
         }
 

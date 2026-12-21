@@ -16,7 +16,7 @@
 
 //**********************************************************************************
 //* クラス名        ：AccessTokenVerifyResultTests
-//* クラス日本語名  ：AccessToken.VerifyForResource・KindByBooleanClaim の単体テスト
+//* クラス日本語名  ：AccessToken の結果を返す Verify・KindByBooleanClaim・KindByPresenceClaim・KindByRule の単体テスト
 //*
 //* 作成者          ：玄人 幸道
 //* 更新履歴        ：
@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/19  玄人 幸道         新規作成（#825）
 //*  2026/12/19  玄人 幸道         従来の Verify でも scope と scopes の両方を読み、配列でない roles・scopes で例外にならないことのテストを足した（#838）
+//*  2026/12/21  玄人 幸道         VerifyForResource を Verify に戻したのに追随し、設定を読む Verify・KindByPresenceClaim・KindByRule のテストを足した（#851）
 //**********************************************************************************
 
 using System;
@@ -46,9 +47,12 @@ using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Public.Security;
 using Touryo.Infrastructure.Public.Security.Jwt;
 
+// bool を返す Verify（Obsolete。#851）の振る舞いも、従来どおり確かめる
+#pragma warning disable CS0618
+
 namespace TestFramework.Authentication
 {
-    /// <summary>AccessToken.VerifyForResource・KindByBooleanClaim の単体テスト（#825）</summary>
+    /// <summary>AccessToken の結果を返す Verify・KindByBooleanClaim・KindByPresenceClaim・KindByRule の単体テスト（#825・#851）</summary>
     /// <remarks>
     /// 資源サーバの側の確かめ（RFC 9068 4）と、トークンの種類の見分け（RFC 9700 4.15.1）を測る。
     /// 相手（認可サーバ）の鍵は、テストの中で生成する RS256 の鍵。
@@ -101,8 +105,8 @@ namespace TestFramework.Authentication
         /// <summary>既定の確かめ（typ を確かめ、失効は見ない）で、種類は汎用認証サイトの印で見分ける</summary>
         private AccessTokenVerifyResult Verify(string at)
         {
-            return AccessToken.VerifyForResource(at, this._asPublic, Iss, new[] { Aud },
-                AccessToken.KindByBooleanClaim(MpasClientTokenClaim));
+            return AccessToken.Verify(at, this._asPublic, Iss, new[] { Aud },
+                AccessToken.KindByBooleanClaim(MpasClientTokenClaim), null, true);
         }
 
         #region 使ってよいとき
@@ -195,7 +199,7 @@ namespace TestFramework.Authentication
             Assert.That(this.Verify(noTyp).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidTyp), "typ が無い");
 
             // requireAtJwt が false なら typ を見ない（at+jwt を付けない認可サーバのため）
-            AccessTokenVerifyResult r = AccessToken.VerifyForResource(idTokenLike, this._asPublic, Iss, new[] { Aud }, null, null, false);
+            AccessTokenVerifyResult r = AccessToken.Verify(idTokenLike, this._asPublic, Iss, new[] { Aud }, null, null, false);
             Assert.That(r.IsValid, Is.True, "requireAtJwt が false");
         }
 
@@ -203,7 +207,7 @@ namespace TestFramework.Authentication
         /// <summary>
         /// JWE（Nested JWT）なら、typ は、外側の JWE のヘッダではなく、復号して署名を確かめた中の JWS のヘッダで確かめる。
         /// 外側のヘッダは署名で守られていない（中が typ の JWT でも、外側に at+jwt を書ける）。
-        /// VerifyForResource と、bool を返す Verify（requireAtJwt が true）の両方（net10.0 だけ。設定の秘密鍵で復号するため、構成を差し替える）。
+        /// 結果を返す Verify と、bool を返す Verify（requireAtJwt が true）の両方（net10.0 だけ。設定の秘密鍵で復号するため、構成を差し替える）。
         /// </summary>
         [Test]
         [Basis("RFC 9068 4（資源サーバは typ が at+jwt であることを確かめる。暗号化されていれば、復号してから確かめる）")]
@@ -241,7 +245,7 @@ namespace TestFramework.Authentication
 
                 Assert.That(this.Verify(innerJwt).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidTyp), "中が JWT（外側は at+jwt）");
                 Assert.That(this.Verify(innerAtJwt).IsValid, Is.True, "中が at+jwt（外側に typ が無い）");
-                Assert.That(AccessToken.VerifyForResource(innerJwt, this._asPublic, Iss, new[] { Aud }, null, null, false).IsValid,
+                Assert.That(AccessToken.Verify(innerJwt, this._asPublic, Iss, new[] { Aud }, null, null, false).IsValid,
                     Is.True, "requireAtJwt が false なら typ を見ない（復号と署名は確かめた）");
 
                 string sub;
@@ -270,16 +274,16 @@ namespace TestFramework.Authentication
         public void Reason_InvalidSignature()
         {
             string at = this.Sign(Payload());
-            AccessTokenVerifyResult r = AccessToken.VerifyForResource(at, this._otherPublic, Iss, new[] { Aud }, null);
+            AccessTokenVerifyResult r = AccessToken.Verify(at, this._otherPublic, Iss, new[] { Aud }, null, null, true);
             Assert.That(r.Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature), "別の鍵");
 
             string none = Base64Url("{\"alg\":\"none\",\"typ\":\"at+jwt\"}") + "." + Base64Url(Payload().ToString(Formatting.None)) + ".";
             Assert.That(this.Verify(none).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature), "alg が none");
 
             Assert.That(this.Verify("not a jwt").Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidTyp), "JWT でない（typ を読めない）");
-            Assert.That(AccessToken.VerifyForResource("not a jwt", this._asPublic, Iss, new[] { Aud }, null, null, false).Reason,
+            Assert.That(AccessToken.Verify("not a jwt", this._asPublic, Iss, new[] { Aud }, null, null, false).Reason,
                 Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature), "JWT でない（typ を見ない）");
-            Assert.That(AccessToken.VerifyForResource(null, this._asPublic, Iss, new[] { Aud }, null, null, false).Reason,
+            Assert.That(AccessToken.Verify(null, this._asPublic, Iss, new[] { Aud }, null, null, false).Reason,
                 Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature), "null（例外にしない）");
         }
 
@@ -355,7 +359,7 @@ namespace TestFramework.Authentication
         /// isRevoked が true を返せば Revoked。isRevoked はほかの確かめがすべて通った後にだけ呼ばれ、確かめたペイロードを受ける。
         /// </summary>
         [Test]
-        [Basis("設計：AccessToken.VerifyForResource（isRevoked を受ける版）の param（ほかの確かめがすべて通った後にだけ呼ぶ）")]
+        [Basis("設計：AccessToken.Verify（結果を返す版。isRevoked を受ける版）の param（ほかの確かめがすべて通った後にだけ呼ぶ）")]
         [Basis("#825")]
         public void Reason_Revoked()
         {
@@ -363,15 +367,15 @@ namespace TestFramework.Authentication
             int calls = 0;
             Func<JObject, bool> revoked = jobj => { calls++; seenJti = (string)jobj[OAuth2AndOIDCConst.jti]; return true; };
 
-            AccessTokenVerifyResult r = AccessToken.VerifyForResource(this.Sign(Payload()), this._asPublic, Iss, new[] { Aud }, null, revoked, true);
+            AccessTokenVerifyResult r = AccessToken.Verify(this.Sign(Payload()), this._asPublic, Iss, new[] { Aud }, null, revoked, true);
             Assert.That(r.Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.Revoked));
             Assert.That(seenJti, Is.EqualTo("jti01"));
 
-            Assert.That(AccessToken.VerifyForResource(this.Sign(Payload()), this._asPublic, Iss, new[] { Aud }, null, jobj => false, true).IsValid,
+            Assert.That(AccessToken.Verify(this.Sign(Payload()), this._asPublic, Iss, new[] { Aud }, null, jobj => false, true).IsValid,
                 Is.True, "失効していない");
 
             calls = 0;
-            AccessToken.VerifyForResource(this.Sign(Payload()), this._otherPublic, Iss, new[] { Aud }, null, revoked, true);
+            AccessToken.Verify(this.Sign(Payload()), this._otherPublic, Iss, new[] { Aud }, null, revoked, true);
             Assert.That(calls, Is.EqualTo(0), "署名が通らなければ呼ばない");
         }
 
@@ -432,7 +436,7 @@ namespace TestFramework.Authentication
 
         /// <summary>種類を見分ける関数を渡さなければ Unknown（印があっても、部品は推測しない）。渡した関数の値をそのまま返す。</summary>
         [Test]
-        [Basis("設計：AccessToken.VerifyForResourceの remarks（部品は sub から推測しない。classifyKind が無ければ Unknown）")]
+        [Basis("設計：AccessToken.Verify（結果を返す版）の remarks（部品は sub から推測しない。classifyKind が無ければ Unknown）")]
         [Basis("#825")]
         public void Kind_WithoutClassifier_IsUnknown()
         {
@@ -440,20 +444,222 @@ namespace TestFramework.Authentication
             p[MpasClientTokenClaim] = true;
             string at = this.Sign(p);
 
-            AccessTokenVerifyResult r = AccessToken.VerifyForResource(at, this._asPublic, Iss, new[] { Aud }, null);
+            AccessTokenVerifyResult r = AccessToken.Verify(at, this._asPublic, Iss, new[] { Aud }, null, null, true);
             Assert.That(r.IsValid, Is.True);
             Assert.That(r.Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.Unknown));
 
             // 認可サーバの別の約束（例：client_id と sub が同じならクライアント）も、関数で表せる
             p.Remove(MpasClientTokenClaim);
             p[OAuth2AndOIDCConst.sub] = "client01";
-            r = AccessToken.VerifyForResource(this.Sign(p), this._asPublic, Iss, new[] { Aud },
+            r = AccessToken.Verify(this.Sign(p), this._asPublic, Iss, new[] { Aud },
                 jobj => (string)jobj[OAuth2AndOIDCConst.sub] == (string)jobj[OAuth2AndOIDCConst.client_id]
-                    ? AccessTokenVerifyResult.Kinds.Client : AccessTokenVerifyResult.Kinds.User);
+                    ? AccessTokenVerifyResult.Kinds.Client : AccessTokenVerifyResult.Kinds.User, null, true);
             Assert.That(r.Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.Client));
         }
 
+        /// <summary>クレームが在るかで見分ける：在れば（値によらず）Client、無ければ User（Keycloak の client credentials の client_id）</summary>
+        [Test]
+        [Basis("設計：AccessToken.KindByPresenceClaim の remarks（クレームが在れば Client、無ければ User）")]
+        [Basis("#851")]
+        public void Kind_ByPresenceClaim()
+        {
+            Func<JObject, AccessTokenVerifyResult.Kinds> kind = AccessToken.KindByPresenceClaim(OAuth2AndOIDCConst.client_id);
+
+            JObject p = Payload();
+            Assert.That(this.VerifyWith(p, kind).Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.Client), "在る");
+
+            p[OAuth2AndOIDCConst.client_id] = false;
+            Assert.That(this.VerifyWith(p, kind).Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.Client), "値によらない");
+
+            p.Remove(OAuth2AndOIDCConst.client_id);
+            Assert.That(this.VerifyWith(p, kind).Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.User), "無い");
+
+            Assert.Throws<ArgumentNullException>(() => AccessToken.KindByPresenceClaim(""), "clientTokenClaimName");
+        }
+
+        /// <summary>
+        /// 規則の文字列から作る：BooleanClaim は KindByBooleanClaim、PresenceClaim は KindByPresenceClaim と同じ。
+        /// クレームの名前は最初の ':' の後ろ全部（urn: の ':' を含む）。null・空は null、形が違えば ArgumentException。
+        /// </summary>
+        [Test]
+        [Basis("設計：AccessToken.KindByRule(string) の remarks（規則の形・null と空・形が違うときの例外）")]
+        [Basis("#851")]
+        public void Kind_ByRule()
+        {
+            JObject client = Payload();
+            client[MpasClientTokenClaim] = true;
+            JObject user = Payload();
+            user.Remove(OAuth2AndOIDCConst.client_id);
+
+            Func<JObject, AccessTokenVerifyResult.Kinds> boolean = AccessToken.KindByRule("BooleanClaim:" + MpasClientTokenClaim);
+            Assert.That(this.VerifyWith(client, boolean).Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.Client), "BooleanClaim（urn: の ':' を含む）");
+            Assert.That(this.VerifyWith(user, boolean).Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.User), "BooleanClaim の無い");
+
+            Func<JObject, AccessTokenVerifyResult.Kinds> presence = AccessToken.KindByRule("PresenceClaim:" + OAuth2AndOIDCConst.client_id);
+            Assert.That(this.VerifyWith(Payload(), presence).Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.Client), "PresenceClaim");
+            Assert.That(this.VerifyWith(user, presence).Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.User), "PresenceClaim の無い");
+
+            Assert.That(AccessToken.KindByRule(null), Is.Null, "null は見分けない");
+            Assert.That(AccessToken.KindByRule(""), Is.Null, "空は見分けない");
+
+            foreach (string bad in new[] { "BooleanClaim", "BooleanClaim:", ":client_id", "booleanclaim:x", "Other:x", "x" })
+            {
+                Assert.Throws<ArgumentException>(() => AccessToken.KindByRule(bad), bad);
+            }
+        }
+
+        /// <summary>種類を見分ける関数を渡して、引数で受ける版で確かめる</summary>
+        private AccessTokenVerifyResult VerifyWith(JObject payload, Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind)
+        {
+            return AccessToken.Verify(this.Sign(payload), this._asPublic, Iss, new[] { Aud }, classifyKind, null, true);
+        }
+
         #endregion
+
+#if NETCOREAPP
+        #region 設定を読む版（#851）
+
+        /// <summary>構成を差し替えて、テストの後で空に戻す</summary>
+        private static void WithConfig(Dictionary<string, string> appSettings, Action action)
+        {
+            Dictionary<string, string> values = new Dictionary<string, string>();
+            foreach (KeyValuePair<string, string> kv in appSettings)
+            {
+                values.Add("appSettings:" + kv.Key, kv.Value);
+            }
+
+            try
+            {
+                GetConfigParameter.InitConfiguration(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+                action();
+            }
+            finally
+            {
+                GetConfigParameter.InitConfiguration(
+                    new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string>()).Build());
+            }
+        }
+
+        /// <summary>設定の証明書の鍵（SpRp_RsaCerFilePath と組の秘密鍵）で署名する（kid を書かないので、設定の証明書で確かめる）</summary>
+        private static string SignBySettingsKey(JObject payload, string typ)
+        {
+            JWS_RS256_Param signer = new JWS_RS256_Param(TestCertificates.RsaPrivateKey().ExportParameters(true));
+            signer.JWSHeader.typ = typ;
+            return signer.Create(payload.ToString(Formatting.None));
+        }
+
+        /// <summary>
+        /// 設定を読む版は、bool を返す設定の版（Obsolete）と同じ設定で確かめる：鍵は設定から選び（証明書）、iss は SpRp_Issuer、
+        /// aud は OAuth2AndOidcClientIDs（無ければ確かめない）、typ は OAuth2AndOidcRequireAtJwt。通る・断るは、bool を返す版と同じ。
+        /// </summary>
+        [Test]
+        [Basis("設計：AccessToken.Verify（設定を読む版）の remarks（読む設定の表。bool を返す設定の版と同じ設定・同じ鍵）")]
+        [Basis("#851")]
+        public void SettingsVerify_SameAsLegacy()
+        {
+            Func<string, bool> legacy = at =>
+            {
+                string sub; List<string> roles; List<string> scopes; JObject jobj;
+                return AccessToken.Verify(at, out sub, out roles, out scopes, out jobj);
+            };
+
+            string valid = SignBySettingsKey(Payload(), JwtConst.AT_JWT);
+            JObject otherAud = Payload();
+            otherAud[OAuth2AndOIDCConst.aud] = "https://other.example.com/";
+            string otherAudToken = SignBySettingsKey(otherAud, JwtConst.AT_JWT);
+            string jwtTyp = SignBySettingsKey(Payload(), JwtConst.JWT);
+            string otherKey = this.Sign(Payload());
+
+            Dictionary<string, string> settings = new Dictionary<string, string>
+            {
+                { "SpRp_Issuer", Iss },
+                { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                { "OAuth2AndOidcClientIDs:0", Aud },
+                { "OAuth2AndOidcRequireAtJwt", "true" },
+            };
+
+            WithConfig(settings, () =>
+            {
+                AccessTokenVerifyResult r = AccessToken.Verify(valid, (Func<JObject, AccessTokenVerifyResult.Kinds>)null);
+                Assert.That(r.IsValid, Is.True, "正しい");
+                Assert.That(r.Subject, Is.EqualTo("user01"));
+                Assert.That(r.Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.Unknown), "見分ける関数が無ければ Unknown");
+                Assert.That(legacy(valid), Is.True, "bool を返す版も通す");
+
+                Assert.That(AccessToken.Verify(otherAudToken, null).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidAudience), "aud が一覧に無い");
+                Assert.That(legacy(otherAudToken), Is.False);
+
+                Assert.That(AccessToken.Verify(jwtTyp, null).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidTyp), "typ が at+jwt でない");
+                Assert.That(legacy(jwtTyp), Is.False);
+
+                Assert.That(AccessToken.Verify(otherKey, null).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature), "設定の鍵と違う");
+                Assert.That(legacy(otherKey), Is.False);
+            });
+
+            // aud の一覧が無ければ、aud を確かめない（従来どおり。4.0 で断る予定。#656）。typ も、設定が無ければ見ない
+            settings.Remove("OAuth2AndOidcClientIDs:0");
+            settings.Remove("OAuth2AndOidcRequireAtJwt");
+            WithConfig(settings, () =>
+            {
+                Assert.That(AccessToken.Verify(otherAudToken, null).IsValid, Is.True, "aud の一覧が無い");
+                Assert.That(legacy(otherAudToken), Is.True);
+                Assert.That(AccessToken.Verify(jwtTyp, null).IsValid, Is.True, "typ の設定が無い");
+                Assert.That(legacy(jwtTyp), Is.True);
+            });
+
+            // 期待する iss が空なら InvalidIssuer（null どうしを一致させない。#779）
+            settings.Remove("SpRp_Issuer");
+            JObject noIss = Payload();
+            noIss.Remove(OAuth2AndOIDCConst.iss);
+            string noIssToken = SignBySettingsKey(noIss, JwtConst.AT_JWT);
+            WithConfig(settings, () =>
+            {
+                Assert.That(AccessToken.Verify(noIssToken, null).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidIssuer), "設定の iss が空");
+                Assert.That(legacy(noIssToken), Is.False);
+            });
+        }
+
+        /// <summary>
+        /// 設定（OAuth2AndOidcTokenKindRule）の規則で見分ける：KindByRule() は、設定が無ければ null、形が違えば FrameworkException。
+        /// </summary>
+        [Test]
+        [Basis("設計：AccessToken.KindByRule()・OAuth2AndOIDCParams.TokenKindRule の remarks（設定が無ければ見分けない。形が違えば FrameworkException）")]
+        [Basis("#851")]
+        public void SettingsKindByRule()
+        {
+            JObject client = Payload();
+            client[MpasClientTokenClaim] = true;
+            string clientToken = SignBySettingsKey(client, JwtConst.AT_JWT);
+
+            Dictionary<string, string> settings = new Dictionary<string, string>
+            {
+                { "SpRp_Issuer", Iss },
+                { "SpRp_RsaCerFilePath", TestCertificates.RsaCer },
+                { "OAuth2AndOidcTokenKindRule", "BooleanClaim:" + MpasClientTokenClaim },
+            };
+
+            WithConfig(settings, () =>
+            {
+                Assert.That(AccessToken.Verify(clientToken, AccessToken.KindByRule()).Kind,
+                    Is.EqualTo(AccessTokenVerifyResult.Kinds.Client), "設定の規則で見分ける");
+            });
+
+            settings.Remove("OAuth2AndOidcTokenKindRule");
+            WithConfig(settings, () =>
+            {
+                Assert.That(AccessToken.KindByRule(), Is.Null, "設定が無ければ見分けない");
+                Assert.That(OAuth2AndOIDCParams.TokenKindRule, Is.EqualTo(""));
+            });
+
+            settings["OAuth2AndOidcTokenKindRule"] = "Other:x";
+            WithConfig(settings, () =>
+            {
+                Assert.Throws<Touryo.Infrastructure.Framework.Exceptions.FrameworkException>(() => AccessToken.KindByRule(), "形が違う");
+            });
+        }
+
+        #endregion
+#endif
 
         #region 引数の誤り
 
@@ -464,9 +670,9 @@ namespace TestFramework.Authentication
         public void Arguments_Null_Throw()
         {
             string at = this.Sign(Payload());
-            Assert.Throws<ArgumentNullException>(() => AccessToken.VerifyForResource(at, null, Iss, new[] { Aud }, null), "jws");
-            Assert.Throws<ArgumentNullException>(() => AccessToken.VerifyForResource(at, this._asPublic, "", new[] { Aud }, null), "iss");
-            Assert.Throws<ArgumentNullException>(() => AccessToken.VerifyForResource(at, this._asPublic, Iss, new string[0], null), "auds");
+            Assert.Throws<ArgumentNullException>(() => AccessToken.Verify(at, null, Iss, new[] { Aud }, null, null, true), "jws");
+            Assert.Throws<ArgumentNullException>(() => AccessToken.Verify(at, this._asPublic, "", new[] { Aud }, null, null, true), "iss");
+            Assert.Throws<ArgumentNullException>(() => AccessToken.Verify(at, this._asPublic, Iss, new string[0], null, null, true), "auds");
             Assert.Throws<ArgumentNullException>(() => AccessToken.KindByBooleanClaim(""), "clientTokenClaimName");
         }
 
@@ -483,7 +689,7 @@ namespace TestFramework.Authentication
         }
 
         /// <summary>
-        /// 従来の Verify も、範囲を scope（空白区切り）と scopes（配列）の和で返し、重なりを除く。VerifyForResource の Scopes と同じ。
+        /// 従来の Verify も、範囲を scope（空白区切り）と scopes（配列）の和で返し、重なりを除く。結果を返す Verify の Scopes と同じ。
         /// scopes だけのトークン（今の汎用認証サイト）は、2026/12/19 より前と同じ値。
         /// </summary>
         /// <param name="scope">scope の値（null なら入れない）</param>
@@ -513,12 +719,12 @@ namespace TestFramework.Authentication
 
             string[] expectedList = expected.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             Assert.That(actual, Is.EqualTo(expectedList));
-            Assert.That(this.Verify(at).Scopes, Is.EqualTo(expectedList), "VerifyForResource と同じ");
+            Assert.That(this.Verify(at).Scopes, Is.EqualTo(expectedList), "結果を返す Verify と同じ");
         }
 
         /// <summary>
         /// 従来の Verify は、roles・scopes が配列でなければ空にし、例外にしない（ほかの確かめどおり true を返す）。
-        /// 配列の、文字列でない要素は読まない。VerifyForResource と同じ読み方。
+        /// 配列の、文字列でない要素は読まない。結果を返す Verify と同じ読み方。
         /// </summary>
         [Test]
         [Basis("設計：AccessToken.Verify の remarks（roles・scopes は文字列の配列のときだけ読む。配列でない値は空）")]
