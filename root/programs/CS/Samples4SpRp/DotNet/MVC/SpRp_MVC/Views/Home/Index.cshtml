@@ -1,5 +1,5 @@
 ﻿@{
-    // フローを選ぶ画面（#668）。リンクは Fapi1Controller.Start・Fapi2Controller.Start へ行く。
+    // フローを選ぶ画面（#668）。リンクは Fapi1Controller.Start・Fapi2Controller.Start・OidcController.Start（#772）へ行く。
     //   FAPI1 の pkce と FAPI2 の ros は、MultiPurposeAuthSite#512 からの MPAS（スタブ）では、認可要求の段で断られる（#767。README の 4.2 節）
     //   { コントローラ, flow, responseMode, 表示 }
     string[][] flows = new string[][]
@@ -16,6 +16,10 @@
         new string[] { "Fapi2", "ros",    "query.jwt", "FAPI2 : Request Object を /ros に預ける ＋ private_key_jwt ＋ PKCE（S256）、JARM（query.jwt）（MPAS では断られる）" },
         new string[] { "Fapi2", "par_mtls", "",          "FAPI2 : PAR ＋ tls_client_auth（MTLS）＋ PKCE（S256）" },
         new string[] { "Fapi2", "par_mtls", "query.jwt", "FAPI2 : PAR ＋ tls_client_auth（MTLS）＋ PKCE（S256）、JARM（query.jwt）" },
+        // FAPI でない一般の OIDC（#772。SpRp_MVC2 の oidc・oidc-pkjwt・oidc-nopar と対）
+        new string[] { "Oidc",  "secret",       "", "OIDC : PAR ＋ client_secret_post ＋ PKCE（S256）" },
+        new string[] { "Oidc",  "pkjwt",        "", "OIDC : PAR ＋ private_key_jwt ＋ PKCE（S256）" },
+        new string[] { "Oidc",  "secret_nopar", "", "OIDC : client_secret_post ＋ PKCE（S256）（PAR なし）" },
     };
 }
 <!DOCTYPE html>
@@ -25,7 +29,7 @@
     <title>SpRp_MVC</title>
 </head>
 <body>
-    <h1>SpRp_MVC（FAPI 1.0・2.0 のクライアント）</h1>
+    <h1>SpRp_MVC（FAPI 1.0・2.0 と、一般の OIDC のクライアント）</h1>
     <p>IdP は MPAS のスタブ。クライアントの登録は Samples4SpRp\container\Stub\Samples4SpRp.stub.json（README の 5 節）。</p>
     <ul id="flows">
         @foreach (string[] f in flows)

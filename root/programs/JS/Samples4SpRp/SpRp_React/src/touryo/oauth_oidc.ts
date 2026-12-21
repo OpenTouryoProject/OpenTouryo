@@ -57,6 +57,15 @@
 //   **nonce は確かめない**（§12.2：更新で返る id_token は nonce を持たなくてよい）。
 //   **更新に使う client_id は、サインインに使ったもの**（PKCE か Hybrid か。保存しておく）。
 //
+// ＜ログアウト（RP-Initiated Logout。#843）＞
+//   **IdP の end_session へ移り、IdP のセッションも消す**（OpenID Connect RP-Initiated Logout 1.0 §2）。アプリの状態は、移る前に消す。
+//   | パラメタ | 何のため |
+//   |---|---|
+//   | id_token_hint | サインインで受けた id_token（更新で受けたら、それに替える）。どの利用者・どのクライアントのセッションかを IdP に示す（§2 の RECOMMENDED） |
+//   | client_id | サインインに使ったもの（PKCE か Hybrid か）。post_logout_redirect_uri を、どのクライアントの登録と照らすかを示す |
+//   | post_logout_redirect_uri | 戻り先（IdP に登録したものと同じ。§3） |
+//   **アプリだけのサインアウト（clearSignInStatus。IdP のセッションは残る）も残す。**
+//
 // ＜保存先＞
 //   **sessionStorage**（タブを閉じれば消える。他のタブとは共有しない）。
 //   state・nonce・code_verifier は**認可の往復だけに使い、使ったら消す。**
@@ -108,6 +117,8 @@ const STORAGE_KEYS = {
   REFRESH_TOKEN: 'refresh_token',
   CLIENT_ID: 'client_id',
   USER_INFO: 'user_info',
+  // ログアウトの id_token_hint に使う（#843）
+  ID_TOKEN: 'id_token',
 } as const;
 
 // フローごとの client_id と response_type
@@ -200,6 +211,7 @@ export function clearSignInStatus(): void {
   storage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
   storage.removeItem(STORAGE_KEYS.CLIENT_ID);
   storage.removeItem(STORAGE_KEYS.USER_INFO);
+  storage.removeItem(STORAGE_KEYS.ID_TOKEN);
 }
 
 // ---------------------------------------------------------------
@@ -314,6 +326,8 @@ export async function handleAuthorizationResponse(): Promise<UserInfo> {
 
   storage.setItem(STORAGE_KEYS.ACCESS_TOKEN, token.access_token);
   storage.setItem(STORAGE_KEYS.USER_INFO, JSON.stringify(userInfo));
+  // ログアウトの id_token_hint に使う（#843）
+  storage.setItem(STORAGE_KEYS.ID_TOKEN, token.id_token);
   // 更新に使う（#752）
   storage.setItem(STORAGE_KEYS.CLIENT_ID, clientId);
   if (token.refresh_token) {
@@ -377,6 +391,10 @@ export async function refreshAccessToken(): Promise<{ idToken: boolean }> {
   }
 
   storage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
+  // 更新の応答に id_token があれば、ログアウトの id_token_hint もそれに替える（#843）
+  if (data.id_token) {
+    storage.setItem(STORAGE_KEYS.ID_TOKEN, data.id_token);
+  }
   if (data.refresh_token) {
     storage.setItem(STORAGE_KEYS.REFRESH_TOKEN, data.refresh_token);
   }
@@ -601,6 +619,26 @@ export function getUserInfo(): UserInfo | null {
   return json ? JSON.parse(json) as UserInfo : null;
 }
 
+// ---------------------------------------------------------------
+// ログアウト（RP-Initiated Logout。#843）の URL を作り、アプリの状態を消す
+// ---------------------------------------------------------------
+// 引数    －
+// 戻り値  IdP の end_session の URL（呼び出し側が、そこへ移る）
+// ---------------------------------------------------------------
+// 確かめることは、ファイルの冒頭の「ログアウト」。**状態は、URL を作ってから消す**（id_token・client_id を使うため）。
+// ---------------------------------------------------------------
+export function createLogoutRequestUrl(): string {
+  const params = new URLSearchParams();
+  const idToken = storage.getItem(STORAGE_KEYS.ID_TOKEN);
+  if (idToken) {
+    params.set('id_token_hint', idToken);
+  }
+  params.set('client_id', storage.getItem(STORAGE_KEYS.CLIENT_ID) ?? constants.ClientId);
+  params.set('post_logout_redirect_uri', constants.PostLogoutRedirectUri);
+  clearSignInStatus();
+  return `${constants.EndSessionRequestUrl}?${params.toString()}`;
+}
+
 // 全関数をオブジェクトとしてデフォルトエクスポート
 const oauth_oidc = {
   getParameterFromFragment,
@@ -614,6 +652,7 @@ const oauth_oidc = {
   getUserInfo,
   refreshAccessToken,
   hasRefreshToken,
+  createLogoutRequestUrl,
 };
 
 export default oauth_oidc;

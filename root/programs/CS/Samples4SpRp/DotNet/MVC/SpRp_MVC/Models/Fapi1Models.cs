@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/07  玄人 幸道         新規作成（#668）
+//*  2026/12/20  玄人 幸道         一般の OIDC の更新（refresh_token の有無・access_token の指紋・更新したか）を足した（#845）
 //*  2026/11/09  玄人 幸道         FAPI2 でも使う。結果に Profile（FAPI 1.0 / 2.0）と、預け先（PAR・/ros）を足した（#668 の追加）
 //**********************************************************************************
 
@@ -87,5 +88,14 @@ namespace SpRp_MVC.Models
 
         /// <summary>UserInfo（JSON）</summary>
         public string UserInfo { get; set; }
+
+        /// <summary>refresh_token を持っていて、更新できるか（一般の OIDC だけ。#845）</summary>
+        public bool CanRefresh { get; set; }
+
+        /// <summary>access_token の指紋（SHA-256 の先頭 16 文字。更新で入れ替わったかを見る。トークンそのものは出さない。#845）</summary>
+        public string AccessTokenHash { get; set; }
+
+        /// <summary>refresh_token で更新した結果か（#845）</summary>
+        public bool Refreshed { get; set; }
     }
 }

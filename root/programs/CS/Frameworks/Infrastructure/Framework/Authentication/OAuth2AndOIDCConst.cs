@@ -39,6 +39,8 @@
 //*                                responseのsummaryの誤記を直した
 //*  2026/11/06  玄人 幸道         username・ログアウト（post_logout_redirect_uri・logout_token・sid・events）・
 //*                                token_endpoint_auth_method・tls_client_auth_subject_dn・invalid_request_object の定数を追加（#663）
+//*  2026/12/19  玄人 幸道         cnf のメンバ x5t#S256（x5t_S256）を追加（RFC 8705 3.1。#825）
+//*  2026/12/21  玄人 幸道         基盤の Web API が積む、トークンの種類と client_id のクレームの urn（UrnTokenKindClaim・UrnClientIdClaim）を追加（#851）
 //**********************************************************************************
 
 // urnはClaimのurnで、
@@ -513,6 +515,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>x5t</summary>
         public const string x5t = "x5t";
 
+        /// <summary>x5t#S256（クライアント証明書の SHA-256 の指紋。cnf のメンバ。RFC 8705 3.1）</summary>
+        public const string x5t_S256 = "x5t#S256";
+
         /// <summary>x5u</summary>
         public const string x5u = "x5u";
 
@@ -573,6 +578,17 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>claimsクレームのurn</summary>
         public static readonly string UrnClaimsClaim = UrnClaimBase + claims;
+
+        /// <summary>
+        /// トークンの種類（AccessTokenVerifyResult.Kinds の名前：User・Client・Unknown）のurn。
+        /// 基盤の Web API（MyBaseAsyncApiController）が、確かめたアクセス トークンについて積む（#851）
+        /// </summary>
+        public static readonly string UrnTokenKindClaim = UrnClaimBase + "token_kind";
+
+        /// <summary>
+        /// client_id クレームのurn。基盤の Web API（MyBaseAsyncApiController）が、アクセス トークンに client_id が在れば積む（#851）
+        /// </summary>
+        public static readonly string UrnClientIdClaim = UrnClaimBase + client_id;
 
         /// <summary>rolesクレームのurn</summary>
         public static readonly string UrnRolesClaim = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role";

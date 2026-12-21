@@ -33,6 +33,9 @@
 //*  2020/06/23  西野 大介         audの検証を見直した（Keycloakコンパチ）
 //*  2026/11/05  玄人 幸道         要求ごとの値（性能測定・Controller / Action 名）をフィールドに持たないようにした（#651）
 //*                                （属性のインスタンスは全ての要求で共有されるため、同時の要求で 500 やログの入れ替わりになっていた）
+//*  2026/12/21  玄人 幸道         Bearer のアクセス トークンを、結果を返す AccessToken.Verify と、設定 OAuth2AndOidcTokenKindRule の
+//*                                見分けの関数（AccessToken.KindByRule()）で確かめ、クライアントだけのトークンの sub を、
+//*                                利用者の名前（ClaimTypes.Name）に入れないようにした（RFC 9700 4.15.1。#851）
 //**********************************************************************************
 
 #pragma warning disable 1998
@@ -416,6 +419,10 @@ namespace Touryo.Infrastructure.Business.Presentation
                 // -------------------------------------------------------------
                 List<Claim> claims = null;
 
+                // トークンの種類（利用者か、クライアントだけか）を見分ける関数。設定 OAuth2AndOidcTokenKindRule の規則で作る（#851）。
+                // 設定が無ければ null（見分けない）。形が違えば FrameworkException（設定の誤りを、未認証として隠さない。try の外で作る）
+                Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind = AccessToken.KindByRule();
+
                 if (authenticationContext.Request.Headers.Authorization != null)
                 {
                     try
@@ -425,23 +432,32 @@ namespace Touryo.Infrastructure.Business.Presentation
 
                             string access_token = authenticationContext.Request.Headers.Authorization.Parameter;
 
-                            string sub = "";
-                            List<string> roles = null;
-                            List<string> scopes = null;
-                            JObject jobj = null;
+                            AccessTokenVerifyResult result = AccessToken.Verify(access_token, classifyKind);
 
-                            if (AccessToken.Verify(access_token, out sub, out roles, out scopes, out jobj))
+                            if (result.IsValid)
                             {
                                 // ActionFilterAttributeとApiController間の情報共有はcontext.Principalを使用する。
                                 // ★ 必要であれば、他の業務共通引継ぎ情報などをロードする。
-                                claims = new List<Claim>()
+                                claims = new List<Claim>();
+
+                                // クライアントだけのトークン（client_credentials）の sub は、利用者ではなくクライアントを表す。
+                                // 利用者の名前（ClaimTypes.Name）に入れない（GetClaims は「未認証」を返す。RFC 9700 4.15.1。#851）。
+                                // 種類を見分けない（設定 OAuth2AndOidcTokenKindRule が無い。Unknown）なら、従来どおり sub を入れる（後方互換）。
+                                // **設定しないと、クライアントだけのトークンの sub も利用者の名前になる**（取り違えは、設定で防ぐ。Business の ANALYSIS.md 5 節）。
+                                if (result.Kind != AccessTokenVerifyResult.Kinds.Client)
                                 {
-                                    new Claim(ClaimTypes.Name, sub),
-                                    new Claim(ClaimTypes.Role, string.Join(",", roles)),
-                                    new Claim(OAuth2AndOIDCConst.UrnScopesClaim, string.Join(",", scopes)),
-                                    new Claim(OAuth2AndOIDCConst.UrnAudienceClaim, jobj[OAuth2AndOIDCConst.aud].ToString()),
-                                    new Claim("IpAddress", MyBaseAsyncApiController.GetClientIpAddress(authenticationContext.Request))
-                                };
+                                    claims.Add(new Claim(ClaimTypes.Name, result.Subject));
+                                }
+
+                                claims.Add(new Claim(ClaimTypes.Role, string.Join(",", result.Roles)));
+                                claims.Add(new Claim(OAuth2AndOIDCConst.UrnScopesClaim, string.Join(",", result.Scopes)));
+                                claims.Add(new Claim(OAuth2AndOIDCConst.UrnAudienceClaim, result.Payload[OAuth2AndOIDCConst.aud].ToString()));
+                                claims.Add(new Claim(OAuth2AndOIDCConst.UrnTokenKindClaim, result.Kind.ToString()));
+                                if (!string.IsNullOrEmpty(result.ClientId))
+                                {
+                                    claims.Add(new Claim(OAuth2AndOIDCConst.UrnClientIdClaim, result.ClientId));
+                                }
+                                claims.Add(new Claim("IpAddress", MyBaseAsyncApiController.GetClientIpAddress(authenticationContext.Request)));
 
                                 // The request message contains valid credential.
                                 authenticationContext.Principal = new ClaimsPrincipal(

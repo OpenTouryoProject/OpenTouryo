@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — Web サービスのサンプル（CS/Samples/WS_sample）
 
-対象: `root/programs/CS/Samples/WS_sample`（net48） / 最終更新: 2026-10-16
+対象: `root/programs/CS/Samples/WS_sample`（net48） / 最終更新: 2026-12-21
 
 上位: [`Samples/ANALYSIS.md`](../ANALYSIS.md)（前提・呼び出しパターン・`ActionType`・設定・Legacy との関係）
 
@@ -90,7 +90,8 @@ WSServer_sample（B 層・D 層）── WSIFType_sample（引数・戻り値の
 
 - 認証は `MyBaseAsyncApiController` 属性（`EnumHttpAuthHeader.None | Bearer`。**認証が無くても通し**、Bearer があればアクセス トークンを検証する）
 - **アクセス トークンの発行者は MPAS のスタブ**（`app.config` の `SpRp_Issuer` = `https://localhost:44310`、鍵は `SpRp_JwkSetUri` = `/jwkcerts`。#649）。
-  WS クライアントの外部ログイン（2.2 節）と揃えてある。検証は `AccessToken.Verify` の既存の版（鍵と iss は設定から。**aud は確かめない**。#601）
+  WS クライアントの外部ログイン（2.2 節）と揃えてある。検証は、結果を返す `AccessToken.Verify` の設定を読む版（鍵と iss は設定から。**aud は確かめない**。#601。
+  `bool` を返す版は Obsolete。#851）。トークンの種類の設定（`OAuth2AndOidcTokenKindRule`）は置いていないので、見分けず、従来どおり `sub` を利用者の名前にする
 - OWIN の `Startup` を持つ
 - **net48 版には OpenAPI（IDL）が無い**（クラシック ASP.NET のため。#580。.NET 10 版だけが `/openapi/v1.json` を出す）
 

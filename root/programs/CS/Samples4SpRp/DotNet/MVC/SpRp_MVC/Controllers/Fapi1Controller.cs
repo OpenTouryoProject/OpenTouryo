@@ -30,6 +30,7 @@
 //*  2026/11/19  玄人 幸道         client_assertion・Request Object の署名を PS256 にした（MPAS の FAPI の登録は PS256・ES256 に限る。#709）
 //*  2026/11/19  玄人 幸道         トークン要求の client_assertion の aud を issuer にした（RFC 10070。MPAS#398 から、トークン エンドポイントの URL は受けない。#710）
 //*  2026/12/10  玄人 幸道         oauth2・oidc は、署名した Request Object を PAR に預けて送り、トークン要求と UserInfo に DPoP の証明を付けるようにした（MPAS#498・#499。#767）
+//*  2026/12/20  玄人 幸道         DPoP の署名器を静的な 1 つにして共有するのをやめ、秘密鍵の JWK だけを持ち、署名器は要求ごとに作る（JWS はスレッドセーフでない。#839）
 //**********************************************************************************
 
 using System;
@@ -102,13 +103,15 @@ namespace SpRp_MVC.Controllers
         /// <summary>Request Object の有効期間（FAPI 2.0 Message Signing §5.3.1 は、exp - nbf を 60 分以下に求める。FAPI1 も同じ値を使う）</summary>
         internal static readonly TimeSpan RequestObjectLifetime = TimeSpan.FromMinutes(5);
 
-        /// <summary>DPoP の鍵（プロセスごとに 1 つ。EC の P-256。FAPI1 の oauth2・oidc と、FAPI2 の par・ros で使う。#725・#767）</summary>
+        /// <summary>DPoP の鍵（秘密鍵の JWK。プロセスごとに 1 つ。EC の P-256。FAPI1 の oauth2・oidc と、FAPI2 の par・ros で使う。#725・#767）</summary>
         /// <remarks>
         /// **DPoP の鍵は、登録が要らない**（その場で作り、トークンはその鍵の指紋（`cnf.jkt`）に縛られる。RFC 9449 §1・§6）。
         /// **トークン要求と UserInfo は、同じ鍵で証明する**（1 回の戻りの中で使い終わるので、プロセスごとの鍵で足りる）。
+        /// **共有するのは JWK だけで、署名器（JWS）は要求ごとに CreateDPoPSigner で作る**（JWS はスレッドセーフでない。鍵のオブジェクトを使い回すので、
+        /// 要求の間で共有して並行に使わない。#839）。
         /// </remarks>
-        internal static readonly Lazy<Tuple<JWS, JObject>> DPoPKey =
-            new Lazy<Tuple<JWS, JObject>>(Fapi1Controller.CreateDPoPKey);
+        internal static readonly Lazy<JObject> DPoPKey =
+            new Lazy<JObject>(Fapi1Controller.CreateDPoPKey);
 
         #endregion
 
@@ -356,7 +359,7 @@ namespace SpRp_MVC.Controllers
             string tokenResponse;
 
             // **oauth2・oidc は、トークンを DPoP の鍵に縛る**（FAPI 1.0 Advanced §5.2.2 の 5。MPAS#499。#767）
-            Tuple<JWS, JObject> dpop = s.Flow == FlowPkce ? null : Fapi1Controller.DPoPKey.Value;
+            Tuple<JWS, JObject> dpop = s.Flow == FlowPkce ? null : Fapi1Controller.CreateDPoPSigner();
 
             if (s.Flow == FlowPkce)
             {
@@ -498,15 +501,21 @@ namespace SpRp_MVC.Controllers
         }
 
         /// <summary>DPoP の鍵を作る（EC の P-256。ES256 で署名する）</summary>
-        /// <returns>署名する JWS と、公開鍵の JWK（DPoP の証明のヘッダに入れる。秘密の d は含まない）</returns>
-        private static Tuple<JWS, JObject> CreateDPoPKey()
+        /// <returns>秘密鍵の JWK</returns>
+        private static JObject CreateDPoPKey()
         {
-            JObject privateJwk;
             using (ECDsa ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256))
             {
-                privateJwk = JObject.Parse(new EccPrivateKeyConverter().ParamToJwk(ecdsa.ExportParameters(true)));
+                return JObject.Parse(new EccPrivateKeyConverter().ParamToJwk(ecdsa.ExportParameters(true)));
             }
+        }
 
+        /// <summary>DPoP の署名器を、その要求のために作る（鍵は DPoPKey。#839）</summary>
+        /// <returns>署名する JWS と、公開鍵の JWK（DPoP の証明のヘッダに入れる。秘密の d は含まない）</returns>
+        /// <remarks>要求の中では、トークン要求と UserInfo で、この署名器を順に使う（並行には使わない）。</remarks>
+        internal static Tuple<JWS, JObject> CreateDPoPSigner()
+        {
+            JObject privateJwk = Fapi1Controller.DPoPKey.Value;
             return Tuple.Create(JwsFactory.CreateFromPrivateJwk(JwtConst.ES256, privateJwk), JwkOperator.ToPublic(privateJwk));
         }
 

@@ -17,6 +17,8 @@
 //   /          : サインイン・結果（クレーム・トークン）・更新・リソース サーバの呼び出し・ログアウト
 //   /callback  : 認可応答の戻り先（signinRedirectCallback。終わったら / へ）
 // E2E（Samples4SpRp/E2E/Spa2E2E.ps1）は、data-testid の要素を読む。
+//   **目印の名前は、Open棟梁 の形の SPA（SpRp_React）と揃える**（callapi・access-token-hash。#843）。
+//   リソース サーバの呼び出しは、サインインの前（トークン無しの対照）にも出す（#843）。
 // ---------------------------------------------------------------
 
 import { useCallback, useEffect, useState } from 'react';
@@ -28,11 +30,33 @@ function reason(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/**
+ * access_token の指紋（SHA-256 の先頭 8 桁）。**トークンそのものは画面に出さない**（#843）。
+ * E2E は、更新で入れ替わったことと、Bearer に使ったものを、これで見る（SpRp_React と同じ形）
+ */
+async function fingerprint(token: string | undefined): Promise<string> {
+  if (!token) return '';
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+  return Array.from(digest.slice(0, 4), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
+  const [tokenHash, setTokenHash] = useState('');
+
+  // access_token が変わったら、指紋を求め直す
+  useEffect(() => {
+    let alive = true;
+    void fingerprint(user?.access_token).then((h) => {
+      if (alive) setTokenHash(h);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [user]);
 
   // 開いたら：戻り先なら応答を処理し、そうでなければ保存済みの利用者を読む
   useEffect(() => {
@@ -79,12 +103,13 @@ export default function App() {
     }
   }, [user]);
 
-  /** リソース サーバを Bearer で呼ぶ */
+  /** リソース サーバを呼ぶ（サインインしていれば Bearer を付ける。サインインの前は付けない＝トークン無しの対照。#843） */
   const callApi = async () => {
     setError('');
     setMessage('');
     try {
-      const response = await fetch(ClaimsUrl, { headers: { Authorization: `Bearer ${user?.access_token ?? ''}` } });
+      const token = user && !user.expired ? user.access_token : '';
+      const response = await fetch(ClaimsUrl, token ? { headers: { Authorization: `Bearer ${token}` } } : {});
       if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
       setMessage(JSON.stringify(await response.json()));
     } catch (e) {
@@ -119,6 +144,9 @@ export default function App() {
           </p>
           <button type="button" data-testid="signin" onClick={signIn}>
             サインイン（認可コード ＋ PKCE）
+          </button>{' '}
+          <button type="button" data-testid="callapi" onClick={() => void callApi()}>
+            リソース サーバを呼ぶ（トークン無し）
           </button>
         </>
       ) : (
@@ -130,7 +158,7 @@ export default function App() {
             <button type="button" data-testid="renew" onClick={() => void renew()}>
               トークンを更新
             </button>{' '}
-            <button type="button" data-testid="call-api" onClick={() => void callApi()}>
+            <button type="button" data-testid="callapi" onClick={() => void callApi()}>
               リソース サーバを呼ぶ（Bearer）
             </button>{' '}
             <button type="button" data-testid="signout" onClick={signOut}>
@@ -154,6 +182,7 @@ export default function App() {
           <ul>
             <li>
               access_token : <span data-testid="has-access-token">{user.access_token ? 'あり' : 'なし'}</span>
+              {'（'}<span data-testid="access-token-hash">{tokenHash}</span>{'）'}
             </li>
             <li>
               refresh_token : <span data-testid="has-refresh-token">{user.refresh_token ? 'あり' : 'なし'}</span>

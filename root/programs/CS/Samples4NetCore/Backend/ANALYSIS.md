@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — 現行の Web サンプル（CS/Samples4NetCore/Backend）
 
-対象: `root/programs/CS/Samples4NetCore/Backend`（net10.0） / 最終更新: 2026-10-16
+対象: `root/programs/CS/Samples4NetCore/Backend`（net10.0） / 最終更新: 2026-12-21
 
 上位: [`Samples4NetCore/ANALYSIS.md`](../ANALYSIS.md)（区画の俯瞰・前提・ビルド・net48 との対応）
 
@@ -122,9 +122,13 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
   無かった SQL 定義 `DaoProducts_D2_Select.xml`・`DaoProducts_D3_Update.xml` を `root/files/resource/Sql` に足した（ほかの同名の SQL 定義は、生成物と見出しのほかは同じなので、同梱のものを使う。
   リソース サーバは `SqlTextFilePath`（`C:/root/files/resource/Sql`）から読むので、手元の `C:\root` にも写す）。選択肢は共通 Dao（`CmnDao`）に固定の SQL を渡して読む（#573）
 - **`Bearer`（アクセス トークン）の発行者は MPAS のスタブ**（`appsettings.json` の `SpRp_Issuer` = `https://localhost:44310`、
-  鍵は `SpRp_JwkSetUri` = `/jwkcerts`。#649）。検証は `AccessToken.Verify` の既存の版（鍵と iss は設定から。**aud は確かめない**。#601）
+  鍵は `SpRp_JwkSetUri` = `/jwkcerts`。#649）。検証は、基盤の Web API の属性が、結果を返す `AccessToken.Verify` の設定を読む版で行う（鍵と iss は設定から。
+  `aud` は `OAuth2AndOidcClientIDs`、`typ` は `OAuth2AndOidcRequireAtJwt`。#844。トークンの種類は `OAuth2AndOidcTokenKindRule`（MPAS の `BooleanClaim:urn:mpas:client_token`）で見分け、
+  クライアントだけのトークンなら `userName` を「未認証」にする。#851）
 - **`GET api/json/claims` は、Bearer の検証の結果を返す**（`{ userName, roles, scopes }`。#649）。
   **SPA のサンプル（`JS/Samples4SpRp`）が使う。** トークンが無い・検証に失敗したときも 200 で、`userName` は「未認証」。DB は読まない
+- **`GET api/resource/claims` は、属性に乗らず、部品（結果を返す `AccessToken.Verify`）を直に使って Bearer を確かめる手本**（`Controllers/ResourceController.cs`。#846・#851）。
+  確かめに通らなければ 401（RFC 6750 3.1）。ケースは [`Samples4SpRp/README.md`](../../Samples4SpRp/README.md) 2.9 節
 - **OpenAPI を標準機能で出す**（`AddOpenApi` / `MapOpenApi`、`/openapi/v1.json`。#580）。
   `Microsoft.OpenApi` は脆弱性のある推移的な版を避けるため csproj に明示している
 - `MVC_Sample` と違い、**Cookie 認証・セッション・データ保護を持たない**（`AddMvc` も不要。#582）。

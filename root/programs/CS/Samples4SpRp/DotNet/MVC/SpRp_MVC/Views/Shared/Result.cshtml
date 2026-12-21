@@ -25,7 +25,23 @@
         {
             <tr><th>id_token の形</th><td>@Model.IdTokenForm</td></tr>
         }
+        @if (!string.IsNullOrEmpty(Model.AccessTokenHash))
+        {
+            <tr><th>access_token の指紋</th><td id="access-token-hash">@Model.AccessTokenHash</td></tr>
+            <tr><th>refresh_token</th><td id="refresh-token" data-has="@(Model.CanRefresh ? "true" : "false")">@(Model.CanRefresh ? "あり" : "なし")</td></tr>
+        }
     </table>
+    @if (Model.Refreshed)
+    {
+        <p id="refreshed">refresh_token で更新しました（クライアント認証あり。#845）</p>
+    }
+    @if (Model.CanRefresh)
+    {
+        <form method="post" action="@Url.Action("Refresh", "Oidc")">
+            @Html.AntiForgeryToken()
+            <button id="refresh" type="submit">更新（refresh_token）</button>
+        </form>
+    }
     @if (!string.IsNullOrEmpty(Model.IdTokenClaims))
     {
         <h2>id_token のクレーム</h2>

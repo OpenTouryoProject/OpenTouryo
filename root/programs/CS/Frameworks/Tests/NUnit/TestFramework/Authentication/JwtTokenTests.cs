@@ -46,6 +46,7 @@
 //*  2026/12/15  玄人 幸道         Verify（jwe を渡さない）が、DecryptionAlg の 1 つの JWE の alg だけを受けることのテストを足した（#819）
 //*  2026/12/17  玄人 幸道         IdToken.Verify が、aud に信頼しない相手が並んだ ID トークンを断ることにしたので、期待値を変え、テストを足した（#804）
 //*  2026/12/17  玄人 幸道         AccessToken.Verify（requireAtJwt を受ける版）が、typ が at+jwt でないものを断るテストを足した（#805）
+//*  2026/12/21  玄人 幸道         CS0618 を抑える理由に、bool を返す AccessToken.Verify（Obsolete。#851）を足した
 //**********************************************************************************
 
 using System;
@@ -69,7 +70,7 @@ using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Public.Security;
 using Touryo.Infrastructure.Public.Security.Jwt;
 
-// CheckClaims は Obsolete（#662）だが、利用者が使い続ける版なので、振る舞いを確かめ続ける。
+// CheckClaims（#662）・bool を返す AccessToken.Verify（#851）は Obsolete だが、利用者が使い続ける版なので、振る舞いを確かめ続ける。
 #pragma warning disable CS0618
 
 namespace TestFramework.Authentication

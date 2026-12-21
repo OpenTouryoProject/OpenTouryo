@@ -22,11 +22,15 @@
       |---|---|---|
       | device | 承認せずに拒否（Deny）する | 終了コード 1、access_denied |
       | pkce   | 戻りの state を書き換えて届ける | 終了コード 1、state の不一致 |
+      | pkce（SpRp_CLI だけ。#845） | 認可要求の code_challenge を、別の値に書き換える（対照（code_challenge）） | 終了コード 1、invalid_grant（RFC 7636 4.6） |
+      | pkce（SpRp_CLI だけ。#845） | 認可要求から code_challenge・code_challenge_method を除く（対照（PKCE なし）） | IdP が、認可要求か、code_verifier を付けたトークン要求を断る（PKCE の格下げ。RFC 9700 2.1.1）。終了コード 1 |
       | cc     | 秘密を書き換えた設定で動かす | 終了コード 1、invalid_client |
       | jwtbearer | 別の鍵（SHA256RSA_Server.pfx）で署名させる | 終了コード 1、invalid_client |
       | ropc   | 違うパスワードを入れる | 終了コード 1、invalid_grant（RFC 6749 §5.2。MPAS#443 より前のスタブは access_denied） |
 
       **cc・jwtbearer の対照は、出力フォルダを -OutputDir に写し、設定ファイルだけを書き換えて動かす**（ビルドの成果物は変えない）。
+      **PKCE の 2 つの対照は、SpRp_CLI だけで回す**（認可要求をクエリで送るので書き換えられる。SpRp_CLI2 はライブラリの既定で PAR を使い、
+      code_challenge が URL に載らない。旧サンプルの LIR_Login_CLI は扱わない）。
       **対照は正常の後に回す**（MPAS は、クライアント認証と利用者のパスワードの「連続した」失敗を数え、成功で消す。#305）。
 
     ＜CLI の起動のしかた＞
@@ -111,6 +115,7 @@
      2026/12/09  玄人 幸道         SpRp_CLI2 を、Keycloak（-Idp KCK）でも回すようにした（PAR の既知の不適合はスタブだけ。#762）
      2026/12/10  玄人 幸道         SpRp_CLI2 の PAR の既知の不適合のケースを外し、スタブでも refresh_token の更新まで通ることを見るようにした（MultiPurposeAuthSite#506・#507 が直った。#762）
      2026/12/10  玄人 幸道         ropc の正常で、refresh_token が返れば、更新して UserInfo を呼べることまで見るようにした（#752）
+     2026/12/20  玄人 幸道         SpRp_CLI の pkce に、code_challenge の書き換えと、PKCE を付けない認可要求の対照を足した（#845）
      2026/12/11  玄人 幸道         SpRp_CLI の device・pkce の正常で、refresh_token が返れば、client_id だけで更新・取り消しできることまで見るようにした（#768）
 #>
 [CmdletBinding()]
@@ -188,9 +193,9 @@ $cli2 = Join-Path $progRoot 'CS\Samples4SpRp\DotNet\CLI2\SpRp_CLI2\bin\Debug\net
 # Exe : 実行ファイル（.dll なら dotnet で動かす）
 $targets = @(
     @{ Name = 'SpRp_CLI (net48)';        Flow = 'device'; Exe = "$sprp\net48\SpRp_CLI.exe";   Args = 'device' }
-    @{ Name = 'SpRp_CLI (net48)';        Flow = 'pkce';   Exe = "$sprp\net48\SpRp_CLI.exe";   Args = 'pkce --no-browser' }
+    @{ Name = 'SpRp_CLI (net48)';        Flow = 'pkce';   Exe = "$sprp\net48\SpRp_CLI.exe";   Args = 'pkce --no-browser'; PkceControls = $true }
     @{ Name = 'SpRp_CLI (net10.0)';      Flow = 'device'; Exe = "$sprp\net10.0\SpRp_CLI.dll"; Args = 'device' }
-    @{ Name = 'SpRp_CLI (net10.0)';      Flow = 'pkce';   Exe = "$sprp\net10.0\SpRp_CLI.dll"; Args = 'pkce --no-browser' }
+    @{ Name = 'SpRp_CLI (net10.0)';      Flow = 'pkce';   Exe = "$sprp\net10.0\SpRp_CLI.dll"; Args = 'pkce --no-browser'; PkceControls = $true }
     @{ Name = 'DAG_Login_CLI (net10.0)'; Flow = 'device'; Exe = $dag;                          Args = 'login --yes' }
     @{ Name = 'LIR_Login_CLI (net10.0)'; Flow = 'pkce';   Exe = $lir;                          Args = 'login --no-browser' }
     @{ Name = 'SpRp_CLI2 (net10.0)';     Flow = 'device'; Exe = $cli2;                         Args = 'device' }
@@ -219,6 +224,12 @@ if ($Idp -eq 'KCK') { $targets = @($targets | Where-Object { $_.Flow -ne 'jwtbea
 
 $cases = @('正常')
 if (-not $SkipControl) { $cases += '対照' }
+
+# **PKCE の対照（SpRp_CLI の pkce だけ。#845）**：ケースの名前と、書き換える code_challenge（43 文字の base64url。RFC 7636 4.2）
+$pkceChallengeCase = '対照（code_challenge）'
+$pkceNoneCase = '対照（PKCE なし）'
+$tamperedChallenge = 'tamperedtamperedtamperedtamperedtampered123'
+$script:pkceNoneHow = [string]::Empty
 
 # ------------------------------------------------------------------
 # HTTP（ブラウザの代わり）。ExternalLoginE2E.ps1 と同じ作り
@@ -537,19 +548,47 @@ function Invoke-Pkce($cli, [string]$case, [string]$password)
     $url = Wait-CliMatch $cli ('(' + [regex]::Escape("$($idpInfo.Authorize)?") + '\S+)') 30
     if (-not $url) { return "認可要求の URL が出ない（$(Get-Tail $cli)）" }
 
+    # **PKCE の対照（SpRp_CLI だけ。#845）は、認可要求を書き換えてから開く**
+    #   対照（code_challenge）：別の値（43 文字の base64url）に替える。IdP はその値に code を結び付け、
+    #     CLI が送る code_verifier と合わないので、トークン要求が invalid_grant で断られる（RFC 7636 4.6）。
+    #   対照（PKCE なし）：code_challenge・code_challenge_method を除く（PKCE の格下げ。RFC 9700 2.1.1）。IdP は、認可要求を断るか
+    #     （戻りが error か、エラーの画面で戻らない）、code を返しても、code_verifier を付けたトークン要求を断る
+    #     （code_challenge の無かった認可要求の code に、code_verifier を受けない。スタブはこちら）。**CLI が成功で終わったら、対照は NG になる。**
+    if ($case -eq $pkceChallengeCase)
+    {
+        if ($url -notmatch '[?&]code_challenge=') { return "認可要求に code_challenge が無い（$url）" }
+        $url = [regex]::Replace($url, '([?&]code_challenge=)[^&]*', '${1}' + $tamperedChallenge)
+    }
+    elseif ($case -eq $pkceNoneCase)
+    {
+        if ($url -notmatch '[?&]code_challenge=') { return "認可要求に code_challenge が無い（$url）" }
+        $url = [regex]::Replace($url, '&code_challenge(_method)?=[^&]*', '')
+    }
+
     # 2. ブラウザの代わりに開き、ログイン・同意する。**戻り先へのリダイレクトの手前で止まる**
     $client = New-Browser
     try
     {
         $r = Invoke-IdpScreens $client (Send-Http $client 'GET' $url $null) $password
-        if ($r.Status -lt 300 -or $r.Status -ge 400 -or -not $r.Location.StartsWith($redirectUri))
+        $returned = -not ($r.Status -lt 300 -or $r.Status -ge 400 -or -not $r.Location.StartsWith($redirectUri))
+
+        # **対照（PKCE なし）で、IdP がエラーの画面を出して戻さないなら、断ったとみなす**（戻り先へ error を返すかは IdP による）
+        if ($case -eq $pkceNoneCase -and -not $returned) { $script:pkceNoneHow = "$($r.Status) の画面で止めた"; return '' }
+
+        if (-not $returned)
         {
             return "スタブから $redirectUri へ戻らない（$($r.Status) $(($r.Url -split '\?')[0])）"
         }
 
-        # 3. 戻りを CLI の待ち受けへ届ける（対照は state を書き換える）
+        if ($case -eq $pkceNoneCase)
+        {
+            if ($r.Location -match '[?&]code=') { $script:pkceNoneHow = '認可要求は code を返し、code_verifier を付けたトークン要求を断った' }
+            else { $script:pkceNoneHow = '認可要求に error を返した（' + [regex]::Match($r.Location, '[?&]error=([^&]*)').Groups[1].Value + '）' }
+        }
+
+        # 3. 戻りを CLI の待ち受けへ届ける（対照（state）は state を書き換える）
         $back = $r.Location
-        if ($case -ne '正常')
+        if ($case -eq '対照')
         {
             $back = [regex]::Replace($back, '([?&]state=)[^&]*', '${1}tampered')
         }
@@ -565,7 +604,9 @@ function Invoke-Pkce($cli, [string]$case, [string]$password)
         $client.Dispose()
     }
 
-    return Test-CliResult $cli $case 'state' 60
+    # 対照（PKCE なし）の理由は「認可が断られました」か「トークン要求が断られました」（どちらで断るかは IdP による）
+    $word = if ($case -eq $pkceChallengeCase) { 'invalid_grant' } elseif ($case -eq $pkceNoneCase) { 'が断られました' } else { 'state' }
+    return Test-CliResult $cli $case $word 60
 }
 
 # ------------------------------------------------------------------
@@ -815,10 +856,14 @@ foreach ($t in $targets)
     Write-Output ''
     Write-Output "=== $($t.Name) $($t.Flow)（$($t.Args)） ==="
 
-    foreach ($case in $cases)
+    $targetCases = $cases
+    if ($t.PkceControls -and -not $SkipControl) { $targetCases = $cases + @($pkceChallengeCase, $pkceNoneCase) }
+
+    foreach ($case in $targetCases)
     {
         # **ファイル名は英数字だけにする**（ケース名は日本語なので、置き換えると正常と対照が同じ名前になる）
-        $caseKey = if ($case -eq '正常') { 'normal' } else { 'control' }
+        $caseKey = switch ($case) { '正常' { 'normal' } $pkceChallengeCase { 'control_challenge' } $pkceNoneCase { 'control_nopkce' } default { 'control' } }
+        $script:pkceNoneHow = [string]::Empty
         $safe = ("$($t.Name)_$($t.Flow)_$caseKey" -replace '[^A-Za-z0-9.]', '_')
         $log = Join-Path $OutputDir "cli_$safe.log"
         $cli = $null
@@ -863,6 +908,8 @@ foreach ($t in $targets)
                           default     { 'id_token を検証し、UserInfo を得た（終了コード 0）' }
                       }
                   }
+                  elseif ($case -eq $pkceChallengeCase) { 'code_challenge を書き換えると、トークン要求が invalid_grant で断られ、終了コード 1' }
+                  elseif ($case -eq $pkceNoneCase) { "PKCE を付けない認可要求で、IdP が断った（$script:pkceNoneHow）。終了コード 1" }
                   else
                   {
                       switch ($t.Flow)

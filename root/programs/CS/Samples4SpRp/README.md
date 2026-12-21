@@ -21,18 +21,19 @@ SPA（Public クライアント）は [`JS/Samples4SpRp/README.md`](../../JS/Sam
 
 **目的が違う。** 無印版は、Open棟梁 の部品の使い方を見せ、MPAS の自己テストにしか無いフロー（FAPI・ブラウザを使わないグラント）を本物のクライアントに移したもの（#668）。
 2 版は、同じ部品どうしでは仕様の読み違いを共有するので、**別の実装を相手に MPAS との相互運用を確かめるもの**で、ライブラリを**既定のまま**使う（#762）。
-そのため、**比べられるのは CLI の PKCE・Device と、MVC の一般の OIDC・SAML2 だけ**である（MVC の一般の OIDC は、無印版では `SpRp_MVC` ではなく `MVC_Sample` が受け持つ）。
+そのため、**比べられるのは CLI の PKCE・Device と、MVC の一般の OIDC・SAML2 だけ**である。
+**MVC の一般の OIDC は、無印版では `SpRp_MVC` の `Oidc`（#772）が受け持ち、flow とテストのケースを `SpRp_MVC2` と 1 対 1 にした**（ライブラリ 2 つ × IdP 2 つで対称。2.4.1 節）。SAML2 は `MVC_Sample` の外部ログインが受け持つ。
 
 | 要求・段 | 無印版（Open棟梁 の部品） | 2 版（ほかのライブラリ） |
 |---|---|---|
-| 認可要求の送り方 | **自前で組み立てる**。CLI の PKCE・`MVC_Sample` は平文のクエリ（PAR なし）。**`SpRp_MVC`（FAPI）は、署名した Request Object（PS256）を PAR に預け、`client_id` ＋ `request_uri` だけで送る**（FAPI1 の `oauth2`・`oidc`、FAPI2。#767） | **ライブラリ**。**Discovery に PAR の口があれば PAR**（既定。`SpRp_MVC2` は PAR を止めた版も持つ）。Request Object は使わない |
-| PKCE | CLI の PKCE・`SpRp_MVC` は S256。`MVC_Sample` は使わない | 既定で S256 |
+| 認可要求の送り方 | **自前で組み立てる**。CLI の PKCE・`MVC_Sample` は平文のクエリ（PAR なし）。**`SpRp_MVC`（FAPI）は、署名した Request Object（PS256）を PAR に預け、`client_id` ＋ `request_uri` だけで送る**（FAPI1 の `oauth2`・`oidc`、FAPI2。#767）。**`SpRp_MVC` の一般の OIDC（`Oidc`）は、パラメタをそのまま PAR に預ける**（`secret_nopar` は平文のクエリ。#772） | **ライブラリ**。**Discovery に PAR の口があれば PAR**（既定。`SpRp_MVC2` は PAR を止めた版も持つ）。Request Object は使わない |
+| PKCE | CLI の PKCE・`SpRp_MVC`（FAPI・一般の OIDC）は S256。`MVC_Sample` は使わない | 既定で S256 |
 | 認可応答の受け方 | クエリ（GET）。`SpRp_MVC` は JARM（`query.jwt`）も。state・iss（RFC 9207）の照合は自前 | CLI2：クエリ（ループバック）。MVC2：form_post（既定）。照合はライブラリ |
-| クライアント認証（トークン要求） | `MVC_Sample`：`client_secret`。`SpRp_MVC`：`private_key_jwt`（PS256）・`tls_client_auth`。CLI の PKCE・Device：無し。CLI のバッチ：`client_secret`・JWT Bearer | MVC2：`client_secret`・`private_key_jwt`（`client_assertion` は自前で作り、イベントで差し込む）。CLI2：無し |
+| クライアント認証（トークン要求） | `MVC_Sample`：`client_secret`。`SpRp_MVC`：`private_key_jwt`（PS256）・`tls_client_auth`、一般の OIDC は `client_secret_post`・`private_key_jwt`（#772）。CLI の PKCE・Device：無し。CLI のバッチ：`client_secret`・JWT Bearer | MVC2：`client_secret`・`private_key_jwt`（`client_assertion` は自前で作り、イベントで差し込む）。CLI2：無し |
 | 送信者の拘束 | `SpRp_MVC`：**DPoP**（FAPI1 の `oauth2`・`oidc`、FAPI2 の `par`。`token_type` が `DPoP` でなければ断る）・**mTLS**（`par_mtls`） | 無し |
 | id_token の検証 | 部品（`IdToken.Verify`。鍵は `kid` で `jwks_uri` から引く）＋ `at_hash`・`c_hash`・nonce | MVC2：ライブラリ。CLI2：**自前**（`JsonWebTokenHandler`。OidcClient 7.x は検証器を持たない） |
 | UserInfo（`sub` の一致） | 部品 ＋ `sub` の照合は自前 | ライブラリ（CLI2 の Device は自前） |
-| refresh_token での更新 | CLI の ROPC だけ（#752） | CLI2：ライブラリ（`RefreshTokenAsync`） |
+| refresh_token での更新 | CLI の ROPC（秘密を持つ。Basic で認証して更新。#752）と、CLI の Device・PKCE（秘密を持たない。`client_id` だけで更新し、取り消しも。#768）。どちらも Keycloak の回だけ（スタブは refresh_token を返さない）。`SpRp_MVC` の一般の OIDC（秘密を持つ。サインインと同じ方法で認証して更新。#845。両方の IdP）。下の「クライアントの種別ごとの確かめ」 | CLI2：ライブラリ（`RefreshTokenAsync`）。MVC2：アプリがトークン要求を送る（ASP.NET Core の OIDC に更新の口が無い。#845） |
 | ログアウト | アプリのサインアウトだけ | MVC2：RP-Initiated Logout |
 | SAML2 | 部品（`SAML2Client`。署名した AuthnRequest、応答は `VerifyResponseWithReason`） | ITfoxtec（`Saml2RedirectBinding`・`Saml2PostBinding`） |
 
@@ -41,20 +42,21 @@ SPA（Public クライアント）は [`JS/Samples4SpRp/README.md`](../../JS/Sam
 **サンプルの設定は変えず、IdP だけを替えて同じ E2E を回したときの違い**（Keycloak は 26.8.1。realm は [`container/KCK/realm/sprp-realm.json`](container/KCK/realm/sprp-realm.json)）。
 
 **目的が違う。** Keycloak は、**サンプルと部品が MPAS だけに合わせた作りになっていないか**を見るために足した（#690）。
-realm は「サンプルの設定を変えずに通る」ように作り、**MPAS の方針（FAPI の強制など）は写していない。**
+realm は「サンプルの設定を変えずに通る」ように作り、**MPAS の方針は写していない。** ただし **FAPI の強制は、client policy で写した**（#771。外した確かめは下の表と 2.5 節）。
 判定は「サンプルが連携できたか」で、IdP どうしが揃っているかは見ない（違いは記録して、変わったら気付く。#726）。
 **「違いの元」の列で、製品の仕様（Keycloak・MPAS がそう作られている）と、設定（realm・スタブの起動で変えられる）を分ける。**
 
 | 項目 | MPAS（スタブ） | Keycloak | 違いの元 |
 |---|---|---|---|
-| FAPI の強制 | **登録の種類（`fapi1`・`fapi2`）で強制する**（MultiPurposeAuthSite#512。FAPI 1.0 Advanced §5.2.2、FAPI 2.0 Security Profile §5.3.2.2）。fapi1：JARM・署名した Request Object・送信者の拘束・クライアント認証。fapi2：PAR・送信者の拘束。**`SpRp_MVC` の FAPI1 の `pkce` と `query`、FAPI2 の `ros` は断られる** | **強制しない**（realm に client policy を入れていない）。PAR は、FAPI2 の 2 つのクライアントだけ登録で必須にした。FAPI1 の `pkce`・`query` も通る | **設定**（Keycloak の client policy。#771） |
-| DPoP | fapi1・fapi2 で、縛れないトークン要求を断る | 証明が付いていれば縛る（`token_type` は `DPoP`）。証明の無い要求を断るかは確かめていない | **設定**（同上。#771） |
+| FAPI の強制 | **登録の種類（`fapi1`・`fapi2`）で強制する**（MultiPurposeAuthSite#512。FAPI 1.0 Advanced §5.2.2、FAPI 2.0 Security Profile §5.3.2.2）。fapi1：JARM・署名した Request Object・送信者の拘束・クライアント認証。fapi2：PAR・送信者の拘束。**`SpRp_MVC` の FAPI1 の `pkce` と `query`、FAPI2 の `ros` は断られる** | **realm の client policy で強制する**（#771。2.5 節）。FAPI1 は独自のプロファイル（組み込みの `fapi-1-advanced` から、`response_mode=jwt` だけを受ける確かめと mTLS の拘束を外し、DPoP の拘束を足した）、FAPI2 の `par` は組み込みの `fapi-2-dpop-security-profile`、`par_mtls` は組み込みの `fapi-2-security-profile`（#835）。**FAPI1 の `pkce` は断られ、`query` は通る** | **設定**（client policy。外した確かめ） |
+| DPoP | fapi1・fapi2 で、縛れないトークン要求を断る | `SpRp_MVC`・`SpRp_MVC_FAPI2` は、登録で DPoP を必須にし（`dpop.bound.access.tokens`）、client policy の `dpop-bind-enforcer` を当てた（#771）。証明の無いトークン要求を断るかは確かめていない（E2E のケースの外） | **設定**（同上） |
 | `/ros`（Request Object を預ける独自の口） | ある（fapi2 の登録では `/authorize` で断る） | **無い**（`ros` は回さない） | 製品の仕様（MPAS 独自の口） |
 | JWT Bearer の認可グラント（CLI の `jwtbearer`） | ある | **無い**（回さない） | 製品の仕様 |
 | ROPC の refresh_token | 出さない | 出す（E2E で更新まで確かめる） | 製品の仕様 |
 | `private_key_jwt` の `kid` | 登録と違っても受ける | **`kid` で鍵を選ぶ**（MVC2 の登録は RFC 7638 の `kid`） | 製品の仕様 |
 | Device の承認・拒否 | 確認画面（Allow / Deny） | ログインの後の同意画面。同意を利用者ごとに覚えるので、拒否は別の利用者で行う | 製品の仕様（画面） |
 | Client Credentials の対照の理由 | `invalid_client` | `unauthorized_client` | 製品の仕様（エラーの選び方） |
+| 認可コード フローの誤った秘密・鍵の理由（#845） | `invalid_client`（トークン要求・PAR の要求） | トークン要求は `unauthorized_client`、**PAR の要求は `invalid_request`（Authentication failed.）**（RFC 9126 2.3 は、RFC 6749 5.2 のエラー（`invalid_client`）を返すとする） | 製品の仕様（エラーの選び方） |
 | FAPI2 の IdP の対照（Reuse・ClientId） | スタブのエラー画面 | 「Invalid Request」（400） | 製品の仕様（画面） |
 | mTLS（`tls_client_auth`） | `StubCompose.ps1 -Mtls` で起動したとき | 常に受ける（`https-client-auth=request`） | 設定（起動の指定） |
 | SAML2 の応答の Binding | HTTP-POST だけ | 要求の `ProtocolBinding` に従う（`saml.force.post.binding` は `false`） | MPAS は製品の仕様（MultiPurposeAuthSite#445）、Keycloak は設定 |
@@ -64,10 +66,28 @@ realm は「サンプルの設定を変えずに通る」ように作り、**MPA
 
 | # | 足りないところ | 扱い |
 |---|---|---|
-| A | **Keycloak の回の FAPI の E2E は、FAPI を確かめていない**（FAPI を強制しないので、サンプルが FAPI の要求をやめても通る） | #771 |
-| B | **FAPI1 の `pkce`（公開クライアント）は、FAPI 1.0 Advanced §5.2.2 の 16 に反する形**で、Keycloak では正常として通る | #771 の結果を見て、残すか外すかを決める |
-| C | **一般の OIDC の無印版（`MVC_Sample`）は、PKCE も PAR も使わない**（2 版は既定で使う）。`nonce` を照合しているので違反ではないが、RFC 9700 §2.1.1 はコンフィデンシャル クライアントにも PKCE を推奨する | #772（`SpRp_MVC` に一般の OIDC ＋ PKCE ＋ PAR を足す） |
+| A | **Keycloak の回の FAPI の E2E は、FAPI を確かめていなかった**（FAPI を強制しないので、サンプルが FAPI の要求をやめても通った）。#771 で client policy を入れ、#835 で `par_mtls` の mTLS の拘束も入れた。**ただし、FAPI1 の JARM（`query` を断ること）は、Keycloak では確かめていない** | #771・#835（一部） |
+| B | **FAPI1 の `pkce`（公開クライアント）は、FAPI 1.0 Advanced §5.2.2 の 16 に反する形** | #771 で、どの IdP でも断られる例として残した（E2E は対照 `PublicClient`） |
+| C | **一般の OIDC の無印版（`MVC_Sample`）は、PKCE も PAR も使わない**（2 版は既定で使う）。`nonce` を照合しているので違反ではないが、RFC 9700 §2.1.1 はコンフィデンシャル クライアントにも PKCE を推奨する | #772 で、`SpRp_MVC` に一般の OIDC ＋ PKCE ＋ PAR（`Oidc`）を足した。`MVC_Sample` は変えていない（外部ログインの例として残す） |
 | D | **FAPI には 2 版が無い**（.NET の一般的なライブラリは JAR・JARM・DPoP を持たない） | 扱わない |
+
+### クライアントの種別ごとの確かめ（#845）
+
+**クライアントの種別（秘密を持つ＝コンフィデンシャル、持たない＝パブリック。RFC 6749 2.1）ごとに、どの E2E が何を確かめているか**をまとめる。
+**種別で違うのは、クライアント認証の有無と、更新の要求の形**（RFC 6749 6：コンフィデンシャルは更新でも認証する、パブリックは `client_id` だけ）。
+「—」は確かめていないもの（理由は「扱い」の列）。IdP は、スタブ・Keycloak の両方で回るものを「両方」と書く。
+
+| 確かめること | コンフィデンシャル | パブリック | 扱い |
+|---|---|---|---|
+| クライアント認証（正常） | `client_secret_post`（`MvcOidcE2E.ps1`・`Mvc2E2E.ps1`）、`private_key_jwt`（`MvcFapi1E2E.ps1`・`MvcFapi2E2E.ps1`・`MvcOidcE2E.ps1`・`Mvc2E2E.ps1`）、`tls_client_auth`（`MvcFapi2E2E.ps1 -Mtls`）、`client_secret_basic`（`CliLoginE2E.ps1` の cc・ropc）。両方。JWT Bearer の認可グラントはスタブだけ | （認証しない）CLI・CLI2 の Device・PKCE、4 つの SPA。両方 | — |
+| クライアント認証（誤った秘密・鍵の対照） | CLI の cc（秘密の書き換え。両方）・jwtbearer（鍵の取り違え。スタブだけ）。**認可コード フロー**：`MvcOidcE2E.ps1` の `WrongSecret`（`secret_nopar` のトークン要求）・`WrongKey`（`pkjwt` の PAR の要求）と、`Mvc2E2E.ps1` の同じ 2 件（`oidc-nopar`・`oidc-pkjwt`）。両方（#845） | 公開クライアントを FAPI の登録で断る（`MvcFapi1E2E.ps1` の `PublicClient`。両方） | 設定を差し替えてアプリを起こし直す。理由は IdP によって違う（2.5 節） |
+| PKCE の書き換えの対照 | `MvcOidcE2E.ps1` の `secret_nopar`・`Mvc2E2E.ps1` の `oidc-nopar`（両方） | 4 つの SPA、`SpRp_CLI` の PKCE（`CliLoginE2E.ps1` の `対照（code_challenge）`。#845）。両方 | `SpRp_CLI2` は回さない（ライブラリの既定で PAR を使い、`code_challenge` が URL に載らない） |
+| PKCE を付けない要求（格下げ） | — | `SpRp_CLI` の PKCE（`対照（PKCE なし）`。#845）。両方。**スタブも Keycloak も、認可要求には code を返し、`code_verifier` を付けたトークン要求を断る**（RFC 9700 2.1.1） | コンフィデンシャルは回さない（PKCE の要否は、クライアントの認証とは別の扱い） |
+| refresh_token の更新 | ROPC の 1 件（Basic で認証。Keycloak だけ）。**認可コード フロー**：`MvcOidcE2E.ps1` の `secret / refresh`・`pkjwt / refresh` と、`Mvc2E2E.ps1` の `oidc / refresh`・`oidc-pkjwt / refresh`（サインインと同じ方法で認証して更新する。両方。#845）。認証を付けない更新・誤った秘密での更新が断られる対照は回さない（アプリを起こし直すと、`SpRp_MVC` はサーバのセッションごと refresh_token が消える） | 4 つの SPA のうち 3 つ（`client_id` だけ。両方。`SpRp_Blazor2` は口が無い）、CLI・CLI2（Keycloak だけ。スタブの登録（device）が refresh_token を返さない） | コンフィデンシャルは #845 で足す |
+| 取り消し（RFC 7009） | — | `SpRp_CLI` の Device・PKCE（Keycloak だけ） | #847（秘密を持つクライアントの取り消し） |
+| 送信者の拘束（DPoP・mTLS） | 正常の側だけ（`MvcFapi1E2E.ps1`・`MvcFapi2E2E.ps1`）。証明を付けない要求を断る対照は無い | （拘束を登録したクライアントが無い） | #848（証明を付けない要求・違うクライアント証明書の対照） |
+| 資源サーバに Bearer で呼ぶ | `RsBearerE2E.ps1`（`SpRp_CLI_Batch`。断る側も。両方。2.9 節） | 4 つの SPA（両方。断る側は `RsBearerE2E.ps1` が受け持つ） | — |
+| ログアウト（RP-Initiated Logout） | `Mvc2E2E.ps1` の `oidc / logout` だけ（`SpRp_MVC` はアプリのサインアウトだけ） | 4 つの SPA（両方。2.8 節）。CLI には無い | #849（`SpRp_MVC` の一般の OIDC のログアウト） |
 
 ## 1. 計画と進み具合
 
@@ -79,13 +99,13 @@ realm は「サンプルの設定を変えずに通る」ように作り、**MPA
 | net | EXE（CLI） | SAML2・AuthZCode・AuthNCode | 未（CLI には向かない。下記） | — |
 | net | EXE（CLI、旧サンプル・net10.0 のみ） | Device・PKCE（LIR） | **済**（スタブに合わせた。4 節） | `Samples4NetCore/Legacy/CLI_sample/` |
 | net | MVC | SAML2・AuthZCode・AuthNCode・PKCE・Device | **一部**：既存の `MVC_Sample`（C#・VB の net48、C# の net10.0）の外部ログイン（OIDC・SAML2）をスタブで通す（2.1 節）。専用のサンプルは未 | `Samples/`・`Samples4NetCore/` の `MVC_Sample` |
-| net | **MVC（net10.0 のみ）** | **FAPI 1.0**（PAR ＋ 署名した Request Object ＋ 認可コード ＋ `private_key_jwt` ＋ PKCE ＋ DPoP / PKCE だけ（MPAS では断られる）、JARM）、**FAPI 2.0**（PAR・`/ros`（MPAS では断られる）＋ `private_key_jwt` ＋ PKCE、PAR ＋ `tls_client_auth`（MTLS）＋ PKCE、JARM） | **済**（#668。MPAS の自己テストから移した。`private_key_jwt` と PKCE の併用は #670。FAPI 2.0 は #668 の追加。MultiPurposeAuthSite#512 の FAPI の強制への追随は #767。4.2 節）。net48 は未 | [`DotNet/MVC/`](DotNet/MVC/) |
+| net | **MVC（net10.0 のみ）** | **FAPI 1.0**（PAR ＋ 署名した Request Object ＋ 認可コード ＋ `private_key_jwt` ＋ PKCE ＋ DPoP / PKCE だけ（MPAS では断られる）、JARM）、**FAPI 2.0**（PAR・`/ros`（MPAS では断られる）＋ `private_key_jwt` ＋ PKCE、PAR ＋ `tls_client_auth`（MTLS）＋ PKCE、JARM）、**一般の OIDC**（PAR ＋ PKCE、`client_secret`・`private_key_jwt`。PAR なしも） | **済**（#668。MPAS の自己テストから移した。`private_key_jwt` と PKCE の併用は #670。FAPI 2.0 は #668 の追加。MultiPurposeAuthSite#512 の FAPI の強制への追随は #767。一般の OIDC は #772。4.2 節）。net48 は未 | [`DotNet/MVC/`](DotNet/MVC/) |
 | net | **MVC2（net10.0 のみ。Open棟梁 の部品を使わない）** | **OIDC**（ASP.NET Core の OpenIdConnect。PAR ＋ PKCE、`client_secret`・`private_key_jwt`、RP-Initiated Logout）・**SAML2**（ITfoxtec。SP 起点） | **済**（#762。SAML2 は、Open棟梁 の部品の不適合を #763 で直して通った。4.3 節） | [`DotNet/MVC2/`](DotNet/MVC2/) |
 | net | WebForms（net48 のみ） | 同上 | **一部**：既存の `WebForms_Sample`（C#・VB）の外部ログイン（OIDC・SAML2）をスタブで通す（2.1 節）。専用のサンプルは未 | `Samples/` の `WebForms_Sample` |
 | net | WinForms | 同上 | **一部**：既存の WS クライアント（`WSClientWin_sample`・`WSClientWinCone_sample`、VB・.NET 10 版）の外部ログインを、ROPC から PKCE（LIR）に替えた。専用のサンプルは未 | `Samples/WS_sample/WSClient_sample/` ほか |
-| browser | SPA（React・Blazor） | PKCE | **済**（Bearer でのリソース アクセスを含む。4.1 節。#752 で、E2E（2.8.1 節）と refresh_token での更新を足した） | [`JS/Samples4SpRp/`](../../JS/Samples4SpRp/) |
+| browser | SPA（React・Blazor） | PKCE、RP-Initiated Logout | **済**（Bearer でのリソース アクセスを含む。4.1 節。#752 で、E2E（2.8.1 節）と refresh_token での更新を足した。#843 で RP-Initiated Logout を足した） | [`JS/Samples4SpRp/`](../../JS/Samples4SpRp/) |
 | browser | **SPA（React。Open棟梁 の部品を使わない）** | **認可コード ＋ PKCE**（oidc-client-ts）、RP-Initiated Logout | **済**（#762。refresh_token での更新を含む。4.4 節） | [`JS/Samples4SpRp/SpRp_React2/`](../../JS/Samples4SpRp/SpRp_React2/) |
-| browser | **SPA（Blazor。Open棟梁 の部品を使わない）** | **認可コード ＋ PKCE**（Blazor 標準の認証）、RP-Initiated Logout | **済**（#762。トークンの更新は、アプリから明示する口が無いので確かめていない。4.5 節） | [`JS/Samples4SpRp/SpRp_Blazor2/`](../../JS/Samples4SpRp/SpRp_Blazor2/) |
+| browser | **SPA（Blazor。Open棟梁 の部品を使わない）** | **認可コード ＋ PKCE**（Blazor 標準の認証）、RP-Initiated Logout | **済**（#762。トークンの更新は、アプリから明示する口が無いので確かめていない（E2E も回さない。#843。見直しは #845）。4.5 節） | [`JS/Samples4SpRp/SpRp_Blazor2/`](../../JS/Samples4SpRp/SpRp_Blazor2/) |
 | browser | SPA（React・Blazor） | **Hybrid（`code id_token`）**（**新しく使わない**） | **済**（#668。MPAS の自己テストから移した。4.1 節）。`code token`・`code id_token token` は扱わない（Implicit 相当） | 同上 |
 
 > **CLI に SAML2・AuthZCode・AuthNCode を載せていないのは、秘密を守れないからである。**
@@ -190,7 +210,7 @@ CLI を起動し、表示された URL を、ブラウザの代わりに HTTP �
 
 ```powershell
 cd root\programs\CS\Samples4SpRp\E2E
-.\CliLoginE2E.ps1                                   # 14 対象 × 正常・対照（28 件）
+.\CliLoginE2E.ps1                                   # 14 対象 × 正常・対照（28 件）＋ SpRp_CLI の pkce の対照 2 件 × 2（#845）
 .\CliLoginE2E.ps1 -Flow pkce -Only "net48"          # 絞る（-Flow は device / pkce / cc / jwtbearer / ropc / All。-SkipControl で対照を省く）
 ```
 
@@ -219,6 +239,12 @@ cd root\programs\CS\Samples4SpRp\E2E
 | `ropc` | （辿らない） | 終了コード 0、access_token の行、id_token の検証と UserInfo の行。**refresh_token が返れば、更新して、新しい access_token で UserInfo を得た行**（更新の応答に id_token があれば、検証して `sub` が同じかも見る。OpenID Connect Core 1.0 §12.2。#752） | **違うパスワードを入れる** → 終了コード 1、`invalid_grant`（RFC 6749 §5.2。MPAS#443 より前のスタブは `access_denied`） |
 
 - **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**
+- **`SpRp_CLI` の `pkce` には、対照をもう 2 件回す**（秘密を持たないクライアントの PKCE。#845）。どちらも、E2E が認可要求の URL を書き換えてから開く。
+  `SpRp_CLI2` は回さない（ライブラリの既定で PAR を使い、`code_challenge` が URL に載らない）。旧サンプルの `LIR_Login_CLI` も回さない
+  | 対照 | すること | 期待 |
+  |---|---|---|
+  | `対照（code_challenge）` | `code_challenge` を別の値に替える | 終了コード 1、トークン要求が `invalid_grant`（RFC 7636 4.6） |
+  | `対照（PKCE なし）` | `code_challenge`・`code_challenge_method` を除く（PKCE の格下げ） | 終了コード 1。IdP が、認可要求か、`code_verifier` を付けたトークン要求を断る（RFC 9700 2.1.1）。**スタブも Keycloak も、認可要求には code を返し、トークン要求を `invalid_grant` で断る** |
 - **`cc`・`jwtbearer` の対照は、出力フォルダを `-OutputDir` に写し、設定ファイルだけを書き換えて動かす**（ビルドの成果物は変えない）。
   `jwtbearer` の別の鍵のパスワードは、スタブの土台の `appsettings.json` の `RsaPfxPassword`
 - **対照は正常の後に回す。** MPAS は、クライアント認証と利用者のパスワードの**連続した**失敗を数え、5 回で断る（成功で消える。MPAS#305）
@@ -241,7 +267,7 @@ cd root\programs\CS\Samples4SpRp\container\Stub
 .\StubCompose.ps1                                     # 既定で Samples4SpRp.stub.json を渡す（SpRp_MVC ほか。雛形のクライアントも残る）
 
 cd ..\E2E
-.\MvcFapi1E2E.ps1                                  # 5 つのフロー × 正常・対照（スタブ 7 件。Keycloak は 12 件。2.5 節）
+.\MvcFapi1E2E.ps1                                  # 5 つのフロー × 正常・対照（スタブ 7 件。Keycloak は 9 件。2.5 節）
 .\MvcFapi1E2E.ps1 -Only "pkce" -SkipControl        # 絞る（ケース名の部分一致）
 ```
 
@@ -250,8 +276,8 @@ cd ..\E2E
 | `oauth2` / `query` | access_token を得る（**スタブでは、IdP が断ることを見る**。対照 `NonJarm`） | `state` を書き換える |
 | `oidc` / `query` | ＋ id_token の検証・UserInfo（`sub` の一致）（スタブでは同上） | `state` を書き換える |
 | `oidc` / `query.jwt`（JARM） | 同上 | 応答（JWT）の署名を書き換える / **素の応答（`code`・`state`）に落とす** |
-| `pkce` / `query` | 同上（**スタブでは、IdP が断ることを見る**。対照 `PublicClient`） | `state` を書き換える / **認可要求の `code_challenge` を書き換える** |
-| `pkce` / `query.jwt` | 同上（スタブでは同上） | 応答（JWT）の署名を書き換える |
+| `pkce` / `query` | 同上（**どの IdP でも、IdP が断ることを見る**。対照 `PublicClient`。#771） | 無し（code まで進まない） |
+| `pkce` / `query.jwt` | 同上 | 同上 |
 
 - **戻り（スタブ → アプリ）のリダイレクトの手前で止め、URL を書き換えてからアプリへ届ける**
 - **`oauth2`・`oidc` は、署名した Request Object を PAR に預ける**ので、**認可要求が `client_id`・`request_uri` だけであることを見る**（2.4 節と同じ。#767）。
@@ -259,11 +285,12 @@ cd ..\E2E
 - **PKCE（#670）：どの flow も `code_challenge`（S256）を送る。** `pkce` は、認可要求に付くことを見る（`oauth2`・`oidc` では、Request Object の中にある）。
   対照の `code_challenge` の書き換えは、アプリ → IdP の認可要求で行う（code が別の値に結び付くので、アプリが正しい `code_verifier` を送っても `invalid_grant` で断られる）。
   **`oauth2`・`oidc` には、この対照が無い**（署名した Request Object の中なので、書き換えると署名が合わない。#767 で外した）。
+  **`pkce` も、どの IdP でも認可要求の段で断られるので、今は回らない**（#771）。
   **アプリが `code_verifier` を送らなくなれば、正常の側が落ちる**（IdP は、`code_challenge` 付きの code の引き換えに `code_verifier` を求める。`private_key_jwt` でも同じ）
 - **スタブの IdP の対照**（MultiPurposeAuthSite#512 からの MPAS は、fapi1 の登録に FAPI 1.0 Advanced §5.2.2 を強制する。#767）
   - `NonJarm`（`oauth2`・`oidc` の `query`）：JARM でない認可要求を、**PAR の口で** `invalid_request` で断る（MPAS#381）。アプリは預けられず、結果の画面で NG を出す
   - `PublicClient`（`pkce`）：署名した Request Object を伴わない認可要求を、`/authorize` が `invalid_request` で断る（MPAS#498。公開クライアントは鍵を持たない。
-    FAPI 1.0 Advanced は公開クライアントを認めない（16））。**Keycloak では正常として通る**（FAPI を強制しない。2.5 節）
+    FAPI 1.0 Advanced は公開クライアントを認めない（16））。**Keycloak も、realm の client policy で `invalid_client` で断る**（#771。2.5 節）
 - **対照は、NG になり、しかも狙った確認（理由の文言）で落ちたことを見る**（別の理由で落ちたのなら、狙いは確かめられていない）
 - **前提（起動はしない）** : スタブ（`StubCompose.ps1` の既定 = `Samples4SpRp.stub.json`）、ビルド（`CS\11_Build_SpRp_sample.bat`）、**ポート 44336 が空いている**。
   SQL Server は要らない。**足りなければ終了コード 2**（0 = すべて OK、1 = NG あり）
@@ -298,6 +325,42 @@ cd root\programs\CS\Samples4SpRp\E2E
 - **スタブは、OpenTouryoProject/MultiPurposeAuthSite#352（fapi2 の id_token の中の JWS の `kid`）を直した作りが要る**（2026/11/10 以降。MPAS の `container\Stub\1_PublishStub.ps1` で作り直す）。
   それより前の作りでは、中の JWS の `kid` がクライアントの鍵を指し、正常の側が「id_token の kid の鍵を、jwks_uri から引けません」で NG になる
 
+### 2.4.1 MVC（一般の OIDC）の E2E（[`E2E/MvcOidcE2E.ps1`](E2E/MvcOidcE2E.ps1)）
+
+**`SpRp_MVC`（4.2 節）の一般の OIDC（`Oidc`。FAPI でない、コンフィデンシャル クライアント ＋ PKCE ＋ PAR）を、スタブで通す**（#772）。前提と起動は 2.3 節と同じ。
+
+```powershell
+cd root\programs\CS\Samples4SpRp\E2E
+.\MvcOidcE2E.ps1                     # 3 つのフロー × 正常・対照・更新（10 件。Keycloak も同じ）
+.\MvcOidcE2E.ps1 -Only pkjwt         # 絞る（ケース名の部分一致）
+.\MvcOidcE2E.ps1 -Idp KCK            # Keycloak で回す（2.5 節）
+```
+
+**ケースは、Open棟梁 の部品を使わない `SpRp_MVC2` の E2E（`Mvc2E2E.ps1`。2.7 節）の OIDC のケースと 1 対 1 にした**（ライブラリ 2 つ × IdP 2 つで対称にする。#772）。
+
+| `SpRp_MVC`（`MvcOidcE2E.ps1`） | `SpRp_MVC2`（`Mvc2E2E.ps1`） | 正常 | 対照（NG になること） |
+|---|---|---|---|
+| `secret`（PAR ＋ `client_secret_post`） | `oidc` | id_token の検証・UserInfo（`sub` の一致） | 戻りの `state` を書き換える（アプリが断る）/ 認可要求の `request_uri` を書き換える（IdP が断る） |
+| `pkjwt`（PAR ＋ `private_key_jwt`） | `oidc-pkjwt` | 同上 | 登録と違う鍵で `client_assertion` に署名する（PAR の要求を IdP が断る。`WrongKey`。#845） |
+| `secret_nopar`（PAR なし ＋ `client_secret_post`） | `oidc-nopar` | 同上（認可要求に `code_challenge`（S256）が載る） | `code_challenge` を書き換える（トークン要求が `invalid_grant` で断られる）/ 秘密を書き換える（トークン要求を IdP が断る。`WrongSecret`。#845） |
+| `secret / refresh`・`pkjwt / refresh` | `oidc / refresh`・`oidc-pkjwt / refresh` | サインインの後、結果の画面の「更新」で、サインインと同じ方法で認証して refresh_token で更新する（access_token が入れ替わり、新しい access_token の UserInfo の `sub` が同じ。RFC 6749 §6。#845） | —（更新の対照は回さない。冒頭の「クライアントの種別ごとの確かめ」） |
+| — | `oidc / logout` | — | — |
+
+| E2E | スタブ | Keycloak |
+|---|---|---|
+| `MvcOidcE2E.ps1`（`SpRp_MVC`） | 10 件 | 10 件 |
+| `Mvc2E2E.ps1 -Only oidc`（`SpRp_MVC2`） | 11 件 | 11 件 |
+
+- **対称でないところ**：`SpRp_MVC2` のログアウト（RP-Initiated Logout）と SAML2 は、`SpRp_MVC` に無い。
+  **応答の受け方**も違う（`SpRp_MVC` はクエリ、`SpRp_MVC2` は form_post。ライブラリの既定）
+- **正常の側で、PAR の認可要求が `client_id`・`request_uri` だけであること、PAR なしの認可要求に `code_challenge`（S256）が載ることを見る**
+- **`code_challenge` の対照は PAR なしで行う**（PAR では、PKCE は裏の通信に載るので、ブラウザの側から書き換えられない。`Mvc2E2E.ps1` と同じ）
+- **誤った秘密・鍵の対照（`WrongSecret`・`WrongKey`。#845）は、設定を環境変数で差し替えて、アプリを起こし直して回す**（秘密を持つクライアントの認証。
+  秘密は `secret_nopar` のトークン要求で、鍵は `pkjwt` の PAR の要求で断られる）。**理由は IdP によって違う**（スタブは `invalid_client`。
+  Keycloak は、トークン要求では `unauthorized_client`、PAR の要求では `invalid_request`（Authentication failed.）。2.5 節）。
+  `SpRp_MVC2` は、PAR が断られると ASP.NET Core の OIDC が例外にするので（`Login` が 500）、理由をアプリのログから読む
+- **アプリのログは `-OutputDir` の `app_SpRp_MVC_Oidc.log`**
+
 ## 2.5 IdP を Keycloak にする（[`container/KCK/`](container/KCK/)）
 
 **MPAS のスタブで通している E2E を、別の IdP（Keycloak）でも通す。** MPAS だけに合わせた作りになっていないかを確かめるためである。
@@ -311,12 +374,14 @@ cd root\programs\CS\Samples4SpRp\container\KCK
 
 cd ..\..\E2E
 .\CliLoginE2E.ps1 -Idp KCK         # device・pkce・cc・ropc（jwtbearer は回さない。下記）
-.\MvcFapi1E2E.ps1 -Idp KCK         # FAPI 1.0（12 件）
+.\MvcFapi1E2E.ps1 -Idp KCK         # FAPI 1.0（9 件）
 .\MvcFapi2E2E.ps1 -Idp KCK -Mtls   # FAPI 2.0（par 7 件 ＋ par_mtls 3 件。ros は回さない。下記）
+.\MvcOidcE2E.ps1 -Idp KCK         # 一般の OIDC（6 件。2.4.1 節）
 .\ExternalLoginE2E.ps1 -Idp KCK    # 外部ログイン（OIDC・SAML2 の 10 件）
 .\BrowserLoginE2E.ps1 -Idp KCK     # 外部ログインの戻りを、ヘッドレス ブラウザで（2.6 節。3 対象 × 3 件）
 .\Mvc2E2E.ps1 -Idp KCK            # Open棟梁 の部品を使わない RP（2.7 節。OIDC の 7 件。SAML2 は回さない）
-.\Spa2E2E.ps1 -Idp KCK             # SPA（2.8 節。React2・Blazor2・React・Blazor × chromium の 34 件。リソース サーバも起動する）
+.\Spa2E2E.ps1 -Idp KCK             # SPA（2.8 節。React2・Blazor2・React・Blazor × chromium の 48 件。リソース サーバも起動する）
+.\RsBearerE2E.ps1 -Idp KCK         # 資源サーバを Bearer で呼ぶ（2.9 節。5 件。ブラウザは使わない）
 ```
 
 | 値 | 内容 |
@@ -358,37 +423,41 @@ cd ..\..\E2E
 | `SpRp_MVC2` の SAML2（#762） | 回す | **回さない**（realm に、`SpRp_MVC2` の SAML2 の client を登録していない） |
 | PKCE の対照（`code_challenge` の書き換え）の応答（`SpRp_React2`・`SpRp_Blazor2`・`SpRp_React`・`SpRp_Blazor`） | 400、`invalid_grant`・`Invalid code_verifier.` | 400、`invalid_grant`・`PKCE verification failed: Code mismatch`（E2E は `invalid_grant` で見る） |
 | SPA の access_token の `aud`（`SPA_Application`・`SPA_Hybrid`。#752） | client_id が入る（リソース サーバは `aud` を `OAuth2AndOidcClientIDs` と照合する） | **既定では入らない**ので、realm の 2 つのクライアントに audience mapper（`aud` ＝ client_id）を足した |
+| 資源サーバに送る access_token の `typ`（#844） | `at+jwt`（RFC 9068 2.1） | **既定では `JWT`** なので、資源サーバを呼ぶクライアント（`SPA_Application`・`SPA_Hybrid`・`SpRp_React2`・`SpRp_Blazor2`・`SpRp_CLI_Batch`・`SpRp_RS_Outsider`）に属性 `access.token.header.type.rfc9068` を付けた（資源サーバは `typ` を確かめる。2.9 節） |
+| `SpRp_CLI_Batch` の access_token の `aud`（#844） | client_id が入る | **既定では入らない**ので、audience mapper（`aud` ＝ client_id）を足した（`SpRp_RS_Outsider` も同じ） |
 | SPA の Hybrid（`SPA_Hybrid`。#752） | `redirect_uri_token` に戻り先を登録（`Samples4SpRp.stub.json`） | **Implicit を開ける**（`implicitFlowEnabled`。Keycloak は、`response_type` に `id_token` を含む要求に、それを求める） |
 | form_post の画面（`SpRp_MVC2`） | 小文字のタグ | **大文字のタグ**（`<FORM METHOD="POST" …>`。E2E は大文字・小文字を区別せずに読む） |
 | `private_key_jwt` の `kid`（`SpRp_MVC2`） | `kid` が登録と違っても受ける（登録の `kid` は、`SpRp_MVC` と同じ `EsH_…` で、RFC 7638 の値ではない） | **`kid` で鍵を選ぶ**（realm の `SpRp_MVC2_PKJWT` は、同じ公開鍵を、サンプルが付ける RFC 7638 の `kid` で登録した） |
 | `Device_Client` の PKCE | — | **強制しない**（Keycloak は、PKCE を強制したクライアントには、Device の要求にも `code_challenge` を求める。`pkce` は S256 を付けて送る） |
-| FAPI1 の `response_mode=query`（JARM でない認可要求） | **IdP が断ることを見る**（対照 `NonJarm`。MPAS#381 から、fapi1 の登録は JARM の認可要求だけを受ける。FAPI 1.0 Advanced §5.2.2 の 2。`oauth2`・`oidc` は PAR の口で断られる。state・code_challenge の書き換えは省く） | 正常に通す（Keycloak は query も受ける） |
-| FAPI1 の `pkce`（公開クライアント。平文のクエリ） | **IdP が断ることを見る**（対照 `PublicClient`。MultiPurposeAuthSite#498 から、fapi1 の登録は署名した Request Object を求める。#767。書き換えの対照は省く） | 正常に通す（Keycloak は FAPI を強制しない） |
-| FAPI1 の PAR・DPoP（`oauth2`・`oidc`。#767） | 署名した Request Object・送信者の拘束・クライアント認証を強制する（MPAS#498・#499・#500） | **強制しないが、PAR の `request` を受け、DPoP の証明が付いていれば縛る**（`token_type` は `DPoP`。26.8.1 で、手元で確かめた。realm は変えていない） |
+| FAPI1 の `response_mode=query`（JARM でない認可要求） | **IdP が断ることを見る**（対照 `NonJarm`。MPAS#381 から、fapi1 の登録は JARM の認可要求だけを受ける。FAPI 1.0 Advanced §5.2.2 の 2。`oauth2`・`oidc` は PAR の口で断られる。state・code_challenge の書き換えは省く） | 正常に通す（client policy から、`response_mode=jwt` だけを受ける確かめ（`secure-response-type`）を外した。サンプルは JARM を `query.jwt` で求めるが、Keycloak の確かめは `jwt` しか受けない。FAPI 1.0 Advanced §5.2.2 の 2 は `jwt` と書き、JARM §2.3.4 では、`code` の `jwt` は `query.jwt` と同じ。#771） |
+| FAPI1 の `pkce`（公開クライアント。平文のクエリ） | **IdP が断ることを見る**（対照 `PublicClient`。MultiPurposeAuthSite#498 から、fapi1 の登録は署名した Request Object を求める。#767。書き換えの対照は省く） | **IdP が断ることを見る**（対照 `PublicClient`。client policy の `confidential-client`。エラーは `invalid_client`。#771） |
+| FAPI1 の PAR・DPoP（`oauth2`・`oidc`。#767） | 署名した Request Object・送信者の拘束・クライアント認証を強制する（MPAS#498・#499・#500） | **client policy で強制する**（署名した Request Object・`private_key_jwt`・PS256 など。#771）。**送信者の拘束は、mTLS でなく DPoP**（`fapi-1-advanced` の `holder-of-key-enforcer` を `dpop-bind-enforcer` に替え、登録で DPoP を必須にした。サンプルの FAPI1 は DPoP で縛る（MultiPurposeAuthSite#499）。FAPI 1.0 Advanced の送信者の拘束は mTLS） |
 | 同意画面の送信先 | **フォームの `action`（`<認可の口>/consent`）**（MPAS#359 から。認可の URL へ送ると `invalid_request`（A parameter is included more than once.）。E2E は `Idp.ps1` の `Get-StubConsentUrl` で読む。#710） | `kc-form-login`・`/login-actions/consent` |
 | FAPI2 の `ros` | **IdP が断ることを見る**（対照 `Ros` 1 件。MultiPurposeAuthSite#497 から、fapi2 の登録は PAR を求める。#767） | **回さない**（`/ros` は MPAS 独自。Keycloak の Discovery に `request_object_endpoint` が無い） |
-| FAPI2 の DPoP（`par`） | **縛れないトークン要求を断る**（fapi2 の登録。`invalid_request`。MultiPurposeAuthSite#429）。`SpRp_MVC` は DPoP の証明を付けるので通る（#725） | **証明が付いていれば縛る**（クライアントに DPoP の設定が無くても。`token_type` は `DPoP`。26.8.1 で、手元で確かめた）。**証明の無い要求を断るかは、確かめていない**（E2E のケースの外。`SpRp_MVC` は常に付ける） |
-| FAPI2 の `par_mtls` | `StubCompose.ps1 -Mtls` で起動したとき | **常に**（`-Mtls` を付けるだけ）。登録は `client-x509`（Subject DN と発行者の DN を照合） |
+| FAPI2 の DPoP（`par`） | **縛れないトークン要求を断る**（fapi2 の登録。`invalid_request`。MultiPurposeAuthSite#429）。`SpRp_MVC` は DPoP の証明を付けるので通る（#725） | **組み込みの `fapi-2-dpop-security-profile` を当て、登録で DPoP を必須にした**（#771）。UserInfo は、DPoP の証明の無い要求を断る（`dpop-bind-enforcer`）。**証明の無いトークン要求を断るかは、確かめていない**（E2E のケースの外。`SpRp_MVC` は常に付ける） |
+| FAPI2 の `par_mtls` | `StubCompose.ps1 -Mtls` で起動したとき | **常に**（`-Mtls` を付けるだけ）。登録は `client-x509`（Subject DN と発行者の DN を照合）。client policy は組み込みの `fapi-2-security-profile`（mTLS の拘束を含む）。**登録で `tls.client.certificate.bound.access.tokens` を `true` にした**（client policy の自動設定は realm の取り込みでは働かず、無いとトークンに `cnf` が付かないので、UserInfo の拘束の確かめで断られる。#835。DPoP の `dpop.bound.access.tokens` と同じ。#771）。証明書を載せない UserInfo の要求は 401 で断られる（26.8.1 で、手元で確かめた。E2E のケースの外） |
 | FAPI2 の id_token | 暗号化（JWE。RSA-OAEP・A256GCM） | **同じく暗号化させる**（同じ公開鍵を `use=enc` でも登録した）。PAR は必須にしてある |
 | FAPI2 の IdP の対照（Reuse・ClientId） | スタブのエラー画面 | Keycloak の「Invalid Request」（400）。理由はサーバのログ（`PAR not found, not issued or used multiple times`・`PAR was issued for a different client`） |
 | 外部ログインの SAML2 の Audience | **SP の entityID**（MPAS#389 から。以前は ACS の URL）。サンプルの既定の `SpRp_Saml2SpEntityId`（`http://` ＋ client_id）のままで通る | **SP の entityID**（SAML 2.0 Profiles §4.1.4.2）。E2E が、対象ごとに `SpRp_Saml2SpEntityId` を `http://` ＋ client_id に差し替える（#693。既定値と同じ） |
 | 外部ログインの SAML2 の SP の登録 | — | `http://` ＋ client_id。要求の署名を確かめ、`mail` の属性を出す。**`saml.authnstatement` を `true` にする**（JSON で取り込むと既定で入らず、assertion に `AuthnStatement` が無くなる。Profiles §4.1.4.2 で必須） |
 | 外部ログインの SAML2 の応答の Binding | **HTTP-POST だけ**（MultiPurposeAuthSite#445 から。要求の `ProtocolBinding` によらない） | **要求の `ProtocolBinding` に従う**（`saml.force.post.binding` は `false`）。サンプルが POST を求めるので POST で返る。ACS は `saml_assertion_consumer_url_post` にも登録した（#737） |
 
-**IdP ごとのケースの数**（CI の run 46185688565。どれも NG は 0 件。数は E2E の結果の表の件数で、前提の確かめを含まない。**FAPI の 2 行は、#767 の後に手元で回した数**）
+**IdP ごとのケースの数**（CI の run 46185688565。どれも NG は 0 件。数は E2E の結果の表の件数で、前提の確かめを含まない。**FAPI の 2 行は、#771 の後に手元で回した数**）
 
 | E2E（ジョブ） | スタブ | Keycloak | 差の理由（上の表） |
 |---|---|---|---|
-| `MvcFapi1E2E.ps1`（linux-stub・linux-kck） | 7 件 | 12 件 | FAPI1 の `response_mode=query` と `pkce`（スタブは、`oauth2`・`oidc` の query の正常 2 件を対照 `NonJarm` に、`pkce` の正常 2 件を対照 `PublicClient` に替え、query の `State` の対照 2 件と `pkce` の書き換えの対照 3 件を省く） |
+| `MvcFapi1E2E.ps1`（linux-stub・linux-kck） | 7 件 | 9 件 | FAPI1 の `response_mode=query`（スタブは、`oauth2`・`oidc` の query の正常 2 件を対照 `NonJarm` に替え、query の `State` の対照 2 件を省く）。`pkce` は、どちらも対照 `PublicClient` 2 件（#771） |
 | `MvcFapi2E2E.ps1 -Mtls`（同上） | 11 件 | 10 件 | FAPI2 の `ros`（スタブだけ、IdP が断る対照 1 件。Keycloak では回さない） |
-| `CliLoginE2E.ps1`（同上。net10.0） | 14 件 | 12 件 | `jwtbearer`（2 件。Keycloak では回さない）。**この run の後に `SpRp_CLI2` を足した**（#762。スタブ・Keycloak とも 4 件） |
-| `Mvc2E2E.ps1`（同上。この run の後に足した。#762） | 12 件 | 7 件 | `SpRp_MVC2` の SAML2（5 件。Keycloak では回さない） |
+| `MvcOidcE2E.ps1`（同上。この run の後に足した。#772） | 10 件 | 10 件 | 無し（誤った秘密・鍵の対照 2 件と更新 2 件は #845） |
+| `CliLoginE2E.ps1`（同上。net10.0） | 20 件 | 18 件 | `jwtbearer`（2 件。Keycloak では回さない）。**この run の後に `SpRp_CLI2`（#762。スタブ・Keycloak とも 4 件）と、`SpRp_CLI` の PKCE の対照 2 件（#845）を足した** |
+| `Mvc2E2E.ps1`（同上。この run の後に足した。#762） | 16 件 | 11 件 | `SpRp_MVC2` の SAML2（5 件。Keycloak では回さない） |
 | `ExternalLoginE2E.ps1 -Lang CS`（同上。net10.0） | 2 件 | 2 件 | 無し |
+| `RsBearerE2E.ps1`（同上。この run の後に足した。#844） | 5 件 | 5 件 | 無し |
 | `ExternalLoginE2E.ps1 -Only 'net48'`（win-stub・win-kck） | 8 件 | 8 件 | 無し |
-| `CliLoginE2E.ps1 -Only 'net48'`（win-stub だけ） | 10 件 | — | win-kck では回さない（CLI の Keycloak の回は linux-kck の net10.0） |
+| `CliLoginE2E.ps1 -Only 'net48'`（win-stub だけ） | 12 件 | — | win-kck では回さない（CLI の Keycloak の回は linux-kck の net10.0） |
 
 - **件数が同じでも、対照の理由が違うことがある**（cc の `invalid_client` / `unauthorized_client`。上の表）
-- **ケースの数に出ない違いもある**（FAPI2 の DPoP の扱い。上の表）。E2E が見るのは、サンプルが連携できるかであって、IdP どうしが揃っているかではない
+- **ケースの数に出ない違いもある**（FAPI1 の送信者の拘束の方式。上の表）。E2E が見るのは、サンプルが連携できるかであって、IdP どうしが揃っているかではない
 
 **IdP どうしの結果を比べる**（[`E2E/CompareIdpE2E.ps1`](E2E/CompareIdpE2E.ps1)。#726）
 
@@ -468,13 +537,15 @@ cd ..\..\E2E
   net48 の `MVC_Sample` の SAML2 が、Chromium・Firefox とも、戻りの口でセッション タイムアウト（`SessionTimeOut`）と判定され、エラーの画面になる。
   OIDC（スタブ・Keycloak）と net10.0 は、戻しても OK のまま。OIDC の戻りは GET のトップレベルの移動なので、`Lax`（と指定なし）の Cookie が送られると見ている。
   **2.1 節の HttpClient の E2E では、スタブでだけ隠れていた型**（MPAS が同じ名前の Cookie を空にする）で、ブラウザの E2E はスタブでも拾う
-- **CI では回していない**（Keycloak とブラウザ本体が要る）。外部ログインの戻りの口・Cookie を変えたら、手元で回す（6 節）
+- **CI の `linux-stub`・`linux-kck` が、net10.0 の対象（`-Only "net10.0"`）を chromium で回す**（#764。Playwright の chromium と OS の依存は、ジョブで `playwright.ps1 install --with-deps chromium` が入れる）。
+  **net48（`MVC_Sample`・`WebForms_Sample`）と firefox は CI で回らない**。外部ログインの戻りの口・Cookie を変えたら、手元で全部を回す（6 節）
 - NG の画面は `-OutputDir` に `browser_<種類>_<ブラウザ>_<ケース>.png` で残る
 
 ## 2.7 MVC2（Open棟梁 の部品を使わない RP）の E2E（[`E2E/Mvc2E2E.ps1`](E2E/Mvc2E2E.ps1)）
 
 **SpRp_MVC2（4.3 節）のサインインを、ブラウザの代わりに HTTP で辿り、MPAS（スタブ）と相互運用できるかを確かめる**（#762）。
 **`-Idp KCK` で、Keycloak でも回せる**（OIDC のケースだけ。SAML2 のケースは回さない。2.5 節）。
+**OIDC のケースは、`SpRp_MVC` の一般の OIDC（`MvcOidcE2E.ps1`。2.4.1 節）と 1 対 1 にしてある**（ログアウトを除く。#772）。
 
 ```powershell
 cd root\programs\CS\Samples4SpRp\E2E
@@ -488,9 +559,10 @@ cd root\programs\CS\Samples4SpRp\E2E
 |---|---|
 | `oidc`（正常） | 認可要求が PAR（`request_uri`）、form_post で戻り、id_token を検証し、UserInfo を得てサインインする（`sub`・`email`） |
 | `oidc`（対照：State・RequestUri） | 戻りの `state` を書き換えると、アプリが断る。認可要求の `request_uri` を書き換えると、IdP が断る |
+| `oidc / refresh`・`oidc-pkjwt / refresh`（#845） | サインインの後、結果の画面の「更新」（`POST /Home/Refresh`）で、サインインと同じ方法（`client_secret_post`・`private_key_jwt`）で認証して更新する。ASP.NET Core の OIDC は更新の口を持たないので、アプリがトークン要求を送る。access_token が入れ替わり、新しい access_token の UserInfo の `sub` が同じ |
 | `oidc / logout` | RP-Initiated Logout：`end_session` に `id_token_hint`・`post_logout_redirect_uri` が付き、IdP から戻ると、アプリの Cookie が消える |
-| `oidc-pkjwt`（正常） | `private_key_jwt` で、PAR の要求とトークン要求を認証して、サインインする |
-| `oidc-nopar`（正常・対照：Challenge） | 認可要求に `code_challenge`（S256）が載る。それを書き換えると、トークン要求が `invalid_grant` で断られる |
+| `oidc-pkjwt`（正常・対照：WrongKey） | `private_key_jwt` で、PAR の要求とトークン要求を認証して、サインインする。登録と違う鍵で署名すると、PAR の要求が断られる（#845） |
+| `oidc-nopar`（正常・対照：Challenge・WrongSecret） | 認可要求に `code_challenge`（S256）が載る。それを書き換えると、トークン要求が `invalid_grant` で断られる。秘密を書き換えると、トークン要求が断られる（#845） |
 | `saml2`（正常） | 署名した AuthnRequest（HTTP-Redirect）を送り、HTTP-POST の応答の署名・Issuer・Audience・有効期限・Destination をライブラリが、InResponseTo をアプリが確かめて、サインインする（4.3 節） |
 | `saml2`（対照：Unsigned） | 署名しない AuthnRequest を、MPAS が断る（Requester。メタデータで `WantAuthnRequestsSigned="true"` を広告している） |
 | `saml2`（対照：Response・InResponseTo） | 応答の属性の値を書き換えると、署名の検証でライブラリが断る。要求の ID を控えた Cookie を消すと、InResponseTo の照合でアプリが断る |
@@ -525,24 +597,48 @@ cd root\programs\CS\Samples4SpRp\E2E
 | ケース | 確かめること |
 |---|---|
 | 対照：サインインの前 | `SIGNED_OUT` |
+| 対照：トークン無しで API を呼ぶ | リソース サーバの `UserName` が「未認証」（#843） |
 | サインイン（認可コード ＋ PKCE） | IdP の画面（ログイン・同意）を通って戻り、`SIGNED_IN`。クレームに `sub`・`email`（UserInfo）、access_token がある |
 | 再読み込み | `SIGNED_IN` のまま（利用者を sessionStorage に持つ） |
-| トークンの更新（refresh_token） | 公開クライアントの更新（RFC 6749 6。クライアント認証を求めない）を、IdP が受ける（MPAS は MultiPurposeAuthSite#506 で受けるようになった）。4.4 節。**Blazor2 は対象外**（更新をアプリから明示する口が無い。4.5 節） |
+| API を Bearer で呼ぶ | 2.8.1 節と同じ（`UserName` が `sub`、送った Bearer の指紋が画面の指紋と同じ。#843） |
+| トークンの更新（refresh_token） | 公開クライアントの更新（RFC 6749 6。クライアント認証を求めない）を、IdP が受け、access_token の指紋が変わる（MPAS は MultiPurposeAuthSite#506 で受けるようになった）。4.4 節。**Blazor2 は回さない**（更新をアプリから明示する口が無い。4.5 節。確かめていないものを OK と数えない。#843） |
+| API を Bearer で呼ぶ（更新した access_token） | 2.8.1 節と同じ（Blazor2 は回さない。#843） |
 | ログアウト（RP-Initiated Logout） | `end_session` から戻り `SIGNED_OUT`。もう一度サインインすると、IdP がログインを求める（IdP のセッションも消えた） |
 | 対照：認可要求の `state` を書き換える | ライブラリが断り、**トークン要求を送らない**（React2 は `No matching state found in storage`、Blazor2 は戻り先に留まり何もしない。4.5 節）。IdP はそのまま返すので、戻りの `state` を書き換えたのと同じ |
 | 対照：認可要求の `code_challenge` を書き換える | **トークン要求を IdP が断る**（400、`invalid_grant`。MPAS は `Invalid code_verifier.`、Keycloak は `PKCE verification failed: Code mismatch`） |
+
+**ライブラリ 2 つ（Open棟梁 の形の部品・使わない版）× IdP 2 つ（スタブ・Keycloak）で、ケースを対称（ミラー）にした**（#843。MVC の 2.4.1 節と同じ考え方）。
+IdP による違いは無い（`CompareIdpE2E.ps1`。`IdpCaseDiff.psd1` の `Spa2E2E` は空）。
+
+| ケース | `SpRp_React`・`SpRp_Blazor`（2.8.1 節） | `SpRp_React2` | `SpRp_Blazor2` |
+|---|---|---|---|
+| 対照：サインインの前・トークン無しで API を呼ぶ | ○ | ○ | ○ |
+| サインイン（認可コード ＋ PKCE）・再読み込み・API を Bearer で呼ぶ | ○ | ○ | ○ |
+| トークンの更新・更新した access_token で API を呼ぶ | ○ | ○ | **—**（更新をアプリから明示する口が無い。#845） |
+| ログアウト（RP-Initiated Logout） | ○（Hybrid の後。#843） | ○ | ○ |
+| 対照：`state`・`code_challenge` を書き換える | ○ | ○ | ○ |
+| サインアウト（アプリだけ） | ○ | **—**（ライブラリの口は RP-Initiated Logout だけ） | **—**（同左） |
+| Hybrid（`code id_token`）のサインイン・API・更新 | ○ | **—**（oidc-client-ts は認可コード ＋ PKCE だけ。`response_type` が `code` でなければ断る） | **—**（Blazor 標準の認証は Hybrid を断る） |
+
+| E2E（chromium） | スタブ | Keycloak |
+|---|---|---|
+| `SpRp_React2` | 10 件 | 10 件 |
+| `SpRp_Blazor2` | 8 件 | 8 件 |
+| `SpRp_React`・`SpRp_Blazor` | 各 15 件 | 各 15 件 |
 
 - **対照は、画面の文言ではなく、ブラウザが IdP のトークン要求に送ったものと、その応答で判定する**（Blazor 標準の認証は、失敗の理由を「There was an error signing in.」とぼかす）
 - **戻り先は IdP の 302 で着くので、そこでは書き換えられない**（Playwright のルートが掛かるのは、リダイレクトの最初の URL だけ）。対照は、認可要求の側で書き換える
 - NG の画面は `-OutputDir` に `spa_<ブラウザ>_<ケース>.png` で残る
 
 **前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`-Idp KCK` なら Keycloak（`KckCompose.ps1`））、`JS\Samples4SpRp\SpRp_React2` の `node_modules`（`StartUp.bat` が `npm ci` する）、ポート 5177・5178 が空いている（React・Blazor は 2.8.1 節）。
-**PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762）。
+**PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762・#843）。
+**CI の `linux-stub`・`linux-kck` が、4 つの SPA を chromium で回す**（#764。`-UseBuiltResourceServer`：リソース サーバをビルドせず、ビルドのジョブが作った `ASPNETWebService` の出力を使う。
+SPA の `npm ci`・`BrowserE2E` のビルド・chromium の導入は、ジョブの「Set up browser E2E」が行う）。**firefox（`-Browser all`）と `-KeyRotation` は手元だけ**。
 
 ### 2.8.1 Open棟梁 の形の SPA（`SpRp_React`・`SpRp_Blazor`。#752）
 
 **サンプルの中の部品（`src/touryo`・`Touryo/`。4.1 節）で、サインインからリソース サーバの呼び出しまでを確かめる**（`--kind react|blazor`）。
-**部品は、RP-Initiated Logout を持たず、Hybrid とリソース サーバの呼び出しを持つ**ので、ケースが上と違う。
+**部品は Hybrid と、アプリだけのサインアウトも持つ**ので、ケースが上より多い（上の 2×2 の表）。
 
 | ケース | 確かめること |
 |---|---|
@@ -557,9 +653,10 @@ cd root\programs\CS\Samples4SpRp\E2E
 | サインイン（Hybrid : `code id_token`） | `SIGNED_IN`（認可応答の id_token の署名・`c_hash` を部品が確かめる）。**IdP のセッションが残るので、IdP は 302 ですぐ戻す**（E2E は、戻り先を開いたことで見る） |
 | API を Bearer で呼ぶ（Hybrid） | 同上（client_id は `SPA_Hybrid`） |
 | トークンの更新（Hybrid）・その後の呼び出し | 同上（**更新に使う client_id は、サインインに使った `SPA_Hybrid`**。部品が保存しておく） |
+| ログアウト（RP-Initiated Logout） | 上と同じ（`end_session` から戻り `SIGNED_OUT`、もう一度サインインすると IdP がログインを求める）。部品は `id_token_hint`（更新で受けた id_token）・`client_id`（`SPA_Hybrid`）・`post_logout_redirect_uri` を送る（#843） |
 | 対照（`state`・`code_challenge`） | 上と同じ（`state` は部品が「state が一致しません」で断り、トークン要求を送らない） |
 
-- **画面に、E2E が読む目印（`data-testid`）と状態の行を足した**（`state`・`claim-sub`・`claim-email`・`has-access-token`・`has-refresh-token`・`access-token-hash`・`signin`・`signin-hybrid`・`signout`・`renew`・`message`・`callapi`・`api-result`・`error`）。名前は SPA2 と揃えた。
+- **画面に、E2E が読む目印（`data-testid`）と状態の行を足した**（`state`・`claim-sub`・`claim-email`・`has-access-token`・`has-refresh-token`・`access-token-hash`・`signin`・`signin-hybrid`・`signout`・`logout`・`renew`・`message`・`callapi`・`api-result`・`error`）。名前は SPA2 と揃えた（SPA2 のログアウトは `signout`）。
   **access_token そのものは出さず、指紋（SHA-256 の先頭 8 桁）を出す**（更新で入れ替わったことと、Bearer に使ったものを見るため）
 - **リソース サーバの結果は、画面ではなく、ブラウザが受けた応答で読む**（前の結果が画面に残っていると、描き直しの前に読んで取り違える）
 - **リソース サーバは、スクリプトが起動し、終わったら止める**（ビルドしてから `dotnet ASPNETWebService.dll --urls https://localhost:44335`）。
@@ -568,7 +665,58 @@ cd root\programs\CS\Samples4SpRp\E2E
 
 **前提** : 上の前提に加えて、**ポート 5173・44335 が空いている**、`JS\Samples4SpRp\SpRp_React` の `node_modules`、
 **リソース サーバが参照する DLL**（`root\programs` で `1_BuildAll.ps1`。基盤と `WSServer_sample`）、開発用の HTTPS の証明書（`dotnet dev-certs https`）。
-**PowerShell 5.1 と 7 の両方で、スタブ・Keycloak とも通ることを確かめた**（#752）。
+**PowerShell 5.1 と 7 の両方で、スタブ・Keycloak とも通ることを確かめた**（#752・#843）。
+
+## 2.9 資源サーバの E2E（[`E2E/RsBearerE2E.ps1`](E2E/RsBearerE2E.ps1)。SpRp → IdP → RS。#844）
+
+**資源サーバ（`Samples4NetCore/Backend/ASPNETWebService`。基盤の Web API の Bearer）が、IdP の実際のトークンで、受けるものを受け、断るものを断るか**を確かめる。
+断る側は、単体テスト（`Framework.Authentication` の `AccessToken.Verify`）が受け持つ確かめを、通しで見る。
+**ブラウザは使わない**（HttpClient）。**テストのトークンは、IdP から直に取る**（`SpRp_CLI_Batch` の ROPC と、`SpRp_RS_Outsider` の client credentials。**サンプルの書き方としては勧めない**）。
+
+```powershell
+cd root\programs\CS\Samples4SpRp\E2E
+.\RsBearerE2E.ps1                 # スタブ（12 件）
+.\RsBearerE2E.ps1 -Idp KCK        # Keycloak（12 件。2.5 節）
+```
+
+| ケース | トークン | 確かめること |
+|---|---|---|
+| 対照：トークン無し | 付けない | `UserName` が「未認証」 |
+| 正常：アクセス トークン | `SpRp_CLI_Batch` の ROPC（利用者 `tanaka`。`scope` は `openid profile email`） | `UserName` がアクセス トークンの `sub`、`Scopes` に要求した範囲（`profile`・`email`）がある（RFC 9068 2.2.3 の `scope` を読む。#838） |
+| 正常：クライアントだけのトークン | `SpRp_CLI_Batch` の client credentials | `UserName` が「未認証」（確かめには通るが、`sub` はクライアントを表すので、利用者の名前にしない。RFC 9700 4.15.1。#851） |
+| 対照：署名を書き換える | 上のアクセス トークンの署名の 1 文字を替える | `UserName` が「未認証」（RFC 7515 5.2） |
+| 対照：ID トークンを送る | 上の ROPC の応答の id_token（`aud` は同じ client_id。`typ` は `JWT`） | `UserName` が「未認証」（`typ` が `at+jwt` でない。RFC 9068 4。#805） |
+| 対照：一覧に無いクライアント | `SpRp_RS_Outsider` の client credentials（`aud` はその client_id） | `UserName` が「未認証」（`aud` が資源サーバの `OAuth2AndOidcClientIDs` に無い。RFC 9068 4。#655） |
+
+- **資源サーバは、確かめに通らないトークンも通し、`UserName` を「未認証」にする**（`JsonController` の属性が `None | Bearer`）。**#844 で、このままにすると決めた**（SPA のトークン無しの対照（2.8 節）と、Bearer を付けない疎通が、この形に頼る）。
+  なので、断ったかは状態コードではなく `UserName` で見る
+- **資源サーバのサンプルは、`typ` を確かめる**（設定 `OAuth2AndOidcRequireAtJwt` = `true`。#844）。**基盤の既定は `false`**（後方互換。#805）で、
+  そのままだと ID トークンが利用者として通る（設定を `false` にして回し、「ID トークンを送る」が NG になることを確かめた）。MPAS は `at+jwt` を出し、Keycloak はクライアントの属性で出す（2.5 節）
+- **期限の切れたトークンは見ない**（待つか IdP の設定を替えることになる。単体テストが受け持つ。#803）
+- **トークンの種類（利用者か、クライアントだけか）は、設定 `OAuth2AndOidcTokenKindRule` で見分ける**（基盤の Web API と、下の直に使う口の両方が読む。#851）。
+  見分け方は IdP の約束で決める：**MPAS は `BooleanClaim:urn:mpas:client_token`**（`appsettings.json`）、**Keycloak は `PresenceClaim:client_id`**（`-Idp KCK` のとき、スクリプトが環境変数で替える。
+  Keycloak は client credentials のトークンにだけ `client_id` を書くことを、この E2E で確かめた。#846）。設定が無ければ見分けず、基盤の Web API は従来どおり `sub` を `UserName` にする
+
+**部品を直に使う口**（`GET api/resource/claims`。`Controllers/ResourceController.cs`。#846）にも、同じトークンを当てる（結果の表の対象「ASPNETWebService（直に）」）。
+基盤の Web API の属性に乗らず、結果を返す `AccessToken.Verify`（引数で受ける版）を直に使う手本で、**断ると 401** を返す（`WWW-Authenticate: Bearer error="invalid_token"`。RFC 6750 3.1）。
+検証鍵は、ヘッダの `alg`（RS256・ES256 だけ）と `kid` で、`SpRp_JwkSetUri` から引いた鍵をこの口が選んで渡す。期待する `iss`・`aud`・`typ`・種類の見分け方は、属性に乗る口と同じ設定から読む。
+
+| ケース（直に） | トークン | 確かめること |
+|---|---|---|
+| 対照：トークン無し | 付けない | 401、`WWW-Authenticate` が `Bearer`（`error` を付けない。RFC 6750 3.1） |
+| 正常：アクセス トークン | 上の ROPC のアクセス トークン | 200、`kind` が `User`、`userName` が `sub`、`scopes` に `profile`・`email` |
+| 正常：クライアントだけのトークン | `SpRp_CLI_Batch` の client credentials | 200、`kind` が `Client`、`userName` が無く、`clientId` が `SpRp_CLI_Batch`（RFC 9700 4.15.1） |
+| 対照：署名を書き換える | 上と同じ | 401 `invalid_token`、`reason` が `InvalidSignature` |
+| 対照：ID トークンを送る | 上と同じ | 401 `invalid_token`、`reason` が `InvalidTyp` |
+| 対照：一覧に無いクライアント | 上と同じ | 401 `invalid_token`、`reason` が `InvalidAudience` |
+
+- 応答の `reason` は、E2E が断った理由を見るために返す（サンプルだから）。実際の資源サーバでは、理由はログに書き、相手には `invalid_token` だけを返す方がよい
+- **扱わないもの**：JWE（Nested JWT）、失効の確かめ、送信者の拘束（`cnf`）
+- **資源サーバは、スクリプトが起動し、終わったら止める**（2.8.1 節と同じ。`-UseBuiltResourceServer` も同じ）
+
+**前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`SpRp_CLI_Batch`・`SpRp_RS_Outsider` と、ROPC を開ける設定）か Keycloak（`KckCompose.ps1`）、
+テスト利用者のパスワード（スタブは MPAS の `appsettings.json` の `TestUserPWD`。`-MpasRoot` か環境変数 `OT_MPAS_PATH`）、**ポート 44335 が空いている**、資源サーバが参照する DLL（2.8.1 節と同じ）。
+**PowerShell 5.1 と 7 の両方で、スタブ・Keycloak とも通ることを確かめた**（#844）。**CI の `linux-stub`・`linux-kck` も回す**。
 
 ## 3. 設定（サンプルと IdP で揃える値）
 
@@ -585,7 +733,10 @@ cd root\programs\CS\Samples4SpRp\E2E
 | MVC（`DotNet/MVC`）の `pkce` | **雛形に無い**：`SpRp_MVC_PKCE`（同上。`fapi1`、秘密なし） | `9e53bded5e7d4ee4bc9e7e30f7a9f0a6` | 同上 |
 | MVC（`DotNet/MVC`）の FAPI2（`par`・`ros`） | **雛形に無い**：`SpRp_MVC_FAPI2`（同上。`fapi2`、`private_key_jwt`） | `0cb517873cca4afd86098316373eaffc` | `https://localhost:44336/Fapi2/Callback` |
 | MVC（`DotNet/MVC`）の FAPI2（`par_mtls`） | **雛形に無い**：`SpRp_MVC_FAPI2_MTLS`（同上。`fapi2`、`tls_client_auth`、`tls_client_auth_subject_dn` = `CN=MPAS Test Client`） | `a5a72235cf4946b58927dbf42b0d94a5` | 同上 |
+| MVC（`DotNet/MVC`）の一般の OIDC（`secret`・`secret_nopar`。#772） | **雛形に無い**：`SpRp_MVC_OIDC`（同上。normal、`client_secret`） | `f554a6bb256678d3e04fa51c7dee4a84` | `https://localhost:44336/Oidc/Callback` |
+| MVC（`DotNet/MVC`）の一般の OIDC（`pkjwt`。#772） | **雛形に無い**：`SpRp_MVC_OIDC_PKJWT`（同上。normal、`private_key_jwt`。鍵は `SpRp_MVC` と同じ） | `e6edac08bcb687298340e3e05322e5c2` | 同上 |
 | CLI（`DotNet/CLI`）の `cc`・`jwtbearer`・`ropc` | **雛形に無い**：`SpRp_CLI_Batch`（同上。normal、秘密と `jwk_rsa_publickey`） | `b9582fe575bf4ba9984f3fc81147408c` | （使わない） |
+| 資源サーバの E2E（`E2E/RsBearerE2E.ps1`。#844）の対照 | **雛形に無い**：`SpRp_RS_Outsider`（同上。normal、`client_secret`、client credentials だけ）。**資源サーバの `OAuth2AndOidcClientIDs` に、わざと入れない** | `f0b591fa93d4be65c87d292c8a515090` | （使わない） |
 | SPA（`JS/Samples4SpRp/`）の Hybrid | **雛形に無い**：`SPA_Hybrid`（同上。normal、秘密なし） | `2ee77c67c8624f39a423c9b6c319c106` | **`redirect_uri_token`** = `http://localhost:5173/RedirectEndpoint`（Hybrid はこちらを使う） |
 | MVC2（`DotNet/MVC2`。#762）の `oidc`・`oidc-nopar` | **雛形に無い**：`SpRp_MVC2_OIDC`（同上。normal、`client_secret`、`post_logout_redirect_uri`） | `451b773771194b45a06f251ff7f99e07` | `https://localhost:44337/signin-oidc`・`https://localhost:44337/signin-oidc-nopar`（2 つ） |
 | MVC2（`DotNet/MVC2`。#762）の `oidc-pkjwt` | **雛形に無い**：`SpRp_MVC2_PKJWT`（同上。normal、`private_key_jwt`） | `053988dc8e0442e7a0890a074580ff0d` | `https://localhost:44337/signin-oidc-pkjwt` |
@@ -750,7 +901,7 @@ UserInfo の `sub` が id_token と同じか。**乱数は Web Crypto API / `Ran
 - **保存先は sessionStorage**（state・nonce・code_verifier は往復だけに使い、使ったら消す）。
   access_token も置くので、**XSS があれば読まれる**（簡素さを優先した。実運用では BFF などを検討する）
 
-## 4.2 MVC（`DotNet/MVC/SpRp_MVC`、FAPI 1.0・2.0）
+## 4.2 MVC（`DotNet/MVC/SpRp_MVC`、FAPI 1.0・2.0、一般の OIDC）
 
 **MPAS の自己テストの FAPI1・FAPI2（CIBA を除く）を、別の配備で動く本物のクライアントに移したもの**（#668。FAPI2 は #668 の追加）。
 **自己テストは 1 つの環境でサーバとクライアントを兼ねるので、クライアント役の設定（`SpRp_*`）だけで通ることは、ここで確かめる**（#666・MPAS#339）。
@@ -800,6 +951,19 @@ PAR にしたのは、MPAS 独自の `/ros` と違い、Keycloak にもあるた
   - **復号した JWS を `IdToken.Verify` に渡すと断られる**（`CmnJwtToken.Verify` は、JWE の中なら ES256、素なら RS256 だけを受ける）
 - 戻りの確かめは FAPI1 と同じ（下の表）。response_mode は Request Object に入れる
 
+**一般の OIDC（`OidcController`。#772）** : **FAPI でない、コンフィデンシャル クライアントの認可コード ＋ PKCE（S256）＋ PAR。**
+Open棟梁 の部品で、`SpRp_MVC2`（ASP.NET Core の OIDC）と同じことをする版で、**flow は `SpRp_MVC2` のスキームと 1 対 1 にした**（2.4.1 節）。
+
+| flow（`SpRp_MVC2` のスキーム） | client_id（設定のキー） | 認可要求 | クライアント認証（PAR・トークン要求） |
+|---|---|---|---|
+| `secret`（`oidc`） | `SpRp_OidcClientID` | **パラメタ（`code_challenge` を含む）をそのまま PAR に預け**（RFC 9126 §2.1。Request Object は使わない）、`client_id` ＋ `request_uri` だけで送る | `client_secret_post`（`SpRp_OidcClientSecret`）＋ PKCE S256 |
+| `pkjwt`（`oidc-pkjwt`） | `SpRp_OidcPkjwtClientID` | 同上 | `private_key_jwt`（PS256。鍵は `SpRp_RsaPfxFilePath`）＋ PKCE S256 |
+| `secret_nopar`（`oidc-nopar`） | `SpRp_OidcClientID` | 平文のクエリ（`code_challenge` が載る） | `client_secret_post` ＋ PKCE S256 |
+
+- 戻り先は **`SpRp_OidcRedirectUri`**（`/Oidc/Callback`）。登録は `SpRp_MVC_OIDC`・`SpRp_MVC_OIDC_PKJWT`（normal。3 節）。**Keycloak は PKCE S256 を必須にし、PAR は必須にしない**（`SpRp_MVC2` の登録と同じ形）
+- **DPoP・JARM・暗号化した id_token は使わない。** 戻りの確かめ（`state`・`iss`・id_token・UserInfo の `sub`）は FAPI と同じ（下の表）。補助（`client_assertion` の作成・id_token の検証）は `Fapi1Controller` のものを共有する
+- **`client_secret_post` にしたのは、`SpRp_MVC2`（ASP.NET Core の OIDC の既定）と揃えるため**
+
 **確かめていること**（サンプルとして、省かずに書いてある）
 
 | 段 | 確かめること |
@@ -808,7 +972,7 @@ PAR にしたのは、MPAS 独自の `/ros` と違い、Keycloak にもあるた
 | 戻り（JARM） | **署名・`iss`・`aud`・`exp`**（`ResponseObject.Verify`。JARM §4.4）。**JARM を求めたのに素の応答なら断る**（署名の無い応答に落とさせない）。使うのは、検証した応答の中の `code`・`state` だけ |
 | 戻り | `state`（RFC 6749 §10.12）、応答の `iss`（在れば。RFC 9207） |
 | トークン | `error` を失敗にする。`access_token` が在るか |
-| `oidc`・`pkce`・FAPI2 | **id_token の署名・`iss`・`aud`・`exp`・`at_hash`・`c_hash`（在れば）・`nonce`**。**UserInfo の `sub` が id_token と同じか**（OpenID Connect Core 1.0 §5.3.2） |
+| `oidc`・`pkce`・FAPI2・一般の OIDC | **id_token の署名・`iss`・`aud`・`exp`・`at_hash`・`c_hash`（在れば）・`nonce`**。**UserInfo の `sub` が id_token と同じか**（OpenID Connect Core 1.0 §5.3.2） |
 
 - **id_token・JARM の鍵は、ヘッダの `kid` で `jwks_uri` から引く**（`RemoteJwkSetStore`）。**`alg` は非対称のもの（`JwsFactory.SupportedAlgs`）に限る**
 - **state・nonce・code_verifier は、セッションに置き、戻りで 1 回だけ使って消す**
@@ -821,7 +985,7 @@ PAR にしたのは、MPAS 独自の `/ros` と違い、Keycloak にもあるた
 - **`client_secret` では通らない。** Hybrid（`code id_token`）も通らない
 - **`private_key_jwt` は、登録に `token_endpoint_auth_method` の明示が要る**（鍵を登録しただけでは、その方法で通らない。MPAS#307）
 - **`pkce` の flow（秘密も鍵も持たない別のクライアント `SpRp_MVC_PKCE`）は、MPAS では認可要求の段で断られる**（Request Object に署名する鍵が無い）。
-  FAPI を強制しない IdP（Keycloak）で、PKCE だけのクライアントの例として残す（E2E は、スタブでは断られることを見る）
+  **Keycloak も、realm の client policy で断る**（#771）。**どの IdP でも断られる例として残す**（E2E は、どちらの IdP でも断られることを見る。FAPI2 の `ros` と同じ扱い）
 
 **扱っていないもの**（#668。FAPI 2.0 は #668 では見送ったが、部品（#670・#675・#676）がそろったので #668 の追加で入れた）
 
@@ -924,7 +1088,7 @@ cd root\programs\JS\Samples4SpRp\SpRp_React2
 | `userStore` | sessionStorage | sessionStorage（明示） | 既定と同じ。タブを閉じると消える |
 
 - **`main.tsx` で `StrictMode` にしない**（開発時に effect が 2 回走ると、戻りの処理が同じ code・state を 2 回使い、2 回目が失敗する）
-- リソース サーバの呼び出しは、手で確かめるためのボタンである（E2E では見ていない。ASPNETWebService の CORS は `AllowAnyOrigin`）
+- リソース サーバの呼び出しは、E2E（2.8 節）でも見る（#843。リソース サーバの `OAuth2AndOidcClientIDs` に client_id を足し、Keycloak のクライアントに audience mapper を足した。ASPNETWebService の CORS は `AllowAnyOrigin`）
 
 **MPAS を相手にして分かったこと**（#762）
 
@@ -1098,9 +1262,10 @@ DTD の追加は、どの対象もサインインしない（部品が DTD を�
 | 組 | Open棟梁 の部品を使う版 | 使わない版 | 重なるフロー |
 |---|---|---|---|
 | CLI | `SpRp_CLI`：Device・PKCE。サーバのバッチを模した Client Credentials・JWT Bearer・ROPC | `SpRp_CLI2`：Device・PKCE だけ（Duende.IdentityModel.OidcClient） | **Device・PKCE** |
-| MVC | `SpRp_MVC`：**FAPI 1.0・FAPI 2.0**（`private_key_jwt`・PKCE・PAR・MTLS・JARM） | `SpRp_MVC2`：**OIDC**（ASP.NET Core 標準。PAR＋PKCE、`client_secret`・`private_key_jwt`、RP-Initiated Logout）・**SAML2**（ITfoxtec。SP 起点） | **ほぼ無し** |
+| MVC | `SpRp_MVC`：**FAPI 1.0・FAPI 2.0**（`private_key_jwt`・PKCE・PAR・MTLS・JARM）、**一般の OIDC**（PAR＋PKCE、`client_secret`・`private_key_jwt`。#772） | `SpRp_MVC2`：**OIDC**（ASP.NET Core 標準。PAR＋PKCE、`client_secret`・`private_key_jwt`、RP-Initiated Logout）・**SAML2**（ITfoxtec。SP 起点） | **一般の OIDC**（ログアウトを除く） |
 
-- **MVC2 と同じ OIDC・SAML2 を Open棟梁 の部品で行っているのは、`SpRp_MVC` ではなく、WebApp の `MVC_Sample`（net10.0。`Samples4NetCore/Backend/MVC_Sample`）の外部ログイン**である。4.9.2 節の MVC の表は、こちらを左にした
+- **MVC2 と同じ OIDC を Open棟梁 の部品で行っているのは、`SpRp_MVC` の `Oidc`**（#772。flow と E2E のケースを 1 対 1 にした。2.4.1 節）。
+  **SAML2 は、WebApp の `MVC_Sample`（net10.0。`Samples4NetCore/Backend/MVC_Sample`）の外部ログイン**である（OIDC も行うが、PKCE・PAR を使わない）。4.9.2 節の表は、OIDC を `SpRp_MVC`、SAML2 を `MVC_Sample` にした
 - MPAS に登録したクライアント（`client_id`）も、版ごとに別である
 
 ### 4.9.2 段ごとの受け持ち
@@ -1122,6 +1287,20 @@ DTD の追加は、どの対象もサインインしない（部品が DTD を�
 | UserInfo（sub の一致） | 部品（`UserInfo.cs`） | ライブラリ（PKCE）・自前（Device） |
 | Device の要求・ポーリング | 部品（`DeviceAuthZRequestAsync`・`GetAccessTokenByDeviceAuthZAsync`） | Duende.IdentityModel の要求の部品（`RequestDeviceAuthorizationAsync`・`RequestDeviceTokenAsync`） |
 | refresh_token での更新 | **PKCE では行わない**（ROPC で行う。#752） | ライブラリ（`RefreshTokenAsync`） |
+
+#### MVC の一般の OIDC（`SpRp_MVC` の `Oidc` と `SpRp_MVC2`。#772）
+
+| 段 | `SpRp_MVC` の `Oidc`（Open棟梁 の部品） | `SpRp_MVC2`（ASP.NET Core） |
+|---|---|---|
+| Discovery・issuer の照合 | 自前（`Discovery.cs`） | ライブラリ |
+| state・nonce・code_verifier を作る | 自前（`OidcController.cs`。セッションに置き、戻りで 1 回だけ使う） | ライブラリ（相関・nonce の Cookie） |
+| 認可要求（PAR） | 自前（`PushAuthorizationRequestAsync` にパラメタを渡す）。PAR なしの版（`secret_nopar`）も持つ | ライブラリ（Discovery に PAR の口があれば PAR）。PAR を止めた版も持つ |
+| クライアント認証 | `client_secret_post`・`private_key_jwt`（`client_assertion` は自前。PS256） | `client_secret_post`・`private_key_jwt`（`client_assertion` は自前で作り、イベントで差し込む） |
+| 応答の受け方・state・iss の照合 | クエリ（GET）。照合は自前 | form_post（既定）。照合はライブラリ |
+| トークン要求 | 部品（`GetAccessTokenByCodeAsync`） | ライブラリ |
+| id_token の検証・nonce | 部品（`IdToken.Verify`）＋ nonce の照合は自前 | ライブラリ |
+| UserInfo（sub の一致） | 部品（`GetUserInfoAsync`）＋ sub の照合は自前 | ライブラリ |
+| ログアウト | 無し | RP-Initiated Logout（ライブラリ） |
 
 #### MVC の OIDC・SAML2（`MVC_Sample` net10.0 と `SpRp_MVC2`）
 
@@ -1155,7 +1334,7 @@ DTD の追加は、どの対象もサインインしない（部品が DTD を�
   **SpRp のサンプルを足したら、このバッチに足す**（net48 と net10.0 の両方。`SpRp_MVC` は、いまは net10.0 だけ）
 - **単体テスト（`2_RunAllTests.ps1`）・疎通テスト（`3_SmokeTest.ps1`）には載っていない。**
   外部の IdP（スタブ）が要るため。
-  **CI では、Linux のジョブ `linux-kck` が、E2E の 4 本（と `Mvc2E2E.ps1`）の net10.0 の対象を、IdP を Keycloak（`-Idp KCK`）にして回し、`linux-stub` が、IdP を MPAS のスタブにして回す**（スタブでだけ回る CLI の jwtbearer・FAPI2 の ros（IdP が断る対照。#767）を含む。#703。[`12_BUILDING.md`](../../12_BUILDING.md) 9 節）。
+  **CI では、Linux のジョブ `linux-kck` が、E2E の 4 本（と `Mvc2E2E.ps1`・`MvcOidcE2E.ps1`・ヘッドレス ブラウザの `Spa2E2E.ps1`・`BrowserLoginE2E.ps1`。#764）の net10.0 の対象を、IdP を Keycloak（`-Idp KCK`）にして回し、`linux-stub` が、IdP を MPAS のスタブにして回す**（スタブでだけ回る CLI の jwtbearer・FAPI2 の ros（IdP が断る対照。#767）を含む。#703。[`12_BUILDING.md`](../../12_BUILDING.md) 9 節）。
   **net48・WebForms のうち、外部ログインの E2E（`ExternalLoginE2E.ps1 -Idp KCK -Only net48`。C#・VB の MVC・WebForms。OIDC・SAML2）は、Windows ランナー＋WSL2 の Docker のジョブ `win-kck` が、Keycloak（`KckCompose.ps1 -Wsl2`）で回す**（#712）。
   **MPAS のスタブでの外部ログイン・CLI の E2E の net48（`ExternalLoginE2E.ps1 -Only net48`・`CliLoginE2E.ps1 -Only net48`）は、ジョブ `win-stub` が、スタブ（`StubCompose.ps1 -Wsl2`）で回す**（#713）。
   FAPI の E2E は、SpRp_MVC が net10.0 だけなので `linux-stub` が回す。`linux-idp-compare` が、`linux-stub`・`linux-kck` の結果を比べる（2.5 節。#726）。
@@ -1163,17 +1342,20 @@ DTD の追加は、どの対象もサインインしない（部品が DTD を�
   スタブの起動が要るので、**施主に確かめてから回す**）。**CLI は `E2E/CliLoginE2E.ps1` で確かめる**（2.2 節。スタブだけが要る。`cc`・`jwtbearer`・`ropc` は `Samples4SpRp.stub.json` を渡したスタブ）。
   **MVC（FAPI 1.0）は `E2E/MvcFapi1E2E.ps1` で確かめる**（2.3 節。スタブには `Samples4SpRp.stub.json` が要る）。
   **MVC（FAPI 2.0）は `E2E/MvcFapi2E2E.ps1`**（2.4 節。MultiPurposeAuthSite#352 が直るまで、正常の側は NG）。
+  **MVC（一般の OIDC）は `E2E/MvcOidcE2E.ps1`**（2.4.1 節。#772。ケースは `Mvc2E2E.ps1` の OIDC と対。CI の `linux-stub`・`linux-kck` でも回る）。
   **CLI2（Open棟梁 の部品を使わない CLI）は `E2E/CliLoginE2E.ps1` の対象 `SpRp_CLI2`**（2.2 節。#762。スタブ・Keycloak とも。CI の `linux-stub`・`linux-kck` でも回る）。
   **MVC2（Open棟梁 の部品を使わない RP）は `E2E/Mvc2E2E.ps1`**（2.7 節。#762。CI の `linux-stub` が OIDC・SAML2 のケースを、`linux-kck` が OIDC のケースを回す。`-KeyRotation` は手元だけ）。
-  **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）と、Open棟梁 の形の SPA（React・Blazor）は `E2E/Spa2E2E.ps1`**（2.8 節。#762・#752。`-Idp KCK` でも回る。CI にはまだ載せていない。ブラウザの E2E を CI に載せるのは #764）
+  **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）と、Open棟梁 の形の SPA（React・Blazor）は `E2E/Spa2E2E.ps1`**（2.8 節。#762・#752。`-Idp KCK` でも回る。CI の `linux-stub`・`linux-kck` が chromium で回す。#764）
   **refresh_token の更新**（#752）：秘密を持つクライアント（`SpRp_CLI` の `ropc`）は、CI の `linux-kck` の `CliLoginE2E.ps1` で回る（MPAS は ROPC の応答に refresh_token を付けないので、`linux-stub` では更新まで進まない。2.2 節）。
-  SPA（React・Blazor）の更新は `Spa2E2E.ps1` なので、CI では回らない（#764）。
+  SPA（React・Blazor）の更新は `Spa2E2E.ps1` が確かめ、CI の `linux-stub`・`linux-kck` でも回る（#764）。
+  **資源サーバ（`ASPNETWebService`）が受けるもの・断るものは `E2E/RsBearerE2E.ps1`**（2.9 節。#844。CI の `linux-stub`・`linux-kck` も回す）。
+  **資源サーバの設定（`OAuth2AndOidcClientIDs`・`OAuth2AndOidcRequireAtJwt`）を変えたら、これと `Spa2E2E.ps1` を、スタブと Keycloak で回す**
   **鍵の入れ替え（`-KeyRotation`。`Spa2E2E.ps1`・`ExternalLoginE2E.ps1`・`Mvc2E2E.ps1`）は手元だけ**（スタブを止めて起こし直す。4.7 節。**施主に確かめてから回す**）
   **書き換えた SAML の応答（`ExternalLoginE2E.ps1 -Tamper`。#753）も、いまは手元だけ**（4.8 節。CI には載せていない）
   **Assertion だけを署名した応答（`ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned`。#769）は、CI の `linux-kck` が net10.0 で回す**（結果は IdP の比較に入れない）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
-  CI では回していない（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）
+  CI の `linux-stub`・`linux-kck` は net10.0 を chromium で回すだけ（#764）。net48 を含めた全部は手元で回す（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）
 - **`SelectTargets.ps1` は、ここを変えると「バッチ : 11_Build_SpRp_sample.bat ＋ 手で確かめる（SpRp）」に分ける**
   （ビルドだけを回し、通しにはしない）。**手で確かめるものが残るので、検証の記録は進まない**（確かめたら `-Record`）
 - **スタブは MPAS の net10.0 版**である。net48 版の MPAS に固有の振る舞いは再現しない

@@ -2,6 +2,8 @@
 @*
   SpRp_Blazor2 の画面（#762）：サインイン・結果（クレーム・トークン）・リソース サーバの呼び出し・ログアウト。
   E2E（Samples4SpRp/E2E/Spa2E2E.ps1）は、data-testid の要素を読む。
+  **目印の名前は、Open棟梁 の形の SPA（SpRp_Blazor）と揃える**（callapi・access-token-hash。#843）。
+  リソース サーバの呼び出しは、サインインの前（トークン無しの対照）にも出す（#843）。
   **トークンの更新のボタンは無い。** このライブラリは、更新をアプリから明示する口を持たない（期限が近づくと、ライブラリが自分で更新する）。
 *@
 @inject NavigationManager Navigation
@@ -24,7 +26,7 @@
         <Authorized>
             <p>状態 : <span data-testid="state">SIGNED_IN</span></p>
             <div>
-                <button type="button" data-testid="call-api" @onclick="CallApiAsync">リソース サーバを呼ぶ（Bearer）</button>
+                <button type="button" data-testid="callapi" @onclick="CallApiAsync">リソース サーバを呼ぶ（Bearer）</button>
                 <button type="button" data-testid="signout" @onclick="SignOut">ログアウト（RP-Initiated Logout）</button>
             </div>
 
@@ -40,7 +42,7 @@
 
             <h2>トークン</h2>
             <ul>
-                <li>access_token : <span data-testid="has-access-token">@(accessToken == null ? "なし" : "あり")</span></li>
+                <li>access_token : <span data-testid="has-access-token">@(accessToken == null ? "なし" : "あり")</span>（<span data-testid="access-token-hash">@tokenHash</span>）</li>
                 <li>refresh_token : <span data-testid="has-refresh-token">不明（ライブラリが見せない）</span></li>
                 <li>scope : <span data-testid="scope">@string.Join(" ", grantedScopes)</span></li>
             </ul>
@@ -48,6 +50,7 @@
         <NotAuthorized>
             <p>状態 : <span data-testid="state">SIGNED_OUT</span></p>
             <button type="button" data-testid="signin" @onclick="SignIn">サインイン（認可コード ＋ PKCE）</button>
+            <button type="button" data-testid="callapi" @onclick="CallApiAsync">リソース サーバを呼ぶ（トークン無し）</button>
         </NotAuthorized>
     </AuthorizeView>
 </main>
@@ -56,6 +59,8 @@
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     private string? accessToken;
+    /// <summary>access_token の指紋（SHA-256 の先頭 8 桁。トークンそのものは画面に出さない。SpRp_Blazor と同じ形。#843）</summary>
+    private string tokenHash = "";
     private IEnumerable<string> grantedScopes = Array.Empty<string>();
     private string? message;
     private string? error;
@@ -64,7 +69,13 @@
     {
         if (AuthState == null) return;
         var state = await AuthState;
-        if (state.User.Identity?.IsAuthenticated != true) return;
+        if (state.User.Identity?.IsAuthenticated != true)
+        {
+            // サインインの前（サインアウトの後）は、トークン無しで呼ぶ
+            accessToken = null;
+            tokenHash = "";
+            return;
+        }
 
         // access_token（期限が近ければ、ライブラリが更新してから返す）
         var result = await TokenProvider.RequestAccessToken();
@@ -72,6 +83,7 @@
         {
             accessToken = token.Value;
             grantedScopes = token.GrantedScopes;
+            tokenHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(accessToken)).AsSpan(0, 4));
         }
     }
 
@@ -79,7 +91,7 @@
 
     private void SignOut() => Navigation.NavigateToLogout("authentication/logout");
 
-    /// <summary>リソース サーバを Bearer で呼ぶ</summary>
+    /// <summary>リソース サーバを呼ぶ（サインインしていれば Bearer を付ける。サインインの前は付けない＝トークン無しの対照。#843）</summary>
     private async Task CallApiAsync()
     {
         message = null;
@@ -88,7 +100,7 @@
         {
             using var http = new HttpClient();
             using var req = new HttpRequestMessage(HttpMethod.Get, Settings.ClaimsUrl);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken ?? "");
+            if (!string.IsNullOrEmpty(accessToken)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             using var res = await http.SendAsync(req);
             if (!res.IsSuccessStatusCode) throw new HttpRequestException($"{(int)res.StatusCode} {res.ReasonPhrase}");
             message = await res.Content.ReadAsStringAsync();

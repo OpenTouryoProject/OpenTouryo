@@ -35,6 +35,7 @@
 //*  2026/12/07  玄人 幸道         jwk の RSA の鍵が 2048 ビットより短い・n が読めない証明を断ることのテストを足した（#749）
 //*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //*  2026/12/15  玄人 幸道         Create が、MAC の署名器・種類の違う公開鍵・組でない公開鍵を断ることのテストを足した（#807）
+//*  2026/12/20  玄人 幸道         Create が、署名器のヘッダを作る間だけ書き換え、元に戻すことのテストを足した（#840。#837 のテストを取り下げ、従来の形に合わせた）
 //**********************************************************************************
 
 using System;
@@ -123,6 +124,36 @@ namespace TestFramework.Authentication
         }
 
         #region 作る・検証する
+
+        /// <summary>
+        /// 署名器のヘッダに typ・cty・jwk・kid・jku が設定されていても、証明は typ が dpop+jwt、jwk が publicJwk になり、
+        /// cty・kid・jku は署名器のとおり出る。作り終わると、署名器のヘッダの typ・jwk は元に戻る（#840）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 9449 4.2（証明のヘッダの typ は dpop+jwt、jwk は公開鍵）")]
+        [Basis("設計（DPoPProof.Create の remarks：signer の JWSHeader の typ / jwk は、作る間だけ書き換え、元に戻す）")]
+        public void Create_RestoresSignerHeader()
+        {
+            Key key = CreateKey("ES256");
+            JObject presetJwk = JwkOperator.ToPublic(CreateKey("ES256").Private);
+            JValue presetCty = new JValue("preset");
+            key.Signer.JWSHeader.typ = "preset";
+            key.Signer.JWSHeader.cty = presetCty;
+            key.Signer.JWSHeader.jwk = presetJwk;
+            key.Signer.JWSHeader.kid = "k1";
+            key.Signer.JWSHeader.jku = "https://client.example.com/jwks";
+
+            JObject h = JwtReader.TryReadHeader(DPoPProof.Create(key.Signer, key.Public, "POST", TokenEndpoint));
+            Assert.That((string)h["typ"], Is.EqualTo("dpop+jwt"));
+            Assert.That(JToken.DeepEquals(h["jwk"], key.Public), Is.True);
+            Assert.That((string)h["cty"], Is.EqualTo("preset"), "cty は署名器のとおり");
+            Assert.That((string)h["kid"], Is.EqualTo("k1"), "kid は署名器のとおり");
+            Assert.That((string)h["jku"], Is.EqualTo("https://client.example.com/jwks"), "jku は署名器のとおり");
+
+            Assert.That(key.Signer.JWSHeader.typ, Is.EqualTo("preset"));
+            Assert.That(key.Signer.JWSHeader.cty, Is.SameAs(presetCty));
+            Assert.That(key.Signer.JWSHeader.jwk, Is.SameAs(presetJwk));
+        }
 
         /// <summary>作った証明を検証でき、jkt は公開鍵の RFC 7638 の指紋になる（RS256 / ES256）。</summary>
         [TestCase("RS256")]

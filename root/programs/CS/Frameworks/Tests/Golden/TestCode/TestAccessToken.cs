@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/12  玄人 幸道         新規作成（#601）
+//*  2026/12/21  玄人 幸道         bool を返す AccessToken.Verify を Obsolete にしたので、警告（CS0618）を抑えた（振る舞いは従来どおり確かめる。#851）
 //**********************************************************************************
 
 using System;
@@ -35,6 +36,9 @@ using Newtonsoft.Json.Linq;
 using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Public.Diagnostics;
 using Touryo.Infrastructure.Public.Security.Jwt;
+
+// bool を返す AccessToken.Verify（Obsolete。#851）の振る舞いも、従来どおり確かめる
+#pragma warning disable CS0618
 
 namespace TestCode
 {

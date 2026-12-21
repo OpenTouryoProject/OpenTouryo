@@ -90,6 +90,7 @@
     <Compile Include="Authentication\JwkSetStore.cs" />
     <Compile Include="Authentication\CmnJwtToken.cs" />
     <Compile Include="Authentication\AccessToken.cs" />
+    <Compile Include="Authentication\AccessTokenVerifyResult.cs" />
     <Compile Include="Authentication\IdToken.cs" />
     <Compile Include="Authentication\RequestObject.cs" />
     <Compile Include="Authentication\ResponseObject.cs" />

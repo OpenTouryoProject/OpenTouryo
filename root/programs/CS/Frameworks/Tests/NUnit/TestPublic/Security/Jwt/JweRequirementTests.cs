@@ -27,6 +27,7 @@
 //*  2026/12/15  玄人 幸道         Compact Serialization の形・zip・CEK の長さのテストを足した（#818）
 //*  2026/12/15  玄人 幸道         ヘッダ・平文が UTF-8 として正しくない JWE を断ることのテストを足した（#820）
 //*  2026/12/15  玄人 幸道         鍵の復号が例外を投げても、乱数の CEK で本文の復号まで進むことのテストを足した（#819）
+//*  2026/12/19  玄人 幸道         平文をバイト列のまま暗号化・復号する口（Create(byte[])・Decrypt(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
 //**********************************************************************************
 
 using System;
@@ -873,6 +874,193 @@ namespace TestPublic.Security.Jwt
 
             Assert.That(cek2, Is.Not.EqualTo(cek1), "CEK");
             Assert.That(second[2], Is.Not.EqualTo(first[2]), "IV");
+        }
+
+        #endregion
+
+        #region 平文をバイト列で扱う口（RFC 7516 1・5.1。#826）
+
+        /// <summary>UTF-8 として正しくないバイト列（0xFF・0xC3 0x28・NUL・孤立した続きのバイト）</summary>
+        private static readonly byte[] NotUtf8 = new byte[] { 0xFF, 0x00, 0xC3, 0x28, 0x80, 0x41, 0xFE };
+
+        /// <summary>方式ごとの、暗号化と復号の組（RFC 7516 付録 A.1・A.2 の鍵）</summary>
+        private static JWE MakeCodec(string name)
+        {
+            return name == "RSA-OAEP_A256GCM"
+                ? (JWE)new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, A1Key())
+                : new JWE_Rsa15A128CbcHS256_Param(EnumASymmetricAlgorithm.RsaCng, new RsaPrivateKeyConverter().JwkToParam(A2Jwk));
+        }
+
+        /// <summary>
+        /// 任意のバイト列（UTF-8 として正しくないもの・空・長いもの）を、Create(byte[]) で作り Decrypt(…, out byte[]) で戻すと、元と一致する。
+        /// 文字列の口は、UTF-8 として正しくない平文を、従来どおり断る（#820）。
+        /// </summary>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM")]
+        [TestCase("RSA1_5_A128CBC-HS256")]
+        [Basis("RFC 7516 1（任意のオクテット列を暗号化する）・5.1 の手順 11（平文はオクテット列 M）・5.2（復号）")]
+        [Basis("RFC 7516 5.2 の手順 3・RFC 8725 3.7（文字列の口は UTF-8 として正しくない平文を断る。#820）")]
+        public void Bytes_RoundTrip(string name)
+        {
+            JWE jwe = MakeCodec(name);
+            byte[] large = new byte[4099];
+            using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(large);
+            }
+
+            foreach (byte[] plain in new[] { NotUtf8, new byte[0], large })
+            {
+                string token = jwe.Create(plain);
+
+                byte[] decrypted;
+                Assert.That(jwe.Decrypt(token, out decrypted), Is.True);
+                Assert.That(decrypted, Is.EqualTo(plain));
+
+                Assert.That(jwe.Decrypt(token, (string)null, out decrypted), Is.True, "typ を照合しない版");
+                Assert.That(decrypted, Is.EqualTo(plain));
+            }
+
+            string notUtf8Token = jwe.Create(NotUtf8);
+            string payloadJson;
+            Assert.That(jwe.Decrypt(notUtf8Token, out payloadJson), Is.False, "文字列の口は、UTF-8 として正しくない平文を断る（#820）");
+            Assert.That(payloadJson, Is.Empty);
+        }
+
+        /// <summary>文字列の口で作った JWE は、バイト列の口で UTF-8 のバイト列として戻り、その逆も同じ。</summary>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM")]
+        [TestCase("RSA1_5_A128CBC-HS256")]
+        [Basis("RFC 7516 5.1 の手順 11（平文はオクテット列）、設計（JWE.Create(string) の remarks：文字列を UTF-8 にしたバイト列を、Create(byte[]) と同じ道で暗号化する）")]
+        public void StringAndBytes_SamePlaintext(string name)
+        {
+            JWE jwe = MakeCodec(name);
+            const string json = "{\"sub\":\"日本語\"}";
+            byte[] utf8 = Encoding.UTF8.GetBytes(json);
+
+            byte[] decrypted;
+            Assert.That(jwe.Decrypt(jwe.Create(json), out decrypted), Is.True);
+            Assert.That(decrypted, Is.EqualTo(utf8));
+
+            string payloadJson;
+            Assert.That(jwe.Decrypt(jwe.Create(utf8), out payloadJson), Is.True);
+            Assert.That(payloadJson, Is.EqualTo(json));
+        }
+
+        /// <summary>別の実装が作った JWE（RFC 7516 付録 A.1・A.2）を、バイト列の口で復号すると、付録の平文のオクテット列になる。</summary>
+        [Test]
+        [Basis("RFC 7516 付録 A.1.7・A.2.7（JWE）と A.1・A.2 の冒頭（平文のオクテット列）")]
+        public void Rfc7516_DecryptBytes()
+        {
+            byte[] plain;
+
+            Assert.That(MakeCodec("RSA-OAEP_A256GCM").Decrypt(A1Jwe, out plain), Is.True);
+            Assert.That(plain, Is.EqualTo(Encoding.ASCII.GetBytes("The true sign of intelligence is not knowledge but imagination.")));
+
+            Assert.That(MakeCodec("RSA1_5_A128CBC-HS256").Decrypt(A2Jwe, out plain), Is.True);
+            Assert.That(plain, Is.EqualTo(Encoding.ASCII.GetBytes("Live long and prosper.")));
+
+            // 付録の JWE には typ が無い。期待する typ を渡せば、ヘッダに typ が無いので断る（文字列の口と同じ。#615）
+            Assert.That(MakeCodec("RSA-OAEP_A256GCM").Decrypt(A1Jwe, JwtConst.JWT, out plain), Is.False);
+            Assert.That(plain, Is.Empty);
+        }
+
+        /// <summary>
+        /// バイト列の口も、文字列の口と同じく、形の崩れ・crit・zip・CEK の長さ・認証タグの誤りを断る（同じ確かめの道を通る）。
+        /// </summary>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM")]
+        [TestCase("RSA1_5_A128CBC-HS256")]
+        [Basis("RFC 7516 5.2 の手順 1・2（Compact Serialization の形）・4.1.13（crit）・4.1.3（zip）・5.2 の手順 9（CEK の長さ）・5.2 の手順 14・16（認証タグ）")]
+        [Basis("OTR-REQ-RFC7516-5.2-1")]
+        [Basis("OTR-REQ-RFC7516-4.1.13-1")]
+        [Basis("OTR-REQ-RFC7516-4.1.3-1")]
+        [Basis("OTR-REQ-RFC7516-5.2-9")]
+        public void Bytes_RejectedLikeString(string name)
+        {
+            JWE jwe = MakeCodec(name);
+            bool gcm = name == "RSA-OAEP_A256GCM";
+            string valid = jwe.Create(NotUtf8);
+            string[] parts = valid.Split('.');
+
+            string critHeader = gcm
+                ? "{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\",\"crit\":[\"urn:example:x\"],\"urn:example:x\":1}"
+                : "{\"alg\":\"RSA1_5\",\"enc\":\"A128CBC-HS256\",\"crit\":[\"urn:example:x\"],\"urn:example:x\":1}";
+            string crit = gcm ? MakeA256Gcm(critHeader, NotUtf8) : MakeA128CbcHs256(critHeader, NotUtf8);
+
+            byte[] tagBytes = CustomEncode.FromBase64UrlString(parts[4]);
+            tagBytes[0] ^= 0x01;
+
+            string[] rejected =
+            {
+                valid + ".AAAA",                                      // 6 つの部分
+                crit,                                                 // 理解できない crit
+                MakeJwe(name, "\"DEF\"", 32),                         // zip
+                MakeJwe(name, null, 48),                              // CEK が長い
+                parts[0] + "." + parts[1] + "." + parts[2] + "." + parts[3] + "." + B64(tagBytes), // 認証タグの誤り
+            };
+
+            foreach (string token in rejected)
+            {
+                byte[] plain;
+                Assert.That(jwe.Decrypt(token, out plain), Is.False, token);
+                Assert.That(plain, Is.Empty);
+
+                string payloadJson;
+                Assert.That(jwe.Decrypt(token, out payloadJson), Is.False, "文字列の口も断る");
+            }
+        }
+
+        /// <summary>バイト列の口でも、typ を照合する版は、文字列の口と同じ規則で照合する。</summary>
+        [Test]
+        [Basis("RFC 7516 4.1.11・RFC 7515 4.1.9（typ の比べ方）、設計（JWE.Decrypt(jwtString, typ, out payload) の remarks）")]
+        public void Bytes_Typ()
+        {
+            JWE jwe = MakeCodec("RSA-OAEP_A256GCM");
+            string token = jwe.Create(NotUtf8); // typ は初期値の JWT
+
+            byte[] plain;
+            Assert.That(jwe.Decrypt(token, "jwt", out plain), Is.True, "大文字・小文字を区別しない");
+            Assert.That(plain, Is.EqualTo(NotUtf8));
+
+            Assert.That(jwe.Decrypt(token, JwtConst.AT_JWT, out plain), Is.False);
+            Assert.That(plain, Is.Empty);
+        }
+
+        /// <summary>
+        /// ヘッダの cty は、既定では出さない（作る JWE の形は変わらない）。設定すれば出し、typ を null にすれば typ を出さない。
+        /// 復号の口は cty を見ないので、文字列でない cty も、従来どおり無視して復号する。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7516 4.1.11（typ）・4.1.12（cty。どちらも任意）、RFC 7516 4（分からない・使わないヘッダは無視する）")]
+        [Basis("設計（JWE_Header.cty・typ の remarks：既定の cty は null で出さない、typ を null にすれば出さない）")]
+        public void Header_Cty()
+        {
+            JWE jwe = MakeCodec("RSA-OAEP_A256GCM");
+            string headerJson = Encoding.UTF8.GetString(CustomEncode.FromBase64UrlString(jwe.Create(NotUtf8).Split('.')[0]));
+            Assert.That(headerJson, Is.EqualTo("{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\",\"typ\":\"JWT\"}"));
+
+            jwe.JWEHeader.typ = null;
+            jwe.JWEHeader.cty = "example";
+            string token = jwe.Create(NotUtf8);
+            headerJson = Encoding.UTF8.GetString(CustomEncode.FromBase64UrlString(token.Split('.')[0]));
+            Assert.That(headerJson, Is.EqualTo("{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\",\"cty\":\"example\"}"));
+
+            byte[] plain;
+            Assert.That(jwe.Decrypt(token, out plain), Is.True);
+            Assert.That(plain, Is.EqualTo(NotUtf8));
+
+            string objectCty = MakeA256Gcm("{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\",\"cty\":{\"x\":1}}", NotUtf8);
+            Assert.That(jwe.Decrypt(objectCty, out plain), Is.True, "文字列でない cty でも、読み込みで例外にしない");
+            Assert.That(plain, Is.EqualTo(NotUtf8));
+        }
+
+        /// <summary>バイト列の口に null を渡せば ArgumentNullException。</summary>
+        [Test]
+        [Basis("設計（JWE.Create(byte[]) は null を受けない）")]
+        public void Create_NullBytes_Throws()
+        {
+            Assert.That(() => MakeCodec("RSA-OAEP_A256GCM").Create((byte[])null), Throws.TypeOf<ArgumentNullException>());
         }
 
         #endregion
