@@ -33,6 +33,8 @@
 //*  2021/05/23  西野 大介         キャッシュ制御ヘッダの二重追加エラーの対応
 //*  2026/07/31  玄人 幸道         net48版から移植漏れのアクセスログ出力点を追加
 //*                                （View、OnResultExecuting、OnResultExecuted）
+//*  2026/12/28  玄人 幸道         ACCESS ログの行に書く値を、LogSanitizer.EncodeField（列の値）・IndentContinuation
+//*                                （スタック トレース・Exception.ToString()）で無害化した（ログの偽造。CWE-117。#856）
 //**********************************************************************************
 
 using System;
@@ -112,8 +114,8 @@ namespace Touryo.Infrastructure.Business.Presentation
         /// </remarks>
         private string GetLogUserPart()
         {
-            return "," + (this.UserInfo != null ? this.UserInfo.UserName : "")
-                 + "," + (this.UserInfo != null ? this.UserInfo.IPAddress : "");
+            return "," + LogSanitizer.EncodeField(this.UserInfo != null ? this.UserInfo.UserName : "")
+                 + "," + LogSanitizer.EncodeField(this.UserInfo != null ? this.UserInfo.IPAddress : "");
         }
 
         #region OnAction
@@ -196,11 +198,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             strLogMessage =
-                "," + this.UserInfo.UserName +
-                "," + this.UserInfo.IPAddress +
+                "," + LogSanitizer.EncodeField(this.UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(this.UserInfo.IPAddress) +
                 "," + "----->" +
-                "," + this.ControllerName +
-                "," + this.ActionName + "(OnActionExecuting)";
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + "(OnActionExecuting)";
 
             LogIF.InfoLog("ACCESS", strLogMessage);
 
@@ -222,11 +224,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             strLogMessage =
-                "," + this.UserInfo.UserName +
-                "," + this.UserInfo.IPAddress +
+                "," + LogSanitizer.EncodeField(this.UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(this.UserInfo.IPAddress) +
                 "," + "<-----" +
-                "," + this.ControllerName +
-                "," + this.ActionName + "(OnActionExecuted)" +
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + "(OnActionExecuted)" +
                 "," + perfRec.ExecTime +
                 "," + perfRec.CpuTime;
 
@@ -273,8 +275,8 @@ namespace Touryo.Infrastructure.Business.Presentation
             string strLogMessage =
                 this.GetLogUserPart() +
                 "," + "----->>" +
-                "," + this.ControllerName +
-                "," + this.ActionName + " -> " + temp[temp.Length - 1];
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + " -> " + LogSanitizer.EncodeField(temp[temp.Length - 1]);
 
             LogIF.InfoLog("ACCESS", strLogMessage);
 
@@ -311,8 +313,8 @@ namespace Touryo.Infrastructure.Business.Presentation
             string strLogMessage =
                 this.GetLogUserPart() +
                 "," + "----->" +
-                "," + this.ControllerName +
-                "," + this.ActionName + "(OnResultExecuting)";
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + "(OnResultExecuting)";
 
             LogIF.DebugLog("ACCESS", strLogMessage);
         }
@@ -350,8 +352,8 @@ namespace Touryo.Infrastructure.Business.Presentation
             string strLogMessage =
                 this.GetLogUserPart() +
                 "," + "<-----" +
-                "," + this.ControllerName +
-                "," + this.ActionName + "(OnResultExecuted)" +
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + "(OnResultExecuted)" +
                 "," + this.perfRecOfResult.ExecTime +
                 "," + this.perfRecOfResult.CpuTime;
 

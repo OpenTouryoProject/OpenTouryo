@@ -36,6 +36,8 @@
 //*  2026/12/21  玄人 幸道         Bearer のアクセス トークンを、結果を返す AccessToken.Verify と、設定 OAuth2AndOidcTokenKindRule の
 //*                                見分けの関数（AccessToken.KindByRule()）で確かめ、クライアントだけのトークンの sub を、
 //*                                利用者の名前（ClaimTypes.Name）に入れないようにした（RFC 9700 4.15.1。#851）
+//*  2026/12/28  玄人 幸道         ACCESS ログの行に書く値を、LogSanitizer.EncodeField（列の値）・IndentContinuation
+//*                                （スタック トレース・Exception.ToString()）で無害化した（ログの偽造。CWE-117。#856）
 //**********************************************************************************
 
 #pragma warning disable 1998
@@ -207,11 +209,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // ------------
 
             string strLogMessage =
-                "," + userName + //this.UserInfo.UserName +
-                "," + ipAddress + //this.UserInfo.IPAddress +
+                "," + LogSanitizer.EncodeField(userName) + //this.UserInfo.UserName +
+                "," + LogSanitizer.EncodeField(ipAddress) + //this.UserInfo.IPAddress +
                 "," + "----->" +
-                "," + controllerName +
-                "," + actionName + "(OnActionExecuting)";
+                "," + LogSanitizer.EncodeField(controllerName) +
+                "," + LogSanitizer.EncodeField(actionName) + "(OnActionExecuting)";
 
             LogIF.InfoLog("ACCESS", strLogMessage);
 
@@ -260,11 +262,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             MyBaseAsyncApiController.GetClaims(out userName, out roles, out scopes, out ipAddress);
 
             string strLogMessage =
-                "," + userName + //this.UserInfo.UserName +
-                "," + ipAddress + //this.UserInfo.IPAddress +
+                "," + LogSanitizer.EncodeField(userName) + //this.UserInfo.UserName +
+                "," + LogSanitizer.EncodeField(ipAddress) + //this.UserInfo.IPAddress +
                 "," + "<-----" +
-                "," + controllerName +
-                "," + actionName + "(OnActionExecuted)" +
+                "," + LogSanitizer.EncodeField(controllerName) +
+                "," + LogSanitizer.EncodeField(actionName) + "(OnActionExecuted)" +
                 "," + execTime +
                 "," + cpuTime;
 
@@ -317,17 +319,17 @@ namespace Touryo.Infrastructure.Business.Presentation
             MyBaseAsyncApiController.GetControllerAndActionName(exceptionContext?.ActionContext, out controllerName, out actionName);
 
             string strLogMessage =
-                "," + userName + // (this.UserInfo != null ? this.UserInfo.UserName : "null") +
-                "," + ipAddress + //(this.UserInfo != null ? this.UserInfo.IPAddress : "null") +
+                "," + LogSanitizer.EncodeField(userName) + // (this.UserInfo != null ? this.UserInfo.UserName : "null") +
+                "," + LogSanitizer.EncodeField(ipAddress) + //(this.UserInfo != null ? this.UserInfo.IPAddress : "null") +
                 "," + "<-----" +
-                "," + controllerName +
-                "," + actionName + "(ExecuteExceptionFilterAsync)" +
+                "," + LogSanitizer.EncodeField(controllerName) +
+                "," + LogSanitizer.EncodeField(actionName) + "(ExecuteExceptionFilterAsync)" +
                 "," + //this.perfRec.ExecTime +
                 "," + //this.perfRec.CpuTime + 
-                "," + GetExceptionMessageID(bottomException) +
-                "," + bottomException.Message + "\r\n" +
-                "," + bottomException.StackTrace + "\r\n" +
-                "," + ex.ToString(); // Exception.ToString()はRootのExceptionに対して行なう。
+                "," + LogSanitizer.EncodeField(GetExceptionMessageID(bottomException)) +
+                "," + LogSanitizer.EncodeField(bottomException.Message) + "\r\n" +
+                "," + LogSanitizer.IndentContinuation(bottomException.StackTrace) + "\r\n" +
+                "," + LogSanitizer.IndentContinuation(ex.ToString()); // Exception.ToString()はRootのExceptionに対して行なう。
 
             LogIF.ErrorLog("ACCESS", strLogMessage);
         }

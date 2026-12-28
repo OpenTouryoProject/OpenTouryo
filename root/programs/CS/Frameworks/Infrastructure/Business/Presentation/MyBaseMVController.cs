@@ -46,6 +46,8 @@
 //*  2017/02/28  西野 大介         エラーログの見直し（その他の例外の場合、ex.ToString()を出力）
 //*  2018/07/19  西野 大介         復元後のユーザー情報をSessionに設定するコードを追加
 //*  2021/05/23  西野 大介         キャッシュ制御ヘッダの二重追加エラーの対応
+//*  2026/12/28  玄人 幸道         ACCESS ログの行に書く値を、LogSanitizer.EncodeField（列の値）・IndentContinuation
+//*                                （スタック トレース・Exception.ToString()）で無害化した（ログの偽造。CWE-117。#856）
 //**********************************************************************************
 
 using System;
@@ -150,11 +152,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + this.UserInfo.UserName + 
-                "," + this.UserInfo.IPAddress +
+                "," + LogSanitizer.EncodeField(this.UserInfo.UserName) + 
+                "," + LogSanitizer.EncodeField(this.UserInfo.IPAddress) +
                 "," + "----->" +
-                "," + this.ControllerName + 
-                "," + this.ActionName + "(OnActionExecuting)";
+                "," + LogSanitizer.EncodeField(this.ControllerName) + 
+                "," + LogSanitizer.EncodeField(this.ActionName) + "(OnActionExecuting)";
 
             LogIF.InfoLog("ACCESS", strLogMessage);
 
@@ -186,11 +188,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + this.UserInfo.UserName +
-                "," + this.UserInfo.IPAddress +
+                "," + LogSanitizer.EncodeField(this.UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(this.UserInfo.IPAddress) +
                 "," + "<-----" +
-                "," + this.ControllerName +
-                "," + this.ActionName + "(OnActionExecuted)" +
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + "(OnActionExecuted)" +
                 "," + perfRec.ExecTime +
                 "," + perfRec.CpuTime;
 
@@ -221,11 +223,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + this.UserInfo.UserName +
-                "," + this.UserInfo.IPAddress +
+                "," + LogSanitizer.EncodeField(this.UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(this.UserInfo.IPAddress) +
                 "," + "----->>" +
-                "," + this.ControllerName +
-                "," + this.ActionName + " -> " + temp[temp.Length - 1];
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + " -> " + LogSanitizer.EncodeField(temp[temp.Length - 1]);
 
             LogIF.InfoLog("ACCESS", strLogMessage);
 
@@ -255,11 +257,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + this.UserInfo.UserName +
-                "," + this.UserInfo.IPAddress +
+                "," + LogSanitizer.EncodeField(this.UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(this.UserInfo.IPAddress) +
                 "," + "----->>" +
-                "," + this.ControllerName +
-                "," + this.ActionName + " -> " + temp[temp.Length - 1];
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + " -> " + LogSanitizer.EncodeField(temp[temp.Length - 1]);
 
             LogIF.InfoLog("ACCESS", strLogMessage);
 
@@ -304,11 +306,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + this.UserInfo.UserName +
-                "," + this.UserInfo.IPAddress +
+                "," + LogSanitizer.EncodeField(this.UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(this.UserInfo.IPAddress) +
                 "," + "----->" +
-                "," + this.ControllerName +
-                "," + this.ActionName + "(OnResultExecuting)";
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + "(OnResultExecuting)";
 
             LogIF.DebugLog("ACCESS", strLogMessage);
         }
@@ -347,11 +349,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + this.UserInfo.UserName +
-                "," + this.UserInfo.IPAddress +
+                "," + LogSanitizer.EncodeField(this.UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(this.UserInfo.IPAddress) +
                 "," + "<-----" +
-                "," + this.ControllerName +
-                "," + this.ActionName + "(OnResultExecuted)" +
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + "(OnResultExecuted)" +
                 "," + perfRec.ExecTime +
                 "," + perfRec.CpuTime;
 
@@ -402,17 +404,17 @@ namespace Touryo.Infrastructure.Business.Presentation
             // ------------
 
             string strLogMessage =
-                "," + (this.UserInfo != null ? this.UserInfo.UserName : "null") +
-                "," + (this.UserInfo != null ? this.UserInfo.IPAddress : "null") +
+                "," + LogSanitizer.EncodeField(this.UserInfo != null ? this.UserInfo.UserName : "null") +
+                "," + LogSanitizer.EncodeField(this.UserInfo != null ? this.UserInfo.IPAddress : "null") +
                 "," + "<-----" +
-                "," + this.ControllerName +
-                "," + this.ActionName + "(OnException)" +
+                "," + LogSanitizer.EncodeField(this.ControllerName) +
+                "," + LogSanitizer.EncodeField(this.ActionName) + "(OnException)" +
                 "," + //this.perfRec.ExecTime +
                 "," + //this.perfRec.CpuTime + 
-                "," + GetExceptionMessageID(bottomException) +
-                "," + bottomException.Message + "\r\n"+
-                "," + bottomException.StackTrace + "\r\n" +
-                "," + ex.ToString(); // Exception.ToString()はRootのExceptionに対して行なう。
+                "," + LogSanitizer.EncodeField(GetExceptionMessageID(bottomException)) +
+                "," + LogSanitizer.EncodeField(bottomException.Message) + "\r\n"+
+                "," + LogSanitizer.IndentContinuation(bottomException.StackTrace) + "\r\n" +
+                "," + LogSanitizer.IndentContinuation(ex.ToString()); // Exception.ToString()はRootのExceptionに対して行なう。
 
             LogIF.ErrorLog("ACCESS", strLogMessage);
         }

@@ -31,6 +31,8 @@
 //*  2010/12/06  西野 大介         スタート メソッドの追加
 //*  2010/12/06  西野 大介         スレッド数管理と画面ロック、アンロック
 //*  2011/02/27  西野 大介         上記処理をクリティカルセクションに格納
+//*  2026/12/28  玄人 幸道         ACCESS ログの行に書く値を、LogSanitizer.EncodeField（列の値）・IndentContinuation
+//*                                （スタック トレース・Exception.ToString()）で無害化した（ログの偽造。CWE-117。#856）
 //**********************************************************************************
 
 using System;
@@ -83,8 +85,8 @@ namespace Touryo.Infrastructure.Business.RichClient.Asynchronous
                 string strLogMessage =
                     "," + "－" +
                     "," + "-----*" +
-                    "," + this.UIElementName +
-                    "," + this.AsyncFunc.Method.Name;
+                    "," + LogSanitizer.EncodeField(this.UIElementName) +
+                    "," + LogSanitizer.EncodeField(this.AsyncFunc.Method.Name);
 
                 // Log4Netへログ出力
                 LogIF.InfoLog("ACCESS", strLogMessage);
@@ -117,8 +119,8 @@ namespace Touryo.Infrastructure.Business.RichClient.Asynchronous
                 string strLogMessage =
                     "," + "－" +
                     "," + "*-----" +
-                    "," + this.UIElementName +
-                    "," + this.AsyncFunc.Method.Name +
+                    "," + LogSanitizer.EncodeField(this.UIElementName) +
+                    "," + LogSanitizer.EncodeField(this.AsyncFunc.Method.Name) +
                     "," + perfRec.ExecTime +
                     "," + perfRec.CpuTime;
 
@@ -159,11 +161,11 @@ namespace Touryo.Infrastructure.Business.RichClient.Asynchronous
                 string strLogMessage =
                     "," + "－" +
                     "," + "*-----" +
-                    "," + this.UIElementName +
-                    "," + this.AsyncFunc.Method.Name +
+                    "," + LogSanitizer.EncodeField(this.UIElementName) +
+                    "," + LogSanitizer.EncodeField(this.AsyncFunc.Method.Name) +
                     "," + this.perfRec.ExecTime +
                     "," + this.perfRec.CpuTime +
-                    "," + ex.Message;
+                    "," + LogSanitizer.EncodeField(ex.Message);
 
                 // Log4Netへログ出力
                 LogIF.WarnLog("ACCESS", strLogMessage);
