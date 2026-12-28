@@ -40,7 +40,7 @@
 //*  2017/02/28  西野 大介         エラーログの見直し（その他の例外の場合、ex.ToString()を出力）
 //*  2018/03/29  西野 大介         .NET Standard対応で、削除機能に関連する処理を削除
 //*  2026/12/28  玄人 幸道         ACCESS ログの行に書く値を、LogSanitizer.EncodeField（列の値）・IndentContinuation
-//*                                （スタック トレース・Exception.ToString()）で無害化した（ログの偽造。CWE-117。#856）
+//*                                （スタック トレース・Exception.ToString()）で無害化した（% を区切りに使う ActionType は % を残す。ログの偽造。CWE-117。#856）
 //**********************************************************************************
 
 using System;
@@ -317,7 +317,7 @@ namespace Touryo.Infrastructure.Business.Business
                 "," + LogSanitizer.EncodeField(myPV.ScreenId) +
                 "," + LogSanitizer.EncodeField(myPV.ControlId) +
                 "," + LogSanitizer.EncodeField(myPV.MethodName) +
-                "," + LogSanitizer.EncodeField(myPV.ActionType);
+                "," + LogSanitizer.EncodeField(myPV.ActionType, false);
 
             // Log4Netへログ出力
             LogIF.InfoLog("ACCESS", strLogMessage);
@@ -359,7 +359,7 @@ namespace Touryo.Infrastructure.Business.Business
                 "," + LogSanitizer.EncodeField(myPV.ScreenId) +
                 "," + LogSanitizer.EncodeField(myPV.ControlId) +
                 "," + LogSanitizer.EncodeField(myPV.MethodName) +
-                "," + LogSanitizer.EncodeField(myPV.ActionType) +
+                "," + LogSanitizer.EncodeField(myPV.ActionType, false) +
                 "," + this.perfRec.ExecTime +
                 "," + this.perfRec.CpuTime;
 
@@ -425,7 +425,7 @@ namespace Touryo.Infrastructure.Business.Business
                     "," + LogSanitizer.EncodeField(myPV.ScreenId) +
                     "," + LogSanitizer.EncodeField(myPV.ControlId) +
                     "," + LogSanitizer.EncodeField(myPV.MethodName) +
-                    "," + LogSanitizer.EncodeField(myPV.ActionType) +
+                    "," + LogSanitizer.EncodeField(myPV.ActionType, false) +
                     "," + this.perfRec.ExecTime +
                     "," + this.perfRec.CpuTime +
                     "," + LogSanitizer.EncodeField(baEx.messageID) +
@@ -479,7 +479,7 @@ namespace Touryo.Infrastructure.Business.Business
                         "," + LogSanitizer.EncodeField(myPV.ScreenId) +
                         "," + LogSanitizer.EncodeField(myPV.ControlId) +
                         "," + LogSanitizer.EncodeField(myPV.MethodName) +
-                        "," + LogSanitizer.EncodeField(myPV.ActionType) +
+                        "," + LogSanitizer.EncodeField(myPV.ActionType, false) +
                         "," + this.perfRec.ExecTime +
                         "," + this.perfRec.CpuTime +
                         "," + LogSanitizer.EncodeField(bsEx.messageID) +
@@ -567,7 +567,7 @@ namespace Touryo.Infrastructure.Business.Business
                         "," + LogSanitizer.EncodeField(myPV.ScreenId) +
                         "," + LogSanitizer.EncodeField(myPV.ControlId) +
                         "," + LogSanitizer.EncodeField(myPV.MethodName) +
-                        "," + LogSanitizer.EncodeField(myPV.ActionType) +
+                        "," + LogSanitizer.EncodeField(myPV.ActionType, false) +
                         "," + this.perfRec.ExecTime +
                         "," + this.perfRec.CpuTime +
                         "," + LogSanitizer.EncodeField(returnValue.ErrorMessageID) +
@@ -595,7 +595,7 @@ namespace Touryo.Infrastructure.Business.Business
                         "," + LogSanitizer.EncodeField(myPV.ScreenId) +
                         "," + LogSanitizer.EncodeField(myPV.ControlId) +
                         "," + LogSanitizer.EncodeField(myPV.MethodName) +
-                        "," + LogSanitizer.EncodeField(myPV.ActionType) +
+                        "," + LogSanitizer.EncodeField(myPV.ActionType, false) +
                         "," + this.perfRec.ExecTime +
                         "," + this.perfRec.CpuTime +
                         "," + LogSanitizer.EncodeField(sysErrorMessageID) +
@@ -627,7 +627,7 @@ namespace Touryo.Infrastructure.Business.Business
                         "," + LogSanitizer.EncodeField(myPV.ScreenId) +
                         "," + LogSanitizer.EncodeField(myPV.ControlId) +
                         "," + LogSanitizer.EncodeField(myPV.MethodName) +
-                        "," + LogSanitizer.EncodeField(myPV.ActionType) +
+                        "," + LogSanitizer.EncodeField(myPV.ActionType, false) +
                         "," + this.perfRec.ExecTime +
                         "," + this.perfRec.CpuTime +
                         "," + "other Exception" +

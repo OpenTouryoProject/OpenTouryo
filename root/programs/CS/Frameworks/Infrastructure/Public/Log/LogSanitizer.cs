@@ -26,6 +26,8 @@
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634 の E-3）
 //*  2026/12/28  玄人 幸道         ログの行の列に書く値を符号化する EncodeField と、複数行の値の続きの行の頭に空白を足す
 //*                                IndentContinuation を足した（ACCESS ログの偽造。CWE-117。#856）
+//*  2026/12/29  玄人 幸道         % を符号化しない EncodeField(value, encodePercent) を足し（% を区切りに使う ActionType の列のため）、
+//*                                IndentContinuation が VT・FF も改行として扱うようにした（#856）
 //**********************************************************************************
 
 using System.Globalization;
@@ -123,6 +125,21 @@ namespace Touryo.Infrastructure.Public.Log
         /// </remarks>
         public static string EncodeField(string value)
         {
+            return LogSanitizer.EncodeField(value, true);
+        }
+
+        /// <summary>ログの行の列に書く値を、パーセント符号化する（% を符号化するかを選ぶ版）</summary>
+        /// <param name="value">列に書く値</param>
+        /// <param name="encodePercent">% も %25 にするなら true（EncodeField(value) と同じ）。false なら % はそのまま</param>
+        /// <returns>符号化した値（null・空はそのまま返す）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// false は、% を値の中の区切りに使う列（B 層の ACCESS ログの ActionType。"SQL%individual%static%-" の形）のための版である。
+        /// ,・制御文字・U+2028・U+2029 は、true と同じく符号化する（列はずれず、行も分かれない）。
+        /// ただし、元の値に在った "%2C" などと、符号化した文字を区別できず、Uri.UnescapeDataString で元に戻せるとは限らない（#856）。
+        /// </remarks>
+        public static string EncodeField(string value, bool encodePercent)
+        {
             if (string.IsNullOrEmpty(value))
             {
                 return value;
@@ -134,7 +151,7 @@ namespace Touryo.Infrastructure.Public.Log
             {
                 char c = value[i];
 
-                if (LogSanitizer.NeedsEncoding(c))
+                if (LogSanitizer.NeedsEncoding(c, encodePercent))
                 {
                     if (sb == null)
                     {
@@ -167,7 +184,8 @@ namespace Touryo.Infrastructure.Public.Log
         /// 中の改行のあとに空白を足し、続きの行が、本物の行（ログの書式の頭。[日時] など）と同じ形で始まらないようにする
         /// （ログの偽造。CWE-117。#856）。
         ///
-        /// 改行は、CR LF・CR・LF・U+0085・U+2028・U+2029 とする。改行そのものは変えない（複数行のまま読める）。
+        /// 改行は、CR LF・CR・LF・U+0085（NEL）・U+2028・U+2029 と、VT・FF とする（UAX #14 の LB4・LB5 で必ず行を分ける BK・CR・LF・NL）。
+        /// 改行そのものは変えない（複数行のまま読める）。
         /// 改行を含まない値は、そのまま返す。
         /// </remarks>
         public static string IndentContinuation(string value)
@@ -182,7 +200,8 @@ namespace Touryo.Infrastructure.Public.Log
             for (int i = 0; i < value.Length; i++)
             {
                 char c = value[i];
-                bool isBreak = (c == '\r' || c == '\n' || c == '\u0085' || c == '\u2028' || c == '\u2029');
+                bool isBreak = (c == '\r' || c == '\n' || c == '\u000B' || c == '\u000C'
+                    || c == '\u0085' || c == '\u2028' || c == '\u2029');
 
                 if (isBreak && sb == null)
                 {
@@ -213,10 +232,11 @@ namespace Touryo.Infrastructure.Public.Log
 
         /// <summary>EncodeField が符号化する文字か</summary>
         /// <param name="c">文字</param>
+        /// <param name="encodePercent">% を符号化するか</param>
         /// <returns>符号化するなら true</returns>
-        private static bool NeedsEncoding(char c)
+        private static bool NeedsEncoding(char c, bool encodePercent)
         {
-            return c == '%' || c == ','
+            return (encodePercent && c == '%') || c == ','
                 || c <= '\u001F'
                 || ('\u007F' <= c && c <= '\u009F')
                 || c == '\u2028' || c == '\u2029';

@@ -69,6 +69,15 @@
 ### 3.2 前後処理と例外
 
 - `UOC_PreAction` / `UOC_AfterAction` で **`ACCESS` ログ**（`LogIF`）を書く。性能は `PerformanceRecorder` で測る
+- **`ACCESS` ログの行に書く値は、基盤のクラスで値ごとに無害化する**（ログの偽造。CWE-117。#856）。
+  行は値を `,` で区切って連ねるので、列の値（利用者の名前・送信元・画面・コントロール・アクション・メソッドの名前・メッセージ ID・例外のメッセージなど）は
+  `LogSanitizer.EncodeField`（`%`・`,`・制御文字・U+2028・U+2029 をパーセント符号化。`Uri.UnescapeDataString` で戻せる）で包む。
+  **ActionType の列だけは、`%` を値の中の区切りに使う（`SQL%individual%static%-`）ので、`EncodeField(value, false)`（`%` を残す）で包む**（`,`・改行は符号化するが、元の値に戻せるとは限らない）。
+  エラーの行の後ろに複数行で続けるスタック トレース・`Exception.ToString()` は、`LogSanitizer.IndentContinuation`（中の改行のあとに空白を足す）で包み、
+  続きの行が本物の行と同じ形で始まらないようにする。決まった文字列（矢印など）と処理時間の値は包まない。
+  `LogIF` では包まない（エラーの行の複数行と、SQLTRACE・利用者のログを変えないため）。**この部品の外で `LogIF` に書く値（UOC で足すログ）は、利用者が包む**。
+  対象の文字を含まない値の行は、#856 の前と変わらない。
+  **親クラス 2 を写して自分のプロジェクトに持っている利用者には、この直しは届かない**（写したクラスの `strLogMessage` を、同じく包む）
 - `UOC_ABEND` で例外ごとの後始末をする。**`"Other-Business"` / `"Other-System"` というメッセージで例外を振り替える分岐は、テンプレートの例**である
   （業務例外やシステム例外へ振り替えるときの書き方を示している）
 
@@ -115,7 +124,7 @@
     クライアントだけのトークンを出す認可サーバ（汎用認証サイト・Keycloak など）のトークンを受けるなら、設定する
   - 確かめた後は、従来のクレームに加えて、種類（`OAuth2AndOIDCConst.UrnTokenKindClaim`。`User`・`Client`・`Unknown`）と、在れば `client_id`（`UrnClientIdClaim`）を積む
   - 確かめに通らなければ、従来どおり、`None | Bearer` なら未認証で通し、`Bearer` だけなら 401
-- 画面の入口・出口で `ACCESS` ログを書き、`MyUserInfo` を組み立てる
+- 画面の入口・出口で `ACCESS` ログを書き、`MyUserInfo` を組み立てる（行に書く値は、3.2 節のとおり `LogSanitizer` で包む。#856）
 
 ---
 

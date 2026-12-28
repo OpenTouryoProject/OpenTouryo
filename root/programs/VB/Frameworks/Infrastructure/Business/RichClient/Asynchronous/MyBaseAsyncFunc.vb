@@ -31,6 +31,8 @@
 '*  2010/12/06  西野  大介        スタート メソッドの追加
 '*  2010/12/06  西野  大介        スレッド数管理と画面ロック、アンロック
 '*  2011/02/27  西野  大介        上記処理をクリティカルセクションに格納
+'*  2026/12/28  玄人 幸道         ACCESS ログの行に書く値を、LogSanitizer.EncodeField（列の値）・IndentContinuation
+'*                                （スタック トレース・Exception.ToString()）で無害化した（ログの偽造。CWE-117。#856）
 '**********************************************************************************
 
 Imports System.Threading
@@ -81,8 +83,8 @@ Namespace Touryo.Infrastructure.Business.RichClient.Asynchronous
                 Dim strLogMessage As String =
                     "," & "－" &
                     "," & "-----*" &
-                    "," & Me.UIElementName &
-                    "," & Me.AsyncFunc.Method.Name
+                    "," & LogSanitizer.EncodeField(Me.UIElementName) &
+                    "," & LogSanitizer.EncodeField(Me.AsyncFunc.Method.Name)
 
                 ' Log4Netへログ出力
                 LogIF.InfoLog("ACCESS", strLogMessage)
@@ -113,8 +115,8 @@ Namespace Touryo.Infrastructure.Business.RichClient.Asynchronous
                 Dim strLogMessage As String =
                     "," & "－" &
                     "," & "*-----" &
-                    "," & Me.UIElementName &
-                    "," & Me.AsyncFunc.Method.Name &
+                    "," & LogSanitizer.EncodeField(Me.UIElementName) &
+                    "," & LogSanitizer.EncodeField(Me.AsyncFunc.Method.Name) &
                     "," & perfRec.ExecTime &
                     "," & perfRec.CpuTime
 
@@ -152,11 +154,11 @@ Namespace Touryo.Infrastructure.Business.RichClient.Asynchronous
                 Dim strLogMessage As String =
                     "," & "－" &
                     "," & "*-----" &
-                    "," & Me.UIElementName &
-                    "," & Me.AsyncFunc.Method.Name &
+                    "," & LogSanitizer.EncodeField(Me.UIElementName) &
+                    "," & LogSanitizer.EncodeField(Me.AsyncFunc.Method.Name) &
                     "," & Me.perfRec.ExecTime &
                     "," & Me.perfRec.CpuTime & "," &
-                    ex.Message
+                    LogSanitizer.EncodeField(ex.Message)
 
                 ' Log4Netへログ出力
                 LogIF.WarnLog("ACCESS", strLogMessage)

@@ -87,15 +87,39 @@ namespace TestPublic.Logging
             Assert.That(Uri.UnescapeDataString(encoded), Is.EqualTo(value));
         }
 
+        /// <summary>EncodeField(value, false)：% はそのまま、区切り・改行・制御文字は符号化する</summary>
+        [TestCase("SQL%individual%static%-", ExpectedResult = "SQL%individual%static%-")]
+        [TestCase("SQL%a,b%static%-", ExpectedResult = "SQL%a%2Cb%static%-")]
+        [TestCase("SQL%a\r\nb%-", ExpectedResult = "SQL%a%0D%0Ab%-")]
+        [TestCase("a\u2028b\tc", ExpectedResult = "a%E2%80%A8b%09c")]
+        [TestCase("", ExpectedResult = "")]
+        [TestCase(null, ExpectedResult = null)]
+        [Basis("#856（% を区切りに使う ActionType の列は、% を残し、区切り・改行を無害化する）")]
+        public string EncodeField_KeepPercent(string value)
+        {
+            return LogSanitizer.EncodeField(value, false);
+        }
+
+        /// <summary>EncodeField(value, true) は EncodeField(value) と同じ</summary>
+        [TestCase("50%,a\nb")]
+        [TestCase("user01")]
+        [Basis("設計：LogSanitizer.EncodeField(value, encodePercent) の param（true は EncodeField(value) と同じ）")]
+        public void EncodeField_EncodePercentTrue_SameAsDefault(string value)
+        {
+            Assert.That(LogSanitizer.EncodeField(value, true), Is.EqualTo(LogSanitizer.EncodeField(value)));
+        }
+
         /// <summary>IndentContinuation：中の改行のあとに空白を足す（改行そのものは変えない）</summary>
         [TestCase("a\r\nb", ExpectedResult = "a\r\n b")]
         [TestCase("a\nb\nc", ExpectedResult = "a\n b\n c")]
         [TestCase("a\rb", ExpectedResult = "a\r b")]
         [TestCase("a\u0085b\u2028c\u2029d", ExpectedResult = "a\u0085 b\u2028 c\u2029 d")]
+        [TestCase("a\vb\fc", ExpectedResult = "a\v b\f c")]
         [TestCase("a\r\n\r\nb", ExpectedResult = "a\r\n \r\n b")]
         [TestCase("a\r\n", ExpectedResult = "a\r\n ")]
         [TestCase("   at X.Y()\r\n   at X.Z()", ExpectedResult = "   at X.Y()\r\n    at X.Z()")]
         [Basis("#856（エラーの行の、続きの行の頭に空白を足す）")]
+        [Basis("UAX #14 LB4・LB5（BK（VT・FF・U+2028・U+2029）・CR・LF・NL（U+0085）の後で必ず行を分ける）")]
         public string IndentContinuation_IndentsAfterBreaks(string value)
         {
             return LogSanitizer.IndentContinuation(value);
