@@ -22,7 +22,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [ACCESS2]
-log4net: Adding appender named [ACCESS2] to logger [ACCESS].
+log4net: Resolved appender [ACCESS2] for logger [ACCESS].
 log4net: Retrieving an instance of log4net.Repository.Logger for logger [SQLTRACE].
 log4net: Setting [SQLTRACE] additivity to [True].
 log4net: Logger [SQLTRACE] Level string is [All].
@@ -45,7 +45,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [SQLTRACE2]
-log4net: Adding appender named [SQLTRACE2] to logger [SQLTRACE].
+log4net: Resolved appender [SQLTRACE2] for logger [SQLTRACE].
 log4net: Retrieving an instance of log4net.Repository.Logger for logger [OPERATION].
 log4net: Setting [OPERATION] additivity to [True].
 log4net: Logger [OPERATION] Level string is [All].
@@ -68,7 +68,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [OPERATION2]
-log4net: Adding appender named [OPERATION2] to logger [OPERATION].
+log4net: Resolved appender [OPERATION2] for logger [OPERATION].
 log4net: Hierarchy Threshold []
 [2026/12/12 23:31:37,923],[DEBUG],[1],LogIF.DebugLog("ACCESS");
 [2026/12/12 23:31:37,945],[INFO ],[1],LogIF.InfoLog("ACCESS");
@@ -102,7 +102,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [ACCESS2]
-log4net: Adding appender named [ACCESS2] to logger [ACCESS].
+log4net: Resolved appender [ACCESS2] for logger [ACCESS].
 log4net: Retrieving an instance of log4net.Repository.Logger for logger [SQLTRACE].
 log4net: Setting [SQLTRACE] additivity to [True].
 log4net: Logger [SQLTRACE] Level string is [All].
@@ -125,7 +125,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [SQLTRACE2]
-log4net: Adding appender named [SQLTRACE2] to logger [SQLTRACE].
+log4net: Resolved appender [SQLTRACE2] for logger [SQLTRACE].
 log4net: Retrieving an instance of log4net.Repository.Logger for logger [OPERATION].
 log4net: Setting [OPERATION] additivity to [True].
 log4net: Logger [OPERATION] Level string is [All].
@@ -148,7 +148,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [OPERATION2]
-log4net: Adding appender named [OPERATION2] to logger [OPERATION].
+log4net: Resolved appender [OPERATION2] for logger [OPERATION].
 log4net: Hierarchy Threshold []
 LogIF.Is*Enabled - UNDEFINED : Debug True / Info True / Warn True / Error True / Fatal True
 ----------------------------------------------------------------------------------------------------
