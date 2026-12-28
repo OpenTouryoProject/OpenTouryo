@@ -24,7 +24,12 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634 の E-3）
+//*  2026/12/28  玄人 幸道         ログの行の列に書く値を符号化する EncodeField と、複数行の値の続きの行の頭に空白を足す
+//*                                IndentContinuation を足した（ACCESS ログの偽造。CWE-117。#856）
 //**********************************************************************************
+
+using System.Globalization;
+using System.Text;
 
 namespace Touryo.Infrastructure.Public.Log
 {
@@ -36,6 +41,8 @@ namespace Touryo.Infrastructure.Public.Log
     /// |---|---|---|
     /// | Sanitize | 改行を落とし、長さを切った値 | エラー コードなど、値そのものを見たいもの |
     /// | Describe | 空か・長さだけ | state / nonce / トークンなど、値を出してはならないもの |
+    /// | EncodeField | 区切り・改行・制御文字・% をパーセント符号化した値 | "," で区切った行の列に書く値（ACCESS ログの利用者の名前など。#856） |
+    /// | IndentContinuation | 中の改行のあとに空白を足した値 | 行の後ろに複数行で続ける値（スタック トレース・Exception.ToString()。#856） |
     /// </remarks>
     public class LogSanitizer
     {
@@ -94,6 +101,125 @@ namespace Touryo.Infrastructure.Public.Log
         public static string Describe(string value)
         {
             return string.IsNullOrEmpty(value) ? LogSanitizer.Empty : ("len=" + value.Length);
+        }
+
+        /// <summary>ログの行の列に書く値を、パーセント符号化する</summary>
+        /// <param name="value">列に書く値（利用者の名前・送信元・ロール・スコープ・画面やアクションの名前・例外のメッセージなど）</param>
+        /// <returns>符号化した値（null・空はそのまま返す）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// 基盤のクラスは、ACCESS ログの 1 行を、値を "," で区切って連ねて書く。
+        /// 値に区切りや改行が入ると、列がずれるか、行が分かれる（ログの偽造。CWE-117。#856）。
+        ///
+        /// 次の文字を、UTF-8 のバイトごとに %XX（16 進の大文字）にする。ほかの文字は変えない。
+        /// - %（元に戻せるように）
+        /// - ,（列の区切り）
+        /// - 制御文字（U+0000〜U+001F・U+007F〜U+009F。CR・LF・タブ・U+0085 を含む）
+        /// - U+2028・U+2029（行の区切り・段落の区切り。ログを見る道具によっては、ここで行が分かれる）
+        ///
+        /// 符号化した値は、Uri.UnescapeDataString で元に戻せる（別の値が、ログの上で同じ形にならない）。
+        /// 対象の文字を含まない値は、そのまま返す。
+        /// Sanitize と違い、長さを切らず、空を "(empty)" にしない（列の値の形を変えないため）。
+        /// </remarks>
+        public static string EncodeField(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return value;
+            }
+
+            StringBuilder sb = null;
+
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+
+                if (LogSanitizer.NeedsEncoding(c))
+                {
+                    if (sb == null)
+                    {
+                        sb = new StringBuilder(value.Length + 16);
+                        sb.Append(value, 0, i);
+                    }
+
+                    // 対象の文字は、どれもサロゲートでない（1 文字で UTF-8 にできる）
+                    foreach (byte b in Encoding.UTF8.GetBytes(new char[] { c }))
+                    {
+                        sb.Append('%').Append(b.ToString("X2", CultureInfo.InvariantCulture));
+                    }
+                }
+                else if (sb != null)
+                {
+                    sb.Append(c);
+                }
+            }
+
+            return sb == null ? value : sb.ToString();
+        }
+
+        /// <summary>複数行の値の、続きの行の頭に空白を足す</summary>
+        /// <param name="value">行の後ろに複数行で続ける値（スタック トレース・Exception.ToString() など）</param>
+        /// <returns>中の改行のあとに空白を 1 つ足した値（null・空はそのまま返す）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// 基盤のクラスは、エラーの行の後ろに、スタック トレースや Exception.ToString() を、わざと複数行で続けて書く。
+        /// その中には、例外のメッセージ（利用者の入力が入りうる）も入る。
+        /// 中の改行のあとに空白を足し、続きの行が、本物の行（ログの書式の頭。[日時] など）と同じ形で始まらないようにする
+        /// （ログの偽造。CWE-117。#856）。
+        ///
+        /// 改行は、CR LF・CR・LF・U+0085・U+2028・U+2029 とする。改行そのものは変えない（複数行のまま読める）。
+        /// 改行を含まない値は、そのまま返す。
+        /// </remarks>
+        public static string IndentContinuation(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return value;
+            }
+
+            StringBuilder sb = null;
+
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                bool isBreak = (c == '\r' || c == '\n' || c == '\u0085' || c == '\u2028' || c == '\u2029');
+
+                if (isBreak && sb == null)
+                {
+                    sb = new StringBuilder(value.Length + 32);
+                    sb.Append(value, 0, i);
+                }
+
+                if (sb != null)
+                {
+                    sb.Append(c);
+                }
+
+                if (isBreak)
+                {
+                    if (c == '\r' && i + 1 < value.Length && value[i + 1] == '\n')
+                    {
+                        // CR LF は 1 つの改行
+                        sb.Append('\n');
+                        i++;
+                    }
+
+                    sb.Append(' ');
+                }
+            }
+
+            return sb == null ? value : sb.ToString();
+        }
+
+        /// <summary>EncodeField が符号化する文字か</summary>
+        /// <param name="c">文字</param>
+        /// <returns>符号化するなら true</returns>
+        private static bool NeedsEncoding(char c)
+        {
+            return c == '%' || c == ','
+                || c <= '\u001F'
+                || ('\u007F' <= c && c <= '\u009F')
+                || c == '\u2028' || c == '\u2029';
         }
     }
 }
