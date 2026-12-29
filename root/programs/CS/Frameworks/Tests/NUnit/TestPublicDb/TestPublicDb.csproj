@@ -26,7 +26,7 @@
       **net48 の SqlClient は PackageReference で入れる。** HintPath の DLL だけでは
       ネイティブの SNI が配置されず、接続時に DllNotFoundException になる（14_TESTING.md 2 節）。-->
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
-    <PackageReference Include="log4net" Version="3.3.0" />
+    <PackageReference Include="log4net" Version="3.6.0" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.0.2" />
     <!--SqlClient 6.0.2 が引く Pkcs 8.0.1 に既知の脆弱性があるため、修正版へ引き上げる。-->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
@@ -46,7 +46,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <PackageReference Include="log4net" Version="3.3.0" />
+    <PackageReference Include="log4net" Version="3.6.0" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.0.0" />
     <!--SqlClient 7.0.0 が引く Pkcs 9.0.13 に既知の脆弱性があるため、修正版へ引き上げる。-->
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />

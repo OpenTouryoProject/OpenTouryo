@@ -134,7 +134,7 @@ GetConfigParameter.InitConfiguration("appsettings.json");
 `HintPath` 参照のため、**部品が使うパッケージを各サンプルの csproj にも並べている。**
 .NET には `bindingRedirect` が無いので、**サンプル側の版が部品側より古いと、起動直後に `FileNotFoundException` で落ちる。**
 
-いまは多くが部品と同じ版に揃っている（`log4net` 3.3.0、`Microsoft.Data.SqlClient` 7.0.0、`Newtonsoft.Json` 13.0.4、
+いまは多くが部品と同じ版に揃っている（`log4net` 3.6.0、`Microsoft.Data.SqlClient` 7.0.0、`Newtonsoft.Json` 13.0.4、
 `Microsoft.Extensions.Configuration*` 10.0.5、`System.Security.Cryptography.Pkcs` 10.0.13。Pkcs は #617 で揃えた）。**揃っていないもの:**
 
 | パッケージ | Legacy | 部品（`Public`） |

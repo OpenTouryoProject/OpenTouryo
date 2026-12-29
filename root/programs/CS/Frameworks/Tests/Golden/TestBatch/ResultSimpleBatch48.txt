@@ -21,7 +21,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [ACCESS2]
-log4net: Adding appender named [ACCESS2] to logger [ACCESS].
+log4net: Resolved appender [ACCESS2] for logger [ACCESS].
 log4net: Retrieving an instance of log4net.Repository.Logger for logger [SQLTRACE].
 log4net: Setting [SQLTRACE] additivity to [True].
 log4net: Logger [SQLTRACE] Level string is [All].
@@ -44,7 +44,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [SQLTRACE2]
-log4net: Adding appender named [SQLTRACE2] to logger [SQLTRACE].
+log4net: Resolved appender [SQLTRACE2] for logger [SQLTRACE].
 log4net: Retrieving an instance of log4net.Repository.Logger for logger [OPERATION].
 log4net: Setting [OPERATION] additivity to [True].
 log4net: Logger [OPERATION] Level string is [All].
@@ -67,7 +67,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [OPERATION2]
-log4net: Adding appender named [OPERATION2] to logger [OPERATION].
+log4net: Resolved appender [OPERATION2] for logger [OPERATION].
 log4net: Hierarchy Threshold []
 [2026/12/12 23:34:19,874],[INFO ],[1],,,,----->>,C:\OpenTouryo\root\programs\CS\Frameworks\Tests\Golden\TestBatch\SimpleBatch\bin\Debug\SimpleBatch.exe,-,SelectCount,SQL%individual%static%-
 log4net: configuring repository [log4net-default-repository] using stream
@@ -96,7 +96,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [ACCESS2]
-log4net: Adding appender named [ACCESS2] to logger [ACCESS].
+log4net: Resolved appender [ACCESS2] for logger [ACCESS].
 log4net: Retrieving an instance of log4net.Repository.Logger for logger [SQLTRACE].
 log4net: Setting [SQLTRACE] additivity to [True].
 log4net: Logger [SQLTRACE] Level string is [All].
@@ -119,7 +119,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [SQLTRACE2]
-log4net: Adding appender named [SQLTRACE2] to logger [SQLTRACE].
+log4net: Resolved appender [SQLTRACE2] for logger [SQLTRACE].
 log4net: Retrieving an instance of log4net.Repository.Logger for logger [OPERATION].
 log4net: Setting [OPERATION] additivity to [True].
 log4net: Logger [OPERATION] Level string is [All].
@@ -142,7 +142,7 @@ log4net: Setting Property [LevelMin] to Level value [DEBUG]
 log4net: Setting Property [LevelMax] to Level value [FATAL]
 log4net: Setting Collection Property [AddFilter] to object [log4net.Filter.LevelRangeFilter]
 log4net: Created Appender [OPERATION2]
-log4net: Adding appender named [OPERATION2] to logger [OPERATION].
+log4net: Resolved appender [OPERATION2] for logger [OPERATION].
 log4net: Hierarchy Threshold []
 [2026/12/12 23:34:20,289],[INFO ],[1],275,188,[commandText]:SELECT COUNT(*) FROM Shippers [commandParameter]:
 [2026/12/12 23:34:20,294],[INFO ],[1],,,,<<-----,C:\OpenTouryo\root\programs\CS\Frameworks\Tests\Golden\TestBatch\SimpleBatch\bin\Debug\SimpleBatch.exe,-,SelectCount,SQL%individual%static%-,379,234

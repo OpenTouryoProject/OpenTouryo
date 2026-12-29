@@ -32,7 +32,7 @@
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.5" />
     <!--LogIF が使う。log4net は静的コンストラクタが型を参照するので、使わなくても要る。-->
     <PackageReference Include="NLog" Version="5.5.0" />
-    <PackageReference Include="log4net" Version="3.3.0" />
+    <PackageReference Include="log4net" Version="3.6.0" />
     <Reference Include="OpenTouryo.Public">
       <HintPath>..\..\..\Infrastructure\Build_netcore100\net10.0\OpenTouryo.Public.dll</HintPath>
     </Reference>
