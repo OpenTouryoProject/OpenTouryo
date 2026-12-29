@@ -31,6 +31,7 @@
 //*  2017/09/08  西野 大介         名前空間の移動（ ---> Security ）
 //*  2026/10/18  玄人 幸道         Sign / Verify：DSA でデータをハッシュせずに渡し、例外になるのを修正（#625）
 //*  2026/10/19  玄人 幸道         SignByFormatter / VerifyByDeformatter：DSA で SHA1 以外のハッシュを扱えるようにした（#631）
+//*  2026/12/29  玄人 幸道         セキュリティの規則のアナライザ（AnalysisModeSecurity=All）の警告を、理由を書いて抑えた（#862）
 //**********************************************************************************
 
 // 参考（少しでもミスると動かないので、結構難しい
@@ -179,6 +180,7 @@ namespace Touryo.Infrastructure.Public.Security
         /// <summary>デジタル署名を作成する</summary>
         /// <param name="data">デジタル署名を行なう対象データ</param>
         /// <returns>対象データに対してデジタル署名したデジタル署名部分のデータ</returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "列挙型で利用者が選べる方式の 1 つで、相互運用と既存のデータのために残している。選べなくすると公開 API の振る舞いが変わる（後方互換性）。#862")]
         public virtual byte[] SignByFormatter(byte[] data)
         {
             // ハッシュ

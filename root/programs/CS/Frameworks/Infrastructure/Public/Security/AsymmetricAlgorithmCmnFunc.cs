@@ -38,6 +38,7 @@
 //*  2026/12/02  玄人 幸道         CreateDigitalSignSP：ECDsaOpenSsl_* を Linux 以外で渡すと、鍵を作らずに null を返していたのを、NotImplementedException にした（#729）
 //*  2026/12/07  玄人 幸道         鍵を渡さずに作る RSA の鍵を 2048 ビット（DefaultRsaKeySize）にした。CreateDigitalSignSP・CreateCryptographySP（RsaCsp）・RsaFactory（#755）
 //*  2026/12/13  玄人 幸道         CreateCryptographySP：summary の「対称」を「非対称」に直し、RsaOpenSsl がその環境の既定の実装を返すことを remarks に書いた（#786）
+//*  2026/12/29  玄人 幸道         セキュリティの規則のアナライザ（AnalysisModeSecurity=All）の警告を、理由を書いて抑えた（#862）
 //**********************************************************************************
 
 using System;
@@ -164,6 +165,7 @@ namespace Touryo.Infrastructure.Public.Security
 
         /// <summary>DsaFactory</summary>
         /// <returns>DSA</returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5384:Do Not Use Digital Signature Algorithm (DSA)", Justification = "列挙型で利用者が選べる方式の 1 つで、相互運用と既存のデータのために残している。選べなくすると公開 API の振る舞いが変わる（後方互換性）。#862")]
         public static DSA DsaFactory()
         {
             // ハンドリングをDSA（ベースの型に）に変更したので行けるハズ
@@ -288,6 +290,9 @@ namespace Touryo.Infrastructure.Public.Security
         /// ECDsaOpenSsl_* は net10.0 の Linux だけで鍵を作る（ECDsaOpenSsl は、.NET 10 から macOS では使えない）。
         /// **2026/12/02 から、それ以外の OS（Windows を含む）では NotImplementedException**（#729）。それまでは、鍵を作らずに aa を null で返していた。
         /// </remarks>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "列挙型で利用者が選べる方式の 1 つで、相互運用と既存のデータのために残している。選べなくすると公開 API の振る舞いが変わる（後方互換性）。#862")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "列挙型で利用者が選べる方式の 1 つで、相互運用と既存のデータのために残している。選べなくすると公開 API の振る舞いが変わる（後方互換性）。#862")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5384:Do Not Use Digital Signature Algorithm (DSA)", Justification = "列挙型で利用者が選べる方式の 1 つで、相互運用と既存のデータのために残している。選べなくすると公開 API の振る舞いが変わる（後方互換性）。#862")]
         public static void CreateDigitalSignSP(
             EnumDigitalSignAlgorithm eaa, out AsymmetricAlgorithm aa, out HashAlgorithm ha)
         {
