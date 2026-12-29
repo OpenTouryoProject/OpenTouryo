@@ -38,6 +38,12 @@
       トークンの種類の見分け方（OAuth2AndOidcTokenKindRule。基盤の Web API と直に使う口の両方が読む）も、PresenceClaim:client_id に替える
       （Keycloak は client credentials のトークンに client_id を書く。#846・#851）。
 
+      **-TrustedIssuers なら、資源サーバの確かめを、設定 OAuth2AndOidcTrustedIssuers（信頼する認可サーバの組の一覧）に替える**（#855）。
+      組は 1 つ（この IdP の iss・jwks_uri と、audiences は SpRp_CLI_Batch だけ）で、環境変数で渡す。
+      **設定が在れば、それだけで確かめることを見るため、OAuth2AndOidcClientIDs に SpRp_RS_Outsider を足す**：
+      属性に乗る口の「一覧に無いクライアント」は、組の audiences に無いので、今までどおり「未認証」になる（OAuth2AndOidcClientIDs で確かめていれば通ってしまう）。
+      直に使う口（引数で受ける版。OAuth2AndOidcClientIDs を読む）の「一覧に無いクライアント」は、足したので通るため、このときは回さない（対象外と出す）。
+      2 つの IdP を同時に受ける形は、この E2E では見ない（単体テスト AccessTokenTrustedIssuersTests が受け持つ）。
     ＜前提＞
       | 前提 | 中身 |
       |---|---|
@@ -74,6 +80,7 @@
     更新履歴        ：
      2026/12/20  玄人 幸道         新規作成（#844）
      2026/12/21  玄人 幸道         部品を直に使う口（api/resource/claims）のケースを足した（#846）
+     2026/12/29  玄人 幸道         -TrustedIssuers（資源サーバの確かめを、設定 OAuth2AndOidcTrustedIssuers に替える）を足した（#855）
 #>
 param(
     [ValidateSet('Stub', 'KCK')]
@@ -81,7 +88,8 @@ param(
     [string]$MpasRoot,
     [string]$StubAppSettings,
     [string]$OutputDir = (Join-Path ([IO.Path]::GetTempPath()) 'OpenTouryoSpRpRsBearerE2E'),
-    [switch]$UseBuiltResourceServer
+    [switch]$UseBuiltResourceServer,
+    [switch]$TrustedIssuers
 )
 
 $ErrorActionPreference = 'Stop'
@@ -234,6 +242,16 @@ function Start-ResourceServer
         $vars['appSettings__SpRp_JwkSetUri'] = $idpInfo.WebConfig['SpRp_JwkSetUri']
         #   Keycloak は、client credentials のトークンに client_id を書き、利用者のトークンには書かない（#846）
         $vars['appSettings__OAuth2AndOidcTokenKindRule'] = 'PresenceClaim:client_id'
+    }
+    if ($TrustedIssuers)
+    {
+        # 設定 OAuth2AndOidcTrustedIssuers の組を 1 つ（#855）。jwks_uri は、この IdP の SpRp_JwkSetUri（スタブは appsettings.json の値）
+        $jwks = if ($Idp -eq 'KCK') { $idpInfo.WebConfig['SpRp_JwkSetUri'] } else { "$($idpInfo.Issuer)/jwkcerts" }
+        $vars['appSettings__OAuth2AndOidcTrustedIssuers__0__issuer'] = $idpInfo.Issuer
+        $vars['appSettings__OAuth2AndOidcTrustedIssuers__0__jwks_uri'] = $jwks
+        $vars['appSettings__OAuth2AndOidcTrustedIssuers__0__audiences__0'] = $batch.Id
+        # OAuth2AndOidcClientIDs（appsettings.json は 0〜8）に、SpRp_RS_Outsider を足す。組だけで確かめていれば、属性に乗る口は断る
+        $vars['appSettings__OAuth2AndOidcClientIDs__20'] = $outsider.Id
     }
     $saved = @{}
     foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
@@ -402,7 +420,7 @@ try
     try { $outsiderToken = (Request-Token $outsider @{ grant_type = 'client_credentials'; scope = 'profile' }).access_token }
     catch { $outsiderError = $_.Exception.Message }
 
-    Add-Case '対照：一覧に無いクライアント' {
+    Add-Case $(if ($TrustedIssuers) { '対照：一覧に無いクライアント（OAuth2AndOidcClientIDs には在る。組の audiences に無い）' } else { '対照：一覧に無いクライアント' }) {
         if (-not $outsiderToken) { return "client credentials でトークンを取れない（$outsiderError）" }
         $p = Read-JwtPart $outsiderToken 1
         Test-Rejected $outsiderToken "aud が一覧に無い（aud $(@($p.aud) -join '・')）"
@@ -455,10 +473,18 @@ try
         Test-DirectRejected $ropc.id_token 'InvalidTyp' 'typ が at+jwt でない'
     } $direct
 
-    Add-Case '対照：一覧に無いクライアント' {
-        if (-not $outsiderToken) { return "client credentials でトークンを取れない（$outsiderError）" }
-        Test-DirectRejected $outsiderToken 'InvalidAudience' 'aud が一覧に無い'
-    } $direct
+    if (-not $TrustedIssuers)
+    {
+        Add-Case '対照：一覧に無いクライアント' {
+            if (-not $outsiderToken) { return "client credentials でトークンを取れない（$outsiderError）" }
+            Test-DirectRejected $outsiderToken 'InvalidAudience' 'aud が一覧に無い'
+        } $direct
+    }
+    else
+    {
+        # 直に使う口は OAuth2AndOidcClientIDs を読み、-TrustedIssuers では SpRp_RS_Outsider を足したので通る（確かめの対象外）
+        Write-Output '  --  （直に）対照：一覧に無いクライアント  -TrustedIssuers では回さない（直に使う口は OAuth2AndOidcClientIDs を読む）'
+    }
 }
 finally
 {

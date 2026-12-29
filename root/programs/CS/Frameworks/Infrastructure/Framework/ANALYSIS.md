@@ -583,9 +583,19 @@ DCR の口の認可、クライアント登録の持ち方。
   **`bool` を返す 3 つの版（引数 5・8・9）は `[Obsolete]`**（トークンの種類を見分けないので、クライアントだけのトークンの `sub` を利用者と取り違える。RFC 9700 4.15.1。#851）。
   | 版 | 鍵・`iss`・`aud`・`typ` | 失効 |
   |---|---|---|
-  | `Verify(at, classifyKind)`（設定を読む） | `bool` を返す設定の版と同じ設定（鍵は設定から選ぶ。8.1 節。`iss` は `SpRp_Issuer`、`aud` は `OAuth2AndOidcClientID(s)`（無ければ見ない）、`typ` は `OAuth2AndOidcRequireAtJwt`） | 見ない |
+  | `Verify(at, classifyKind)`（設定を読む） | **設定 `OAuth2AndOidcTrustedIssuers` が在れば、それだけ**（下の組の一覧の版と同じ。#855）。無ければ `bool` を返す設定の版と同じ設定（鍵は設定から選ぶ。8.1 節。`iss` は `SpRp_Issuer`、`aud` は `OAuth2AndOidcClientID(s)`（無ければ見ない）、`typ` は `OAuth2AndOidcRequireAtJwt`。**非推奨で、4.0 で外す（#865）**） | 見ない |
+  | `Verify(at, trustedIssuers, classifyKind, isRevoked)`（組の一覧を受ける。#855） | トークンの `iss` で組（`TrustedIssuer`）を 1 つ選び、その組の `jwks_uri` の鍵・`audiences`・`RequireAtJwt` だけ | `isRevoked` |
   | `Verify(at, jws, iss, auds, classifyKind, isRevoked, requireAtJwt)`（引数で受ける） | 受けた値だけ（`null`・空は `ArgumentNullException`。11 節の 6） | `isRevoked` |
-  **引数の数を 2・7 にしたのは、`bool` を返す版（5・8・9）と重ねないため**。同じ数だと、`OpenTouryo.Public.Security` を参照しない呼び出し側が、
+  - **複数の認可サーバのトークンを受ける資源サーバは、組の一覧の版か、設定 `OAuth2AndOidcTrustedIssuers` を使う**（#855）。
+    組は `iss`・鍵を引く `jwks_uri`・期待する `aud` の一覧・`typ`（`at+jwt`）を求めるかで、**`aud` はトークンの `iss` で選んだ組の値だけで照合する**
+    （認可サーバ A のクライアントの値を、B のトークンが名乗っても通さない。RFC 7519 4.1.3）。署名の前の `iss` で組を選び、署名の後にもう一度照合する。
+    JWE なら、復号した中の JWS の `iss` で選ぶ。一覧に無い `iss` は `InvalidIssuer`（鍵を取りに行かない）。`kid` の無いトークン・`https`（かループバックの `http`）でない `jwks_uri` は `InvalidSignature`（設定の鍵・証明書へ倒さない）。
+    鍵は `RemoteJwkSetStore` で `kid` から引き、`RS256`・`ES256` だけ（RSA は 2048 ビット以上）。
+    設定の値は、net10.0 は `appSettings` の下に配列で、net48 は JSON の文字列で書く（`issuer`・`jwks_uri`・`audiences`・`require_at_jwt`。`require_at_jwt` が無ければ `OAuth2AndOidcRequireAtJwt`）。
+    **形が誤っていれば（知らない名前・`issuer` の重なりを含む）、どのトークンも `InvalidIssuer`**（確かめない側に倒さない）。
+    **設定が在れば、アクセス トークンの確かめには、クライアントの設定 `SpRp_Issuer`・`SpRp_JwkSetUri` と `OAuth2AndOidcClientID(s)` を使わない**（ID トークン・JARM の確かめは変わらない）。
+    無いときの今の経路（`VerifyByClientSettings`）は、4.0 で外す（#865。コードに印を付けた）。`bool` を返す設定の版（`[Obsolete]`）は、新しい設定を読まない
+  **引数の数を 2・7 にしたのは、`bool` を返す版（5・8・9）と重ねないため**（組の一覧の版は 4）。同じ数だと、`OpenTouryo.Public.Security` を参照しない呼び出し側が、
   既存の版を呼ぶだけで CS0012 でビルドできなくなる（C# は、引数の数の合う候補の型をすべて解決する。省略できる引数も候補に入る）。
   **公開の口にオーバーロードを足すなら、既存の版と同じ引数の数で、呼び出し側が参照していないかもしれないアセンブリの型を使わない**（11 節の 6）。
   **引数で受ける版は、`typ`（`at+jwt`）を確かめるかを必ず渡す**（RFC 9068 4。`at+jwt` を付けない認可サーバなら `false`）。設定を読む版は、設定に従う（無ければ見ない。従来どおり）。

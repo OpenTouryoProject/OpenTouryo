@@ -514,6 +514,7 @@ dotnet dev-certs https --format Pem -ep ./https/aspnetapp.pem -np
 | 転送ヘッダの取り込み | IIS の URL Rewrite | `UseForwardedHeaders` |
 | 鍵の共有（複数台） | `machineKey` | DataProtection（`DataProtectionKeyPath`） |
 | セッションの外出し | `sessionState mode="StateServer"` ほか | `AddDistributedSqlServerCache` ほか |
+| 一覧の値（`OAuth2AndOidcClientIDs`・`OAuth2AndOidcTrustedIssuers`。#855） | `appSettings` の値に **JSON の文字列**で書く | `appSettings` の下に**配列**で書く（読んだ後の判定は同じ。形が誤っていれば断る） |
 
 ---
 

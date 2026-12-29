@@ -24,7 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/29  玄人 幸道         新規作成（#855）
-//*  2026/12/29  玄人 幸道         設定 OAuth2AndOidcTrustedIssuers を読む、設定の版のテストを足した（#855）
+//*  2026/12/29  玄人 幸道         設定 OAuth2AndOidcTrustedIssuers を読む、設定の版と、JSON の文字列を読む口のテストを足した（#855）
 //**********************************************************************************
 
 using System;
@@ -485,5 +485,64 @@ namespace TestFramework.Authentication
 
         #endregion
 #endif
+
+        #region 設定の値（JSON の文字列。net48 の書き方）を読む口（net48・net10.0）
+
+        /// <summary>AccessToken.TryParseTrustedIssuers（private）を呼ぶ</summary>
+        private static bool TryParse(string json, out List<TrustedIssuer> issuers)
+        {
+            System.Reflection.MethodInfo method = typeof(AccessToken).GetMethod(
+                "TryParseTrustedIssuers", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Assert.That(method, Is.Not.Null);
+            object[] args = new object[] { json, null };
+            bool ok = (bool)method.Invoke(null, args);
+            issuers = (List<TrustedIssuer>)args[1];
+            return ok;
+        }
+
+        /// <summary>net48 の書き方（JSON の文字列）の組を読む。require_at_jwt が無ければ、OAuth2AndOidcRequireAtJwt の値（無ければ false）。</summary>
+        [Test]
+        [Basis("設計：AccessToken.TryReadConfiguredTrustedIssuers の remarks（net48 は appSettings の値に JSON の文字列で書く。require_at_jwt が無ければ OAuth2AndOidcRequireAtJwt）")]
+        public void ParseJson_Valid()
+        {
+            string json = "[{\"issuer\":\"" + IssA + "\",\"jwks_uri\":\"" + JwksA + "\",\"audiences\":[\"" + AudA + "\",\"a2\"],\"require_at_jwt\":true}," +
+                "{\"issuer\":\"" + IssB + "\",\"jwks_uri\":\"" + JwksB + "\",\"audiences\":[\"" + AudB + "\"]}]";
+
+            List<TrustedIssuer> issuers;
+            Assert.That(TryParse(json, out issuers), Is.True);
+            Assert.That(issuers.Count, Is.EqualTo(2));
+            Assert.That(issuers[0].Issuer, Is.EqualTo(IssA));
+            Assert.That(issuers[0].JwkSetUri, Is.EqualTo(JwksA));
+            Assert.That(issuers[0].Audiences, Is.EqualTo(new[] { AudA, "a2" }));
+            Assert.That(issuers[0].RequireAtJwt, Is.True);
+            Assert.That(issuers[1].Issuer, Is.EqualTo(IssB));
+            Assert.That(issuers[1].RequireAtJwt, Is.False, "require_at_jwt が無い（OAuth2AndOidcRequireAtJwt も無い）");
+        }
+
+        /// <summary>壊れた JSON・配列でない値・形の誤りは false（例外にしない）。</summary>
+        [Test]
+        [Basis("設計：AccessToken.TryReadConfiguredTrustedIssuers の remarks（形が誤っていれば false。呼び出し側は断る）")]
+        [TestCase("壊れた JSON", "[{\"issuer\":")]
+        [TestCase("配列でない", "{\"issuer\":\"https://a/\"}")]
+        [TestCase("文字列", "\"x\"")]
+        [TestCase("空の配列", "[]")]
+        [TestCase("要素がオブジェクトでない", "[\"x\"]")]
+        [TestCase("audiences が無い", "[{\"issuer\":\"https://a/\",\"jwks_uri\":\"https://a/jwks\"}]")]
+        [TestCase("audiences が空", "[{\"issuer\":\"https://a/\",\"jwks_uri\":\"https://a/jwks\",\"audiences\":[]}]")]
+        [TestCase("audiences に数", "[{\"issuer\":\"https://a/\",\"jwks_uri\":\"https://a/jwks\",\"audiences\":[1]}]")]
+        [TestCase("issuer が数", "[{\"issuer\":1,\"jwks_uri\":\"https://a/jwks\",\"audiences\":[\"c\"]}]")]
+        [TestCase("require_at_jwt が文字列", "[{\"issuer\":\"https://a/\",\"jwks_uri\":\"https://a/jwks\",\"audiences\":[\"c\"],\"require_at_jwt\":\"true\"}]")]
+        [TestCase("知らない名前", "[{\"issuer\":\"https://a/\",\"jwks_uri\":\"https://a/jwks\",\"audience\":[\"c\"]}]")]
+        [TestCase("同じ要素の中で名前が重なる", "[{\"issuer\":\"https://a/\",\"issuer\":\"https://b/\",\"jwks_uri\":\"https://a/jwks\",\"audiences\":[\"c\"]}]")]
+        [TestCase("値の後ろに JSON が続く", "[{\"issuer\":\"https://a/\",\"jwks_uri\":\"https://a/jwks\",\"audiences\":[\"c\"]}] []")]
+        [TestCase("issuer が重なる", "[{\"issuer\":\"https://a/\",\"jwks_uri\":\"https://a/jwks\",\"audiences\":[\"c\"]},{\"issuer\":\"https://a/\",\"jwks_uri\":\"https://b/jwks\",\"audiences\":[\"d\"]}]")]
+        public void ParseJson_Malformed_False(string caseName, string json)
+        {
+            List<TrustedIssuer> issuers;
+            Assert.That(TryParse(json, out issuers), Is.False, caseName);
+            Assert.That(issuers, Is.Null, caseName);
+        }
+
+        #endregion
     }
 }

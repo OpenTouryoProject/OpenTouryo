@@ -141,7 +141,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 out sub, out roles, out scopes, out jobj);
         }
 
-        /// <summary>aud を、設定の client_id で確かめる（設定を読む版の aud の判定。【4.0 で外す（#855 の続き）】：VerifyByClientSettings と、Obsolete の bool を返す設定の版が使う）</summary>
+        /// <summary>aud を、設定の client_id で確かめる（設定を読む版の aud の判定。【4.0 で外す（#865）】：VerifyByClientSettings と、Obsolete の bool を返す設定の版が使う）</summary>
         /// <param name="aud">aud のクレーム</param>
         /// <returns>bool</returns>
         /// <remarks>
@@ -366,7 +366,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// （OAuth2AndOidcRequireAtJwt は、組に require_at_jwt が無いときの既定になる）。**形が誤っていれば InvalidIssuer**（確かめない側に倒さない）。
         /// 書き方は TryReadConfiguredTrustedIssuers の remarks と 13_CONFIGURATION.md。
         /// **OAuth2AndOidcTrustedIssuers が無ければ、従来どおり下の表の設定で確かめる**（認可サーバは 1 つ。bool を返す設定の版（Obsolete）と同じ設定・同じ鍵）。
-        /// この経路（クライアントの設定 SpRp_Issuer・SpRp_JwkSetUri を借りる形）は非推奨で、4.0 で外す予定。
+        /// この経路（クライアントの設定 SpRp_Issuer・SpRp_JwkSetUri を借りる形）は非推奨で、4.0 で外す予定（#865）。
         /// bool を返す設定の版（Obsolete）は、OAuth2AndOidcTrustedIssuers を読まない（従来どおり下の表の設定だけ）。
         /// | 項目 | 読むもの（OAuth2AndOidcTrustedIssuers が無いとき） |
         /// |---|---|
@@ -397,7 +397,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         }
 
         /// <summary>
-        /// 【4.0 で外す（#855 の続き）】設定を読む Verify の、OAuth2AndOidcTrustedIssuers が無いときの経路。
+        /// 【4.0 で外す（#865）】設定を読む Verify の、OAuth2AndOidcTrustedIssuers が無いときの経路。
         /// クライアントの設定（SpRp_Issuer・SpRp_JwkSetUri・JwkSetFilePath・証明書）と、OAuth2AndOidcClientID(s) で確かめる（認可サーバは 1 つ）。
         /// </summary>
         /// <param name="access_token">アクセス トークン</param>
@@ -561,8 +561,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
             issuers = null;
             const string key = "OAuth2AndOidcTrustedIssuers";
 
-            JArray array;
 #if NETSTD
+            JArray array;
             IConfigurationSection section = GetConfigParameter.GetAnyConfigSection("appSettings:" + key);
             List<IConfigurationSection> children = section.GetChildren().ToList();
             if (children.Count == 0)
@@ -623,6 +623,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
                 array.Add(item);
             }
+
+            return AccessToken.TryBuildTrustedIssuers(array, out issuers);
 #else
             string value = GetConfigParameter.GetConfigValue(key);
             if (string.IsNullOrWhiteSpace(value))
@@ -631,10 +633,32 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return true;
             }
 
+            return AccessToken.TryParseTrustedIssuers(value, out issuers);
+#endif
+        }
+
+        /// <summary>OAuth2AndOidcTrustedIssuers の値（JSON の文字列。net48 の書き方）を読む（#855）</summary>
+        /// <param name="json">設定の値（空でない）</param>
+        /// <param name="issuers">組の一覧</param>
+        /// <returns>読めたか（壊れた JSON・配列でない値・同じ要素の中の名前の重なり・形の誤りは false）</returns>
+        /// <remarks>net48 の設定の読み取りが使う。両方の TFM で単体テストから呼ぶため、#if の外に置く。</remarks>
+        private static bool TryParseTrustedIssuers(string json, out List<TrustedIssuer> issuers)
+        {
+            issuers = null;
+            JArray array;
             try
             {
-                array = JsonConvert.DeserializeObject<JToken>(value,
-                    new JsonSerializerSettings { DateParseHandling = DateParseHandling.None }) as JArray;
+                // 同じ要素の中の同じ名前（"issuer" が 2 回など）は、後ろの値で黙って上書きせず、誤りとして断る（綴りの誤りと同じく、書き誤りに気付くため）
+                using (JsonTextReader reader = new JsonTextReader(new System.IO.StringReader(json)) { DateParseHandling = DateParseHandling.None })
+                {
+                    array = JToken.ReadFrom(reader,
+                        new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error }) as JArray;
+                    if (reader.Read())
+                    {
+                        // 値の後ろに、まだ JSON が続く
+                        return false;
+                    }
+                }
             }
             catch (JsonException)
             {
@@ -645,8 +669,17 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 return false;
             }
-#endif
 
+            return AccessToken.TryBuildTrustedIssuers(array, out issuers);
+        }
+
+        /// <summary>組の配列（JSON の形）から、TrustedIssuer の一覧を作る（net48・net10.0 で共通の判定。#855）</summary>
+        /// <param name="array">組の配列</param>
+        /// <param name="issuers">組の一覧</param>
+        /// <returns>形が正しいか</returns>
+        private static bool TryBuildTrustedIssuers(JArray array, out List<TrustedIssuer> issuers)
+        {
+            issuers = null;
             List<TrustedIssuer> list = new List<TrustedIssuer>();
             foreach (JToken token in array)
             {
@@ -806,7 +839,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>結果を返す Verify の共通部分（#825・#851）</summary>
         /// <param name="access_token">アクセス トークン</param>
-        /// <param name="jws">検証鍵（null なら設定から選ぶ。VerifyByClientSettings だけが null を渡す。【4.0 で外す（#855 の続き）】：null の分かれ）</param>
+        /// <param name="jws">検証鍵（null なら設定から選ぶ。VerifyByClientSettings だけが null を渡す。【4.0 で外す（#865）】：null の分かれ）</param>
         /// <param name="iss">期待する iss（空なら InvalidIssuer）</param>
         /// <param name="verifyAud">aud の確認</param>
         /// <param name="classifyKind">種類を見分ける関数（null なら Unknown）</param>
@@ -826,7 +859,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidTyp);
             }
 
-            // 2. 署名（JWE なら復号も）。署名の検証鍵は渡されたもの（VerifyByClientSettings は null で、設定から選ぶ。【4.0 で外す（#855 の続き）】：null の分かれ）
+            // 2. 署名（JWE なら復号も）。署名の検証鍵は渡されたもの（VerifyByClientSettings は null で、設定から選ぶ。【4.0 で外す（#865）】：null の分かれ）
             string jwtPayload;
             string alg;
             string verifiedJws;
