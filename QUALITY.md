@@ -47,7 +47,7 @@
 
 | 名前空間 | リスク | 正の根拠 | 検証の手段 | 人が必ず見る箇所 |
 |---|---|---|---|---|
-| `Public.Security`（`.Aead`・`.Jwt`・`.KeyExg`・`.Pwd`・`.Xml` を含む） | **高** | RFC（JWS・JWE・JWK）、XML 署名（W3C）、NIST の推奨。JOSE は[要求の一覧](root/programs/CS/Frameworks/Infrastructure/Public/Security/ANALYSIS.requirement.md)・[脅威の一覧](root/programs/CS/Frameworks/Infrastructure/Public/Security/ANALYSIS.threat.md)（#756） | NUnit（一覧の行を受け持つ単体テスト）、Golden（net48・net10.0・Linux）、CodeQL | 既定値（アルゴリズム・鍵長）の変更、暗号文の互換性、署名の検証の対象 |
+| `Public.Security`（`.Aead`・`.Jwt`・`.KeyExg`・`.Pwd`・`.Xml` を含む） | **高** | RFC（JWS・JWE・JWK）、XML 署名（W3C）、NIST の推奨。JOSE は[要求の一覧](root/programs/CS/Frameworks/Infrastructure/Public/Security/ANALYSIS.requirement.md)・[脅威の一覧](root/programs/CS/Frameworks/Infrastructure/Public/Security/ANALYSIS.threat.md)（#756） | NUnit（一覧の行を受け持つ単体テスト）、Golden（net48・net10.0・Linux）、CodeQL、.NET のアナライザのセキュリティの規則（#862） | 既定値（アルゴリズム・鍵長）の変更、暗号文の互換性、署名の検証の対象 |
 | `Framework.Authentication` | **高** | OAuth2 / OIDC・SAML2 の仕様。[要求の一覧](root/programs/CS/Frameworks/Infrastructure/Framework/Authentication/ANALYSIS.requirement.md)・[脅威の一覧](root/programs/CS/Frameworks/Infrastructure/Framework/Authentication/ANALYSIS.threat.md)（#756） | NUnit（一覧の行を受け持つ単体テスト）、汎用認証サイトの E2E（相互運用。同じ部品を使うので、外部の基準としては弱い） | 検証を省く分岐、後方互換性（パラメタ・既定） |
 | `Public.Db` | **中〜高** | 各 DBMS の文法（リテラル・エスケープ） | NUnit、クロス DB（Oracle・MySQL・PostgreSQL） | リテラル・識別子の組み立て（SQL インジェクション） |
 | `Public.Str`（`CustomEncode`）・`Public.Util`（`RandomValueGenerator`） | **中〜高** | エンコードの仕様（HTML・URL・Base64）、乱数 | NUnit | エンコードする文字の範囲、乱数の生成元 |
@@ -67,7 +67,7 @@
 - **観測の扱い：Open棟梁 の観測は落ちる**（汎用認証サイトの `TESTCASES.md` と同じく検証と観測を分けるが、扱いが違う）。
   汎用認証サイトの E2E は観測を判定しないが、Open棟梁 は部品のライブラリで、**振る舞いが変わること自体が利用者への影響**（後方互換性）になる。
   落ちたときの意味が違う（検証＝不具合、観測＝変わってよいかを判断する）。書き方は 7 節
-- **外部の基準**：CodeQL などの静的解析（[`GitHubUsage.md`](GitHubUsage.md) 1 節）、相互運用（汎用認証サイトの E2E）
+- **外部の基準**：静的解析（CodeQL・.NET のアナライザのセキュリティの規則。供給網の慣行は OpenSSF Scorecard。[`GitHubUsage.md`](GitHubUsage.md) 1 節。#862）、相互運用（汎用認証サイトの E2E）
 
 ---
 
@@ -211,7 +211,8 @@
       サンプルの `SpRp_MVC` が DPoP の署名器を静的な 1 つにして共有していた。#837・#839・#840）
 - [ ] 外から受ける値に当てる正規表現に、**照合の分け方が入力長の数だけある形**が無いか（同じ文字に当たる量指定の並び `\d+\.?\d*`、先頭で固定しない `0+$` など。読めない値を断るまでに入力長の 2 乗の時間がかかる。ReDoS。JavaScript・Dart・.NET の正規表現はどれも当たる。#766）
 - レビュー役を回すのは、[`AGENTS.md`](AGENTS.md)「Issue に対応する流れ」の段 3（`fixed` の前）。回し方は `QUALITY.common.md` 4 節「サブエージェントで回す」
-- LLM とは別系統の検査（CodeQL）は [`GitHubUsage.md`](GitHubUsage.md) 1 節
+- LLM とは別系統の検査（CodeQL・.NET のアナライザ・Scorecard）は [`GitHubUsage.md`](GitHubUsage.md) 1 節
+- [ ] **.NET のアナライザの警告（CA2100・CA53xx など）を、理由を書かずに抑えていないか**。抑えるなら、`SuppressMessage` の `Justification` に、設計どおりである理由（列挙型で利用者が選べる方式・remarks の約束・Issue の番号）を書く。公開 API の振る舞いを変えて消すなら、別の Issue にする（後方互換性。#862）
 - 見つけた問題がセキュリティの弱点なら、[`AGENTS.md`](AGENTS.md)「セキュリティの指摘は、公開される前に確認を取る」による
 
 ---

@@ -15,7 +15,7 @@
 | Secret scanning の除外パス | [`.github/secret_scanning.yml`](.github/secret_scanning.yml) |
 | 手順の早見 | [`10_CHEATSHEET.md`](root/programs/10_CHEATSHEET.md) |
 
-最終更新: 2026-10-29
+最終更新: 2026-12-29
 
 ---
 
@@ -34,6 +34,7 @@ https://github.com/organizations/OpenTouryoProject/settings/security_products
 | Dependabot alerts | 有効 | |
 | Dependabot security updates | 有効 | 既に運用中。構成として明示的に固定した |
 | Code scanning（CodeQL 既定セットアップ） | 有効 | ワークフローを自前で持たずに済む |
+| Code scanning（OpenSSF Scorecard） | 有効（`scorecard.yml`。#862） | 供給網の安全の慣行を点数にし、結果をコード スキャンへ上げる。**結果は公開しない**（人の判断）。判定はせず、点数が低くても落ちない |
 | Private vulnerability reporting | 有効 | **暗号・認証ライブラリを公開している**ため、非公開の報告窓口が要る |
 | Secret scanning | 有効 | |
 | **Secret scanning: Push protection** | **有効** | 2026-08-10 に有効化（後述） |
@@ -72,6 +73,16 @@ https://github.com/organizations/OpenTouryoProject/settings/security_products
 #### Validity checks
 
 検知した候補を**発行元へ問い合わせて有効性を確認**する。外部通信であり、必要性がない。
+
+### .NET のアナライザのセキュリティの規則（#862）
+
+**CodeQL とは別系統の静的解析として、ビルドのときに .NET のアナライザのセキュリティの規則をすべて有効にしている**（`AnalysisModeSecurity=All`。汎用認証サイトの MultiPurposeAuthSite#602 と同じ）。
+
+- 書く場所は [`Infrastructure/Directory.Build.props`](root/programs/CS/Frameworks/Infrastructure/Directory.Build.props)。SDK 形式の csproj（net10.0 の C# の基盤 10 本）に効く。net48 の csproj（旧形式）と VB は対象外（同じソースは net10.0 の側で見る）
+- **人の判断で、エラーにはせず警告にとどめる。** `1_BuildAll.ps1` と CI のビルドが、警告として数える
+- 有効にした時点（2026-12-29）の警告は 39 か所で、すべて設計どおりだったので、コードの側で `SuppressMessage` の `Justification` に理由を書いて抑えた（警告は 0）。
+  内訳は、Dam が呼び出し側の SQL の文を実行する（CA2100）、列挙型で利用者が選べる暗号の方式・モード（CA5350・CA5351・CA5358・CA5384）、V1 のパスワードのハッシュ（CA5379）、パスワードから IV を導出する設計（CA5401。#821）、Web サービスの呼び出しで証明書の失効を確かめない（CA5399。.NET の既定のまま）
+- **新しい警告は、直すか、理由を書いて抑える。** 公開 API の振る舞い（既定値・受ける値）を変えて消すなら、その場で直さず、別の Issue にする（後方互換性）
 
 ### 除外パス
 
@@ -316,6 +327,7 @@ allow_rebase_merge   false   … 同上
 | [`workflows/dependabot-retarget.yml`](.github/workflows/dependabot-retarget.yml) | Dependabot PR の向き先を `deps` へ変更 |
 | [`workflows/expectation-change.yml`](.github/workflows/expectation-change.yml) | PR のコミットに、トレーラーの無い期待値の変更が無いかを確かめる（#640。[`QUALITY.md`](QUALITY.md) 3 節の段 3） |
 | [`workflows/publish-wiki-site.yml`](.github/workflows/publish-wiki-site.yml) | Wiki を GitHub Pages へ公開する（変換は [`wiki-site/`](.github/wiki-site/README.md)） |
+| [`workflows/scorecard.yml`](.github/workflows/scorecard.yml) | OpenSSF Scorecard で、供給網の安全の慣行を点数にする（#862。1 節） |
 
 > **ワークフローのファイル名と名前（`name:`）は揃えてある**（#716）。`build-and-test.yml`（`Build and test`）・`build-and-test-vb.yml`（`Build and test VB`）。
 > 旧い名前は、`build-windows.yml`・`build-windows-vb.yml`（名前は `Build VB on Windows`）。
@@ -335,6 +347,7 @@ allow_rebase_merge   false   … 同上
 | `dependabot-retarget.yml` | `pull_request_target`（`opened`） | `pull-requests: write` |
 | `expectation-change.yml` | **`pull_request: [develop, master]`** | `contents: read` |
 | `publish-wiki-site.yml` | `gollum`（Wiki の更新） / `push: [develop]`（変換の更新のみ） / 手動 | `contents: read`。**配備のジョブだけ** `pages: write`・`id-token: write` |
+| `scorecard.yml` | `push: [develop]` / `pull_request: [develop, master]`（コード スキャンへは上げず、成果物の SARIF だけ） / 週 1 回 / ブランチの保護の規則の変更 / 手動 | 既定は `{}`。ジョブに `security-events: write`・`contents: read`・`actions: read`。**結果を公開しないので `id-token: write` は持たない** |
 | CodeQL（既定セットアップ） | GitHub 管理。`push` / `pull_request` / 週次 | ワークフロー ファイルを持たない |
 
 `build-and-test.yml` は既知の署名エラー（`MSB3482` / `MSB3325` / `MSB3321`）を除外する。
@@ -768,7 +781,7 @@ actions/download-artifact@v8             GitHub 製・タグ（同上）
 
 expectation-change.yml・publish-wiki-site.yml は SHA で固定済み（3 節）。
 
-**第三者製のアクションは使っていない**（SQL Server は、以前の `ankane/setup-sqlserver` をやめ、ISO を直接取って SHA-256 で確かめる）。
+**第三者製のアクションは、`ossf/scorecard-action`（`scorecard.yml`。SHA で固定。#862）だけである**（SQL Server は、以前の `ankane/setup-sqlserver` をやめ、ISO を直接取って SHA-256 で確かめる）。
 **ほかのリポジトリ（LocalServicesOnDocker）を取るときは、コミットで固定する**（#703。`build-and-test.yml` の `LSOD_REF`）。
 被害範囲も限定的である（`Secrets` は 0 件、`GITHUB_TOKEN` の既定は `read`、
 `build-and-test.yml` の `permissions` は `contents: read`）。
