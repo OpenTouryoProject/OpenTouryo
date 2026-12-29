@@ -1,0 +1,358 @@
+﻿#region Apache License
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+#endregion
+
+//**********************************************************************************
+//* クラス名        ：AccessTokenTrustedIssuersTests
+//* クラス日本語名  ：AccessToken の、信頼する認可サーバの組の一覧を受ける Verify・TrustedIssuer の単体テスト
+//*
+//* 作成者          ：玄人 幸道
+//* 更新履歴        ：
+//*
+//*  日時        更新者            内容
+//*  ----------  ----------------  -------------------------------------------------
+//*  2026/12/29  玄人 幸道         新規作成（#855）
+//**********************************************************************************
+
+using System;
+using System.Collections.Generic;
+using System.Net;
+#if NETCOREAPP
+using System.Security.Cryptography;
+#endif
+
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+using NUnit.Framework;
+
+using TestCommon;
+
+#if NETCOREAPP
+using Microsoft.Extensions.Configuration;
+using Touryo.Infrastructure.Public.Security;
+using Touryo.Infrastructure.Public.Util;
+#endif
+using Touryo.Infrastructure.Framework.Authentication;
+using Touryo.Infrastructure.Public.Security.Jwt;
+
+namespace TestFramework.Authentication
+{
+    /// <summary>AccessToken の、信頼する認可サーバの組の一覧を受ける Verify（4 引数）・TrustedIssuer の単体テスト（#855）</summary>
+    /// <remarks>
+    /// 2 つの認可サーバ（A・B）の鍵をテストの中で生成し、それぞれの jwks_uri を StubHttp で返す（ネットワークに出ない）。
+    /// A は typ（at+jwt）を求め、B は求めない（Keycloak の既定のような相手）。
+    /// </remarks>
+    [TestFixture]
+    public class AccessTokenTrustedIssuersTests
+    {
+        private const string IssA = "https://as-a.example.com/";
+        private const string IssB = "https://as-b.example.com/";
+        private const string JwksA = "https://as-a.example.com/jwks";
+        private const string JwksB = "https://as-b.example.com/jwks";
+        private const string AudA = "https://rs.example.com/for-a";
+        private const string AudB = "https://rs.example.com/for-b";
+
+        /// <summary>認可サーバ A・B の署名鍵（ヘッダに kid を書く）と、その公開鍵の JWK</summary>
+        private JWS_RS256_Param _a;
+        private JWS_RS256_Param _b;
+        private JObject _jwkA;
+        private JObject _jwkB;
+
+        /// <summary>前処理（キャッシュを空にし、鍵を作る）</summary>
+        [SetUp]
+        public void SetUp()
+        {
+            RemoteJwkSetStore.Clear();
+            RemoteJwkSetStore.MinRefetchInterval = TimeSpan.FromMinutes(1);
+            RemoteJwkSetStore.HttpClient = null;
+
+            this._a = NewSigner(out this._jwkA);
+            this._b = NewSigner(out this._jwkB);
+        }
+
+        /// <summary>後処理</summary>
+        [TearDown]
+        public void TearDown()
+        {
+            RemoteJwkSetStore.Clear();
+            RemoteJwkSetStore.MinRefetchInterval = TimeSpan.FromMinutes(1);
+            RemoteJwkSetStore.HttpClient = null;
+        }
+
+        /// <summary>kid（JWK Thumbprint）を書く RS256 の署名鍵と、その公開鍵の JWK を作る</summary>
+        private static JWS_RS256_Param NewSigner(out JObject jwk)
+        {
+            JWS_RS256_Param signer = new JWS_RS256_Param();
+            jwk = JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(signer.RsaPublicParameters));
+            signer.JWSHeader.kid = (string)jwk[JwtConst.kid];
+            signer.JWSHeader.typ = JwtConst.AT_JWT;
+            return signer;
+        }
+
+        /// <summary>A・B の jwks_uri に答える</summary>
+        private StubHttp Server()
+        {
+            return new StubHttp((req, body) =>
+            {
+                if (req.RequestUri.AbsoluteUri == JwksA)
+                {
+                    return StubHttp.Json(HttpStatusCode.OK, new JObject(new JProperty("keys", new JArray(this._jwkA))).ToString());
+                }
+
+                if (req.RequestUri.AbsoluteUri == JwksB)
+                {
+                    return StubHttp.Json(HttpStatusCode.OK, new JObject(new JProperty("keys", new JArray(this._jwkB))).ToString());
+                }
+
+                return StubHttp.Json(HttpStatusCode.NotFound, "");
+            });
+        }
+
+        /// <summary>A は at+jwt を求め、B は求めない</summary>
+        private static List<TrustedIssuer> Issuers()
+        {
+            return new List<TrustedIssuer>
+            {
+                new TrustedIssuer(IssA, JwksA, new[] { AudA }, true),
+                new TrustedIssuer(IssB, JwksB, new[] { AudB }, false)
+            };
+        }
+
+        /// <summary>正しいアクセス トークンのペイロード</summary>
+        private static JObject Payload(string iss, string aud)
+        {
+            long now = DateTimeOffset.Now.ToUnixTimeSeconds();
+            return new JObject
+            {
+                [OAuth2AndOIDCConst.iss] = iss,
+                [OAuth2AndOIDCConst.aud] = aud,
+                [OAuth2AndOIDCConst.sub] = "user01",
+                [OAuth2AndOIDCConst.client_id] = "client01",
+                [OAuth2AndOIDCConst.iat] = now,
+                [OAuth2AndOIDCConst.exp] = now + 3600
+            };
+        }
+
+        /// <summary>署名する</summary>
+        private static string Sign(JWS_RS256_Param signer, JObject payload)
+        {
+            return signer.Create(payload.ToString(Formatting.None));
+        }
+
+        /// <summary>組の一覧で確かめる（種類は見分けない・失効は見ない）</summary>
+        private static AccessTokenVerifyResult Verify(string at)
+        {
+            return AccessToken.Verify(at, Issuers(), null, null);
+        }
+
+        /// <summary>A・B のどちらのトークンも、それぞれの組の鍵・aud で通る。鍵は、選んだ組の jwks_uri から引く。</summary>
+        [Test]
+        [Basis("#855（トークンの iss で組を選び、その組の鍵・aud で確かめる）")]
+        [Basis("RFC 9068 4（iss・aud・署名・exp を確かめる）")]
+        public void BothIssuers_Valid()
+        {
+            using (StubHttp http = this.Server())
+            {
+                AccessTokenVerifyResult a = Verify(Sign(this._a, Payload(IssA, AudA)));
+                Assert.That(a.IsValid, Is.True, "A");
+                Assert.That(a.Issuer, Is.EqualTo(IssA));
+
+                AccessTokenVerifyResult b = Verify(Sign(this._b, Payload(IssB, AudB)));
+                Assert.That(b.IsValid, Is.True, "B");
+                Assert.That(b.Issuer, Is.EqualTo(IssB));
+
+                Assert.That(http.Requests.ConvertAll(x => x.Item1.RequestUri.AbsoluteUri), Is.EqualTo(new[] { JwksA, JwksB }),
+                    "それぞれの jwks_uri から 1 回ずつ引いた");
+            }
+        }
+
+        /// <summary>B のトークンが、A の組の aud を名乗っても通らない（aud は、選んだ組の値だけで照合する）。</summary>
+        [Test]
+        [Basis("RFC 7519 4.1.3（aud の値の照合は、受ける側の約束による。aud は iss の名前空間の中の値）")]
+        [Basis("#855（aud を iss ごとに分けないと、A のクライアントの値を B のトークンが名乗っても通る）")]
+        public void OtherIssuersAudience_InvalidAudience()
+        {
+            using (this.Server())
+            {
+                AccessTokenVerifyResult r = Verify(Sign(this._b, Payload(IssB, AudA)));
+                Assert.That(r.IsValid, Is.False);
+                Assert.That(r.Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidAudience));
+            }
+        }
+
+        /// <summary>A の iss を名乗り、B の鍵で署名したトークンは通らない（A の jwks_uri には B の鍵が無い）。</summary>
+        [Test]
+        [Basis("#855（鍵は、選んだ組の jwks_uri からだけ引く）")]
+        [Basis("RFC 9068 4（署名は、iss の認可サーバの鍵で確かめる）")]
+        public void SignedWithOtherIssuersKey_InvalidSignature()
+        {
+            using (StubHttp http = this.Server())
+            {
+                AccessTokenVerifyResult r = Verify(Sign(this._b, Payload(IssA, AudA)));
+                Assert.That(r.Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature));
+                Assert.That(http.Requests.ConvertAll(x => x.Item1.RequestUri.AbsoluteUri), Is.EqualTo(new[] { JwksA }),
+                    "B の jwks_uri には取りに行かない");
+            }
+        }
+
+        /// <summary>一覧に無い iss・iss の無いトークンは InvalidIssuer で、鍵を取りに行かない。</summary>
+        [Test]
+        [Basis("#855（組に無い iss は InvalidIssuer）")]
+        [Basis("RFC 9068 4（iss は、期待する認可サーバの Issuer と完全に一致する）")]
+        public void UnknownIssuer_InvalidIssuer()
+        {
+            using (StubHttp http = this.Server())
+            {
+                Assert.That(Verify(Sign(this._a, Payload("https://evil.example.com/", AudA))).Reason,
+                    Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidIssuer), "一覧に無い");
+                Assert.That(Verify(Sign(this._a, Payload(IssA.TrimEnd('/'), AudA))).Reason,
+                    Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidIssuer), "完全に一致しない（末尾の /）");
+
+                JObject noIss = Payload(IssA, AudA);
+                noIss.Remove(OAuth2AndOIDCConst.iss);
+                Assert.That(Verify(Sign(this._a, noIss)).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidIssuer), "iss が無い");
+
+                Assert.That(http.Requests.Count, Is.EqualTo(0));
+            }
+        }
+
+        /// <summary>typ（at+jwt）は、選んだ組の RequireAtJwt で確かめる（A は求め、B は求めない）。</summary>
+        [Test]
+        [Basis("RFC 9068 4（資源サーバは typ が at+jwt であることを確かめる）")]
+        [Basis("設計：TrustedIssuer の requireAtJwt の param（at+jwt を付けない認可サーバだけ false にする）")]
+        public void RequireAtJwt_PerIssuer()
+        {
+            this._a.JWSHeader.typ = JwtConst.JWT;
+            this._b.JWSHeader.typ = JwtConst.JWT;
+
+            using (this.Server())
+            {
+                Assert.That(Verify(Sign(this._a, Payload(IssA, AudA))).Reason,
+                    Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidTyp), "A は at+jwt を求める");
+                Assert.That(Verify(Sign(this._b, Payload(IssB, AudB))).IsValid, Is.True, "B は求めない");
+            }
+        }
+
+        /// <summary>kid の無いトークン・https でない jwks_uri は、鍵を引けないので InvalidSignature（設定の鍵・証明書に倒さない）。</summary>
+        [Test]
+        [Basis("設計：AccessToken.Verify（組の一覧を受ける版）の remarks（鍵は選んだ組の jwks_uri からだけ引く。kid が無い・https でなければ InvalidSignature）")]
+        public void NoKidOrPlainHttp_InvalidSignature()
+        {
+            using (StubHttp http = this.Server())
+            {
+                this._a.JWSHeader.kid = null;
+                Assert.That(Verify(Sign(this._a, Payload(IssA, AudA))).Reason,
+                    Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature), "kid が無い");
+
+                List<TrustedIssuer> plain = new List<TrustedIssuer>
+                {
+                    new TrustedIssuer(IssB, "http://as-b.example.com/jwks", new[] { AudB }, false)
+                };
+                Assert.That(AccessToken.Verify(Sign(this._b, Payload(IssB, AudB)), plain, null, null).Reason,
+                    Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature), "http の jwks_uri");
+
+                Assert.That(http.Requests.Count, Is.EqualTo(0));
+            }
+        }
+
+        /// <summary>署名・iss・aud の後の確かめ（exp）も、7 引数の版と同じく行う。</summary>
+        [Test]
+        [Basis("RFC 9068 4（exp を確かめる）")]
+        public void Expired_Expired()
+        {
+            JObject p = Payload(IssA, AudA);
+            p[OAuth2AndOIDCConst.exp] = DateTimeOffset.Now.ToUnixTimeSeconds() - 60;
+
+            using (this.Server())
+            {
+                Assert.That(Verify(Sign(this._a, p)).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.Expired));
+            }
+        }
+
+        /// <summary>引数の誤り（一覧が null・空・null の要素・iss の重なり、TrustedIssuer の空の値）は例外。Audiences は写しを返す。</summary>
+        [Test]
+        [Basis("設計：AccessToken.Verify（組の一覧を受ける版）・TrustedIssuer のコンストラクタの exception")]
+        public void InvalidArguments()
+        {
+            string at = Sign(this._a, Payload(IssA, AudA));
+            TrustedIssuer a = new TrustedIssuer(IssA, JwksA, new[] { AudA }, true);
+
+            Assert.That(() => AccessToken.Verify(at, (IEnumerable<TrustedIssuer>)null, null, null), Throws.TypeOf<ArgumentNullException>());
+            Assert.That(() => AccessToken.Verify(at, new TrustedIssuer[0], null, null), Throws.TypeOf<ArgumentException>());
+            Assert.That(() => AccessToken.Verify(at, new TrustedIssuer[] { a, null }, null, null), Throws.TypeOf<ArgumentException>());
+            Assert.That(() => AccessToken.Verify(at, new[] { a, new TrustedIssuer(IssA, JwksB, new[] { AudB }, false) }, null, null),
+                Throws.TypeOf<ArgumentException>(), "iss が重なる");
+
+            Assert.That(() => new TrustedIssuer("", JwksA, new[] { AudA }, true), Throws.TypeOf<ArgumentNullException>());
+            Assert.That(() => new TrustedIssuer(IssA, "", new[] { AudA }, true), Throws.TypeOf<ArgumentNullException>());
+            Assert.That(() => new TrustedIssuer(IssA, JwksA, null, true), Throws.TypeOf<ArgumentNullException>());
+            Assert.That(() => new TrustedIssuer(IssA, JwksA, new string[0], true), Throws.TypeOf<ArgumentNullException>());
+            Assert.That(() => new TrustedIssuer(IssA, JwksA, new[] { AudA, "" }, true), Throws.TypeOf<ArgumentException>());
+
+            a.Audiences[0] = "changed";
+            Assert.That(a.Audiences, Is.EqualTo(new[] { AudA }), "写しを返す（作った後は変えられない）");
+        }
+
+#if NETCOREAPP
+        /// <summary>
+        /// JWE（Nested JWT）なら、復号した中の JWS の iss で組を選ぶ。中の iss が一覧に無ければ InvalidIssuer。
+        /// （net10.0 だけ。設定の秘密鍵で復号するため、構成を差し替える）
+        /// </summary>
+        [Test]
+        [Basis("設計：AccessToken.Verify（組の一覧を受ける版）の remarks（JWE なら、復号した中の JWS の iss で選ぶ）")]
+        [Basis("RFC 7519 7.2 の 8（Nested JWT は、中の JWT を確かめる）")]
+        public void NestedJwe_SelectsByInnerIss()
+        {
+            RSAParameters pub;
+            using (RSA rsa = TestCertificates.RsaPublicKey())
+            {
+                pub = rsa.ExportParameters(false);
+            }
+
+            Func<string, string> wrap = jws => new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, pub).Create(jws);
+
+            Dictionary<string, string> values = new Dictionary<string, string>
+            {
+                { "appSettings:SpRp_RsaPfxFilePath", TestCertificates.RsaPfx },
+                { "appSettings:SpRp_RsaPfxPassword", TestCertificates.Password }
+            };
+
+            try
+            {
+                GetConfigParameter.InitConfiguration(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+
+                using (this.Server())
+                {
+                    Assert.That(Verify(wrap(Sign(this._b, Payload(IssB, AudB)))).IsValid, Is.True, "中が B");
+                    Assert.That(Verify(wrap(Sign(this._b, Payload(IssB, AudA)))).Reason,
+                        Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidAudience), "中が B で、A の aud");
+                    Assert.That(Verify(wrap(Sign(this._a, Payload("https://evil.example.com/", AudA)))).Reason,
+                        Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidIssuer), "中の iss が一覧に無い");
+
+                    this._a.JWSHeader.typ = JwtConst.JWT;
+                    Assert.That(Verify(wrap(Sign(this._a, Payload(IssA, AudA)))).Reason,
+                        Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidTyp), "中が A で、typ が at+jwt でない");
+                }
+            }
+            finally
+            {
+                GetConfigParameter.InitConfiguration(
+                    new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string>()).Build());
+            }
+        }
+#endif
+    }
+}
