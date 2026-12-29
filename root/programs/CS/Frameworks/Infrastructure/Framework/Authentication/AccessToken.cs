@@ -55,6 +55,7 @@
 //*                                種類を見分ける関数を作る KindByPresenceClaim・KindByRule を足し、bool を返す Verify を Obsolete にした（#851）
 //*  2026/12/29  玄人 幸道         信頼する認可サーバの組（TrustedIssuer：iss・jwks_uri・aud・typ）の一覧を受ける Verify（4 引数）を足した。
 //*                                トークンの iss で組を選び、その組の鍵・aud だけで確かめる（複数の認可サーバ。#855）
+//*  2026/12/29  玄人 幸道         設定を読む Verify（2 引数）が、設定 OAuth2AndOidcTrustedIssuers が在れば、その組の一覧だけで確かめるようにした（#855）
 //**********************************************************************************
 
 using System;
@@ -65,6 +66,10 @@ using System.Threading.Tasks;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+
+#if NETSTD
+using Microsoft.Extensions.Configuration;
+#endif
 
 using Touryo.Infrastructure.Public.Util;
 using Touryo.Infrastructure.Public.Security.Jwt;
@@ -136,7 +141,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 out sub, out roles, out scopes, out jobj);
         }
 
-        /// <summary>aud を、設定の client_id で確かめる（設定を読む版の aud の判定）</summary>
+        /// <summary>aud を、設定の client_id で確かめる（設定を読む版の aud の判定。【4.0 で外す（#855 の続き）】：VerifyByClientSettings と、Obsolete の bool を返す設定の版が使う）</summary>
         /// <param name="aud">aud のクレーム</param>
         /// <returns>bool</returns>
         /// <remarks>
@@ -354,8 +359,16 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// </param>
         /// <returns>検証の結果（使ってよいかは IsValid だけで判断する）</returns>
         /// <remarks>
-        /// 自由に利用できる。**bool を返す設定の版（Obsolete）と、同じ設定・同じ鍵で確かめる。**
-        /// | 項目 | 読むもの |
+        /// 自由に利用できる。
+        ///
+        /// **設定 OAuth2AndOidcTrustedIssuers（信頼する認可サーバの組の一覧）が在れば、それだけで確かめる**（#855。組の一覧を受ける 4 引数の版と同じ）。
+        /// 下の表の設定（SpRp_Issuer・SpRp_JwkSetUri・OAuth2AndOidcClientID(s)・OAuth2AndOidcRequireAtJwt の typ の判定）は、アクセス トークンの確かめには使わない
+        /// （OAuth2AndOidcRequireAtJwt は、組に require_at_jwt が無いときの既定になる）。**形が誤っていれば InvalidIssuer**（確かめない側に倒さない）。
+        /// 書き方は TryReadConfiguredTrustedIssuers の remarks と 13_CONFIGURATION.md。
+        /// **OAuth2AndOidcTrustedIssuers が無ければ、従来どおり下の表の設定で確かめる**（認可サーバは 1 つ。bool を返す設定の版（Obsolete）と同じ設定・同じ鍵）。
+        /// この経路（クライアントの設定 SpRp_Issuer・SpRp_JwkSetUri を借りる形）は非推奨で、4.0 で外す予定。
+        /// bool を返す設定の版（Obsolete）は、OAuth2AndOidcTrustedIssuers を読まない（従来どおり下の表の設定だけ）。
+        /// | 項目 | 読むもの（OAuth2AndOidcTrustedIssuers が無いとき） |
         /// |---|---|
         /// | 検証鍵 | 設定から選ぶ（CmnJwtToken.Verify に jws を渡さない。kid で jwks_uri（SpRp_JwkSetUri）か JwkSetFilePath の JWK、引けなければ証明書。JWE は復号してから中の JWS で選ぶ） |
         /// | iss | CmnClientParams.Isser（設定 SpRp_Issuer）。**空なら InvalidIssuer**（#779） |
@@ -366,6 +379,35 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **引数の数を 2 にしたのは、bool を返す版（5・8・9）と重ねないため**（同じ数だと、Public.Security を参照しない呼び出し側が CS0012 になる。#825・#851）。
         /// </remarks>
         public static AccessTokenVerifyResult Verify(string access_token,
+            Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind)
+        {
+            // 設定 OAuth2AndOidcTrustedIssuers が在れば、その組の一覧だけで確かめる（#855）。形が誤っていれば断る
+            List<TrustedIssuer> trustedIssuers;
+            if (!AccessToken.TryReadConfiguredTrustedIssuers(out trustedIssuers))
+            {
+                return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidIssuer);
+            }
+
+            if (trustedIssuers != null)
+            {
+                return AccessToken.VerifyByTrustedIssuersCore(access_token, trustedIssuers, classifyKind, null);
+            }
+
+            return AccessToken.VerifyByClientSettings(access_token, classifyKind);
+        }
+
+        /// <summary>
+        /// 【4.0 で外す（#855 の続き）】設定を読む Verify の、OAuth2AndOidcTrustedIssuers が無いときの経路。
+        /// クライアントの設定（SpRp_Issuer・SpRp_JwkSetUri・JwkSetFilePath・証明書）と、OAuth2AndOidcClientID(s) で確かめる（認可サーバは 1 つ）。
+        /// </summary>
+        /// <param name="access_token">アクセス トークン</param>
+        /// <param name="classifyKind">種類を見分ける関数（null なら Unknown）</param>
+        /// <returns>検証の結果</returns>
+        /// <remarks>
+        /// 非推奨（#855）。資源サーバの確かめが、クライアントの設定を借りる形で、OAuth2AndOidcClientID(s) が無ければ aud を確かめない（#656）。
+        /// 4.0 で外すときは、このメソッドと、印を付けた VerifyResultCore の jws が null の分かれ・VerifyAudBySettings も見る。
+        /// </remarks>
+        private static AccessTokenVerifyResult VerifyByClientSettings(string access_token,
             Func<JObject, AccessTokenVerifyResult.Kinds> classifyKind)
         {
             return AccessToken.VerifyResultCore(access_token, null, CmnClientParams.Isser,
@@ -504,6 +546,157 @@ namespace Touryo.Infrastructure.Framework.Authentication
             return AccessToken.VerifyByTrustedIssuersCore(access_token, issuers, classifyKind, isRevoked);
         }
 
+        /// <summary>設定 OAuth2AndOidcTrustedIssuers（信頼する認可サーバの組の一覧）を読む（#855）</summary>
+        /// <param name="issuers">組の一覧（設定が無ければ null）</param>
+        /// <returns>読めたか（設定が無いときも true。形が誤っていれば false）</returns>
+        /// <remarks>
+        /// 値は、組（issuer・jwks_uri・audiences・require_at_jwt）の配列。net10.0 は appSettings の下に配列で、net48 は appSettings の値に JSON の文字列で書く。
+        /// **形が誤っていれば false**（呼び出し側は断る。確かめない側に倒さない）：配列でない、要素がオブジェクトでない、
+        /// issuer・jwks_uri が文字列でない・空、audiences が文字列の空でない配列でない、require_at_jwt が真偽でない、知らない名前がある（綴りの誤りに気付くため）、issuer が重なる。
+        /// require_at_jwt が無ければ、設定 OAuth2AndOidcRequireAtJwt の値を使う。
+        /// 設定は 1 回の検証で 1 回だけ読む。
+        /// </remarks>
+        internal static bool TryReadConfiguredTrustedIssuers(out List<TrustedIssuer> issuers)
+        {
+            issuers = null;
+            const string key = "OAuth2AndOidcTrustedIssuers";
+
+            JArray array;
+#if NETSTD
+            IConfigurationSection section = GetConfigParameter.GetAnyConfigSection("appSettings:" + key);
+            List<IConfigurationSection> children = section.GetChildren().ToList();
+            if (children.Count == 0)
+            {
+                if (string.IsNullOrWhiteSpace(section.Value))
+                {
+                    // 設定が無い
+                    return true;
+                }
+
+                // 配列でなく 1 つの値
+                return false;
+            }
+
+            // 構成の値は文字列なので、JSON の形に戻してから、net48 と同じ判定に通す
+            // （要素の順は、構成のキー（0・1・…）の数の順。require_at_jwt は文字列の true / false）
+            array = new JArray();
+            foreach (IConfigurationSection child in children.OrderBy(x => AccessToken.IndexOf(x.Key)))
+            {
+                if (AccessToken.IndexOf(child.Key) < 0 || !child.GetChildren().Any())
+                {
+                    return false;
+                }
+
+                JObject item = new JObject();
+                foreach (IConfigurationSection member in child.GetChildren())
+                {
+                    if (member.Key == "audiences")
+                    {
+                        List<IConfigurationSection> auds = member.GetChildren().ToList();
+                        if (auds.Count == 0 || auds.Any(x => x.GetChildren().Any() || AccessToken.IndexOf(x.Key) < 0))
+                        {
+                            return false;
+                        }
+
+                        item[member.Key] = new JArray(auds.OrderBy(x => AccessToken.IndexOf(x.Key)).Select(x => x.Value));
+                    }
+                    else if (member.GetChildren().Any())
+                    {
+                        // 文字列でない（オブジェクト・配列）
+                        return false;
+                    }
+                    else if (member.Key == "require_at_jwt")
+                    {
+                        bool require;
+                        if (!bool.TryParse(member.Value, out require))
+                        {
+                            return false;
+                        }
+
+                        item[member.Key] = require;
+                    }
+                    else
+                    {
+                        item[member.Key] = member.Value;
+                    }
+                }
+
+                array.Add(item);
+            }
+#else
+            string value = GetConfigParameter.GetConfigValue(key);
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                // 設定が無い
+                return true;
+            }
+
+            try
+            {
+                array = JsonConvert.DeserializeObject<JToken>(value,
+                    new JsonSerializerSettings { DateParseHandling = DateParseHandling.None }) as JArray;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+
+            if (array == null)
+            {
+                return false;
+            }
+#endif
+
+            List<TrustedIssuer> list = new List<TrustedIssuer>();
+            foreach (JToken token in array)
+            {
+                JObject item = token as JObject;
+                if (item == null ||
+                    item.Properties().Any(x => x.Name != "issuer" && x.Name != "jwks_uri" && x.Name != "audiences" && x.Name != "require_at_jwt"))
+                {
+                    return false;
+                }
+
+                JToken issuer = item["issuer"];
+                JToken jwksUri = item["jwks_uri"];
+                JArray audiences = item["audiences"] as JArray;
+                JToken requireAtJwt = item["require_at_jwt"];
+
+                if (issuer == null || issuer.Type != JTokenType.String || string.IsNullOrEmpty((string)issuer) ||
+                    jwksUri == null || jwksUri.Type != JTokenType.String || string.IsNullOrEmpty((string)jwksUri) ||
+                    audiences == null || audiences.Count == 0 ||
+                    audiences.Any(x => x.Type != JTokenType.String || string.IsNullOrEmpty((string)x)) ||
+                    (requireAtJwt != null && requireAtJwt.Type != JTokenType.Boolean))
+                {
+                    return false;
+                }
+
+                list.Add(new TrustedIssuer((string)issuer, (string)jwksUri,
+                    audiences.Select(x => (string)x).ToArray(),
+                    requireAtJwt == null ? OAuth2AndOIDCParams.RequireAtJwt : (bool)requireAtJwt));
+            }
+
+            if (list.Count == 0 || list.Select(x => x.Issuer).Distinct(StringComparer.Ordinal).Count() != list.Count)
+            {
+                // 空の配列・issuer の重なり
+                return false;
+            }
+
+            issuers = list;
+            return true;
+        }
+
+#if NETSTD
+        /// <summary>構成の配列の要素のキー（0・1・…）を数にする（数でなければ -1）</summary>
+        /// <param name="key">構成のキー</param>
+        /// <returns>添字</returns>
+        private static int IndexOf(string key)
+        {
+            int index;
+            return int.TryParse(key, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out index) ? index : -1;
+        }
+#endif
+
         /// <summary>組の一覧を受ける Verify の本体（#855）</summary>
         /// <param name="access_token">アクセス トークン</param>
         /// <param name="issuers">信頼する認可サーバの組の一覧（確かめ済み）</param>
@@ -613,7 +806,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>結果を返す Verify の共通部分（#825・#851）</summary>
         /// <param name="access_token">アクセス トークン</param>
-        /// <param name="jws">検証鍵（null なら設定から選ぶ。設定を読む版だけが null を渡す）</param>
+        /// <param name="jws">検証鍵（null なら設定から選ぶ。VerifyByClientSettings だけが null を渡す。【4.0 で外す（#855 の続き）】：null の分かれ）</param>
         /// <param name="iss">期待する iss（空なら InvalidIssuer）</param>
         /// <param name="verifyAud">aud の確認</param>
         /// <param name="classifyKind">種類を見分ける関数（null なら Unknown）</param>
@@ -633,7 +826,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 return AccessToken.Fail(AccessTokenVerifyResult.Reasons.InvalidTyp);
             }
 
-            // 2. 署名（JWE なら復号も）。署名の検証鍵は渡されたもの（設定を読む版は null で、設定から選ぶ）
+            // 2. 署名（JWE なら復号も）。署名の検証鍵は渡されたもの（VerifyByClientSettings は null で、設定から選ぶ。【4.0 で外す（#855 の続き）】：null の分かれ）
             string jwtPayload;
             string alg;
             string verifiedJws;

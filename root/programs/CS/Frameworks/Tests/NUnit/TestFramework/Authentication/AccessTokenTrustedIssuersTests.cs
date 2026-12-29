@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/29  玄人 幸道         新規作成（#855）
+//*  2026/12/29  玄人 幸道         設定 OAuth2AndOidcTrustedIssuers を読む、設定の版のテストを足した（#855）
 //**********************************************************************************
 
 using System;
@@ -353,6 +354,136 @@ namespace TestFramework.Authentication
                     new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string>()).Build());
             }
         }
+
+        #region 設定を読む版（OAuth2AndOidcTrustedIssuers。net10.0 だけ）
+
+        /// <summary>構成（appSettings の下）を差し替えて、テストの後で空に戻す</summary>
+        private static void WithConfig(Dictionary<string, string> appSettings, Action action)
+        {
+            Dictionary<string, string> values = new Dictionary<string, string>();
+            foreach (KeyValuePair<string, string> kv in appSettings)
+            {
+                values.Add("appSettings:" + kv.Key, kv.Value);
+            }
+
+            try
+            {
+                GetConfigParameter.InitConfiguration(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+                action();
+            }
+            finally
+            {
+                GetConfigParameter.InitConfiguration(
+                    new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string>()).Build());
+            }
+        }
+
+        /// <summary>A（require_at_jwt を書かない）・B（false）の組を書いた設定</summary>
+        private static Dictionary<string, string> TrustedIssuersConfig()
+        {
+            return new Dictionary<string, string>
+            {
+                { "OAuth2AndOidcTrustedIssuers:0:issuer", IssA },
+                { "OAuth2AndOidcTrustedIssuers:0:jwks_uri", JwksA },
+                { "OAuth2AndOidcTrustedIssuers:0:audiences:0", AudA },
+                { "OAuth2AndOidcTrustedIssuers:1:issuer", IssB },
+                { "OAuth2AndOidcTrustedIssuers:1:jwks_uri", JwksB },
+                { "OAuth2AndOidcTrustedIssuers:1:audiences:0", AudB },
+                { "OAuth2AndOidcTrustedIssuers:1:require_at_jwt", "false" }
+            };
+        }
+
+        /// <summary>
+        /// 設定を読む版は、OAuth2AndOidcTrustedIssuers が在れば、その組の一覧で確かめる（A・B の両方を受け、B のトークンが A の aud を名乗れば断る）。
+        /// 一緒に置いた SpRp_Issuer・OAuth2AndOidcClientIDs は、アクセス トークンの確かめに使わない。
+        /// </summary>
+        [Test]
+        [Basis("設計：AccessToken.Verify（設定を読む版）の remarks（OAuth2AndOidcTrustedIssuers が在れば、それだけで確かめる）")]
+        [Basis("#855（人の判断で、新しい設定が在ればそれだけを使う。今の設定の経路は 4.0 で外す）")]
+        public void Settings_TrustedIssuers_UsedExclusively()
+        {
+            Dictionary<string, string> config = TrustedIssuersConfig();
+            config.Add("SpRp_Issuer", "https://legacy.example.com/");
+            config.Add("OAuth2AndOidcClientIDs:0", "legacy-client");
+
+            using (this.Server())
+            {
+                WithConfig(config, () =>
+                {
+                    Assert.That(AccessToken.Verify(Sign(this._a, Payload(IssA, AudA)), null).IsValid, Is.True, "A");
+                    Assert.That(AccessToken.Verify(Sign(this._b, Payload(IssB, AudB)), null).IsValid, Is.True, "B");
+                    Assert.That(AccessToken.Verify(Sign(this._b, Payload(IssB, AudA)), null).Reason,
+                        Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidAudience), "B のトークンが A の aud を名乗る");
+                    Assert.That(AccessToken.Verify(Sign(this._a, Payload("https://legacy.example.com/", "legacy-client")), null).Reason,
+                        Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidIssuer), "SpRp_Issuer の iss は、一覧に無ければ受けない");
+                });
+            }
+        }
+
+        /// <summary>組に require_at_jwt が無ければ、設定 OAuth2AndOidcRequireAtJwt の値を使う。</summary>
+        [Test]
+        [Basis("設計：AccessToken.TryReadConfiguredTrustedIssuers の remarks（require_at_jwt が無ければ、OAuth2AndOidcRequireAtJwt の値）")]
+        public void Settings_RequireAtJwt_DefaultsToGlobalSetting()
+        {
+            this._a.JWSHeader.typ = JwtConst.JWT;
+            string at = Sign(this._a, Payload(IssA, AudA));
+
+            using (this.Server())
+            {
+                WithConfig(TrustedIssuersConfig(), () =>
+                    Assert.That(AccessToken.Verify(at, null).IsValid, Is.True, "OAuth2AndOidcRequireAtJwt が無い（false）"));
+
+                Dictionary<string, string> config = TrustedIssuersConfig();
+                config.Add("OAuth2AndOidcRequireAtJwt", "true");
+                WithConfig(config, () =>
+                    Assert.That(AccessToken.Verify(at, null).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidTyp), "true"));
+            }
+        }
+
+        /// <summary>
+        /// OAuth2AndOidcTrustedIssuers の形が誤っていれば、どのトークンも InvalidIssuer（確かめない側に倒さない）。鍵も取りに行かない。
+        /// </summary>
+        [Test]
+        [Basis("設計：AccessToken.TryReadConfiguredTrustedIssuers の remarks（形が誤っていれば false。呼び出し側は断る）")]
+        [TestCase("1 つの値", "OAuth2AndOidcTrustedIssuers", "x")]
+        [TestCase("audiences が無い", "OAuth2AndOidcTrustedIssuers:0:audiences:0", null)]
+        [TestCase("知らない名前（綴りの誤り）", "OAuth2AndOidcTrustedIssuers:0:audience", "x")]
+        [TestCase("require_at_jwt が真偽でない", "OAuth2AndOidcTrustedIssuers:0:require_at_jwt", "yes")]
+        [TestCase("issuer が重なる", "OAuth2AndOidcTrustedIssuers:1:issuer", IssA)]
+        [TestCase("issuer が空", "OAuth2AndOidcTrustedIssuers:0:issuer", "")]
+        [TestCase("audiences が配列でない", "OAuth2AndOidcTrustedIssuers:1:audiences", "x")]
+        public void Settings_Malformed_InvalidIssuer(string caseName, string key, string value)
+        {
+            Dictionary<string, string> config = TrustedIssuersConfig();
+            if (key == "OAuth2AndOidcTrustedIssuers")
+            {
+                config.Clear();
+                config.Add(key, value);
+            }
+            else if (value == null)
+            {
+                config.Remove(key);
+            }
+            else if (key.EndsWith(":audiences"))
+            {
+                config.Remove(key + ":0");
+                config.Add(key, value);
+            }
+            else
+            {
+                config[key] = value;
+            }
+
+            using (StubHttp http = this.Server())
+            {
+                WithConfig(config, () =>
+                    Assert.That(AccessToken.Verify(Sign(this._a, Payload(IssA, AudA)), null).Reason,
+                        Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidIssuer), caseName));
+                Assert.That(http.Requests.Count, Is.EqualTo(0), caseName);
+            }
+        }
+
+        #endregion
 #endif
     }
 }
