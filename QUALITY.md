@@ -138,6 +138,9 @@
 - [ ] SAML2：**外から受けた XML（応答・要求・メタデータ）を、DTD を処理せずに読んでいるか**（`XmlLib.LoadXmlWithoutDtd`、`DtdProcessing.Prohibit`）。
       `XmlDocument.LoadXml` は DTD を処理し、署名を確かめる前に、実体を .NET の上限まで展開する（XML 爆弾。CWE-776）。
       **検証の部品（`SignedXml2.Verify` など）が、読めない XML で例外を投げていないか**（#770）
+- [ ] SAML2：**縮めたメッセージ（HTTP-Redirect Binding の DEFLATE）を、展開した後の大きさに上限を持って展開しているか**（`SAML2Bindings.DecodeRedirect`・`DeflateCompression.Decompress(byte[], long)`。既定 256 KB）。
+      署名を確かめる前に展開するので、上限が無いと、小さなクエリから大きな XML を作らせられる（展開の爆弾。CWE-409。#863。Keycloak・ruby-saml に同じ型の advisory がある）。
+      **相手から来た圧縮データを、上限なしの `Decompress(byte[])` で展開する口を足していないか**
 - [ ] SAML2：**仕様で任意の要素を必須にしていないか**（AuthnRequest の `NameIDPolicy` など）、**作る署名の正規化が Exclusive C14N か**（SAML 2.0 Core 5.4.3）。
       **Open棟梁 の部品どうし（MPAS と Open棟梁 の SP）では気付けない。** 別の実装（`Samples4SpRp/DotNet/MVC2` の ITfoxtec）を相手に確かめる（#763）
 - [ ] SAML2：**受ける署名の方式を、Binding によらず同じ許可リストで限っているか**（HTTP-Redirect の `SigAlg` と HTTP-POST の XML 署名の `SignatureMethod`・`DigestMethod`。既定は SHA-256・384・512）。

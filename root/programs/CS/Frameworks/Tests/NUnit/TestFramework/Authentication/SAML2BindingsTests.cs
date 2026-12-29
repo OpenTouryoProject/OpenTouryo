@@ -38,6 +38,7 @@
 //*  2026/12/16  玄人 幸道         POST の XML 署名の方式を、既定で rsa-sha256・384・512 に限り、sigAlgs で rsa-sha1 を許せることのテストを足した（#822）
 //*  2026/12/16  玄人 幸道         Assertion の有効期間が 1 秒未満なら ArgumentOutOfRangeException、1 秒なら NotBefore が NotOnOrAfter より前になることのテストを足した（#800）
 //*  2026/12/16  玄人 幸道         要求・応答・Assertion の ID が s2 ＋乱数 160 ビットの 16 進で、重ならないことのテストを足した（#799）
+//*  2026/12/29  玄人 幸道         Redirect の展開した後の大きさの上限（既定 256 KB・引数・静的プロパティ）のテストを足した（#863）
 //**********************************************************************************
 
 using System;
@@ -279,6 +280,67 @@ namespace TestFramework.Authentication
             Assert.That(query, Does.StartWith("SAMLResponse=").And.Contain("RelayState=relay01"));
             Assert.That(query, Does.Not.Contain("Signature="), "DigitalSign が null なら署名しない");
             Assert.That(SAML2Bindings.DecodeRedirect(query), Is.EqualTo(saml));
+        }
+
+        /// <summary>Redirect：展開した後の大きさの上限の既定は 256 KB（静的プロパティの既定も同じ）。</summary>
+        [Test]
+        [Basis("#863（人の判断で、既定を 256 KB にした）")]
+        public void Redirect_MaxInflatedSize_Default()
+        {
+            Assert.That(SAML2Bindings.DefaultMaxInflatedSize, Is.EqualTo(262144));
+            Assert.That(SAML2Bindings.MaxInflatedSize, Is.EqualTo(SAML2Bindings.DefaultMaxInflatedSize));
+        }
+
+        /// <summary>
+        /// Redirect：展開した後の大きさが上限を超えれば InvalidDataException、ちょうどなら読める。
+        /// 上限は、引数 ＞ 静的プロパティ ＞ 既定の順に決まる。
+        /// </summary>
+        [Test]
+        [Basis("#863（HTTP-Redirect Binding のメッセージの展開に、展開した後の大きさの上限を持つ）")]
+        [Basis("設計：SAML2Bindings.MaxInflatedSize の remarks（引数 ＞ このプロパティ ＞ DefaultMaxInflatedSize）")]
+        public void Redirect_Decode_InflatedSizeLimit()
+        {
+            string saml = CreateResponse(SAML2Enum.StatusCode.Success, true).OuterXml;
+            string query = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, saml, "");
+            long size = System.Text.Encoding.UTF8.GetByteCount(saml);
+
+            // 引数：ちょうどなら読める、1 バイト足りなければ断る
+            Assert.That(SAML2Bindings.DecodeRedirect(query, size), Is.EqualTo(saml));
+            Assert.That(() => SAML2Bindings.DecodeRedirect(query, size - 1), Throws.TypeOf<System.IO.InvalidDataException>());
+
+            // 既定（256 KB）を超える大きさ（注釈で膨らませる。縮めると小さい）
+            string big = "<!--" + new string('A', 300000) + "-->" + saml;
+            string bigQuery = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, big, "");
+            Assert.That(bigQuery.Length, Is.LessThan(4096), "小さなクエリ");
+            Assert.That(() => SAML2Bindings.DecodeRedirect(bigQuery), Throws.TypeOf<System.IO.InvalidDataException>(), "既定");
+            Assert.That(SAML2Bindings.DecodeRedirect(bigQuery, 1024 * 1024), Is.EqualTo(big), "引数で広げる");
+
+            long before = SAML2Bindings.MaxInflatedSize;
+            try
+            {
+                SAML2Bindings.MaxInflatedSize = 1024 * 1024;
+                Assert.That(SAML2Bindings.DecodeRedirect(bigQuery), Is.EqualTo(big), "静的プロパティで広げる");
+                Assert.That(() => SAML2Bindings.DecodeRedirect(bigQuery, size), Throws.TypeOf<System.IO.InvalidDataException>(), "引数が優先");
+            }
+            finally
+            {
+                SAML2Bindings.MaxInflatedSize = before;
+            }
+        }
+
+        /// <summary>Redirect：上限に 0 以下は渡せない（静的プロパティ・引数）。</summary>
+        [Test]
+        [Basis("設計：SAML2Bindings.MaxInflatedSize・DecodeRedirect(queryString, maxInflatedSize) の exception（0 以下は ArgumentOutOfRangeException）")]
+        public void Redirect_MaxInflatedSize_RejectsNonPositive()
+        {
+            string query = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response,
+                CreateResponse(SAML2Enum.StatusCode.Success, true).OuterXml, "");
+            long before = SAML2Bindings.MaxInflatedSize;
+
+            Assert.That(() => SAML2Bindings.MaxInflatedSize = 0, Throws.TypeOf<ArgumentOutOfRangeException>());
+            Assert.That(() => SAML2Bindings.MaxInflatedSize = -1, Throws.TypeOf<ArgumentOutOfRangeException>());
+            Assert.That(SAML2Bindings.MaxInflatedSize, Is.EqualTo(before), "断ったときは変わらない");
+            Assert.That(() => SAML2Bindings.DecodeRedirect(query, 0), Throws.TypeOf<ArgumentOutOfRangeException>());
         }
 
         /// <summary>

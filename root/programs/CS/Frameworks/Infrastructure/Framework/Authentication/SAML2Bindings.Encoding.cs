@@ -38,12 +38,16 @@
 //*                                （EncodeAndSignPost・VerifyPost は SignedXml2 が同じく断る。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）
 //*  2026/12/16  玄人 幸道         VerifyPost：受ける署名の方式を、Redirect の SigAlg と同じ一覧（既定は rsa-sha256・384・512）で限るようにし、
 //*                                一覧を受ける版を足した。ダイジェストも一覧の方式のハッシュだけを受ける（以前は rsa-sha1・sha1 も受けた。#822）
+//*  2026/12/29  玄人 幸道         DecodeRedirect：展開した後の大きさに上限（既定 256 KB。MaxInflatedSize・引数で変えられる）を設け、
+//*                                超えたら展開をやめて InvalidDataException にした（展開の爆弾。CWE-409。#863）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 
 using Touryo.Infrastructure.Public.IO;
 using Touryo.Infrastructure.Public.Str;
@@ -56,6 +60,46 @@ namespace Touryo.Infrastructure.Framework.Authentication
     /// <summary>SAML2Bindings（ライブラリ）の共通（符号化・署名 / 復号・検証）</summary>
     public partial class SAML2Bindings
     {
+        #region HTTP-Redirect の展開の上限（#863）
+
+        /// <summary>HTTP-Redirect Binding のメッセージを展開した後の大きさの上限の既定（256 KB）</summary>
+        /// <remarks>
+        /// ふつうの SAML のメッセージ（数 KB〜数十 KB）の 10 倍以上の余裕を持たせた値（#863）。
+        /// 同じ型の直しの既定は、ruby-saml（GHSA-92rq-c8cf-prrq。message_max_bytesize）が 250,000 バイト、
+        /// Keycloak（GHSA-xv6h-r36f-3gp5。max-inflating-size）が 131,072 バイト。
+        /// </remarks>
+        public const long DefaultMaxInflatedSize = 262144;
+
+        /// <summary>MaxInflatedSize の値</summary>
+        private static long _maxInflatedSize = SAML2Bindings.DefaultMaxInflatedSize;
+
+        /// <summary>HTTP-Redirect Binding のメッセージを展開した後の大きさの上限（バイト。既定は DefaultMaxInflatedSize）</summary>
+        /// <exception cref="ArgumentOutOfRangeException">0 以下を設定した</exception>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// 上限の引数を受けない DecodeRedirect(queryString) と、それを呼ぶ SAML2Client の VerifyRequest・VerifyResponse・VerifyResponseWithReason が使う。
+        /// プロセスの中で共通の値である（起動のときに 1 度設定する）。口ごとに変えるなら、DecodeRedirect(queryString, maxInflatedSize) を直に呼ぶ。
+        /// 上限は、引数 ＞ このプロパティ ＞ DefaultMaxInflatedSize の順に決まる（#863）。
+        /// </remarks>
+        public static long MaxInflatedSize
+        {
+            get
+            {
+                return Interlocked.Read(ref SAML2Bindings._maxInflatedSize);
+            }
+            set
+            {
+                if (value <= 0)
+                {
+                    throw new ArgumentOutOfRangeException("value", value, "MaxInflatedSize must be greater than 0.");
+                }
+
+                Interlocked.Exchange(ref SAML2Bindings._maxInflatedSize, value);
+            }
+        }
+
+        #endregion
+
         #region HTTP-Redirect（符号化・署名 / 復号・検証）
 
         /// <summary>EncodeAndSignRedirect</summary>
@@ -209,9 +253,32 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// パラメタ名は完全一致で見る。署名に関わるパラメタの重複、SAMLRequest と SAMLResponse の両方・どちらも無いものは、空文字を返す。
         /// **XML は UTF-8 で読む。正しくない UTF-8 は DecoderFallbackException**（Base64・DEFLATE として読めないときと同じく例外。#736）。
         /// 2026/12/01 まで us_ascii で読み、ASCII 以外の文字は "?" に潰れていた。
+        /// **展開した後の大きさが MaxInflatedSize（既定 256 KB）を超えたら、展開をやめて InvalidDataException**（#863。DEFLATE として読めないときと同じく例外）。
+        /// 署名を確かめる前に展開するので、誰でも送れる要求で、小さなクエリから大きな XML を作らせることができた（展開の爆弾。CWE-409）。
+        /// 2026/12/29 までは、上限なしに全部を展開していた。
         /// </remarks>
         public static string DecodeRedirect(string queryString)
         {
+            return SAML2Bindings.DecodeRedirect(queryString, SAML2Bindings.MaxInflatedSize);
+        }
+
+        /// <summary>DecodeRedirect（展開した後の大きさの上限を受ける版）</summary>
+        /// <param name="queryString">string</param>
+        /// <param name="maxInflatedSize">展開した後の大きさの上限（バイト。1 以上）</param>
+        /// <returns>デコードされたsaml。読めなければ空文字（DecodeRedirect(queryString) と同じ）</returns>
+        /// <exception cref="ArgumentOutOfRangeException">maxInflatedSize が 0 以下</exception>
+        /// <exception cref="InvalidDataException">展開した後の大きさが maxInflatedSize を超えた</exception>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// 上限のほかは、DecodeRedirect(queryString) と同じ（#863）。口ごとに上限を変えるときに使う。
+        /// </remarks>
+        public static string DecodeRedirect(string queryString, long maxInflatedSize)
+        {
+            if (maxInflatedSize <= 0)
+            {
+                throw new ArgumentOutOfRangeException("maxInflatedSize", maxInflatedSize, "maxInflatedSize must be greater than 0.");
+            }
+
             // EcodeRedirectの逆
             // --------------------------------------------------
             // Saml → URLデコード → Base64デコード
@@ -236,8 +303,9 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
             string saml = string.IsNullOrEmpty(request) ? response : request;
 
+            // 展開した後の大きさに上限を持つ版で展開する（超えたら InvalidDataException。#863）
             byte[] tempByte = DeflateCompression.Decompress(
-                CustomEncode.FromBase64String(CustomEncode.UrlDecode(saml)));
+                CustomEncode.FromBase64String(CustomEncode.UrlDecode(saml)), maxInflatedSize);
 
             // UTF-8 で読む（正しくない UTF-8 は DecoderFallbackException。#736）
             return SAML2Bindings.BytesToXml(tempByte);

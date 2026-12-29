@@ -627,3 +627,4 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | `VerifyRedirect`：`SigAlg` が鍵と合わなければ失敗。既定の許可リストは SHA-1 を受けない。`VerifyPost`（POST の XML 署名）も同じ許可リストで限る | #604・#643・#822 | `OTR-THR-XMLATK-7` | この注意書きから足した |
 | Redirect の署名の対象は 3 つのパラメタだけ。空の RelayState は除く | #649 | `OTR-REQ-SAML-BIND-3.4.4.1-2`・`-3.4.4.1-3`・`-3.4.4.1-4`・`-3.4.4.1-5` | |
 | SAML の XML は UTF-8 で符号化・復号する | #736 | `OTR-REQ-SAML-BIND-3.4.4-1`・`-3.5.4-1` | |
+| HTTP-Redirect のメッセージは、展開した後の大きさに上限（既定 256 KB）を持って展開し、超えたら読めないものとして断る | #863 | `OTR-THR-XMLATK-9` | 仕様の要求ではなく、部品の対策（Bindings 3.4.4 は DEFLATE の手順を定めるだけで、大きさを定めない） |

@@ -254,6 +254,11 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   キャッシュは URL と鍵の組ごとで、署名を確かめない `GetAsync` のキャッシュとは分ける。
   **鍵を受けない `GetAsync`・`Parse` は、従来どおり署名を見ない**（信頼の根拠が無いと確かめようが無い）。設定から鍵を読む口は足していない。
   `validUntil` の過ぎたメタデータは、署名が正しくても読まない（#802）
+- **SAML2 の HTTP-Redirect Binding のメッセージ（`SAMLRequest`・`SAMLResponse`）は、展開した後の大きさに上限を持って展開する**（`SAML2Bindings.DecodeRedirect`。#863）。
+  署名を確かめる前に展開するので、誰でも送れる要求で、小さなクエリから大きな XML を作らせることができた（DEFLATE はおよそ 1000 倍に縮める。展開の爆弾。CWE-409）。
+  上限は、引数（`DecodeRedirect(queryString, maxInflatedSize)`）＞ 静的プロパティ `SAML2Bindings.MaxInflatedSize` ＞ 既定 `DefaultMaxInflatedSize`（256 KB）の順に決まる。
+  超えたら `InvalidDataException`（読めないときと同じ）で、`VerifyResponseWithReason` は `Unreadable`、`VerifyRequest` は false、bool 版の `VerifyResponse` は例外になる。
+  HTTP-POST Binding は展開しないので当たらない。展開は `DeflateCompression.Decompress(byte[], long)`（`Public.IO`）
 - **SAML2 のメタデータ（`SAML2Metadata`）は、`validUntil`・`cacheDuration` に従って保持する**（SAML Metadata 2.0 4.3.1。#802）。
   `Parse` は、根の `EntityDescriptor` と `IDPSSODescriptor` の値を読み（早い方・短い方。`ValidUntil`・`CacheDuration`）、`validUntil` の過ぎたもの・値が読めないものは null にする。`cacheDuration` の月は 28 日、年は 365 日として数える（暦の長さを超えない）。
   `GetAsync` は、`CacheLifetime`・取得した時刻 ＋ `cacheDuration`・`validUntil` のうち最も早く来たときに取り直し、
