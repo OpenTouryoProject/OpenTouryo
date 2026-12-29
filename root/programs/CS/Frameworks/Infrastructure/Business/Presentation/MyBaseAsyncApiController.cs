@@ -38,6 +38,7 @@
 //*                                利用者の名前（ClaimTypes.Name）に入れないようにした（RFC 9700 4.15.1。#851）
 //*  2026/12/28  玄人 幸道         ACCESS ログの行に書く値を、LogSanitizer.EncodeField（列の値）・IndentContinuation
 //*                                （スタック トレース・Exception.ToString()）で無害化した（ログの偽造。CWE-117。#856）
+//*  2026/12/29  玄人 幸道         Bearer を確かめた後のクレームの組み立てを、AccessTokenVerifyResult.ToClaims に取り出した（振る舞いは同じ。#854）
 //**********************************************************************************
 
 #pragma warning disable 1998
@@ -440,25 +441,12 @@ namespace Touryo.Infrastructure.Business.Presentation
                             {
                                 // ActionFilterAttributeとApiController間の情報共有はcontext.Principalを使用する。
                                 // ★ 必要であれば、他の業務共通引継ぎ情報などをロードする。
-                                claims = new List<Claim>();
-
                                 // クライアントだけのトークン（client_credentials）の sub は、利用者ではなくクライアントを表す。
-                                // 利用者の名前（ClaimTypes.Name）に入れない（GetClaims は「未認証」を返す。RFC 9700 4.15.1。#851）。
+                                // ToClaims は、Kind が Client なら、利用者の名前（ClaimTypes.Name）を入れない（GetClaims は「未認証」を返す。RFC 9700 4.15.1。#851）。
                                 // 種類を見分けない（設定 OAuth2AndOidcTokenKindRule が無い。Unknown）なら、従来どおり sub を入れる（後方互換）。
                                 // **設定しないと、クライアントだけのトークンの sub も利用者の名前になる**（取り違えは、設定で防ぐ。Business の ANALYSIS.md 5 節）。
-                                if (result.Kind != AccessTokenVerifyResult.Kinds.Client)
-                                {
-                                    claims.Add(new Claim(ClaimTypes.Name, result.Subject));
-                                }
-
-                                claims.Add(new Claim(ClaimTypes.Role, string.Join(",", result.Roles)));
-                                claims.Add(new Claim(OAuth2AndOIDCConst.UrnScopesClaim, string.Join(",", result.Scopes)));
-                                claims.Add(new Claim(OAuth2AndOIDCConst.UrnAudienceClaim, result.Payload[OAuth2AndOIDCConst.aud].ToString()));
-                                claims.Add(new Claim(OAuth2AndOIDCConst.UrnTokenKindClaim, result.Kind.ToString()));
-                                if (!string.IsNullOrEmpty(result.ClientId))
-                                {
-                                    claims.Add(new Claim(OAuth2AndOIDCConst.UrnClientIdClaim, result.ClientId));
-                                }
+                                // 組み立ては、net48・net10.0 で共通の AccessTokenVerifyResult.ToClaims で行い、要求から取る値（送信元）だけを後ろに足す（#854）。
+                                claims = result.ToClaims();
                                 claims.Add(new Claim("IpAddress", MyBaseAsyncApiController.GetClientIpAddress(authenticationContext.Request)));
 
                                 // The request message contains valid credential.

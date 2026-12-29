@@ -26,10 +26,13 @@
 //*  2026/12/19  玄人 幸道         新規作成（#825）
 //*  2026/12/19  玄人 幸道         従来の Verify でも scope と scopes の両方を読み、配列でない roles・scopes で例外にならないことのテストを足した（#838）
 //*  2026/12/21  玄人 幸道         VerifyForResource を Verify に戻したのに追随し、設定を読む Verify・KindByPresenceClaim・KindByRule のテストを足した（#851）
+//*  2026/12/29  玄人 幸道         確かめた結果からクレームの一覧を作る ToClaims のテストを足した（#854）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
 using System.Security.Cryptography;
 
 using Newtonsoft.Json;
@@ -724,6 +727,126 @@ namespace TestFramework.Authentication
 
         #endregion
 #endif
+
+        #region クレームの一覧（ToClaims。#854）
+
+        /// <summary>クレームの一覧を、(種類, 値) の並びにする（順も比べるため）</summary>
+        private static string[] TypeValues(List<Claim> claims)
+        {
+            return claims.Select(c => c.Type + "=" + c.Value).ToArray();
+        }
+
+        /// <summary>
+        /// 利用者のトークン（Kind が User）なら、Name（sub）・Role・scopes・aud・種類・client_id を、この順で作る。
+        /// 送信元の IP アドレスは入れない（呼び出し側が足す）。
+        /// </summary>
+        [Test]
+        [Basis("設計：AccessTokenVerifyResult.ToClaims の remarks（基盤の Web API の親クラスが積むクレームと同じものを、同じ順で作る）")]
+        [Basis("#854")]
+        public void ToClaims_User_AllClaimsInOrder()
+        {
+            JObject p = Payload();
+            p[OAuth2AndOIDCConst.scope] = "openid profile";
+            p[OAuth2AndOIDCConst.Scope_Roles] = new JArray("admin", "user");
+
+            List<Claim> claims = this.Verify(this.Sign(p)).ToClaims();
+
+            Assert.That(TypeValues(claims), Is.EqualTo(new[]
+            {
+                ClaimTypes.Name + "=user01",
+                ClaimTypes.Role + "=admin,user",
+                OAuth2AndOIDCConst.UrnScopesClaim + "=openid,profile",
+                OAuth2AndOIDCConst.UrnAudienceClaim + "=" + Aud,
+                OAuth2AndOIDCConst.UrnTokenKindClaim + "=User",
+                OAuth2AndOIDCConst.UrnClientIdClaim + "=client01"
+            }));
+        }
+
+        /// <summary>クライアントだけのトークン（Kind が Client）なら、sub を利用者の名前（ClaimTypes.Name）に入れない。</summary>
+        [Test]
+        [Basis("RFC 9700 4.15.1（クライアントの sub を、利用者として扱わない）・RFC 9068 2.2（client_credentials の sub はクライアントを表す）")]
+        [Basis("#851")]
+        [Basis("#854")]
+        public void ToClaims_Client_NoName()
+        {
+            JObject p = Payload();
+            p[MpasClientTokenClaim] = true;
+
+            AccessTokenVerifyResult r = this.Verify(this.Sign(p));
+            Assert.That(r.Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.Client));
+
+            List<Claim> claims = r.ToClaims();
+
+            Assert.That(claims.Any(c => c.Type == ClaimTypes.Name), Is.False, "利用者の名前を入れない");
+            Assert.That(TypeValues(claims), Is.EqualTo(new[]
+            {
+                ClaimTypes.Role + "=",
+                OAuth2AndOIDCConst.UrnScopesClaim + "=",
+                OAuth2AndOIDCConst.UrnAudienceClaim + "=" + Aud,
+                OAuth2AndOIDCConst.UrnTokenKindClaim + "=Client",
+                OAuth2AndOIDCConst.UrnClientIdClaim + "=client01"
+            }));
+        }
+
+        /// <summary>
+        /// 種類を見分けない（Kind が Unknown）なら、従来どおり sub を Name に入れる（後方互換）。
+        /// client_id が無ければ、そのクレームを入れない。aud が配列なら、JToken.ToString() の JSON の文字列にする（従来どおり）。
+        /// </summary>
+        [Test]
+        [Basis("設計：AccessTokenVerifyResult.ToClaims の remarks（Unknown は Name を入れる・client_id が無ければ入れない・aud は JToken.ToString()）")]
+        [Basis("#854")]
+        public void ToClaims_Unknown_NameKept_NoClientId_AudArray()
+        {
+            JObject p = Payload();
+            p.Remove(OAuth2AndOIDCConst.client_id);
+            JArray aud = new JArray("https://other.example.com/", Aud);
+            p[OAuth2AndOIDCConst.aud] = aud;
+
+            AccessTokenVerifyResult r = AccessToken.Verify(this.Sign(p), this._asPublic, Iss, new[] { Aud }, null, null, true);
+            Assert.That(r.Kind, Is.EqualTo(AccessTokenVerifyResult.Kinds.Unknown));
+
+            List<Claim> claims = r.ToClaims();
+
+            Assert.That(TypeValues(claims), Is.EqualTo(new[]
+            {
+                ClaimTypes.Name + "=user01",
+                ClaimTypes.Role + "=",
+                OAuth2AndOIDCConst.UrnScopesClaim + "=",
+                OAuth2AndOIDCConst.UrnAudienceClaim + "=" + aud.ToString(),
+                OAuth2AndOIDCConst.UrnTokenKindClaim + "=Unknown"
+            }));
+        }
+
+        /// <summary>確かめられなかった結果（IsValid が false）からは、クレームを作らせない。</summary>
+        [Test]
+        [Basis("設計：AccessTokenVerifyResult の remarks（IsValid が false のときは、ほかの値を利用者の判断に使わせない）・ToClaims の exception")]
+        [Basis("#854")]
+        public void ToClaims_Invalid_Throws()
+        {
+            AccessTokenVerifyResult r = AccessToken.Verify(this.Sign(Payload()), this._otherPublic, Iss, new[] { Aud }, null, null, true);
+            Assert.That(r.IsValid, Is.False);
+
+            Assert.Throws<InvalidOperationException>(() => r.ToClaims());
+        }
+
+        /// <summary>
+        /// sub が無いと、Kind が Client でなければ ArgumentNullException（親クラスは、未認証として扱う）。
+        /// Kind が Client なら Name を入れないので、sub が無くても作れる。
+        /// </summary>
+        [Test]
+        [Observation("sub の無い利用者のトークンで例外になるのは、取り出す前の親クラスの振る舞いを写した（Claim の値に null を渡せない）")]
+        public void ToClaims_NoSub()
+        {
+            JObject p = Payload();
+            p.Remove(OAuth2AndOIDCConst.sub);
+            Assert.Throws<ArgumentNullException>(() => this.Verify(this.Sign(p)).ToClaims(), "User");
+
+            p[MpasClientTokenClaim] = true;
+            List<Claim> claims = this.Verify(this.Sign(p)).ToClaims();
+            Assert.That(claims.Any(c => c.Type == ClaimTypes.Name), Is.False, "Client");
+        }
+
+        #endregion
 
         #region 引数の誤り
 

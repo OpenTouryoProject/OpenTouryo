@@ -25,9 +25,12 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/19  玄人 幸道         新規作成（資源サーバの側の確かめと、トークンの種類の見分け。RFC 9068 4・RFC 9700 4.15.1。#825）
 //*  2026/12/21  玄人 幸道         返す口の名前を VerifyForResource から Verify に戻したのに合わせた（#851）
+//*  2026/12/29  玄人 幸道         確かめた結果からクレームの一覧を作る ToClaims を追加（基盤の Web API の親クラスから取り出した。#854）
 //**********************************************************************************
 
+using System;
 using System.Collections.Generic;
+using System.Security.Claims;
 
 using Newtonsoft.Json.Linq;
 
@@ -165,6 +168,59 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
         /// <summary>ペイロード（ほかのクレームを読むため）</summary>
         public JObject Payload { get; internal set; }
+
+        #endregion
+
+        #region クレーム
+
+        /// <summary>確かめた結果から、ClaimsPrincipal に積むクレームの一覧を作る</summary>
+        /// <returns>クレームの一覧（次の順。毎回、新しい一覧を返す）</returns>
+        /// <remarks>
+        /// 基盤の Web API の親クラス（MyBaseAsyncApiController・MyBaseAsyncApiControllerCore）が、
+        /// Bearer のアクセス トークンを確かめた後に積むクレームと同じものを、同じ順で作る（#854 で取り出した）。
+        ///
+        /// 1. ClaimTypes.Name：Subject。**Kind が Client なら入れない**
+        ///    （クライアントだけのトークンの sub は、利用者ではなくクライアントを表す。RFC 9700 4.15.1・RFC 9068 2.2。#851）。
+        ///    Kind が Unknown（種類を見分けない）なら、従来どおり入れる（後方互換）
+        /// 2. ClaimTypes.Role：Roles を「,」で連ねた値
+        /// 3. OAuth2AndOIDCConst.UrnScopesClaim：Scopes を「,」で連ねた値
+        /// 4. OAuth2AndOIDCConst.UrnAudienceClaim：ペイロードの aud を JToken.ToString() で文字列にした値（配列なら JSON の文字列。従来どおり）
+        /// 5. OAuth2AndOIDCConst.UrnTokenKindClaim：Kind の名前（User・Client・Unknown）
+        /// 6. OAuth2AndOIDCConst.UrnClientIdClaim：ClientId（無ければ入れない）
+        ///
+        /// 送信元の IP アドレスなど、要求から取る値は入れない（呼び出し側が、後ろに足す）。
+        /// </remarks>
+        /// <exception cref="InvalidOperationException">IsValid が false（確かめていない値から、クレームを作らせない）</exception>
+        /// <exception cref="ArgumentNullException">
+        /// Kind が Client でないのに Subject が null（sub が無い・文字列でない）。
+        /// 親クラスは、これを未認証として扱う（取り出す前と同じ。#854）
+        /// </exception>
+        public List<Claim> ToClaims()
+        {
+            if (!this.IsValid)
+            {
+                throw new InvalidOperationException(
+                    "AccessTokenVerifyResult.ToClaims は、IsValid が true のときだけ呼べる。");
+            }
+
+            List<Claim> claims = new List<Claim>();
+
+            if (this.Kind != Kinds.Client)
+            {
+                claims.Add(new Claim(ClaimTypes.Name, this.Subject));
+            }
+
+            claims.Add(new Claim(ClaimTypes.Role, string.Join(",", this.Roles)));
+            claims.Add(new Claim(OAuth2AndOIDCConst.UrnScopesClaim, string.Join(",", this.Scopes)));
+            claims.Add(new Claim(OAuth2AndOIDCConst.UrnAudienceClaim, this.Payload[OAuth2AndOIDCConst.aud].ToString()));
+            claims.Add(new Claim(OAuth2AndOIDCConst.UrnTokenKindClaim, this.Kind.ToString()));
+            if (!string.IsNullOrEmpty(this.ClientId))
+            {
+                claims.Add(new Claim(OAuth2AndOIDCConst.UrnClientIdClaim, this.ClientId));
+            }
+
+            return claims;
+        }
 
         #endregion
     }
