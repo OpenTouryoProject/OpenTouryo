@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/10/15  玄人 幸道         新規作成（#610）
+//*  2026/12/29  玄人 幸道         展開した後の大きさに上限を持つ Decompress(byte[], long) のテストを足した（#863）
 //**********************************************************************************
 
 using System;
@@ -31,6 +32,8 @@ using System.IO;
 using System.Text;
 
 using NUnit.Framework;
+
+using TestCommon;
 
 using Touryo.Infrastructure.Public.IO;
 
@@ -86,6 +89,80 @@ namespace TestPublic.IO
             new Random(length).NextBytes(input);
 
             Assert.That(DeflateCompression.Decompress(DeflateCompression.Compress(input)), Is.EqualTo(input));
+        }
+
+        #endregion
+
+        #region byte[]（上限あり。#863）
+
+        /// <summary>上限ちょうどまでは返す（1K ずつ処理する実装なので、境界の前後も）。</summary>
+        [TestCase(1, 1)]
+        [TestCase(1024, 1024)]
+        [TestCase(1025, 1025)]
+        [TestCase(1000, 262144)]
+        [Basis("設計：DeflateCompression.Decompress(byte[], long) の remarks（ちょうど maxLength なら返す）")]
+        public void Bytes_Limited_WithinLimit_RoundTrip(int length, long maxLength)
+        {
+            byte[] input = new byte[length];
+            new Random(length).NextBytes(input);
+
+            Assert.That(DeflateCompression.Decompress(DeflateCompression.Compress(input), maxLength), Is.EqualTo(input));
+        }
+
+        /// <summary>上限を 1 バイトでも超えれば InvalidDataException。</summary>
+        [TestCase(2, 1)]
+        [TestCase(1025, 1024)]
+        [TestCase(1026, 1025)]
+        [Basis("#863（展開した後の大きさが上限を超えたら、展開をやめて断る）")]
+        public void Bytes_Limited_OverLimit_Throws(int length, long maxLength)
+        {
+            byte[] input = new byte[length];
+            new Random(length).NextBytes(input);
+            byte[] compressed = DeflateCompression.Compress(input);
+
+            Assert.That(() => DeflateCompression.Decompress(compressed, maxLength), Throws.TypeOf<InvalidDataException>());
+        }
+
+        /// <summary>小さな入力が大きく膨らむもの（展開の爆弾）は、上限で止まる。上限なしの版は全部を展開する。</summary>
+        [Test]
+        [Basis("#863（DEFLATE は同じ並びをおよそ 1000 倍に縮める。署名を確かめる前に展開する口で、上限が無かった）")]
+        public void Bytes_Limited_HighlyCompressed_StopsAtLimit()
+        {
+            byte[] input = new byte[16 * 1024 * 1024]; // 16 MB の 0
+            byte[] compressed = DeflateCompression.Compress(input);
+
+            // 縮めると、元の 1/500 より小さい
+            Assert.That(compressed.Length, Is.LessThan(input.Length / 500));
+
+            Assert.That(() => DeflateCompression.Decompress(compressed, 262144), Throws.TypeOf<InvalidDataException>());
+            Assert.That(DeflateCompression.Decompress(compressed).Length, Is.EqualTo(input.Length));
+        }
+
+        /// <summary>DEFLATE として読めないものは、上限によらず例外（上限なしの版と同じ型）。</summary>
+        [Test]
+        [Observation("読めない入力の例外の型は、上限なしの版の DeflateStream に任せている（型の約束は無い。今の振る舞いを写した）")]
+        public void Bytes_Limited_Corrupted_ThrowsSameAsUnlimited()
+        {
+            byte[] corrupted = new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+
+            Type unlimited = null;
+            try { DeflateCompression.Decompress(corrupted); }
+            catch (Exception ex) { unlimited = ex.GetType(); }
+
+            Assert.That(unlimited, Is.Not.Null);
+            Assert.That(() => DeflateCompression.Decompress(corrupted, 262144), Throws.TypeOf(unlimited));
+        }
+
+        /// <summary>引数の誤り。</summary>
+        [Test]
+        [Basis("設計：DeflateCompression.Decompress(byte[], long) の exception（input が null・maxLength が 0 以下）")]
+        public void Bytes_Limited_InvalidArguments()
+        {
+            byte[] compressed = DeflateCompression.Compress(new byte[] { 1, 2, 3 });
+
+            Assert.That(() => DeflateCompression.Decompress(null, 1), Throws.TypeOf<ArgumentNullException>());
+            Assert.That(() => DeflateCompression.Decompress(compressed, 0), Throws.TypeOf<ArgumentOutOfRangeException>());
+            Assert.That(() => DeflateCompression.Decompress(compressed, -1), Throws.TypeOf<ArgumentOutOfRangeException>());
         }
 
         #endregion
