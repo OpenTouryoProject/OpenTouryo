@@ -28,6 +28,7 @@
 //*                                IndentContinuation を足した（ACCESS ログの偽造。CWE-117。#856）
 //*  2026/12/29  玄人 幸道         % を符号化しない EncodeField(value, encodePercent) を足し（% を区切りに使う ActionType の列のため）、
 //*                                IndentContinuation が VT・FF も改行として扱うようにした（#856）
+//*  2026/12/29  玄人 幸道         行の最後の列に書く値を、, と % を残して 1 行に保つ EncodeTrailingField を足した（SQLTRACE ログ。#860）
 //**********************************************************************************
 
 using System.Globalization;
@@ -44,6 +45,7 @@ namespace Touryo.Infrastructure.Public.Log
     /// | Sanitize | 改行を落とし、長さを切った値 | エラー コードなど、値そのものを見たいもの |
     /// | Describe | 空か・長さだけ | state / nonce / トークンなど、値を出してはならないもの |
     /// | EncodeField | 区切り・改行・制御文字・% をパーセント符号化した値 | "," で区切った行の列に書く値（ACCESS ログの利用者の名前など。#856） |
+    /// | EncodeTrailingField | 改行・制御文字（タブを除く）をパーセント符号化し、, と % を残した値 | 行の最後の列に書く、, を含みうる 1 行の値（SQLTRACE ログの SQL の情報。#860） |
     /// | IndentContinuation | 中の改行のあとに空白を足した値 | 行の後ろに複数行で続ける値（スタック トレース・Exception.ToString()。#856） |
     /// </remarks>
     public class LogSanitizer
@@ -140,6 +142,38 @@ namespace Touryo.Infrastructure.Public.Log
         /// </remarks>
         public static string EncodeField(string value, bool encodePercent)
         {
+            return LogSanitizer.Encode(value, encodePercent, true);
+        }
+
+        /// <summary>ログの行の最後の列に書く値を、1 行に保つ（, と % は残す）</summary>
+        /// <param name="value">行の最後の列に書く値（SQLTRACE ログの SQL の情報など）</param>
+        /// <returns>符号化した値（null・空はそのまま返す）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// 基盤のクラス（MyBaseDao）は、SQLTRACE ログの行の最後の列に、実行した SQL の文とパラメタの名前・値を書く。
+        /// この列には、もともと , が入り（SQL の "SELECT a, b" やパラメタの区切り）、% も入る（"LIKE '%x%'"）。
+        /// 行の最後の列なので、, があっても前の列はずれない。ただし、パラメタの値などに改行が入ると、行が分かれる（ログの偽造。CWE-117。#860）。
+        ///
+        /// 次の文字を、UTF-8 のバイトごとに %XX（16 進の大文字）にする。ほかの文字（, と % を含む）は変えない。
+        /// - 制御文字（U+0000〜U+0008・U+000A〜U+001F・U+007F〜U+009F。CR・LF・VT・FF・U+0085 を含む）
+        /// - U+2028・U+2029
+        ///
+        /// タブ（U+0009）は残す（行を分けず、SQL の字下げに使われる）。
+        /// % を残すので、EncodeField(value, false) と同じく、Uri.UnescapeDataString で元に戻せるとは限らない。
+        /// 対象の文字を含まない値は、そのまま返す。
+        /// </remarks>
+        public static string EncodeTrailingField(string value)
+        {
+            return LogSanitizer.Encode(value, false, false);
+        }
+
+        /// <summary>対象の文字を、UTF-8 のバイトごとに %XX にする</summary>
+        /// <param name="value">値</param>
+        /// <param name="encodePercent">% を符号化するか</param>
+        /// <param name="encodeComma">, とタブを符号化するか</param>
+        /// <returns>符号化した値（null・空はそのまま返す）</returns>
+        private static string Encode(string value, bool encodePercent, bool encodeComma)
+        {
             if (string.IsNullOrEmpty(value))
             {
                 return value;
@@ -151,7 +185,7 @@ namespace Touryo.Infrastructure.Public.Log
             {
                 char c = value[i];
 
-                if (LogSanitizer.NeedsEncoding(c, encodePercent))
+                if (LogSanitizer.NeedsEncoding(c, encodePercent, encodeComma))
                 {
                     if (sb == null)
                     {
@@ -230,12 +264,18 @@ namespace Touryo.Infrastructure.Public.Log
             return sb == null ? value : sb.ToString();
         }
 
-        /// <summary>EncodeField が符号化する文字か</summary>
+        /// <summary>EncodeField・EncodeTrailingField が符号化する文字か</summary>
         /// <param name="c">文字</param>
         /// <param name="encodePercent">% を符号化するか</param>
+        /// <param name="encodeComma">, とタブを符号化するか</param>
         /// <returns>符号化するなら true</returns>
-        private static bool NeedsEncoding(char c, bool encodePercent)
+        private static bool NeedsEncoding(char c, bool encodePercent, bool encodeComma)
         {
+            if (!encodeComma && (c == ',' || c == '\t'))
+            {
+                return false;
+            }
+
             return (encodePercent && c == '%') || c == ','
                 || c <= '\u001F'
                 || ('\u007F' <= c && c <= '\u009F')

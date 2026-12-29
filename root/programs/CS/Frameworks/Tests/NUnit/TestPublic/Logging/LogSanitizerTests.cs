@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/28  玄人 幸道         新規作成（#856）
+//*  2026/12/29  玄人 幸道         EncodeTrailingField のテストを足した（#860）
 //**********************************************************************************
 
 using System;
@@ -107,6 +108,56 @@ namespace TestPublic.Logging
         public void EncodeField_EncodePercentTrue_SameAsDefault(string value)
         {
             Assert.That(LogSanitizer.EncodeField(value, true), Is.EqualTo(LogSanitizer.EncodeField(value)));
+        }
+
+        /// <summary>EncodeTrailingField：改行・制御文字（タブを除く）・U+2028・U+2029 を符号化する</summary>
+        [TestCase("@p1=a\r\nb,", ExpectedResult = "@p1=a%0D%0Ab,")]
+        [TestCase("@p1=a\nb,", ExpectedResult = "@p1=a%0Ab,")]
+        [TestCase("a\rb", ExpectedResult = "a%0Db")]
+        [TestCase("a\vb\fc", ExpectedResult = "a%0Bb%0Cc")]
+        [TestCase("a\0b", ExpectedResult = "a%00b")]
+        [TestCase("a\u007Fb", ExpectedResult = "a%7Fb")]
+        [TestCase("a\u0085b", ExpectedResult = "a%C2%85b")]
+        [TestCase("a\u2028b\u2029c", ExpectedResult = "a%E2%80%A8b%E2%80%A9c")]
+        [Basis("#860（SQLTRACE ログの SQL の情報を 1 行に保つ。行を分けうる文字を符号化する）")]
+        [Basis("RFC 3986 2.1（パーセント符号化の形。16 進は大文字）")]
+        [Basis("RFC 3986 2.5（ASCII の外の文字は UTF-8 のバイトごとに符号化する）")]
+        public string EncodeTrailingField_EncodesLineBreaks(string value)
+        {
+            return LogSanitizer.EncodeTrailingField(value);
+        }
+
+        /// <summary>EncodeTrailingField：, と %、タブは残す（対象の文字を含まない値は変わらない）</summary>
+        [TestCase("[commandText]:SELECT COUNT(*) FROM Shippers [commandParameter]:", ExpectedResult = "[commandText]:SELECT COUNT(*) FROM Shippers [commandParameter]:")]
+        [TestCase("[commandText]:SELECT a, b FROM t WHERE c LIKE '%x%' [commandParameter]:@p1=50%,@p2=DBNull,", ExpectedResult = "[commandText]:SELECT a, b FROM t WHERE c LIKE '%x%' [commandParameter]:@p1=50%,@p2=DBNull,")]
+        [TestCase("SELECT\ta\tFROM t", ExpectedResult = "SELECT\ta\tFROM t")]
+        [TestCase("利用者,名前", ExpectedResult = "利用者,名前")]
+        [TestCase("", ExpectedResult = "")]
+        [TestCase(null, ExpectedResult = null)]
+        [Basis("#860（行の最後の列の , と % は、もともと SQL とパラメタの並びに入るので残す）")]
+        public string EncodeTrailingField_KeepsCommaPercentTab(string value)
+        {
+            return LogSanitizer.EncodeTrailingField(value);
+        }
+
+        /// <summary>EncodeTrailingField：値に改行を入れても、行は分かれない</summary>
+        [Test]
+        [Basis("#860（パラメタの値に改行と偽の行を入れても、SQLTRACE の 1 件が 1 行のまま）")]
+        public void EncodeTrailingField_ForgedLineStaysOnOneLine()
+        {
+            string forged = "[commandText]:SELECT 1 [commandParameter]:@p1=x\r\n[2026/12/29 00:00:00,000],[INFO ],[1],0,0,[commandText]:DROP TABLE t,";
+            string encoded = LogSanitizer.EncodeTrailingField(forged);
+
+            Assert.That(encoded, Does.Not.Contain("\r").And.Not.Contain("\n"));
+            Assert.That(encoded, Does.Contain("@p1=x%0D%0A[2026/12/29 00:00:00,000]"));
+        }
+
+        /// <summary>EncodeField は、EncodeTrailingField を足しても変わらない（, とタブを符号化する）</summary>
+        [TestCase("a,b\tc", ExpectedResult = "a%2Cb%09c")]
+        [Basis("#860（今ある EncodeField の振る舞いを変えない）")]
+        public string EncodeField_StillEncodesCommaAndTab(string value)
+        {
+            return LogSanitizer.EncodeField(value, false);
         }
 
         /// <summary>IndentContinuation：中の改行のあとに空白を足す（改行そのものは変えない）</summary>
