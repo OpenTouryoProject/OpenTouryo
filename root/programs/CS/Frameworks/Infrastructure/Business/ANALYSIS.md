@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — 業務フレームワーク（Infrastructure/Business）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Business`（`RichClient/` を除く） / 最終更新: 2026-12-21
+対象: `root/programs/CS/Frameworks/Infrastructure/Business`（`RichClient/` を除く） / 最終更新: 2026-12-29
 
 上位: [`Infrastructure/ANALYSIS.md`](../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../ANALYSIS.md)
 下位: [`RichClient/ANALYSIS.md`](RichClient/ANALYSIS.md)（`OpenTouryo.Business.RichClient`）
@@ -75,7 +75,7 @@
   **ActionType の列だけは、`%` を値の中の区切りに使う（`SQL%individual%static%-`）ので、`EncodeField(value, false)`（`%` を残す）で包む**（`,`・改行は符号化するが、元の値に戻せるとは限らない）。
   エラーの行の後ろに複数行で続けるスタック トレース・`Exception.ToString()` は、`LogSanitizer.IndentContinuation`（中の改行のあとに空白を足す）で包み、
   続きの行が本物の行と同じ形で始まらないようにする。決まった文字列（矢印など）と処理時間の値は包まない。
-  `LogIF` では包まない（エラーの行の複数行と、SQLTRACE・利用者のログを変えないため）。**この部品の外で `LogIF` に書く値（UOC で足すログ）は、利用者が包む**。
+  `LogIF` では包まない（エラーの行の複数行と、利用者のログを変えないため。SQLTRACE は 4 節）。**この部品の外で `LogIF` に書く値（UOC で足すログ）は、利用者が包む**。
   対象の文字を含まない値の行は、#856 の前と変わらない。
   **親クラス 2 を写して自分のプロジェクトに持っている利用者には、この直しは届かない**（写したクラスの `strLogMessage` を、同じく包む）
 - `UOC_ABEND` で例外ごとの後始末をする。**`"Other-Business"` / `"Other-System"` というメッセージで例外を振り替える分岐は、テンプレートの例**である
@@ -95,6 +95,14 @@
 | `MyBaseDao` | `SetSqlByFile2`（**`appSettings:sqlTextFilePath` を基点に SQL ファイルのパスを解決**。`MyBaseDao.UseEmbeddedResource = true` で埋め込みリソースから読む）、`SQLTRACE` ログと性能の測定 |
 | `CmnDao` | **Dao クラスを書かずに使える汎用の Dao。** パラメタを `Dictionary` に溜め、実行の直前に反映する |
 | `BaseConsolidateDao` | 複数の Dao をまとめる集約クラスの例（`BaseDam` を受け取る） |
+
+**`SQLTRACE` ログの行に書く値も、`MyBaseDao` で値ごとに無害化する**（ログの偽造。CWE-117。#860）。
+行は `処理時間（実行時間）,処理時間（CPU時間）,[利用者の名前,]実行した SQL の情報` の形（利用者の名前は異常時の行だけ）。
+利用者の名前は、3.2 節の `ACCESS` ログと同じく `LogSanitizer.EncodeField` で包む。
+実行した SQL の情報（各 Dam の `GetCurrentQueryForLog`。`[commandText]:…` と `[commandParameter]:名前=値,…`）は**行の最後の列で、もともと `,` と `%`（`LIKE '%x%'`）が入る**ので、
+`LogSanitizer.EncodeTrailingField`（改行・制御文字（タブを除く）・U+2028・U+2029 だけを符号化し、`,`・`%`・タブを残す）で包み、**1 件を 1 行に保つ**。
+`GetCurrentQueryForLog` は SQL の文の CR・LF を空白にするが、パラメタの値はそのまま連ねるので、値の改行で行が分かれていた。Dam の戻り値は変えていない。
+対象の文字を含まない値の行は、#860 の前と変わらない。**親クラス 2 を写して持っている利用者には届かない**（3.2 節と同じ）。
 
 **`CmnDao` は `BaseDao` の `protected` メソッドを `new` で隠して `public` にしている（`override` ではない）。**
 `BaseDao` 型の変数を通して呼ぶと、親の実装が走る。
