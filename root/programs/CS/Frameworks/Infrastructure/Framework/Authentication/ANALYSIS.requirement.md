@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-21（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-29（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -593,6 +593,7 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | 結果（`AccessTokenVerifyResult`）を返す `AccessToken.Verify`（#825 の `VerifyForResource`）：`typ` を確かめるかを指定し、落ちた理由を返す。種類は呼び出し側の関数で見分け、`sub` から推測しない。失効は最後に確かめる | #825 | `OTR-REQ-RFC9068-4-1`〜`-4-4`・`-4-6`・`-4-7`・`OTR-THR-RFC9700-4.15-1`・`-4.10-2` | `scope`・`scopes`・`cnf` を返すことは行にしない（値を取り出すだけ：`AccessTokenVerifyResultTests.Valid_ReturnsVerifiedContents`） |
 | 従来の `AccessToken.Verify` も、範囲を `scope`（空白区切り）と `scopes`（配列）の和で返す。`roles`・`scopes` は文字列の配列のときだけ読む（結果を返す `Verify` と同じ） | #838 | — | 行にしない（RFC 9068 2.2.3 の `scope` は、発行する側の SHOULD で、受ける側の要求ではない：`AccessTokenVerifyResultTests.LegacyVerify_ScopeAndScopes`・`LegacyVerify_NonArrayRolesAndScopes_NotThrow`） |
 | `bool` を返す `AccessToken.Verify` を `[Obsolete]` にし、結果を返す `VerifyForResource` を `Verify` のオーバーロードに戻した。設定を読む版（2 引数）は、`bool` を返す設定の版と同じ設定で確かめる。種類を見分ける関数は、`KindByPresenceClaim`・`KindByRule`（設定 `OAuth2AndOidcTokenKindRule`）でも作れる | #851 | `OTR-THR-RFC9700-4.15-1`・`OTR-REQ-RFC9068-4-1`〜`-4-3` | `AccessTokenVerifyResultTests.SettingsVerify_SameAsLegacy`・`SettingsKindByRule`・`Kind_ByPresenceClaim`・`Kind_ByRule` |
+| 確かめた結果から、`ClaimsPrincipal` に積むクレームの一覧を作る `AccessTokenVerifyResult.ToClaims()`（基盤の Web API の親クラスから取り出した）。`Kind` が `Client` なら `ClaimTypes.Name` を入れない。`IsValid` が `false` なら作らない | #854 | `OTR-THR-RFC9700-4.15-1` | `AccessTokenVerifyResultTests.ToClaims_User_AllClaimsInOrder`・`ToClaims_Client_NoName`・`ToClaims_Unknown_NameKept_NoClientId_AudArray`・`ToClaims_Invalid_Throws` |
 | NumericDate は小数・指数表記も読む。`exp` と同じ秒は通す | #647・#661 | `OTR-REQ-RFC7519-2-1`・`-4.1.4-1` | |
 | JWT のペイロードと Basic は UTF-8 で読む（正しくない UTF-8 は断る） | #732・#820 | `OTR-REQ-RFC7519-7.2-1`・`OTR-REQ-RFC7617-2.1-1` | |
 | 外から来たクレームは `TryGetStringClaim` で取る | #662 | — | 行にしない（`invalid_request` を返すのは使う側（CIBA Core 13）。部品は値を取り出すだけ：`JwtTokenTests`） |

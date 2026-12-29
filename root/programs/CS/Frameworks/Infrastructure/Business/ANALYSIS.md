@@ -130,7 +130,10 @@
     **つまり、設定しないと、クライアントだけのトークン（client credentials）の `sub` も利用者の名前になり、RFC 9700 4.15 の取り違えは防げない。**
     `AccessTokenVerifyResult.Kinds.Unknown` は「`Subject` を利用者として扱わない」とするが、基盤の Web API は後方互換のため、この注意の例外にしている（#851）。
     クライアントだけのトークンを出す認可サーバ（汎用認証サイト・Keycloak など）のトークンを受けるなら、設定する
-  - 確かめた後は、従来のクレームに加えて、種類（`OAuth2AndOIDCConst.UrnTokenKindClaim`。`User`・`Client`・`Unknown`）と、在れば `client_id`（`UrnClientIdClaim`）を積む
+  - 確かめた後は、従来のクレームに加えて、種類（`OAuth2AndOIDCConst.UrnTokenKindClaim`。`User`・`Client`・`Unknown`）と、在れば `client_id`（`UrnClientIdClaim`）を積む。
+    **クレームの組み立ては、net48・net10.0 で共通の `AccessTokenVerifyResult.ToClaims()`（Framework）で行い、送信元（`IpAddress`）だけを親クラスが後ろに足す**
+    （#854。組み立ての分岐を、`TestFramework` の単体テストで通すため。中身と順は [`Framework/ANALYSIS.md`](../Framework/ANALYSIS.md) 8.2 節）。
+    親クラスを改造する利用者が、積むクレームを変えるなら、`ToClaims()` の結果の一覧に足し引きする
   - 確かめに通らなければ、従来どおり、`None | Bearer` なら未認証で通し、`Bearer` だけなら 401
 - 画面の入口・出口で `ACCESS` ログを書き、`MyUserInfo` を組み立てる（行に書く値は、3.2 節のとおり `LogSanitizer` で包む。#856）
 

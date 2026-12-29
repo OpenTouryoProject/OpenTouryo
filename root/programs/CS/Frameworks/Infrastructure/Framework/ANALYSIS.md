@@ -618,6 +618,11 @@ DCR の口の認可、クライアント登録の持ち方。
   - **失効（取り消し・ログアウト）は、呼び出し側が渡す関数（`isRevoked`）で確かめる。** ほかの確かめがすべて通った後にだけ呼ぶ（台帳を引く回数を減らすため）
   - `Scopes` は、空白区切りの `scope`（RFC 9068 2.2.3）と、配列の `scopes`（汎用認証サイト）の和。`CnfX5tS256`・`CnfJkt` は、`cnf` の値を返すだけで、
     提示された証明書・DPoP の証明との照合はしない（mTLS は TLS の層の値を持つ呼び出し側、DPoP は `DPoPProof.VerifyForResource` が行う）
+  - **`AccessTokenVerifyResult.ToClaims()` は、確かめた結果から、`ClaimsPrincipal` に積むクレームの一覧を作る**（#854。基盤の Web API の親クラスから取り出した）。
+    順は `ClaimTypes.Name`（`sub`。**`Kind` が `Client` なら入れない**。`Unknown` は後方互換で入れる）・`ClaimTypes.Role`（`roles` を `,` で連ねる）・`UrnScopesClaim`（`Scopes` を `,` で連ねる）・
+    `UrnAudienceClaim`（`aud` の `JToken.ToString()`。配列なら JSON の文字列）・`UrnTokenKindClaim`（`Kind` の名前）・`UrnClientIdClaim`（在れば）。
+    送信元など、要求から取る値は入れない（呼び出し側が後ろに足す。基盤の Web API は `IpAddress`）。**`IsValid` が `false` なら `InvalidOperationException`**（確かめていない値からクレームを作らせない）。
+    `Kind` が `Client` でないのに `sub` が無ければ `ArgumentNullException`（基盤の Web API は未認証として扱う。取り出す前と同じ）
   - `bool` を返す既存の版の振る舞いは変えていない（#825 の時点。範囲の読み方は、下の #838 で揃えた。#851 で `[Obsolete]` にしたが、振る舞いは同じ。消すのは 4.0）
 - **`bool` を返す従来の `AccessToken.Verify` も、範囲（`out scopes`）を、空白区切りの `scope`（RFC 9068 2.2.3）と配列の `scopes`（汎用認証サイト）の和で返す**（重なりを除く。
   結果を返す `Verify` の `Scopes` と同じ。読み方は private の `ReadScopes` 1 つ。#838）。`roles`・`scopes` は、文字列の配列のときだけ、その文字列の要素を読む（配列でない値は空）。
