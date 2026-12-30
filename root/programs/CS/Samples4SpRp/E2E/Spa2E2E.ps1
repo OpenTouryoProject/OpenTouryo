@@ -123,6 +123,7 @@
      2026/12/20  玄人 幸道         Linux の上で回せるようにした（パスの区切り・リソース サーバの設定の読み替え・静的 Web 資産の目録を読ませない）。-UseBuiltResourceServer と、結果の JSON を足した（#764）
      2026/12/20  玄人 幸道         SpRp_React2・SpRp_Blazor2 も、リソース サーバを呼ぶ（Api を true に）。SpRp_Blazor2 は更新のケースを回さない（#843）
      2026/12/20  玄人 幸道         SpRp_React・SpRp_Blazor の、ログアウト（RP-Initiated Logout）のケースを、説明の表に足した（#843）
+     2026/12/30  玄人 幸道         リソース サーバに渡した環境変数のうち、無かったものを Remove-Item で消す（PowerShell 7 で空の値が残り、後に起動する SPA に引き継がれた。#869）
 #>
 param(
     [ValidateSet('React2', 'Blazor2', 'React', 'Blazor', 'All')]
@@ -290,7 +291,13 @@ function Start-ResourceServer
     }
     finally
     {
-        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+        #   **無かった変数は Remove-Item で消す**（PowerShell 7 は SetEnvironmentVariable(<名前>, $null) の $null を空の文字列にして渡し、
+        #   変数が空の値で残る。後から起動する SPA に、資源サーバ用の変数が空の値で引き継がれる。5.1 では消える。#744・#869）
+        foreach ($k in $saved.Keys)
+        {
+            if ($null -eq $saved[$k]) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+        }
     }
 }
 

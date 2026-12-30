@@ -761,7 +761,7 @@ cd root\programs\CS\Samples4SpRp\E2E
   **直に使う口（`ResourceController.KindByIssuer`）は、サンプルだけが読む設定 `ResourceTokenKindRules`**（要素は `issuer` と `rule`。`rule` は `OAuth2AndOidcTokenKindRule` と同じ形）から、`iss` の一致する規則を選んで渡す（一致しなければ `OAuth2AndOidcTokenKindRule`。形が誤っていれば `InvalidOperationException`）
 - **属性に乗る口は、基盤の親クラス 2（`MyBaseAsyncApiController`）が `OAuth2AndOidcTokenKindRule` の規則 1 つで見分ける**（この E2E では、回の IdP の規則にする）。
   規則の違う認可サーバを属性に乗る口で受けるなら、親クラス 2 を改造して、`iss` で切り替える関数を渡す
-- **資源サーバを起動し直すので、戻す環境変数の消し方に注意する**：PowerShell 7 では、`SetEnvironmentVariable` に `$null` を渡すと空の値で残る（前の回の組の要素を空の値で読む）ので、無かった変数は `[NullString]::Value` で消す（#866）
+- **資源サーバを起動し直すので、戻す環境変数の消し方に注意する**：PowerShell 7 では、`SetEnvironmentVariable` に `$null` を渡すと空の値で残る（前の回の組の要素を空の値で読む）ので、無かった変数は `Remove-Item "Env:<名前>"` で消す（ほかの E2E の #744 と同じ。`Spa2E2E.ps1` も同じ形に直した。#866・#869）
 - **PowerShell 5.1 と 7 の両方で、スタブ・Keycloak とも通ることを確かめた**（#866）。CI は、結果を E2E の下に置かない（`linux-idp-compare` が比べるのは、`-TrustedIssuers` を付けない回）
 
 **前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`SpRp_CLI_Batch`・`SpRp_RS_Outsider` と、ROPC を開ける設定）か Keycloak（`KckCompose.ps1`）、

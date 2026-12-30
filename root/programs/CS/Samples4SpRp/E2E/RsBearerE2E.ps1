@@ -99,6 +99,7 @@
      2026/12/30  玄人 幸道         -TrustedIssuers の組を 2 つ（この IdP と、もう一方の IdP）にし、組の取り違えと一覧に無い IdP の対照を足した。
                                    typ を求めない組の対照も足した。直に使う口の「一覧に無いクライアント」も回す。
                                    資源サーバを起動し直すため、戻す環境変数の消し方を直した（#866）
+     2026/12/30  玄人 幸道         戻す環境変数の消し方を、ほかの E2E（#744）と同じ Remove-Item にそろえた（#869）
 #>
 param(
     [ValidateSet('Stub', 'KCK')]
@@ -311,13 +312,12 @@ function Start-ResourceServer($groups)
     }
     finally
     {
-        #   **無かった変数は [NullString]::Value で消す**（PowerShell 7 は $null を空の文字列にして渡し、変数が空の値で残る。
-        #   資源サーバを起こし直すと、前の回の組の要素を空の値で読む。#866）
+        #   **無かった変数は Remove-Item で消す**（PowerShell 7 は SetEnvironmentVariable(<名前>, $null) の $null を空の文字列にして渡し、
+        #   変数が空の値で残る。資源サーバを起こし直すと、前の回の組の要素を空の値で読む。5.1 では消える。#744・#866・#869）
         foreach ($k in $saved.Keys)
         {
-            $v = $saved[$k]
-            if ($null -eq $v) { $v = [NullString]::Value }
-            [Environment]::SetEnvironmentVariable($k, $v)
+            if ($null -eq $saved[$k]) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
         }
     }
 }
