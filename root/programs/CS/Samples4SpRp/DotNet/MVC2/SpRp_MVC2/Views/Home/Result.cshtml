@@ -33,12 +33,23 @@
     {
         <p id="refreshed">refresh_token で更新しました（クライアント認証あり。#845）</p>
     }
+    @if ((bool)ViewData["Revoked"])
+    {
+        <p id="revoked">refresh_token を取り消しました（クライアント認証あり。RFC 7009。#847）。この後の「更新」は、IdP に断られるはずです</p>
+    }
     @if (tokens.Any(t => t.Key == "refresh_token"))
     {
         <form method="post" action="@Url.Action("Refresh", "Home")">
             @Html.AntiForgeryToken()
             <button id="refresh" type="submit">更新（refresh_token）</button>
         </form>
+        @if (!(bool)ViewData["Revoked"])
+        {
+            <form method="post" action="@Url.Action("Revoke", "Home")">
+                @Html.AntiForgeryToken()
+                <button id="revoke" type="submit">取り消し（refresh_token）</button>
+            </form>
+        }
     }
 
     <p><a id="logout" href="@Url.Action("Logout", "Home")">ログアウト（RP-Initiated Logout）</a> ・ <a href="/">戻る</a></p>
