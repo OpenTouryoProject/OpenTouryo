@@ -577,7 +577,7 @@ jobs:
   # **DB は使わない**（4 本とも、辿る画面は DB を読まない）。
   #
   # ＜MTLS のテスト用のクライアント証明書＞
-  #   このリポジトリの root/files/resource/X509/SHA256RSAClientCert.{pfx,cer} を使う（Keycloak が信頼し、SpRp_MVC が FAPI2 の par_mtls で出す）。
+  #   このリポジトリの root/files/resource/X509/SHA256RSAClientCert.{pfx,cer} を使う（Keycloak が信頼し、SpRp_MVC が FAPI1 の oauth2・oidc と FAPI2 の par_mtls で出す。#859）。
   #   MPAS の現行のものと同じ（#705。以前は MPAS から取って置き換えていた）。MPAS が作り直したら、手で写す（12_BUILDING.md 9 節）。
   #
   # ＜HTTPS の信頼＞
