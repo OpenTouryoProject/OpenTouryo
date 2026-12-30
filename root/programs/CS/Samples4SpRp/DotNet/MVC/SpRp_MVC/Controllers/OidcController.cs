@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/20  玄人 幸道         新規作成（SpRp_MVC2 と同じフローを、Open棟梁 の部品で行う。#772）
 //*  2026/12/20  玄人 幸道         refresh_token での更新（Refresh。秘密を持つクライアントは更新でも認証する）を足した（#845）
+//*  2026/12/30  玄人 幸道         refresh_token の取り消し（Revoke。秘密を持つクライアントは取り消しでも認証する。RFC 7009）を足した（#847）
 //**********************************************************************************
 
 using System;
@@ -70,6 +71,7 @@ namespace SpRp_MVC.Controllers
     /// - **トークンは送信者に縛らない**（DPoP・MTLS は使わない。`token_type` は `Bearer`）。JARM・暗号化した id_token も使わない
     /// - 戻りの確かめ（`state`・`iss`・id_token・UserInfo の `sub`）は、`Fapi2Controller` と同じ
     /// - **refresh_token が返れば、結果の画面から更新できる**（`Refresh`。#845）。**秘密を持つクライアントは、更新でもサインインと同じ方法で認証する**（RFC 6749 §6）
+    /// - **refresh_token は、結果の画面から取り消せる**（`Revoke`。RFC 7009。#847）。取り消しでも、サインインと同じ方法で認証する（RFC 7009 §2.1）
     /// </remarks>
     public class OidcController : Controller
     {
@@ -494,6 +496,94 @@ namespace SpRp_MVC.Controllers
             this.HttpContext.Session.SetString(TokenSessionKey, t.ToString(Formatting.None));
             result.CanRefresh = true;
 
+            return null;
+        }
+
+        #endregion
+
+        #region 取り消し（#847）
+
+        /// <summary>refresh_token を取り消す（RFC 7009）</summary>
+        /// <returns>IActionResult（結果の画面）</returns>
+        /// <remarks>
+        /// **秘密を持つクライアントは、取り消しでもクライアント認証をする**（RFC 7009 §2.1。サインインと同じ方法：
+        /// `secret`・`secret_nopar` は client_secret_post、`pkjwt` は private_key_jwt）。`token_type_hint` は `refresh_token`。
+        ///
+        /// **取り消しの応答だけでは、取り消せたかが分からない**（RFC 7009 §2.2：無効なトークンでも 200 を返す）。
+        /// そこで、**取り消した refresh_token を、セッションにわざと残す**。結果の画面の「更新」で、IdP が断ることを見られる（E2E が見る）。
+        /// 断られるのは、取り消しが効いたとき（RFC 7009 §2.1：取り消した後は使えない）。
+        /// </remarks>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Revoke()
+        {
+            Fapi1Result result = new Fapi1Result { Profile = Profile, ResponseMode = "（取り消し）" };
+
+            try
+            {
+                result.Error = await this.HandleRevokeAsync(result);
+            }
+            catch (Exception ex)
+            {
+                result.Error = "例外 : " + ex.GetType().Name + " : " + ex.Message;
+            }
+
+            result.Ok = result.Error == null;
+            result.Revoked = result.Ok;
+            return this.View("Result", result);
+        }
+
+        private async Task<string> HandleRevokeAsync(Fapi1Result result)
+        {
+            string saved = this.HttpContext.Session.GetString(TokenSessionKey);
+            if (string.IsNullOrEmpty(saved))
+            {
+                return "refresh_token がありません（サインインしていないか、セッションが切れた）。";
+            }
+
+            JObject t = JObject.Parse(saved);
+            string flow = (string)t["flow"];
+            string clientId = (string)t["client_id"];
+            string issuer = CmnClientParams.Isser;
+            result.Flow = flow;
+            result.PushedTo = OidcController.PushedToOf(flow);
+
+            Discovery discovery = await Discovery.LoadAsync(CmnClientParams.SpRp_DiscoveryUri, issuer);
+            if (discovery.RevocationEndpoint == null)
+            {
+                // **取り消しの口は任意**（RFC 8414 §2 の revocation_endpoint は OPTIONAL）
+                return "Discovery に revocation_endpoint がありません。";
+            }
+
+            string response;
+            if (flow == FlowPkjwt)
+            {
+                result.AuthMethod = "private_key_jwt";
+                response = await OAuth2AndOIDCClient.RevokeTokenAsync(
+                    discovery.RevocationEndpoint, clientId, null, Fapi1Controller.CreateClientAssertion(clientId, issuer),
+                    (string)t["refresh_token"], OAuth2AndOIDCConst.RefreshToken, OAuth2AndOIDCEnum.AuthMethods.private_key_jwt);
+            }
+            else
+            {
+                result.AuthMethod = "client_secret_post";
+                response = await OAuth2AndOIDCClient.RevokeTokenAsync(
+                    discovery.RevocationEndpoint, clientId, OidcController.ClientSecret, null,
+                    (string)t["refresh_token"], OAuth2AndOIDCConst.RefreshToken, OAuth2AndOIDCEnum.AuthMethods.client_secret_post);
+            }
+
+            // **成功の応答の本文は空でよい**（RFC 7009 §2.2）。エラーなら JSON の error がある（§2.2.1）
+            if (!string.IsNullOrWhiteSpace(response))
+            {
+                JObject error = Fapi1Controller.ParseJson(response);
+                if (error != null && error.ContainsKey(OAuth2AndOIDCConst.error))
+                {
+                    return "取り消しが断られました : " + (string)error[OAuth2AndOIDCConst.error]
+                        + " " + (string)error[OAuth2AndOIDCConst.error_description];
+                }
+            }
+
+            // 取り消した refresh_token は、わざと残す（remarks）
+            result.CanRefresh = true;
             return null;
         }
 
