@@ -179,7 +179,7 @@
       **`localhost` どうしは同じサイト**（`SameSite` の「サイト」はポートを含まない）で、HttpClient の E2E は `SameSite` を見ない。
       既定値は場所ごとにばらばらである（net48：`HttpCookie` は指定なし・セッションと Forms 認証は `Lax`。net10.0 のサンプル：Cookie ポリシーで `Strict`）。
       サンプルなら `Samples4SpRp/E2E/BrowserLoginE2E.ps1`（アプリを `127.0.0.1`、IdP（MPAS のスタブか Keycloak）を `localhost` で開く）を回す（#743・#745。#741 は手元のブラウザでしか見つからなかった。
-      CI の `linux-stub`・`linux-kck` は net10.0 を chromium で回すだけ（#764）なので、net48 の戻りの口・Cookie を変えたなら手元で回す）
+      CI は、`linux-stub`・`linux-kck` が net10.0 を、`win-kck`・`win-stub` が net48 を chromium で回す（#764・#870）。firefox は CI で回さないので、戻りの口・Cookie を変えたなら手元で firefox も回す）
 - [ ] 公開 API のパラメタ・既定値を変えていないか
 
 ### Web のセキュリティ（`Framework.Presentation`・`Business.Presentation`）

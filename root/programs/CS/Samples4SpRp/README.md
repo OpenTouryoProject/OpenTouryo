@@ -480,7 +480,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 
 - **E2E の 4 本は、結果を `-OutputDir` の `e2e_<E2E>.json` にも書く**（`Idp.ps1` の `Write-E2EResult`。ケースの名前・結果・絞り込み・OS）
 - **片方の回にしか無いケースは、[`E2E/IdpCaseDiff.psd1`](E2E/IdpCaseDiff.psd1) に決めたものなら想定どおり、無ければ警告する。** 決めてあるのに出なかったもの・両方で回したのに結果が違うもの・絞り込み（`-Only` など）が違うものも警告する。**上の 2 つの表と `IdpCaseDiff.psd1` は合わせる**
-- **終了コードは 0**（`-Strict` で、警告があれば 1）。**CI では `linux-idp-compare` が、`linux-stub`・`linux-kck` の結果で回す**（警告は注釈とジョブのまとめに出る。ジョブは落とさない）
+- **終了コードは 0**（`-Strict` で、警告があれば 1）。**CI では `linux-idp-compare` が、`linux-stub`・`linux-kck` の結果を `-Strict` で回す**（警告は注釈とジョブのまとめに出て、**ジョブを落とす**。#870。決めていない違いが入ったら、`IdpCaseDiff.psd1` に書くか、直すかを決める）
 
 - **要求の `Destination`**（SAML 2.0 Bindings §3.4.5.2）は、サンプルが常に入れる（#693）。Keycloak は、無いと `missing_required_destination` で断る。スタブも、MPAS#392 から、メタデータの口と合わなければ捨てる（署名した要求に無くても捨てる）
 - **MPAS のスタブとは、ポート（44320）もプロジェクト名（`sprp-kck`）も分けてあるが、同時には起動しない**（メモリ。`14_TESTING.md` の冒頭）
@@ -548,7 +548,8 @@ cd ..\..\E2E
   OIDC（スタブ・Keycloak）と net10.0 は、戻しても OK のまま。OIDC の戻りは GET のトップレベルの移動なので、`Lax`（と指定なし）の Cookie が送られると見ている。
   **2.1 節の HttpClient の E2E では、スタブでだけ隠れていた型**（MPAS が同じ名前の Cookie を空にする）で、ブラウザの E2E はスタブでも拾う
 - **CI の `linux-stub`・`linux-kck` が、net10.0 の対象（`-Only "net10.0"`）を chromium で回す**（#764。Playwright の chromium と OS の依存は、ジョブで `playwright.ps1 install --with-deps chromium` が入れる）。
-  **net48（`MVC_Sample`・`WebForms_Sample`）と firefox は CI で回らない**。外部ログインの戻りの口・Cookie を変えたら、手元で全部を回す（6 節）
+  **net48（`MVC_Sample`・`WebForms_Sample`）は、CI の `win-kck`・`win-stub` が chromium で回す**（`-Only "net48"`。IIS Express。#870）。
+  **firefox は CI で回さない**（手元だけ。合否は chromium で見る。Playwright の Firefox は手を入れたビルドで、市販の Firefox と判定が同じとは限らないので、参考に留める。#870）。外部ログインの戻りの口・Cookie を変えたら、手元で firefox も回す（6 節）
 - NG の画面は `-OutputDir` に `browser_<種類>_<ブラウザ>_<ケース>.png` で残る
 
 ## 2.7 MVC2（Open棟梁 の部品を使わない RP）の E2E（[`E2E/Mvc2E2E.ps1`](E2E/Mvc2E2E.ps1)）
@@ -644,7 +645,7 @@ IdP による違いは無い（`CompareIdpE2E.ps1`。`IdpCaseDiff.psd1` の `Spa
 **前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`-Idp KCK` なら Keycloak（`KckCompose.ps1`））、`JS\Samples4SpRp\SpRp_React2` の `node_modules`（`StartUp.bat` が `npm ci` する）、ポート 5177・5178 が空いている（React・Blazor は 2.8.1 節）。
 **PowerShell 5.1 と 7 の両方で通ることを確かめた**（#762・#843）。
 **CI の `linux-stub`・`linux-kck` が、4 つの SPA を chromium で回す**（#764。`-UseBuiltResourceServer`：リソース サーバをビルドせず、ビルドのジョブが作った `ASPNETWebService` の出力を使う。
-SPA の `npm ci`・`BrowserE2E` のビルド・chromium の導入は、ジョブの「Set up browser E2E」が行う）。**firefox（`-Browser all`）と `-KeyRotation` は手元だけ**。
+SPA の `npm ci`・`BrowserE2E` のビルド・chromium の導入は、ジョブの「Set up browser E2E」が行う）。**`-KeyRotation` は、CI の `linux-stub` がジョブの最後で回す**（4.7 節。#870）。**firefox（`-Browser all`）は手元だけ**（合否は chromium で見る。Playwright の Firefox は市販のものと判定が同じとは限らず、CI の SPA の時間がほぼ倍になる。#870）。
 
 ### 2.8.1 Open棟梁 の形の SPA（`SpRp_React`・`SpRp_Blazor`。#752）
 
@@ -1248,7 +1249,7 @@ E2E は 2.2 節。
 | `MultiPurposeAuthSite\JwkSet.json`（`jwks_uri` の中身） | `MultiPurposeAuthSite\JwkSet_Upstream.json`（**新しい鍵と、元の鍵（kid `W8YPrSZD…`）を並べた**もの） |
 
 その写しを `STUB_RESOURCE_DIR` にして、スタブを起こし直す。**利用者などの状態は、起こし直すと消える**（スタブはメモリに持つ）。**終われば、元の鍵で起こし直す。**
-**`-KeyRotation` は `-Idp Stub` だけ**（手元だけ。CI では回さない）。
+**`-KeyRotation` は `-Idp Stub` だけ**。**CI の `linux-stub` が、3 本（`ExternalLoginE2E.ps1`・`Mvc2E2E.ps1`・`Spa2E2E.ps1`）をジョブの最後で回す**（#870）。起こし直すときに `-Mtls` を付けないので、ほかの E2E のすべての後に置く。結果は IdP の比較に入れない（artifact `stub-logs-linux-keyrotation`）。
 
 ### Open棟梁 の部品（#752）
 
@@ -1287,6 +1288,8 @@ cd root\programs\CS\Samples4SpRp\E2E
 .\ExternalLoginE2E.ps1 -Tamper            # スタブ。5 対象 × 8 件（基準 1 ＋ 書き換えの型 7）
 .\ExternalLoginE2E.ps1 -Tamper -Idp KCK   # Keycloak
 ```
+
+**CI の `linux-stub`・`linux-kck` が回す**（Linux の上では net10.0 の `MVC_Sample` だけ。結果は IdP の比較に入れない。#870）。net48・WebForms の対象は、手元で回す。
 
 **IdP が返す自動送信のフォームを ACS へ POST する手前で、`SAMLResponse` を書き換える**（書き換えるのはスクリプトの中。スタブ・Keycloak は変えない）。
 対象ごとに、まず書き換えない応答でサインインし（基準）、画面の「You has signed-in as "…"」から利用者の名前を控える。
@@ -1407,18 +1410,18 @@ DTD の追加は、どの対象もサインインしない（部品が DTD を�
   **MVC（FAPI 2.0）は `E2E/MvcFapi2E2E.ps1`**（2.4 節。MultiPurposeAuthSite#352 が直るまで、正常の側は NG）。
   **MVC（一般の OIDC）は `E2E/MvcOidcE2E.ps1`**（2.4.1 節。#772。ケースは `Mvc2E2E.ps1` の OIDC と対。CI の `linux-stub`・`linux-kck` でも回る）。
   **CLI2（Open棟梁 の部品を使わない CLI）は `E2E/CliLoginE2E.ps1` の対象 `SpRp_CLI2`**（2.2 節。#762。スタブ・Keycloak とも。CI の `linux-stub`・`linux-kck` でも回る）。
-  **MVC2（Open棟梁 の部品を使わない RP）は `E2E/Mvc2E2E.ps1`**（2.7 節。#762。CI の `linux-stub` が OIDC・SAML2 のケースを、`linux-kck` が OIDC のケースを回す。`-KeyRotation` は手元だけ）。
+  **MVC2（Open棟梁 の部品を使わない RP）は `E2E/Mvc2E2E.ps1`**（2.7 節。#762。CI の `linux-stub` が OIDC・SAML2 のケースを、`linux-kck` が OIDC のケースを回す。`-KeyRotation` は `linux-stub` がジョブの最後で回す。#870）。
   **SPA2（Open棟梁 の部品を使わない SPA。React2・Blazor2）と、Open棟梁 の形の SPA（React・Blazor）は `E2E/Spa2E2E.ps1`**（2.8 節。#762・#752。`-Idp KCK` でも回る。CI の `linux-stub`・`linux-kck` が chromium で回す。#764）
   **refresh_token の更新**（#752）：秘密を持つクライアント（`SpRp_CLI` の `ropc`）は、CI の `linux-kck` の `CliLoginE2E.ps1` で回る（MPAS は ROPC の応答に refresh_token を付けないので、`linux-stub` では更新まで進まない。2.2 節）。
   SPA（React・Blazor）の更新は `Spa2E2E.ps1` が確かめ、CI の `linux-stub`・`linux-kck` でも回る（#764）。
   **資源サーバ（`ASPNETWebService`）が受けるもの・断るものは `E2E/RsBearerE2E.ps1`**（2.9 節。#844。CI の `linux-stub`・`linux-kck` も回す）。
   **資源サーバの設定（`OAuth2AndOidcClientIDs`・`OAuth2AndOidcRequireAtJwt`）を変えたら、これと `Spa2E2E.ps1` を、スタブと Keycloak で回す**
-  **鍵の入れ替え（`-KeyRotation`。`Spa2E2E.ps1`・`ExternalLoginE2E.ps1`・`Mvc2E2E.ps1`）は手元だけ**（スタブを止めて起こし直す。4.7 節。**施主に確かめてから回す**）
-  **書き換えた SAML の応答（`ExternalLoginE2E.ps1 -Tamper`。#753）も、いまは手元だけ**（4.8 節。CI には載せていない）
+  **鍵の入れ替え（`-KeyRotation`。`Spa2E2E.ps1`・`ExternalLoginE2E.ps1`・`Mvc2E2E.ps1`）は、CI の `linux-stub` がジョブの最後で回す**（4.7 節。#870）。手元で回すときは、スタブを止めて起こし直すので、**施主に確かめてから回す**
+  **書き換えた SAML の応答（`ExternalLoginE2E.ps1 -Tamper`。#753）は、CI の `linux-stub`・`linux-kck` が net10.0 で回す**（4.8 節。#870。net48・WebForms は手元）
   **Assertion だけを署名した応答（`ExternalLoginE2E.ps1 -Idp KCK -AssertionSigned`。#769）は、CI の `linux-kck` が net10.0 で回す**（結果は IdP の比較に入れない）
 - **外部ログインの戻りの口・Cookie（`SameSite`・セッション・認証）を変えたら、`E2E/BrowserLoginE2E.ps1` も回す**（2.6 節。#743）。
   HttpClient の E2E は `SameSite` を見ず、**`localhost` どうしの構成では、ブラウザで確かめても別のサイトの条件にならない**。
-  CI の `linux-stub`・`linux-kck` は net10.0 を chromium で回すだけ（#764）。net48 を含めた全部は手元で回す（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）
+  CI は、`linux-stub`・`linux-kck` が net10.0 を、`win-kck`・`win-stub` が net48 を chromium で回す（#764・#870）。firefox は手元で回す（スタブか Keycloak の起動が要るので、**施主に確かめてから回す**。#745）
 - **`SelectTargets.ps1` は、ここを変えると「バッチ : 11_Build_SpRp_sample.bat ＋ 手で確かめる（SpRp）」に分ける**
   （ビルドだけを回し、通しにはしない）。**手で確かめるものが残るので、検証の記録は進まない**（確かめたら `-Record`）
 - **スタブは MPAS の net10.0 版**である。net48 版の MPAS に固有の振る舞いは再現しない
