@@ -571,7 +571,7 @@ jobs:
   # 加えて、Open棟梁 の部品を使わない RP（SpRp_MVC2。Mvc2E2E.ps1）を回す（#762。SAML2 のケースはスタブだけ。IdpCaseDiff.psd1）。
   # SpRp_MVC の一般の OIDC（MvcOidcE2E.ps1。ケースは Mvc2E2E.ps1 の OIDC と対）も回す（#772）。
   # ヘッドレス ブラウザの E2E（Spa2E2E.ps1・BrowserLoginE2E.ps1 の net10.0。chromium だけ）も回す（#764）。
-  # 資源サーバを IdP のトークンを Bearer に付けて呼ぶ E2E（RsBearerE2E.ps1。ブラウザは使わない）も回す（#844）。
+  # 資源サーバを IdP のトークンを Bearer に付けて呼ぶ E2E（RsBearerE2E.ps1。ブラウザは使わない）も回す（#844）。設定 OAuth2AndOidcTrustedIssuers の組 2 つの回（-TrustedIssuers）も回す（#866）。
   # 判定は各 E2E が行う（終了コード 0 = 全部 OK、1 = NG あり、2 = 前提が足りない）。
   # Keycloak で回らないケース（CLI の jwtbearer・FAPI2 の ros）は、MPAS のスタブの回（linux-stub）で回す。
   # **DB は使わない**（4 本とも、辿る画面は DB を読まない）。
@@ -719,6 +719,14 @@ jobs:
         working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./RsBearerE2E.ps1 -Idp KCK -UseBuiltResourceServer -OutputDir "${{ runner.temp }}/E2E/rs"
 
+      # 資源サーバの確かめを、設定 OAuth2AndOidcTrustedIssuers（信頼する認可サーバの組の一覧）の組 2 つ（この IdP と、もう一方の IdP。もう一方は動いていなくてよい）に替えて回す（#855・#866）。
+      # 結果は E2E の下に置かない（linux-idp-compare は E2E の下の e2e_*.json を比べるので、RsBearerE2E の結果が 2 つになる。結果はジョブのログで見る）
+      - name: E2E resource server (Bearer. Trusted issuers)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./RsBearerE2E.ps1 -Idp KCK -TrustedIssuers -UseBuiltResourceServer -OutputDir "${{ runner.temp }}/E2E-rs-trusted"
+
       # 外部ログインの戻りの Cookie（SameSite）を、アプリを 127.0.0.1、IdP を localhost で開いて確かめる（#743・#764。net10.0 の MVC_Sample だけ）
       - name: E2E external login (headless browser)
         if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
@@ -748,7 +756,7 @@ jobs:
   # 加えて、Open棟梁 の部品を使わない RP（SpRp_MVC2。Mvc2E2E.ps1。OIDC と SAML2）を回す（#762）。
   # SpRp_MVC の一般の OIDC（MvcOidcE2E.ps1。ケースは Mvc2E2E.ps1 の OIDC と対）も回す（#772）。
   # ヘッドレス ブラウザの E2E（Spa2E2E.ps1・BrowserLoginE2E.ps1 の net10.0。chromium だけ）も回す（#764）。
-  # 資源サーバを IdP のトークンを Bearer に付けて呼ぶ E2E（RsBearerE2E.ps1。ブラウザは使わない）も回す（#844）。
+  # 資源サーバを IdP のトークンを Bearer に付けて呼ぶ E2E（RsBearerE2E.ps1。ブラウザは使わない）も回す（#844）。設定 OAuth2AndOidcTrustedIssuers の組 2 つの回（-TrustedIssuers）も回す（#866）。
   # スタブは、MPAS の container/Stub を pwsh で起動する（MultiPurposeAuthSite#401）。MPAS の場所は環境変数 OT_MPAS_PATH。
   # **DB は使わない**（スタブは組み込みのストアで動く）。
   #
@@ -930,6 +938,14 @@ jobs:
         shell: pwsh
         working-directory: root/programs/CS/Samples4SpRp/E2E
         run: ./RsBearerE2E.ps1 -StubAppSettings "$env:STUB_APPSETTINGS" -UseBuiltResourceServer -OutputDir "${{ runner.temp }}/E2E/rs"
+
+      # 資源サーバの確かめを、設定 OAuth2AndOidcTrustedIssuers（信頼する認可サーバの組の一覧）の組 2 つ（この IdP と、もう一方の IdP。もう一方は動いていなくてよい）に替えて回す（#855・#866）。
+      # 結果は E2E の下に置かない（linux-idp-compare は E2E の下の e2e_*.json を比べるので、RsBearerE2E の結果が 2 つになる。結果はジョブのログで見る）
+      - name: E2E resource server (Bearer. Trusted issuers)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: root/programs/CS/Samples4SpRp/E2E
+        run: ./RsBearerE2E.ps1 -TrustedIssuers -StubAppSettings "$env:STUB_APPSETTINGS" -UseBuiltResourceServer -OutputDir "${{ runner.temp }}/E2E-rs-trusted"
 
       # 外部ログインの戻りの Cookie（SameSite）を、アプリを 127.0.0.1、IdP を localhost で開いて確かめる（#743・#764。net10.0 の MVC_Sample だけ）
       - name: E2E external login (headless browser)
