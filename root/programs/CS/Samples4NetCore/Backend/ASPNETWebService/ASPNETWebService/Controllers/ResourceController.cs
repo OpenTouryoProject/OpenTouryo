@@ -33,6 +33,8 @@
 //*                                部品の KindByRule()（設定 OAuth2AndOidcTokenKindRule）で作るようにした（#851）
 //*  2026/12/21  玄人 幸道         期待する aud を、属性に乗る口と同じく OAuth2AndOidcClientID と OAuth2AndOidcClientIDs を合わせて読み、
 //*                                無い・形が誤っていれば、設定の誤りとして InvalidOperationException にした（#851）
+//*  2026/12/30  玄人 幸道         設定 OAuth2AndOidcTrustedIssuers が在れば、設定を読む AccessToken.Verify（2 引数）で、組の一覧だけで確かめ、
+//*                                トークンの種類の見分け方を、iss ごとに設定 ResourceTokenKindRules で選ぶようにした（#866）
 //**********************************************************************************
 
 using System;
@@ -69,6 +71,13 @@ namespace ASPNETWebService.Controllers
     ///
     /// **期待する値は、属性に乗る口と同じ設定から読み、引数で渡す**：iss は SpRp_Issuer、aud は OAuth2AndOidcClientID と OAuth2AndOidcClientIDs を合わせたもの（ReadExpectedAuds。**無い・形が誤っていれば設定の誤り**で、属性に乗る口のように確かめずに通すことはしない）、
     /// typ（at+jwt）を確かめるかは OAuth2AndOidcRequireAtJwt、トークンの種類の見分け方は OAuth2AndOidcTokenKindRule（AccessToken.KindByRule()）。
+    ///
+    /// **設定 OAuth2AndOidcTrustedIssuers（信頼する認可サーバの組の一覧。#855）が在れば、設定を読む版（2 引数）で確かめる**（#866）。
+    /// 部品が、トークンの iss で組を 1 つ選び、その組の jwks_uri の鍵・audiences・require_at_jwt だけで確かめる（上の SpRp_Issuer・SpRp_JwkSetUri・
+    /// OAuth2AndOidcClientID(s)・OAuth2AndOidcRequireAtJwt は使わない）。
+    /// **トークンの種類の見分け方は、認可サーバの約束なので、iss ごとにこの口が選んで部品に渡す**（KindByIssuer。設定 ResourceTokenKindRules。このサンプルだけが読む）。
+    /// 部品は iss で組を選んで基本の確かめをし、iss ごとに違う追加の判断は、呼び出し側が classifyKind で足す形である
+    /// （設定 OAuth2AndOidcTokenKindRule は 1 つの規則で、規則の違う認可サーバ（汎用認証サイトと Keycloak）を並べると、どちらかを見誤る）。
     ///
     /// **扱わないもの**：JWE（Nested JWT）の kid（外側のヘッダは署名で守られていないので、この例は素の JWS だけを受ける）、
     /// 失効の確かめ（isRevoked を null にする）、送信者の拘束（cnf。結果の CnfJkt・CnfX5tS256 を見ない）。
@@ -108,23 +117,34 @@ namespace ASPNETWebService.Controllers
                 return this.Unauthorized();
             }
 
-            // 2. 検証鍵を選ぶ：ヘッダの alg と kid を読み、jwks_uri（SpRp_JwkSetUri）から kid の JWK を引く。
-            //    **受ける alg は、この資源サーバが決めた非対称の alg だけ**（none・HS* を受けない。RFC 8725 3.1）。
-            //    **ヘッダは、まだ署名で確かめていない。** ここで読んだ値は鍵を選ぶのにだけ使い、確かめは AccessToken.Verify に任せる
-            JWS jws = await ResourceController.SelectVerificationKeyAsync(token);
-            if (jws == null)
+            AccessTokenVerifyResult result;
+            if (ResourceController.HasTrustedIssuers())
             {
-                return this.InvalidToken("NoVerificationKey");
+                // 2'. 設定 OAuth2AndOidcTrustedIssuers が在れば、設定を読む版（2 引数）で、組の一覧だけで確かめる（#855・#866）。
+                //     鍵は、iss で選んだ組の jwks_uri から部品が引く。**種類の見分け方は、iss ごとにこの口が選ぶ**（KindByIssuer）。
+                //     形が誤っていれば、部品が InvalidIssuer にする（確かめない側に倒さない）
+                result = AccessToken.Verify(token, ResourceController.KindByIssuer());
             }
+            else
+            {
+                // 2. 検証鍵を選ぶ：ヘッダの alg と kid を読み、jwks_uri（SpRp_JwkSetUri）から kid の JWK を引く。
+                //    **受ける alg は、この資源サーバが決めた非対称の alg だけ**（none・HS* を受けない。RFC 8725 3.1）。
+                //    **ヘッダは、まだ署名で確かめていない。** ここで読んだ値は鍵を選ぶのにだけ使い、確かめは AccessToken.Verify に任せる
+                JWS jws = await ResourceController.SelectVerificationKeyAsync(token);
+                if (jws == null)
+                {
+                    return this.InvalidToken("NoVerificationKey");
+                }
 
-            // 3. 部品で確かめる（typ・署名・iss・exp・nbf・aud の順。AccessToken.Verify の remarks）
-            AccessTokenVerifyResult result = AccessToken.Verify(
-                token, jws,
-                CmnClientParams.Isser,
-                ResourceController.ReadExpectedAuds(),
-                AccessToken.KindByRule(),
-                null,
-                OAuth2AndOIDCParams.RequireAtJwt);
+                // 3. 部品で確かめる（typ・署名・iss・exp・nbf・aud の順。AccessToken.Verify の remarks）
+                result = AccessToken.Verify(
+                    token, jws,
+                    CmnClientParams.Isser,
+                    ResourceController.ReadExpectedAuds(),
+                    AccessToken.KindByRule(),
+                    null,
+                    OAuth2AndOIDCParams.RequireAtJwt);
+            }
 
             if (!result.IsValid)
             {
@@ -207,6 +227,91 @@ namespace ASPNETWebService.Controllers
             }
 
             return auds.ToArray();
+        }
+
+        /// <summary>設定 OAuth2AndOidcTrustedIssuers（信頼する認可サーバの組の一覧。#855）が在るか</summary>
+        /// <returns>在れば true（配列でない 1 つの値も true にし、形の誤りは部品に断らせる）</returns>
+        /// <remarks>部品（AccessToken.TryReadConfiguredTrustedIssuers）の「無い」の判定と同じ（子が無く、値が空白だけ）。</remarks>
+        private static bool HasTrustedIssuers()
+        {
+            IConfigurationSection section = GetConfigParameter.GetAnyConfigSection("appSettings:OAuth2AndOidcTrustedIssuers");
+            return section.GetChildren().Any() || !string.IsNullOrWhiteSpace(section.Value);
+        }
+
+        /// <summary>トークンの種類を、iss ごとに選んだ規則で見分ける関数を作る（#866）</summary>
+        /// <returns>設定を読む AccessToken.Verify の classifyKind に渡す関数</returns>
+        /// <remarks>
+        /// **規則は、設定 ResourceTokenKindRules（このサンプルだけが読む）の、iss が完全に一致する要素の rule**（AccessToken.KindByRule の形。
+        /// 汎用認証サイトは BooleanClaim:urn:mpas:client_token、Keycloak は PresenceClaim:client_id）。
+        /// 一致する要素が無ければ、設定 OAuth2AndOidcTokenKindRule（属性に乗る口と同じ。無ければ Unknown）。
+        /// 部品は、署名と iss を確かめた後のペイロードでこの関数を呼ぶ（AccessToken.Verify の remarks）ので、ここで読む iss は確かめた値である。
+        /// </remarks>
+        /// <exception cref="InvalidOperationException">ResourceTokenKindRules の形が誤っている</exception>
+        private static Func<JObject, AccessTokenVerifyResult.Kinds> KindByIssuer()
+        {
+            Dictionary<string, Func<JObject, AccessTokenVerifyResult.Kinds>> byIssuer = ResourceController.ReadTokenKindRules();
+            Func<JObject, AccessTokenVerifyResult.Kinds> fallback = AccessToken.KindByRule();
+
+            return jobj =>
+            {
+                JToken iss = jobj == null ? null : jobj[OAuth2AndOIDCConst.iss];
+                Func<JObject, AccessTokenVerifyResult.Kinds> kindOf;
+                if (iss != null && iss.Type == JTokenType.String && byIssuer.TryGetValue((string)iss, out kindOf))
+                {
+                    return kindOf(jobj);
+                }
+                return fallback == null ? AccessTokenVerifyResult.Kinds.Unknown : fallback(jobj);
+            };
+        }
+
+        /// <summary>設定 ResourceTokenKindRules（iss ごとの、トークンの種類の見分け方）を読む（#866）</summary>
+        /// <returns>iss → 種類を見分ける関数（設定が無ければ空）</returns>
+        /// <remarks>
+        /// 形は、要素ごとに issuer と rule を持つ配列（appsettings.json の remarks）。
+        /// **形が誤っていれば、設定の誤り**とする（issuer・rule が無い、issuer が重なる、rule が AccessToken.KindByRule の形でない）。
+        /// 見分けないまま通すと、クライアントだけのトークンを利用者として扱いうる（RFC 9700 4.15.1）。
+        /// </remarks>
+        /// <exception cref="InvalidOperationException">形が誤っている</exception>
+        private static Dictionary<string, Func<JObject, AccessTokenVerifyResult.Kinds>> ReadTokenKindRules()
+        {
+            Dictionary<string, Func<JObject, AccessTokenVerifyResult.Kinds>> byIssuer =
+                new Dictionary<string, Func<JObject, AccessTokenVerifyResult.Kinds>>(StringComparer.Ordinal);
+
+            IConfigurationSection section = GetConfigParameter.GetAnyConfigSection("appSettings:ResourceTokenKindRules");
+            if (!section.GetChildren().Any())
+            {
+                if (!string.IsNullOrWhiteSpace(section.Value))
+                {
+                    throw new InvalidOperationException("ResourceTokenKindRules must be an array of { issuer, rule }.");
+                }
+                return byIssuer;
+            }
+
+            foreach (IConfigurationSection item in section.GetChildren())
+            {
+                string issuer = item["issuer"];
+                string rule = item["rule"];
+                if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(rule) ||
+                    item.GetChildren().Any(x => x.Key != "issuer" && x.Key != "rule"))
+                {
+                    throw new InvalidOperationException("Each ResourceTokenKindRules item must have only issuer and rule.");
+                }
+                if (byIssuer.ContainsKey(issuer))
+                {
+                    throw new InvalidOperationException("ResourceTokenKindRules must not contain the same issuer twice.");
+                }
+
+                try
+                {
+                    byIssuer[issuer] = AccessToken.KindByRule(rule);
+                }
+                catch (ArgumentException ex)
+                {
+                    throw new InvalidOperationException("ResourceTokenKindRules has an invalid rule: " + ex.Message, ex);
+                }
+            }
+
+            return byIssuer;
         }
 
         /// <summary>トークンのヘッダの kid で、jwks_uri から検証鍵を選ぶ</summary>
