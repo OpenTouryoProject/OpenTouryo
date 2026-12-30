@@ -29,6 +29,10 @@
         "redirect_uri_token": "-",
         // **private_key_jwt は明示が要る**（MPAS は、鍵を登録しただけでは、その方法で通さない。MPAS#307）
         "token_endpoint_auth_method": "private_key_jwt",
+        // **アクセス トークンは、クライアント証明書に縛る**（FAPI 1.0 Advanced §5.2.2 の 5・RFC 8705 §3。#859。それまでは DPoP。#767）。
+        //   クライアント認証（private_key_jwt）とは独立に、トークン要求に証明書を求め、cnf.x5t#S256 を書く（MPAS#346）。
+        //   **スタブが証明書を受けるのは、StubCompose.ps1 -Mtls で起動したときだけ**（MultiPurposeAuthSite#351）
+        "tls_client_certificate_bound_access_tokens": "true",
         // private_key_jwt の検証鍵（SHA256RSA_Client.cer の JWK。雛形の FAPI1_Client と同じ公開鍵）。
         //   **JWK の alg は PS256**（FAPI の署名の alg）。MPAS は 1 つの鍵を JWK の alg でだけ使うので（RFC 8725 3.1。MPAS#552・#571）、
         //   RS256 と書いた鍵では PS256 の client_assertion・Request Object を断る（invalid_client）。SpRp_MVC_FAPI2・_MTLS も同じ

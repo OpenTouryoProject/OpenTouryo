@@ -11,8 +11,8 @@
   "clientProfiles": {
     "profiles": [
       {
-        "name": "sprp-fapi-1-advanced-dpop",
-        "description": "fapi-1-advanced without secure-response-type (accepts response_mode=query.jwt) and holder-of-key-enforcer, with dpop-bind-enforcer (OpenTouryo#771)",
+        "name": "sprp-fapi-1-advanced",
+        "description": "fapi-1-advanced without secure-response-type (accepts response_mode=query.jwt). Sender-constrained by holder-of-key-enforcer (mTLS, RFC 8705) as in the built-in profile (OpenTouryo#771, #859)",
         "executors": [
           {
             "executor": "secure-session",
@@ -68,11 +68,9 @@
             }
           },
           {
-            "executor": "dpop-bind-enforcer",
+            "executor": "holder-of-key-enforcer",
             "configuration": {
-              "auto-configure": "true",
-              "enforce-authorization-code-binding-to-dpop": "false",
-              "allow-only-refresh-token-binding": "false"
+              "auto-configure": "true"
             }
           }
         ]
@@ -95,7 +93,7 @@
           }
         ],
         "profiles": [
-          "sprp-fapi-1-advanced-dpop"
+          "sprp-fapi-1-advanced"
         ]
       },
       {
@@ -396,7 +394,7 @@
       "webOrigins": [],
       "attributes": {
         "sprp.fapi": "fapi1",
-        "dpop.bound.access.tokens": "true",
+        "tls.client.certificate.bound.access.tokens": "true",
         "pkce.code.challenge.method": "S256",
         "token.endpoint.auth.signing.alg": "PS256",
         "authorization.signed.response.alg": "RS256",

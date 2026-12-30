@@ -9,14 +9,16 @@
 
       | flow | response_mode | 正常 | 対照（書き換えると NG になること） |
       |---|---|---|---|
-      | oauth2（PAR ＋ private_key_jwt ＋ PKCE ＋ DPoP） | query | access_token を得る（**スタブは、JARM でない認可要求を断る**（MPAS#381）ので、断ることを見る） | state を書き換える |
-      | oidc（PAR ＋ private_key_jwt ＋ PKCE ＋ DPoP） | query | ＋ id_token の検証・UserInfo | state を書き換える |
-      | oidc（PAR ＋ private_key_jwt ＋ PKCE ＋ DPoP） | query.jwt（JARM） | 同上 | 応答（JWT）の署名を書き換える / 素の応答に落とす |
+      | oauth2（PAR ＋ private_key_jwt ＋ PKCE ＋ mTLS の拘束） | query | access_token を得る（**スタブは、JARM でない認可要求を断る**（MPAS#381）ので、断ることを見る） | state を書き換える |
+      | oidc（PAR ＋ private_key_jwt ＋ PKCE ＋ mTLS の拘束） | query | ＋ id_token の検証・UserInfo | state を書き換える |
+      | oidc（PAR ＋ private_key_jwt ＋ PKCE ＋ mTLS の拘束） | query.jwt（JARM） | 同上 | 応答（JWT）の署名を書き換える / 素の応答に落とす |
       | pkce（平文のクエリ ＋ PKCE S256） | query | 同上（**どの IdP も、公開クライアントの認可要求を断る**（スタブは MPAS#498、Keycloak は realm の client policy。#771）ので、断ることを見る） | 無し（code まで進まない） |
       | pkce（平文のクエリ ＋ PKCE S256） | query.jwt（JARM） | 同上 | 同上 |
 
       **oauth2・oidc は、署名した Request Object を PAR に預け、認可要求は client_id と request_uri だけ**（MPAS#498。#767）。
-      **トークンは DPoP の鍵に縛られる**（MPAS#499。アプリが token_type を確かめる）。
+      **トークンはクライアント証明書に縛られる**（mTLS。RFC 8705 §3。FAPI 1.0 Advanced §5.2.2 の 5。#859。それまでは DPoP）。
+      アプリが、アクセス トークンの cnf.x5t#S256 を自分の証明書の指紋と比べて、違えば NG にする。このスクリプトは、OK の結果の画面に
+      縛った証明書（id="cnf-x5t"）が出ていることも見る（アプリの確かめを外すと、ここで落ちる）。
 
       **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**（CliLoginE2E.ps1 と同じ考え方）。
       **戻り（IdP → アプリ）のリダイレクトの手前で止め、URL を書き換えてからアプリへ届ける。**
@@ -33,7 +35,7 @@
     ＜前提（このスクリプトは起動しない）＞
       | 前提 | 確かめ方 |
       |---|---|
-      | MPAS のスタブ | **SpRp_MVC のクライアントを登録して起動する**（..\container\Stub\StubCompose.ps1。既定で Samples4SpRp.stub.json を渡す） |
+      | MPAS のスタブ | **SpRp_MVC のクライアントを登録し、クライアント証明書を受け付けさせて起動する**（..\container\Stub\StubCompose.ps1 -Mtls。既定で Samples4SpRp.stub.json を渡す。#859） |
       | ビルド | CS\11_Build_SpRp_sample.bat（または DotNet\MVC\1_Build.bat） |
       | ポート 44336 | 空いている（SpRp_MVC は、IdP に登録した戻り先の URL で動かす） |
 
@@ -104,6 +106,8 @@
                                    Start が預けられずに結果の画面を出したときも、断った理由を照合するようにした（MultiPurposeAuthSite#498・#499・#500。#767）
      2026/12/19  玄人 幸道         Keycloak も realm の client policy で FAPI を強制するので、-Idp KCK でも pkce の正常を対照 PublicClient に替え、
                                    pkce の書き換えの対照を省いた（断ったときのエラーは invalid_client。#771）
+     2026/12/30  玄人 幸道         oauth2・oidc の送信者の拘束を DPoP から mTLS にしたのに合わせ、スタブは -Mtls で起動する前提にし、
+                                   OK の結果の画面に縛った証明書（cnf.x5t#S256）が出ていることを見るようにした（#859）
 #>
 [CmdletBinding()]
 param(
@@ -468,6 +472,11 @@ function Invoke-Case($c, [string]$password)
         if ($c.Tamper -eq 'None')
         {
             if ($result -ne 'OK') { return $text }
+            # **oauth2・oidc は、トークンが証明書に縛られたこと（cnf.x5t#S256）が結果に出ている**（RFC 8705 §3.1。#859）
+            if ($c.Flow -ne 'pkce' -and -not ([regex]::IsMatch($res.Body, 'id="cnf-x5t">[A-Za-z0-9_-]{43}<')))
+            {
+                return 'OK だが、縛った証明書（cnf.x5t#S256）が結果に出ていない'
+            }
             return ''
         }
 
