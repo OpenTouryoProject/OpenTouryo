@@ -31,11 +31,15 @@
 //*  2026/11/19  玄人 幸道         トークン要求の client_assertion の aud を issuer にした（RFC 10070。MPAS#398 から、トークン エンドポイントの URL は受けない。#710）
 //*  2026/12/10  玄人 幸道         oauth2・oidc は、署名した Request Object を PAR に預けて送り、トークン要求と UserInfo に DPoP の証明を付けるようにした（MPAS#498・#499。#767）
 //*  2026/12/20  玄人 幸道         DPoP の署名器を静的な 1 つにして共有するのをやめ、秘密鍵の JWK だけを持ち、署名器は要求ごとに作る（JWS はスレッドセーフでない。#839）
+//*  2026/12/30  玄人 幸道         oauth2・oidc の送信者の拘束を、DPoP から mTLS（クライアント証明書。RFC 8705 §3）にし、
+//*                                アクセス トークンの cnf.x5t#S256 が自分の証明書の指紋でなければ断るようにした（FAPI 1.0 Advanced §5.2.2 の 5。#859）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Threading.Tasks;
 
 using Microsoft.AspNetCore.Http;
@@ -48,6 +52,7 @@ using Touryo.Infrastructure.Framework.Authentication;
 using Touryo.Infrastructure.Public.Security;
 using Touryo.Infrastructure.Public.Security.Jwt;
 using Touryo.Infrastructure.Public.Security.Pwd;
+using Touryo.Infrastructure.Public.Str;
 using Touryo.Infrastructure.Public.Util;
 
 using SpRp_MVC.Auth;
@@ -62,15 +67,18 @@ namespace SpRp_MVC.Controllers
     ///
     /// | flow | client_id | scope | 認可要求 | トークン要求 |
     /// |---|---|---|---|---|
-    /// | `oauth2` | `OAuth2AndOidcClientID` | `SpRp_Fapi1OAuth2Scope`（openid なし） | **署名した Request Object を PAR に預ける**（`private_key_jwt`） | **`private_key_jwt`（RFC 7523 §2.2）＋ PKCE S256 ＋ DPoP** |
+    /// | `oauth2` | `OAuth2AndOidcClientID` | `SpRp_Fapi1OAuth2Scope`（openid なし） | **署名した Request Object を PAR に預ける**（`private_key_jwt`） | **`private_key_jwt`（RFC 7523 §2.2）＋ PKCE S256**。トークンはクライアント証明書に縛られる（mTLS。RFC 8705 §3） |
     /// | `oidc` | 同上 | `SpRp_Scope`（openid あり。nonce を送る） | 同上 | 同上 |
     /// | `pkce` | **`SpRp_Fapi1PkceClientID`** | `SpRp_Scope`（同上） | **平文のクエリ** | **クライアント認証なし**（PKCE S256 の code_verifier だけ。RFC 7636） |
     ///
     /// **MPAS は fapi1 の登録に、FAPI 1.0 Advanced §5.2.2 の次を強制する**（MultiPurposeAuthSite#512 から。#767）。
     /// - **署名した Request Object**（1。MPAS#498）：`oauth2`・`oidc` は、Request Object を PAR（RFC 9126）に預け、
     ///   `client_id` ＋ `request_uri` だけでリダイレクトする（PAR は fapi1 では任意（11）だが、MPAS 独自の `/ros` と違い Keycloak にもある）
-    /// - **送信者に縛ったアクセス トークン**（5。MPAS#499）：`oauth2`・`oidc` は、トークン要求と UserInfo に DPoP（RFC 9449）の証明を付け、
-    ///   `token_type` が `DPoP` でなければ断る
+    /// - **送信者に縛ったアクセス トークン**（5。MPAS#499）：`oauth2`・`oidc` は、トークン要求と UserInfo を、クライアント証明書の mTLS で送り（RFC 8705 §3）、
+    ///   アクセス トークンの `cnf.x5t#S256` が自分の証明書の指紋でなければ断る（#859。それまでは DPoP。#767）。
+    ///   **FAPI 1.0 Advanced が定める拘束は mTLS**（DPoP は FAPI 2.0 で入った。FAPI2 の `par`・`ros` は DPoP のまま）。
+    ///   **IdP がクライアント証明書を受けるときだけ通る**（スタブは `StubCompose.ps1 -Mtls`。Keycloak は常に受ける）。
+    ///   証明書は、起動のときに部品の HttpClient に載せる（`Program.CreateHttpClient`。`SpRp_ClientCertPfxFilePath`）
     /// - **クライアント認証**（14・16。MPAS#500）：`private_key_jwt`（か mTLS）。**PKCE だけの引き換えは通らない**
     ///
     /// **`pkce` は、FAPI 1.0 Advanced が認めない公開クライアント**（16）で、Request Object に署名する鍵も持たない。
@@ -103,7 +111,7 @@ namespace SpRp_MVC.Controllers
         /// <summary>Request Object の有効期間（FAPI 2.0 Message Signing §5.3.1 は、exp - nbf を 60 分以下に求める。FAPI1 も同じ値を使う）</summary>
         internal static readonly TimeSpan RequestObjectLifetime = TimeSpan.FromMinutes(5);
 
-        /// <summary>DPoP の鍵（秘密鍵の JWK。プロセスごとに 1 つ。EC の P-256。FAPI1 の oauth2・oidc と、FAPI2 の par・ros で使う。#725・#767）</summary>
+        /// <summary>DPoP の鍵（秘密鍵の JWK。プロセスごとに 1 つ。EC の P-256。FAPI2 の par・ros で使う。#725。FAPI1 は #859 で mTLS にした）</summary>
         /// <remarks>
         /// **DPoP の鍵は、登録が要らない**（その場で作り、トークンはその鍵の指紋（`cnf.jkt`）に縛られる。RFC 9449 §1・§6）。
         /// **トークン要求と UserInfo は、同じ鍵で証明する**（1 回の戻りの中で使い終わるので、プロセスごとの鍵で足りる）。
@@ -358,9 +366,6 @@ namespace SpRp_MVC.Controllers
             Discovery discovery = await Discovery.LoadAsync(CmnClientParams.SpRp_DiscoveryUri, issuer);
             string tokenResponse;
 
-            // **oauth2・oidc は、トークンを DPoP の鍵に縛る**（FAPI 1.0 Advanced §5.2.2 の 5。MPAS#499。#767）
-            Tuple<JWS, JObject> dpop = s.Flow == FlowPkce ? null : Fapi1Controller.CreateDPoPSigner();
-
             if (s.Flow == FlowPkce)
             {
                 // **PKCE の code_verifier だけで引き換える**（秘密は送らない。fapi1 の登録は client_secret を通さない）
@@ -371,21 +376,17 @@ namespace SpRp_MVC.Controllers
             }
             else
             {
-                // **private_key_jwt**（RFC 7523 §2.2）**＋ PKCE の code_verifier**（RFC 7636 §4.5。#670）**＋ DPoP の証明**（RFC 9449 §5。#767）
+                // **private_key_jwt**（RFC 7523 §2.2）**＋ PKCE の code_verifier**（RFC 7636 §4.5。#670）。
                 //   **aud は issuer**（RFC 10070 §4・§5。MPAS#398 から、トークン エンドポイントの URL は受けない。Keycloak も issuer を受ける）。
-                //   本文は GetAccessTokenByCodeWithPkceAsync と同じ（grant_type・code・redirect_uri・code_verifier）。クライアント認証は、部品が付ける
-                result.AuthMethod = "private_key_jwt ＋ PKCE（S256）＋ DPoP（ES256）";
-                tokenResponse = await OAuth2AndOIDCClient.TokenRequestWithDPoPAsync(
+                //   **トークンは、TLS で提示したクライアント証明書に縛られる**（RFC 8705 §3。クライアント認証の方法とは独立。#859）。
+                //   証明書は部品の HttpClient が載せるので、要求の形は変わらない
+                result.AuthMethod = "private_key_jwt ＋ PKCE（S256）＋ mTLS の拘束";
+                tokenResponse = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
                     discovery.TokenEndpoint,
-                    new Dictionary<string, string>
-                    {
-                        { OAuth2AndOIDCConst.grant_type, OAuth2AndOIDCConst.AuthorizationCodeGrantType },
-                        { OAuth2AndOIDCConst.code, code },
-                        { OAuth2AndOIDCConst.redirect_uri, CmnClientParams.SpRp_RedirectUri },
-                        { OAuth2AndOIDCConst.code_verifier, s.CodeVerifier },
-                    },
-                    clientId, null, Fapi1Controller.CreateClientAssertion(clientId, issuer),
-                    OAuth2AndOIDCEnum.AuthMethods.private_key_jwt, dpop.Item1, dpop.Item2);
+                    client_id: clientId, client_secret: null,
+                    client_assertion: Fapi1Controller.CreateClientAssertion(clientId, issuer),
+                    redirect_uri: CmnClientParams.SpRp_RedirectUri, code: code, code_verifier: s.CodeVerifier,
+                    authMethod: OAuth2AndOIDCEnum.AuthMethods.private_key_jwt);
             }
 
             JObject token = Fapi1Controller.ParseJson(tokenResponse);
@@ -408,11 +409,15 @@ namespace SpRp_MVC.Controllers
 
             result.TokenType = (string)token[OAuth2AndOIDCConst.token_type];
 
-            // **DPoP の証明を付けたのに、縛られていないトークンなら断る**（RFC 9449 §5：縛ったなら token_type は DPoP。
-            //   token_type は大文字と小文字を区別しない（RFC 6749 §5.1）。Fapi2Controller と同じ）
-            if (dpop != null && !string.Equals(result.TokenType, OAuth2AndOIDCConst.DPoP, StringComparison.OrdinalIgnoreCase))
+            // **oauth2・oidc は、証明書に縛られていないトークンなら断る**（FAPI 1.0 Advanced §5.2.2 の 5。#859）
+            if (s.Flow != FlowPkce)
             {
-                return "DPoP の証明を付けたのに、token_type が DPoP ではありません（" + result.TokenType + "）。縛られていないトークンは受けない。";
+                string bindingError = Fapi1Controller.VerifyCertificateBinding(accessToken, out string x5t);
+                result.CnfX5tS256 = x5t;
+                if (bindingError != null)
+                {
+                    return bindingError;
+                }
             }
 
             #endregion
@@ -440,10 +445,10 @@ namespace SpRp_MVC.Controllers
 
             result.IdTokenClaims = claims.ToString(Formatting.Indented);
 
-            // **DPoP に縛られたトークンは、同じ鍵の証明を付けて送る**（Authorization: DPoP と ath。RFC 9449 §7.1。Bearer では断られる）
-            JObject userInfo = Fapi1Controller.ParseJson(dpop == null
-                ? await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken)
-                : await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken, dpop.Item1, dpop.Item2));
+            // **証明書に縛られたトークンは、同じ証明書の mTLS の接続で、Bearer として送る**（RFC 8705 §3。資源の側が、提示された証明書と cnf.x5t#S256 を照合する）。
+            //   証明書は部品の HttpClient が載せるので、要求の形は Bearer と同じ
+            JObject userInfo = Fapi1Controller.ParseJson(
+                await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken));
             if (userInfo == null)
             {
                 return "UserInfo の応答を JSON として読めません。";
@@ -517,6 +522,68 @@ namespace SpRp_MVC.Controllers
         {
             JObject privateJwk = Fapi1Controller.DPoPKey.Value;
             return Tuple.Create(JwsFactory.CreateFromPrivateJwk(JwtConst.ES256, privateJwk), JwkOperator.ToPublic(privateJwk));
+        }
+
+        /// <summary>アクセス トークンが、自分のクライアント証明書に縛られているかを確かめる（FAPI1 の oauth2・oidc。#859。FAPI2 の par_mtls も使う。#867）</summary>
+        /// <param name="accessToken">アクセス トークン（JWT）</param>
+        /// <param name="x5t">トークンの cnf.x5t#S256（無ければ null。結果の画面に出す）</param>
+        /// <returns>縛られていれば null、そうでなければ理由</returns>
+        /// <remarks>
+        /// **mTLS で縛っても token_type は Bearer のまま**（RFC 8705 §3）なので、トークン応答だけでは縛られたかが分からない。
+        /// そこで、アクセス トークン（JWT）の **cnf.x5t#S256** を、自分の証明書（DER）の SHA-256 を BASE64URL した値（RFC 8705 §3.1）と比べる。
+        ///
+        /// **これは、IdP が縛ったかを見る、サンプルの自己診断である**（使ってよいかの判断は、資源の側が、提示された証明書と照合して行う）。
+        /// - **署名は確かめない。** トークンは、サンプルがトークン エンドポイントから https で直に受け取ったもので、
+        ///   相手と中身は TLS のサーバ検証が守っている。署名と縛りを照合するのは、トークンを受ける資源の側の役目である（RFC 8705 §3）
+        /// - **アクセス トークンの中身は、ふつうクライアントからは見えないものとして扱う**（RFC 6749 §1.4）。
+        ///   ここで読むのは確かめのためだけで、**トークンが JWT である IdP（MPAS・Keycloak）でだけ成り立つ**
+        /// </remarks>
+        internal static string VerifyCertificateBinding(string accessToken, out string x5t)
+        {
+            x5t = null;
+
+            X509Certificate2 cert = Program.ClientCertificate;
+            if (cert == null)
+            {
+                return "クライアント証明書（SpRp_ClientCertPfxFilePath）が設定されていません。トークンを証明書に縛れません。";
+            }
+
+            string[] parts = (accessToken ?? "").Split('.');
+            if (parts.Length != 3)
+            {
+                return "access_token が JWT（JWS）ではありません。証明書に縛られたかを確かめられません。";
+            }
+
+            JObject payload;
+            try
+            {
+                payload = Fapi1Controller.ParseJson(
+                    new UTF8Encoding(false, true).GetString(CustomEncode.FromBase64UrlString(parts[1])));
+            }
+            catch (Exception)
+            {
+                payload = null;
+            }
+
+            if (payload == null)
+            {
+                return "access_token のペイロードを JSON として読めません。";
+            }
+
+            JToken x5tToken = (payload[OAuth2AndOIDCConst.cnf] as JObject)?[OAuth2AndOIDCConst.x5t_S256];
+            x5t = x5tToken?.Type == JTokenType.String ? (string)x5tToken : null;
+            if (string.IsNullOrEmpty(x5t))
+            {
+                return "access_token に cnf.x5t#S256 がありません。証明書に縛られていないトークンは受けない。";
+            }
+
+            string expected = CustomEncode.ToBase64UrlString(SHA256.HashData(cert.RawData));
+            if (!string.Equals(x5t, expected, StringComparison.Ordinal))
+            {
+                return "access_token の cnf.x5t#S256 が、自分のクライアント証明書の指紋（" + expected + "）と違います。";
+            }
+
+            return null;
         }
 
         /// <summary>client_assertion（private_key_jwt）を作る</summary>

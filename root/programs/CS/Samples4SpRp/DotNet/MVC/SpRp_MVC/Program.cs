@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/11/07  玄人 幸道         新規作成（#668）
 //*  2026/11/10  玄人 幸道         SpRp_ClientCertPfxFilePath が在れば、部品の HttpClient にクライアント証明書を載せる（FAPI2 の MTLS。#668 の追加）
+//*  2026/12/30  玄人 幸道         載せたクライアント証明書を ClientCertificate で引けるようにした（FAPI1 の、証明書に縛ったトークンの確かめ。#859）
 //**********************************************************************************
 
 using System;
@@ -88,6 +89,13 @@ namespace SpRp_MVC
             app.Run();
         }
 
+        /// <summary>部品の HttpClient に載せたクライアント証明書（SpRp_ClientCertPfxFilePath が無ければ null）</summary>
+        /// <remarks>
+        /// FAPI1 の oauth2・oidc が、アクセス トークンの cnf.x5t#S256 と比べる（証明書に縛られたか。RFC 8705 §3.1。#859）。
+        /// 秘密鍵を含むが、プロセスの中で読むだけで、外には出さない。
+        /// </remarks>
+        internal static X509Certificate2 ClientCertificate { get; private set; }
+
         /// <summary>部品（OAuth2AndOIDCClient）が使う HttpClient を作る</summary>
         /// <returns>HttpClient</returns>
         /// <remarks>
@@ -109,8 +117,8 @@ namespace SpRp_MVC
             {
                 ClientCertificateOptions = ClientCertificateOption.Manual,
             };
-            handler.ClientCertificates.Add(
-                X509CertificateLoader.LoadPkcs12FromFile(pfx, CmnClientParams.ClientCertPfxPassword));
+            Program.ClientCertificate = X509CertificateLoader.LoadPkcs12FromFile(pfx, CmnClientParams.ClientCertPfxPassword);
+            handler.ClientCertificates.Add(Program.ClientCertificate);
 
             return new HttpClient(handler);
         }

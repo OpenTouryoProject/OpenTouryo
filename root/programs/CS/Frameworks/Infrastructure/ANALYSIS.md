@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — フレームワーク本体（CS/Frameworks/Infrastructure）
 
-対象: `root/programs/CS/Frameworks/Infrastructure` / 最終更新: 2026-10-16
+対象: `root/programs/CS/Frameworks/Infrastructure` / 最終更新: 2026-12-29
 
 上位: [`Frameworks/ANALYSIS.md`](../ANALYSIS.md)（全体の俯瞰・ビルド・条件コンパイル・横断の落とし穴）
 
@@ -129,6 +129,16 @@ SDK 形式はワイルドカードでファイルを拾うため、**net10.0 で
 （`Public` / `Public.Security` / `Framework` / `Framework.RichClient` / `DamManagedOdp` / `DamMySQL` / `DamPstGrS`）。
 net48 は各 `Properties\AssemblyInfo.cs` が持ち、`Business` 系は `1.0.0.0` で別系統。
 仕組みと理由は [`Frameworks/ANALYSIS.md`](../ANALYSIS.md) 7.2 節。
+
+### 5.2 アナライザのセキュリティの規則（#862）
+
+**`Directory.Build.props` の `AnalysisModeSecurity=All` で、SDK 形式の 10 プロジェクト（net10.0 の C#）に、.NET のアナライザのセキュリティの規則をすべて掛けている。** 警告にとどめる（エラーにしない。人の判断）。
+net48 の csproj と VB には効かないので、**同じソースは net10.0 の側で見る**（net48 だけの条件コンパイルの部分は見ていない）。
+
+- **設計どおりの箇所は、メソッドに `SuppressMessage` を付け、`Justification` に理由を書いて抑えている**（`SuppressMessage` は `CODE_ANALYSIS` の条件付きの属性で、アセンブリには残らない）。
+  抑えている理由の型：Dam が呼び出し側の SQL の文を実行する（CA2100）、列挙型で利用者が選べる暗号の方式・モード（CA5350・CA5351・CA5358・CA5384）、V1 のパスワードのハッシュ（CA5379）、パスワードから IV を導出する設計（CA5401。#821）、Web サービスの呼び出しで証明書の失効を確かめない（CA5399）
+- **新しい警告が出たら、直すか、理由を書いて抑える。** 公開 API の振る舞いを変えて消すなら、別の Issue にする（後方互換性）
+- 方針と、有効にした時点の内訳は [`GitHubUsage.md`](../../../../../GitHubUsage.md) 1 節
 
 ---
 

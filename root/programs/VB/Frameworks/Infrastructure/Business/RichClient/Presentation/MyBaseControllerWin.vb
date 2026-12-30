@@ -37,6 +37,8 @@
 '*  2017/02/28  西野 大介         エラーログの見直し（その他の例外の場合、ex.ToString()を出力）
 '*  2017/09/12  西野 大介         UserControlの動的配置対応のため、MyCreatePrefixAndEvtHndHtを新設。
 '*  2019/05/07  西野 大介         ShowDialogによるEventHandler二重登録問題への対応
+'*  2026/12/28  玄人 幸道         ACCESS ログの行に書く値を、LogSanitizer.EncodeField（列の値）・IndentContinuation
+'*                                （スタック トレース・Exception.ToString()）で無害化した（ログの偽造。CWE-117。#856）
 '**********************************************************************************
 
 Imports System
@@ -343,10 +345,10 @@ Namespace Touryo.Infrastructure.Business.RichClient.Presentation
                 ' ユーザ名, レイヤ, 画面名, コントロール名
                 ' ------------
                 Dim strLogMessage As String =
-                    "," & UserInfo.UserName &
+                    "," & LogSanitizer.EncodeField(UserInfo.UserName) &
                     "," & "－" &
-                    "," & Me.Name &
-                    "," & eventName
+                    "," & LogSanitizer.EncodeField(Me.Name) &
+                    "," & LogSanitizer.EncodeField(eventName)
 
                 ' Log4Netへログ出力
                 LogIF.InfoLog("ACCESS", strLogMessage)
@@ -407,10 +409,10 @@ Namespace Touryo.Infrastructure.Business.RichClient.Presentation
                 ' ユーザ名, レイヤ, 画面名, コントロール名
                 ' ------------
                 Dim strLogMessage As String =
-                    "," & UserInfo.UserName &
+                    "," & LogSanitizer.EncodeField(UserInfo.UserName) &
                     "," & "－" &
-                    "," & Me.Name &
-                    "," & eventName
+                    "," & LogSanitizer.EncodeField(Me.Name) &
+                    "," & LogSanitizer.EncodeField(eventName)
 
                 ' Log4Netへログ出力
                 LogIF.InfoLog("ACCESS", strLogMessage)
@@ -459,10 +461,10 @@ Namespace Touryo.Infrastructure.Business.RichClient.Presentation
                 ' エラーメッセージID, エラーメッセージ等
                 ' ------------
                 Dim strLogMessage As String =
-                    "," & UserInfo.UserName &
+                    "," & LogSanitizer.EncodeField(UserInfo.UserName) &
                     "," & "----->" &
-                    "," & Me.Name &
-                    "," & rcFxEventArgs.ControlName
+                    "," & LogSanitizer.EncodeField(Me.Name) &
+                    "," & LogSanitizer.EncodeField(rcFxEventArgs.ControlName)
 
                 ' Log4Netへログ出力
                 LogIF.InfoLog("ACCESS", strLogMessage)
@@ -496,10 +498,10 @@ Namespace Touryo.Infrastructure.Business.RichClient.Presentation
                 ' エラーメッセージID, エラーメッセージ等
                 ' ------------
                 Dim strLogMessage As String =
-                    "," & UserInfo.UserName &
+                    "," & LogSanitizer.EncodeField(UserInfo.UserName) &
                     "," & "<-----" &
-                    "," & Me.Name &
-                    "," & rcFxEventArgs.ControlName &
+                    "," & LogSanitizer.EncodeField(Me.Name) &
+                    "," & LogSanitizer.EncodeField(rcFxEventArgs.ControlName) &
                     "," & perfRec.ExecTime &
                     "," & perfRec.CpuTime
 
@@ -580,14 +582,14 @@ Namespace Touryo.Infrastructure.Business.RichClient.Presentation
                 ' エラーメッセージID, エラーメッセージ等
                 ' ------------
                 Dim strLogMessage As String =
-                    "," & UserInfo.UserName &
+                    "," & LogSanitizer.EncodeField(UserInfo.UserName) &
                     "," & "<-----" &
-                    "," & Me.Name &
-                    "," & rcFxEventArgs.ControlName &
+                    "," & LogSanitizer.EncodeField(Me.Name) &
+                    "," & LogSanitizer.EncodeField(rcFxEventArgs.ControlName) &
                     "," & Me.perfRec.ExecTime &
                     "," & Me.perfRec.CpuTime &
-                    "," & baEx.messageID &
-                    "," & baEx.Message ' baEx
+                    "," & LogSanitizer.EncodeField(baEx.messageID) &
+                    "," & LogSanitizer.EncodeField(baEx.Message) ' baEx
 
                 ' Log4Netへログ出力
                 LogIF.WarnLog("ACCESS", strLogMessage)
@@ -627,15 +629,15 @@ Namespace Touryo.Infrastructure.Business.RichClient.Presentation
                 ' エラーメッセージID, エラーメッセージ等
                 ' ------------
                 Dim strLogMessage As String =
-                    "," & UserInfo.UserName &
+                    "," & LogSanitizer.EncodeField(UserInfo.UserName) &
                     "," & "<-----" &
-                    "," & Me.Name &
-                    "," & rcFxEventArgs.ControlName &
+                    "," & LogSanitizer.EncodeField(Me.Name) &
+                    "," & LogSanitizer.EncodeField(rcFxEventArgs.ControlName) &
                     "," & Me.perfRec.ExecTime &
                     "," & Me.perfRec.CpuTime &
-                    "," & bsEx.messageID &
-                    "," & bsEx.Message & vbCr & vbLf &
-                    bsEx.ToString() ' bsEx
+                    "," & LogSanitizer.EncodeField(bsEx.messageID) &
+                    "," & LogSanitizer.EncodeField(bsEx.Message) & vbCr & vbLf &
+                    LogSanitizer.IndentContinuation(bsEx.ToString()) ' bsEx
 
                 ' Log4Netへログ出力
                 LogIF.ErrorLog("ACCESS", strLogMessage)
@@ -675,15 +677,15 @@ Namespace Touryo.Infrastructure.Business.RichClient.Presentation
                 ' エラーメッセージID, エラーメッセージ等
                 ' ------------
                 Dim strLogMessage As String =
-                    "," & UserInfo.UserName &
+                    "," & LogSanitizer.EncodeField(UserInfo.UserName) &
                     "," & "<-----" &
-                    "," & Me.Name &
-                    "," & rcFxEventArgs.ControlName &
+                    "," & LogSanitizer.EncodeField(Me.Name) &
+                    "," & LogSanitizer.EncodeField(rcFxEventArgs.ControlName) &
                     "," & Me.perfRec.ExecTime &
                     "," & Me.perfRec.CpuTime &
                     "," & "other Exception" &
-                    "," & ex.Message & vbCr & vbLf &
-                    ex.ToString() ' ex
+                    "," & LogSanitizer.EncodeField(ex.Message) & vbCr & vbLf &
+                    LogSanitizer.IndentContinuation(ex.ToString()) ' ex
 
                 ' Log4Netへログ出力
                 LogIF.ErrorLog("ACCESS", strLogMessage)

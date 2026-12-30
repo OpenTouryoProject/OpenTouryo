@@ -39,6 +39,7 @@
 //*  2018/10/31  西野 大介         クラスの再編（GetKeyedHash -> GetKeyedHash, GetPasswordHashVn, MsgAuthCode）
 //*  2026/10/19  玄人 幸道         キー付き版の GetSaltedPassword に、ストレッチのかかり方を remarks で書いた
 //*  2026/11/30  玄人 幸道         EqualSaltedPassword のハッシュの比較を、定数時間（FixedTimeComparer）にした（#735）
+//*  2026/12/29  玄人 幸道         セキュリティの規則のアナライザ（AnalysisModeSecurity=All）の警告を、理由を書いて抑えた（#862）
 //**********************************************************************************
 
 using System;
@@ -337,6 +338,7 @@ namespace Touryo.Infrastructure.Public.Security.Pwd
         /// <param name="stretchCount">Stretch回数</param>
         /// <param name="han">Hashアルゴリズム名（Stretching用）</param>
         /// <returns>Hash値（Byte配列）</returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5379:Ensure Key Derivation Function algorithm is sufficiently strong", Justification = "ストレッチングのハッシュは呼び出し側が選ぶ（既定は SHA-256）。V1 は既存のハッシュを照合するために残している版である。#862")]
         private static byte[] GetKeyedHashBytes(
             byte[] asb, EnumKeyedHashAlgorithm ekha, string password, byte[] salt, int stretchCount, HashAlgorithmName han)
         {

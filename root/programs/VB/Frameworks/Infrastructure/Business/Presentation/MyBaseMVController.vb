@@ -46,6 +46,8 @@
 '*  2017/02/28  西野 大介         エラーログの見直し（その他の例外の場合、ex.ToString()を出力）
 '*  2018/07/19  西野 大介         復元後のユーザー情報をSessionに設定するコードを追加
 '*  2021/05/23  西野 大介         キャッシュ制御ヘッダの二重追加エラーの対応
+'*  2026/12/28  玄人 幸道         ACCESS ログの行に書く値を、LogSanitizer.EncodeField（列の値）・IndentContinuation
+'*                                （スタック トレース・Exception.ToString()）で無害化した（ログの偽造。CWE-117。#856）
 '**********************************************************************************
 
 Imports System.Web
@@ -146,11 +148,11 @@ Namespace Touryo.Infrastructure.Business.Presentation
             ' エラーメッセージID, エラーメッセージ等
             ' ------------
             Dim strLogMessage As String =
-                "," & Convert.ToString(Me.UserInfo.UserName) &
-                "," & Convert.ToString(Me.UserInfo.IPAddress) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.UserName)) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.IPAddress)) &
                 "," & "----->" &
-                "," & Me.ControllerName &
-                "," & Me.ActionName & "(OnActionExecuting)"
+                "," & LogSanitizer.EncodeField(Me.ControllerName) &
+                "," & LogSanitizer.EncodeField(Me.ActionName) & "(OnActionExecuting)"
 
             LogIF.InfoLog("ACCESS", strLogMessage)
 
@@ -181,11 +183,11 @@ Namespace Touryo.Infrastructure.Business.Presentation
             ' エラーメッセージID, エラーメッセージ等
             ' ------------
             Dim strLogMessage As String =
-                "," & Convert.ToString(Me.UserInfo.UserName) &
-                "," & Convert.ToString(Me.UserInfo.IPAddress) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.UserName)) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.IPAddress)) &
                 "," & "<-----" &
-                "," & Me.ControllerName &
-                "," & Me.ActionName & "(OnActionExecuted)" &
+                "," & LogSanitizer.EncodeField(Me.ControllerName) &
+                "," & LogSanitizer.EncodeField(Me.ActionName) & "(OnActionExecuted)" &
                 "," & perfRec.ExecTime &
                 "," & perfRec.CpuTime
 
@@ -215,11 +217,11 @@ Namespace Touryo.Infrastructure.Business.Presentation
             ' エラーメッセージID, エラーメッセージ等
             ' ------------
             Dim strLogMessage As String =
-                "," & Convert.ToString(Me.UserInfo.UserName) &
-                "," & Convert.ToString(Me.UserInfo.IPAddress) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.UserName)) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.IPAddress)) &
                 "," & "----->>" &
-                "," & Me.ControllerName &
-                "," & Me.ActionName & " -> " & temp(temp.Length - 1)
+                "," & LogSanitizer.EncodeField(Me.ControllerName) &
+                "," & LogSanitizer.EncodeField(Me.ActionName) & " -> " & LogSanitizer.EncodeField(temp(temp.Length - 1))
 
             LogIF.InfoLog("ACCESS", strLogMessage)
 
@@ -248,11 +250,11 @@ Namespace Touryo.Infrastructure.Business.Presentation
             ' エラーメッセージID, エラーメッセージ等
             ' ------------
             Dim strLogMessage As String =
-                "," & Convert.ToString(Me.UserInfo.UserName) &
-                "," & Convert.ToString(Me.UserInfo.IPAddress) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.UserName)) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.IPAddress)) &
                 "," & "----->>" &
-                "," & Me.ControllerName &
-                "," & Me.ActionName & " -> " & temp(temp.Length - 1)
+                "," & LogSanitizer.EncodeField(Me.ControllerName) &
+                "," & LogSanitizer.EncodeField(Me.ActionName) & " -> " & LogSanitizer.EncodeField(temp(temp.Length - 1))
 
             LogIF.InfoLog("ACCESS", strLogMessage)
 
@@ -295,11 +297,11 @@ Namespace Touryo.Infrastructure.Business.Presentation
             ' エラーメッセージID, エラーメッセージ等
             ' ------------
             Dim strLogMessage As String =
-                "," & Convert.ToString(Me.UserInfo.UserName) &
-                "," & Convert.ToString(Me.UserInfo.IPAddress) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.UserName)) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.IPAddress)) &
                 "," & "----->" &
-                "," & Me.ControllerName &
-                "," & Me.ActionName & "(OnResultExecuting)"
+                "," & LogSanitizer.EncodeField(Me.ControllerName) &
+                "," & LogSanitizer.EncodeField(Me.ActionName) & "(OnResultExecuting)"
 
             LogIF.DebugLog("ACCESS", strLogMessage)
         End Sub
@@ -336,11 +338,11 @@ Namespace Touryo.Infrastructure.Business.Presentation
             ' エラーメッセージID, エラーメッセージ等
             ' ------------
             Dim strLogMessage As String =
-                "," & Convert.ToString(Me.UserInfo.UserName) &
-                "," & Convert.ToString(Me.UserInfo.IPAddress) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.UserName)) &
+                "," & LogSanitizer.EncodeField(Convert.ToString(Me.UserInfo.IPAddress)) &
                 "," & "<-----" &
-                "," & Me.ControllerName &
-                "," & Me.ActionName & "(OnResultExecuted)" &
+                "," & LogSanitizer.EncodeField(Me.ControllerName) &
+                "," & LogSanitizer.EncodeField(Me.ActionName) & "(OnResultExecuted)" &
                 "," & perfRec.ExecTime &
                 "," & perfRec.CpuTime
 
@@ -394,15 +396,15 @@ Namespace Touryo.Infrastructure.Business.Presentation
             End If
 
             Dim strLogMessage As String =
-                "," & If(Me.UserInfo IsNot Nothing, Me.UserInfo.UserName, "null") &
-                "," & If(Me.UserInfo IsNot Nothing, Me.UserInfo.IPAddress, "null") &
-                "," & "<-----" & "," & Me.ControllerName & "," & Me.ActionName & "(OnException)" &
+                "," & LogSanitizer.EncodeField(If(Me.UserInfo IsNot Nothing, Me.UserInfo.UserName, "null")) &
+                "," & LogSanitizer.EncodeField(If(Me.UserInfo IsNot Nothing, Me.UserInfo.IPAddress, "null")) &
+                "," & "<-----" & "," & LogSanitizer.EncodeField(Me.ControllerName) & "," & LogSanitizer.EncodeField(Me.ActionName) & "(OnException)" &
                 "," &
                 "," &
-                "," & GetExceptionMessageID(bottomException) &
-                "," & bottomException.Message & vbCr & vbLf &
-                "," & bottomException.StackTrace & vbCr & vbLf &
-                "," & ex.ToString()
+                "," & LogSanitizer.EncodeField(GetExceptionMessageID(bottomException)) &
+                "," & LogSanitizer.EncodeField(bottomException.Message) & vbCr & vbLf &
+                "," & LogSanitizer.IndentContinuation(bottomException.StackTrace) & vbCr & vbLf &
+                "," & LogSanitizer.IndentContinuation(ex.ToString())
 
             ' Exception.ToString()はRootのExceptionに対して行なう。
             LogIF.ErrorLog("ACCESS", strLogMessage)

@@ -254,6 +254,11 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   キャッシュは URL と鍵の組ごとで、署名を確かめない `GetAsync` のキャッシュとは分ける。
   **鍵を受けない `GetAsync`・`Parse` は、従来どおり署名を見ない**（信頼の根拠が無いと確かめようが無い）。設定から鍵を読む口は足していない。
   `validUntil` の過ぎたメタデータは、署名が正しくても読まない（#802）
+- **SAML2 の HTTP-Redirect Binding のメッセージ（`SAMLRequest`・`SAMLResponse`）は、展開した後の大きさに上限を持って展開する**（`SAML2Bindings.DecodeRedirect`。#863）。
+  署名を確かめる前に展開するので、誰でも送れる要求で、小さなクエリから大きな XML を作らせることができた（DEFLATE はおよそ 1000 倍に縮める。展開の爆弾。CWE-409）。
+  上限は、引数（`DecodeRedirect(queryString, maxInflatedSize)`）＞ 静的プロパティ `SAML2Bindings.MaxInflatedSize` ＞ 既定 `DefaultMaxInflatedSize`（256 KB）の順に決まる。
+  超えたら `InvalidDataException`（読めないときと同じ）で、`VerifyResponseWithReason` は `Unreadable`、`VerifyRequest` は false、bool 版の `VerifyResponse` は例外になる。
+  HTTP-POST Binding は展開しないので当たらない。展開は `DeflateCompression.Decompress(byte[], long)`（`Public.IO`）
 - **SAML2 のメタデータ（`SAML2Metadata`）は、`validUntil`・`cacheDuration` に従って保持する**（SAML Metadata 2.0 4.3.1。#802）。
   `Parse` は、根の `EntityDescriptor` と `IDPSSODescriptor` の値を読み（早い方・短い方。`ValidUntil`・`CacheDuration`）、`validUntil` の過ぎたもの・値が読めないものは null にする。`cacheDuration` の月は 28 日、年は 365 日として数える（暦の長さを超えない）。
   `GetAsync` は、`CacheLifetime`・取得した時刻 ＋ `cacheDuration`・`validUntil` のうち最も早く来たときに取り直し、
@@ -578,9 +583,19 @@ DCR の口の認可、クライアント登録の持ち方。
   **`bool` を返す 3 つの版（引数 5・8・9）は `[Obsolete]`**（トークンの種類を見分けないので、クライアントだけのトークンの `sub` を利用者と取り違える。RFC 9700 4.15.1。#851）。
   | 版 | 鍵・`iss`・`aud`・`typ` | 失効 |
   |---|---|---|
-  | `Verify(at, classifyKind)`（設定を読む） | `bool` を返す設定の版と同じ設定（鍵は設定から選ぶ。8.1 節。`iss` は `SpRp_Issuer`、`aud` は `OAuth2AndOidcClientID(s)`（無ければ見ない）、`typ` は `OAuth2AndOidcRequireAtJwt`） | 見ない |
+  | `Verify(at, classifyKind)`（設定を読む） | **設定 `OAuth2AndOidcTrustedIssuers` が在れば、それだけ**（下の組の一覧の版と同じ。#855）。無ければ `bool` を返す設定の版と同じ設定（鍵は設定から選ぶ。8.1 節。`iss` は `SpRp_Issuer`、`aud` は `OAuth2AndOidcClientID(s)`（無ければ見ない）、`typ` は `OAuth2AndOidcRequireAtJwt`。**非推奨で、4.0 で外す（#865）**） | 見ない |
+  | `Verify(at, trustedIssuers, classifyKind, isRevoked)`（組の一覧を受ける。#855） | トークンの `iss` で組（`TrustedIssuer`）を 1 つ選び、その組の `jwks_uri` の鍵・`audiences`・`RequireAtJwt` だけ | `isRevoked` |
   | `Verify(at, jws, iss, auds, classifyKind, isRevoked, requireAtJwt)`（引数で受ける） | 受けた値だけ（`null`・空は `ArgumentNullException`。11 節の 6） | `isRevoked` |
-  **引数の数を 2・7 にしたのは、`bool` を返す版（5・8・9）と重ねないため**。同じ数だと、`OpenTouryo.Public.Security` を参照しない呼び出し側が、
+  - **複数の認可サーバのトークンを受ける資源サーバは、組の一覧の版か、設定 `OAuth2AndOidcTrustedIssuers` を使う**（#855）。
+    組は `iss`・鍵を引く `jwks_uri`・期待する `aud` の一覧・`typ`（`at+jwt`）を求めるかで、**`aud` はトークンの `iss` で選んだ組の値だけで照合する**
+    （認可サーバ A のクライアントの値を、B のトークンが名乗っても通さない。RFC 7519 4.1.3）。署名の前の `iss` で組を選び、署名の後にもう一度照合する。
+    JWE なら、復号した中の JWS の `iss` で選ぶ。一覧に無い `iss` は `InvalidIssuer`（鍵を取りに行かない）。`kid` の無いトークン・`https`（かループバックの `http`）でない `jwks_uri` は `InvalidSignature`（設定の鍵・証明書へ倒さない）。
+    鍵は `RemoteJwkSetStore` で `kid` から引き、`RS256`・`ES256` だけ（RSA は 2048 ビット以上）。
+    設定の値は、net10.0 は `appSettings` の下に配列で、net48 は JSON の文字列で書く（`issuer`・`jwks_uri`・`audiences`・`require_at_jwt`。`require_at_jwt` が無ければ `OAuth2AndOidcRequireAtJwt`）。
+    **形が誤っていれば（知らない名前・`issuer` の重なりを含む）、どのトークンも `InvalidIssuer`**（確かめない側に倒さない）。
+    **設定が在れば、アクセス トークンの確かめには、クライアントの設定 `SpRp_Issuer`・`SpRp_JwkSetUri` と `OAuth2AndOidcClientID(s)` を使わない**（ID トークン・JARM の確かめは変わらない）。
+    無いときの今の経路（`VerifyByClientSettings`）は、4.0 で外す（#865。コードに印を付けた）。`bool` を返す設定の版（`[Obsolete]`）は、新しい設定を読まない
+  **引数の数を 2・7 にしたのは、`bool` を返す版（5・8・9）と重ねないため**（組の一覧の版は 4）。同じ数だと、`OpenTouryo.Public.Security` を参照しない呼び出し側が、
   既存の版を呼ぶだけで CS0012 でビルドできなくなる（C# は、引数の数の合う候補の型をすべて解決する。省略できる引数も候補に入る）。
   **公開の口にオーバーロードを足すなら、既存の版と同じ引数の数で、呼び出し側が参照していないかもしれないアセンブリの型を使わない**（11 節の 6）。
   **引数で受ける版は、`typ`（`at+jwt`）を確かめるかを必ず渡す**（RFC 9068 4。`at+jwt` を付けない認可サーバなら `false`）。設定を読む版は、設定に従う（無ければ見ない。従来どおり）。
@@ -603,6 +618,11 @@ DCR の口の認可、クライアント登録の持ち方。
   - **失効（取り消し・ログアウト）は、呼び出し側が渡す関数（`isRevoked`）で確かめる。** ほかの確かめがすべて通った後にだけ呼ぶ（台帳を引く回数を減らすため）
   - `Scopes` は、空白区切りの `scope`（RFC 9068 2.2.3）と、配列の `scopes`（汎用認証サイト）の和。`CnfX5tS256`・`CnfJkt` は、`cnf` の値を返すだけで、
     提示された証明書・DPoP の証明との照合はしない（mTLS は TLS の層の値を持つ呼び出し側、DPoP は `DPoPProof.VerifyForResource` が行う）
+  - **`AccessTokenVerifyResult.ToClaims()` は、確かめた結果から、`ClaimsPrincipal` に積むクレームの一覧を作る**（#854。基盤の Web API の親クラスから取り出した）。
+    順は `ClaimTypes.Name`（`sub`。**`Kind` が `Client` なら入れない**。`Unknown` は後方互換で入れる）・`ClaimTypes.Role`（`roles` を `,` で連ねる）・`UrnScopesClaim`（`Scopes` を `,` で連ねる）・
+    `UrnAudienceClaim`（`aud` の `JToken.ToString()`。配列なら JSON の文字列）・`UrnTokenKindClaim`（`Kind` の名前）・`UrnClientIdClaim`（在れば）。
+    送信元など、要求から取る値は入れない（呼び出し側が後ろに足す。基盤の Web API は `IpAddress`）。**`IsValid` が `false` なら `InvalidOperationException`**（確かめていない値からクレームを作らせない）。
+    `Kind` が `Client` でないのに `sub` が無ければ `ArgumentNullException`（基盤の Web API は未認証として扱う。取り出す前と同じ）
   - `bool` を返す既存の版の振る舞いは変えていない（#825 の時点。範囲の読み方は、下の #838 で揃えた。#851 で `[Obsolete]` にしたが、振る舞いは同じ。消すのは 4.0）
 - **`bool` を返す従来の `AccessToken.Verify` も、範囲（`out scopes`）を、空白区切りの `scope`（RFC 9068 2.2.3）と配列の `scopes`（汎用認証サイト）の和で返す**（重なりを除く。
   結果を返す `Verify` の `Scopes` と同じ。読み方は private の `ReadScopes` 1 つ。#838）。`roles`・`scopes` は、文字列の配列のときだけ、その文字列の要素を読む（配列でない値は空）。

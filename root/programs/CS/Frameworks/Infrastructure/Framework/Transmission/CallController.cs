@@ -89,6 +89,7 @@
 //*                                期待する形でなければ形が不正というFrameworkExceptionにした
 //*                                （#791）。NullReferenceException等になっていた。
 //*  2026/12/13  玄人 幸道         CreateX509Certificate の summary（CreateCredentials の写し）を直した（#788）
+//*  2026/12/29  玄人 幸道         セキュリティの規則のアナライザ（AnalysisModeSecurity=All）の警告を、理由を書いて抑えた（#862）
 //**********************************************************************************
 
 using System;
@@ -647,6 +648,7 @@ namespace Touryo.Infrastructure.Framework.Transmission
         /// どちらも、本文はメッセージに入れない（エラー ページにはサーバの内部の情報が入ることがあり、
         /// 例外のメッセージはログに出るため）。#791 の前は、NullReferenceException などになっていた。
         /// </remarks>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5399:HttpClient is created without enabling CheckCertificateRevocationList", Justification = "外へ出す要求で、相手の証明書の失効を確かめていない（.NET の既定のまま）。確かめると、CRL・OCSP に届かない配備で接続が失敗するので、振る舞いを変えるなら別に扱う。#862")]
         private byte[] ASPNETWebAPI(
             string serviceName, string url, int timeout, Dictionary<string, string> props,
             byte[] contextObject, byte[] parameterValueObject, out byte[] returnValueObject)

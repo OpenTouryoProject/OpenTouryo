@@ -29,6 +29,10 @@
         "redirect_uri_token": "-",
         // **private_key_jwt は明示が要る**（MPAS は、鍵を登録しただけでは、その方法で通さない。MPAS#307）
         "token_endpoint_auth_method": "private_key_jwt",
+        // **アクセス トークンは、クライアント証明書に縛る**（FAPI 1.0 Advanced §5.2.2 の 5・RFC 8705 §3。#859。それまでは DPoP。#767）。
+        //   クライアント認証（private_key_jwt）とは独立に、トークン要求に証明書を求め、cnf.x5t#S256 を書く（MPAS#346）。
+        //   **スタブが証明書を受けるのは、StubCompose.ps1 -Mtls で起動したときだけ**（MultiPurposeAuthSite#351）
+        "tls_client_certificate_bound_access_tokens": "true",
         // private_key_jwt の検証鍵（SHA256RSA_Client.cer の JWK。雛形の FAPI1_Client と同じ公開鍵）。
         //   **JWK の alg は PS256**（FAPI の署名の alg）。MPAS は 1 つの鍵を JWK の alg でだけ使うので（RFC 8725 3.1。MPAS#552・#571）、
         //   RS256 と書いた鍵では PS256 の client_assertion・Request Object を断る（invalid_client）。SpRp_MVC_FAPI2・_MTLS も同じ
@@ -78,7 +82,9 @@
         "client_name": "SpRp_MVC_OIDC",
         "client_secret": "5cxWUqWGNBh4EE0VF3a6iLB3YGLQUsSSEha9vhb2dG0",
         "redirect_uri_code": "https://localhost:44336/Oidc/Callback",
-        "redirect_uri_token": "-"
+        "redirect_uri_token": "-",
+        // post_logout_redirect_uri は RP-Initiated Logout の戻り先（OidcController.SignedOut。#849）
+        "post_logout_redirect_uri": "https://localhost:44336/Oidc/SignedOut"
       },
 
       // ---- SpRp_MVC_OIDC_PKJWT（pkjwt の flow。鍵は SpRp_MVC と同じ公開鍵（SHA256RSA_Client.cer の JWK。alg は PS256。client_assertion を PS256 で署名する））
@@ -86,6 +92,7 @@
         "client_name": "SpRp_MVC_OIDC_PKJWT",
         "redirect_uri_code": "https://localhost:44336/Oidc/Callback",
         "redirect_uri_token": "-",
+        "post_logout_redirect_uri": "https://localhost:44336/Oidc/SignedOut",
         "token_endpoint_auth_method": "private_key_jwt",
         "jwk_rsa_publickey": "eyJrdHkiOiJSU0EiLCJhbGciOiJQUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ"
       },

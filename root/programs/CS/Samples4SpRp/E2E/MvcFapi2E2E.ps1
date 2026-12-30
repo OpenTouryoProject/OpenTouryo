@@ -16,6 +16,8 @@
 
       **par_mtls は、スタブが証明書を受け付けるときだけ通る**（..\container\Stub\StubCompose.ps1 -Mtls。MultiPurposeAuthSite#351）。
       **-Mtls を付けなければ、par_mtls のケースは作らない**（既定のスタブでは、PAR が invalid_client で断られる）。
+      **par_mtls のトークンはクライアント証明書に縛られる**（RFC 8705 §3）。アプリが、アクセス トークンの cnf.x5t#S256 を自分の証明書の指紋と比べて、
+      違えば NG にする。このスクリプトは、OK の結果の画面に縛った証明書（id="cnf-x5t"）が出ていることも見る（アプリの確かめを外すと、ここで落ちる。#867）。
 
       **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**（MvcFapi1E2E.ps1 と同じ考え方）。
 
@@ -97,6 +99,8 @@
      2026/12/03  玄人 幸道         設定の環境変数を Remove-Item で消す（PowerShell 7 では SetEnvironmentVariable(<名前>, $null) で空の値が残る。#744）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
      2026/12/10  玄人 幸道         ros の正常・対照（5 件）を、PAR を使わない認可要求を IdP が断る対照 Ros（1 件）に替えた（MultiPurposeAuthSite#497。#767）
+     2026/12/30  玄人 幸道         par_mtls の正常のケースで、縛った証明書（cnf.x5t#S256）が結果に出ていることも見る（#867）
+     2026/12/30  玄人 幸道         対照 NoDPoP・NoCert・WrongCert（縛れない・証明書の違うトークン要求や PAR を IdP が断る）と、設定を替えてアプリを起こし直す仕組みを足した（#848）
 #>
 [CmdletBinding()]
 param(
@@ -157,7 +161,13 @@ $otherClientId = '75d74cb5a4ae44e3afec154623f0cbb4'
 #            / Reuse（使った request_uri で、もう一度認可要求する）/ ClientId（認可要求の client_id を書き換える）
 #            / Ros（/ros に預けた request_uri の認可要求を、IdP が断ること。**fapi2 の登録は PAR を必須にする**。
 #              FAPI 2.0 Security Profile §5.3.2.2 の 2・3。MultiPurposeAuthSite#497。#767）
+#            / NoDPoP（par。DPoP の証明を付けずにトークン要求を送り、IdP が断ること。設定 SpRp_Fapi2OmitDPoPForE2E。
+#              FAPI 2.0 Security Profile §5.3.2.1。スタブは MultiPurposeAuthSite#429、Keycloak は dpop-bind-enforcer。#848）
+#            / NoCert（par_mtls。**-Mtls のときだけ**。クライアント証明書を載せずに起こし直し、PAR のクライアント認証（tls_client_auth）を IdP が断ること。RFC 8705 §2。#848）
+#            / WrongCert（par_mtls。**-Mtls のときだけ**。登録と違う証明書（SHA256RSA_Client.pfx。CN=x）で起こし直し、IdP が断ること。
+#              登録の Subject DN と合わない。RFC 8705 §2.1。#848）
 #   Expect : 結果の画面の NG の理由に含まれるべき文言（アプリが断る対照。IdP が断る対照は、code が届かないことを見る）
+#   AppConfig : アプリの設定を替えて、起こし直して回す（そのケースの間だけ。**正常の後に回す**。#848）
 $cases = @(
     @{ Flow = 'par'; Mode = '';          Tamper = 'None' }
     @{ Flow = 'par'; Mode = '';          Tamper = 'State';     Expect = 'state が' }
@@ -175,6 +185,26 @@ if ($Mtls)
         @{ Flow = 'par_mtls'; Mode = '';          Tamper = 'None' }
         @{ Flow = 'par_mtls'; Mode = '';          Tamper = 'State';     Expect = 'state が' }
         @{ Flow = 'par_mtls'; Mode = 'query.jwt'; Tamper = 'None' }
+    )
+}
+
+# **設定を替える対照（#848）**：アプリを起こし直して回すので、最後に置く
+$cases += @(
+    #   断ったときのエラーは IdP ごとに違う（スタブ：MultiPurposeAuthSite#429 の invalid_request。Keycloak：dpop-bind-enforcer の invalid_request）
+    @{ Flow = 'par'; Mode = ''; Tamper = 'NoDPoP'
+       Expect = $(if ($Idp -eq 'KCK') { 'トークン要求が断られました : invalid_request DPoP proof is missing' } else { 'トークン要求が断られました : invalid_request A sender-constrained access token' })
+       AppConfig = @{ SpRp_Fapi2OmitDPoPForE2E = 'true' } }
+)
+if ($Mtls)
+{
+    $mtlsRefused = if ($Idp -eq 'KCK') { 'Request Object を預けられませんでした : invalid_request Authentication failed' } else { 'Request Object を預けられませんでした : invalid_client' }
+    $cases += @(
+        #   断ったときのエラーは IdP ごとに違う（スタブ：invalid_client。Keycloak：invalid_request の Authentication failed）
+        @{ Flow = 'par_mtls'; Mode = ''; Tamper = 'NoCert';    Expect = $mtlsRefused
+           AppConfig = @{ SpRp_ClientCertPfxFilePath = '' } }
+        #   Keycloak は、この証明書も信頼する（TLS では通し、登録の Subject DN と合わないことで断る。KckCompose.ps1。#848）
+        @{ Flow = 'par_mtls'; Mode = ''; Tamper = 'WrongCert'; Expect = $mtlsRefused
+           AppConfig = @{ SpRp_ClientCertPfxFilePath = 'C:/root/files/resource/X509/SHA256RSA_Client.pfx'; SpRp_ClientCertPfxPassword = 'test' } }
     )
 }
 
@@ -413,10 +443,18 @@ function Invoke-Case($c, [string]$password)
         {
             $m = [regex]::Match($r.Body, 'id="result" data-result="(OK|NG)">([^<]*)<')
             $why = if ($m.Success) { [System.Net.WebUtility]::HtmlDecode($m.Groups[2].Value) } else { "$($r.Status)" }
+            # **対照（NoCert・WrongCert）は、PAR のクライアント認証（tls_client_auth）で断られる**（認可要求まで進まない。#848）
+            if ($c.Tamper -in 'NoCert', 'WrongCert' -and $m.Success -and $m.Groups[1].Value -eq 'NG')
+            {
+                if (-not $why.Contains($c.Expect)) { return "NG だが、理由が違う（期待 : $($c.Expect)。実際 : $why）" }
+                return ''
+            }
             return "Start の後が $($idpInfo.Authorize) へのリダイレクトではない（$why）"
         }
 
         # **認可要求は client_id と request_uri だけ**（値は、預けた署名付きの Request Object の中にある。RFC 9126 §4）
+        if ($c.Tamper -in 'NoCert', 'WrongCert') { return "証明書を$(if ($c.Tamper -eq 'NoCert') { '載せない' } else { '替えた' })のに、PAR が通った" }
+
         $names = (Get-QueryNames $r.Location) -join ','
         if ($names -ne 'client_id,request_uri') { return "認可要求のパラメタが client_id・request_uri だけではない（$names）" }
         $authorizeUrl = $r.Location
@@ -443,6 +481,11 @@ function Invoke-Case($c, [string]$password)
         if ($c.Tamper -eq 'None')
         {
             if ($result -ne 'OK') { return $text }
+            # **par_mtls は、トークンが証明書に縛られたこと（cnf.x5t#S256）が結果に出ている**（RFC 8705 §3.1。#867）
+            if ($c.Flow -eq 'par_mtls' -and -not ([regex]::IsMatch($res.Body, 'id="cnf-x5t">[A-Za-z0-9_-]{43}<')))
+            {
+                return 'OK だが、縛った証明書（cnf.x5t#S256）が結果に出ていない'
+            }
             return ''
         }
 
@@ -537,27 +580,26 @@ if (-not $Mtls)
 }
 if ($skippedRos) { Write-Output '  --  ros は回さない（/ros は MPAS 独自。Keycloak の Discovery に request_object_endpoint が無い）' }
 
-# ------------------------------------------------------------------
-# 実行
-# ------------------------------------------------------------------
-$results = @()
-$log = Join-Path $OutputDir 'app_SpRp_MVC_Fapi2.log'
-$proc = $null
-
-try
+# **アプリを起こす**（設定を替えるケース（AppConfig）は、起こし直す。#848。MvcOidcE2E.ps1 の #845 と同じ形）
+#   **IdP がスタブでなければ、issuer・Discovery を環境変数で差し替える**（appSettings__<キー>。appsettings.json より優先する）。
+#   アプリは起動のときに環境変数を写し取るので、**起動したら、このプロセスからは消す**（後に動かすものへ残さない）
+#   **Linux の上では、設定の C:/root/... も、このリポジトリの root/... に差し替える**（Idp.ps1 の Get-E2EPathConfig。#703）
+#   **ケースで替える値は、コマンド ラインの引数（--appSettings:<キー>=<値>）で渡す**（環境変数より優先する。#848）。
+#   空の値（証明書を載せない）も渡せる（5.1 の [Environment]::SetEnvironmentVariable は、空の値で変数を消してしまい、appsettings.json の値が残る）
+function Start-SpRpApp([hashtable]$extra)
 {
     # **コンテンツ ルートを合わせるため、出力フォルダを作業ディレクトリにする**（appsettings.json の Kestrel の節で 44336 を待ち受ける）
     $dllFull = (Resolve-Path $appDll).Path
 
-    # **IdP がスタブでなければ、issuer・Discovery を環境変数で差し替える**（MvcFapi1E2E.ps1 と同じ。起動したら、このプロセスからは消す）
-    #   **Linux の上では、設定の C:/root/... も、このリポジトリの root/... に差し替える**（Idp.ps1 の Get-E2EPathConfig。#703）
     $envConfig = Get-E2EPathConfig (Join-Path (Split-Path $dllFull) 'appsettings.json') $here
     foreach ($k in $idpInfo.Config.Keys) { $envConfig[$k] = $idpInfo.Config[$k] }
+    $argList = "`"$dllFull`""
+    if ($extra) { foreach ($k in $extra.Keys) { $argList += " `"--appSettings:$k=$(Convert-E2EPath $extra[$k] $here)`"" } }
     foreach ($k in $envConfig.Keys) { [Environment]::SetEnvironmentVariable("appSettings__$k", $envConfig[$k]) }
     try
     {
         $hidden = Get-E2EHiddenWindow
-        $proc = Start-Process 'dotnet' -ArgumentList "`"$dllFull`"" `
+        $p = Start-Process 'dotnet' -ArgumentList $argList `
             -PassThru @hidden -WorkingDirectory (Split-Path $dllFull) `
             -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     }
@@ -582,9 +624,37 @@ try
 
     if (-not $up)
     {
+        Stop-SpRpApp $p
+        return $null
+    }
+    return $p
+}
+
+function Stop-SpRpApp($p)
+{
+    if ($p -and -not $p.HasExited)
+    {
+        $p.Kill()
+        $p.WaitForExit(10000) | Out-Null
+    }
+}
+
+# ------------------------------------------------------------------
+# 実行
+# ------------------------------------------------------------------
+$results = @()
+$log = Join-Path $OutputDir 'app_SpRp_MVC_Fapi2.log'
+$proc = $null
+
+try
+{
+    $proc = Start-SpRpApp $null
+    if (-not $proc)
+    {
         Write-Output "  NG  SpRp_MVC が起動しない（ログ : $log）"
         exit 1
     }
+    $current = $null
 
     Write-Output ''
     Write-Output "=== SpRp_MVC（$appBase）の FAPI2 ==="
@@ -593,6 +663,14 @@ try
     {
         try
         {
+            # **設定を替えるケースは、アプリを起こし直す**（替えた設定は、そのケースの間だけ。#848）
+            if ($c.AppConfig -ne $current)
+            {
+                Stop-SpRpApp $proc
+                $proc = Start-SpRpApp $c.AppConfig
+                $current = $c.AppConfig
+                if (-not $proc) { throw "設定を替えた SpRp_MVC が起動しない（ログ : $log）" }
+            }
             $ng = Invoke-Case $c $password
         }
         catch
@@ -604,7 +682,7 @@ try
         $detail = if (-not $ok) { $ng }
             elseif ($c.Tamper -eq 'None') { 'id_token を検証し、UserInfo を得た' }
             elseif ($c.Tamper -in 'Reuse', 'ClientId') { "$($c.Tamper) を IdP が断った（code が届かない）" }
-            elseif ($c.Tamper -eq 'Ros') { "IdP が断った（$($c.Expect)…）" }
+            elseif ($c.Tamper -in 'Ros', 'NoDPoP', 'NoCert', 'WrongCert') { "IdP が断った（$($c.Expect)…）" }
             else { "$($c.Tamper) を書き換えると NG（$($c.Expect)…）" }
 
         $results += [pscustomobject]@{ ケース = $c.Name; 種別 = $c.Kind; 結果 = $(if ($ok) { 'OK' } else { 'NG' }); 内容 = $detail }
@@ -613,11 +691,7 @@ try
 }
 finally
 {
-    if ($proc -and -not $proc.HasExited)
-    {
-        $proc.Kill()
-        $proc.WaitForExit(10000) | Out-Null
-    }
+    Stop-SpRpApp $proc
 }
 
 Write-Output ''

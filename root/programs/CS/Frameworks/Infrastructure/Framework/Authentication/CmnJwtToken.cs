@@ -65,6 +65,7 @@
 //*  2026/12/15  玄人 幸道         Verify・ReadPayloadObject で、ペイロードが UTF-8 として正しくなければ断るようにした（TryReadPayloadString。RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
 //*  2026/12/15  玄人 幸道         Verify（jwe を渡さない版）が受ける JWE の alg を、DecryptionAlg（既定 RSA-OAEP）の 1 つにした（RFC 8725 3.1・3.2。#819）
 //*  2026/12/19  玄人 幸道         署名を確かめた JWS（JWE なら復号した中の JWS）も返す、内部の Verify を足した（AccessToken の typ の確かめ。#825）
+//*  2026/12/29  玄人 幸道         jws を渡さないときの検証鍵の選び方を、呼び出し側が渡せる Verify（internal）を足した（AccessToken の組の一覧を受ける版。#855）
 //**********************************************************************************
 
 using System;
@@ -222,6 +223,24 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>受ける alg・失敗の扱いは、alg を返さない版と同じ。</remarks>
         internal static bool Verify(string jwtToken, JWS jws, JWE jwe, out string jwtPayload, out string alg, out string verifiedJws)
         {
+            return CmnJwtToken.Verify(jwtToken, jws, jwe, null, out jwtPayload, out alg, out verifiedJws);
+        }
+
+        /// <summary>JWT形式のTokenを検証する。jws を渡さないときの検証鍵の選び方を、呼び出し側が渡す（#855）。</summary>
+        /// <param name="jwtToken">JWT形式のToken（JWS か、JWS を入れた JWE（Nested JWT））</param>
+        /// <param name="jws">署名の検証鍵（null なら selectKey で選ぶ）</param>
+        /// <param name="jwe">復号の鍵（null なら設定から選ぶ）</param>
+        /// <param name="selectKey">
+        /// jws が null のときに、検証鍵を選ぶ関数（署名を確かめる JWS（JWE なら復号した中の JWS）と、ヘッダの alg を受ける。選べなければ null）。
+        /// null なら設定から選ぶ（SelectVerificationKey）。**受ける alg を RS256・ES256 に絞った後に呼ぶ**
+        /// </param>
+        /// <param name="jwtPayload">ペイロード。失敗なら空</param>
+        /// <param name="alg">署名を確かめた JWS のヘッダの alg。失敗なら空</param>
+        /// <param name="verifiedJws">署名を確かめた JWS。失敗なら空</param>
+        /// <returns>検証結果</returns>
+        internal static bool Verify(string jwtToken, JWS jws, JWE jwe, Func<string, string, JWS> selectKey,
+            out string jwtPayload, out string alg, out string verifiedJws)
+        {
             jwtPayload = "";
             alg = "";
             verifiedJws = "";
@@ -305,7 +324,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     return false;
                 }
 
-                jws = CmnJwtToken.SelectVerificationKey(jwtToken, jwsAlg);
+                jws = selectKey == null ?
+                    CmnJwtToken.SelectVerificationKey(jwtToken, jwsAlg) : selectKey(jwtToken, jwsAlg);
                 if (jws == null)
                 {
                     return false;

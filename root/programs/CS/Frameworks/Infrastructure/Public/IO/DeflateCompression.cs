@@ -29,8 +29,10 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/05/20  西野 大介         新規作成
 //*  2026/10/19  玄人 幸道         出力先を省いたとき、Linux で入力と同じフォルダに出力されないのを修正（#632）
+//*  2026/12/29  玄人 幸道         展開した後の大きさに上限を持つ Decompress(byte[], long) を足した（展開の爆弾。CWE-409。#863）
 //**********************************************************************************
 
+using System;
 using System.IO;
 using System.IO.Compression;
 
@@ -203,6 +205,64 @@ namespace Touryo.Infrastructure.Public.IO
                     } // 圧縮と違い、Closeで解凍と言う訳では無さそう（恐らく、msDst.Writeで解凍）。
 
                     msDst.Position = 0;
+                    return msDst.ToArray();
+                }
+            }
+        }
+
+        /// <summary>Deflate解凍（展開した後の大きさに上限を持つ版）</summary>
+        /// <param name="input">入力 byte[]</param>
+        /// <param name="maxLength">展開した後の大きさの上限（バイト。1 以上）</param>
+        /// <returns>解凍 byte[]</returns>
+        /// <exception cref="ArgumentNullException">input が null</exception>
+        /// <exception cref="ArgumentOutOfRangeException">maxLength が 0 以下</exception>
+        /// <exception cref="InvalidDataException">展開した後の大きさが maxLength を超えた（DEFLATE として読めないときも）</exception>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// **相手から来た圧縮データを展開するときは、こちらを使う**（#863）。
+        /// DEFLATE は、同じ並びを繰り返すデータを、およそ 1000 倍に縮められる。
+        /// 上限の無い Decompress(byte[]) は、小さな入力から、展開した後の大きなデータを全部メモリに作る（展開の爆弾。CWE-409）。
+        /// この版は、展開しながら大きさを数え、maxLength を超えたところで展開をやめて、InvalidDataException を投げる
+        /// （超えた分までしか展開せず、全部をメモリに作らない）。ちょうど maxLength なら返す。
+        /// </remarks>
+        public static byte[] Decompress(byte[] input, long maxLength)
+        {
+            if (input == null)
+            {
+                throw new ArgumentNullException("input");
+            }
+
+            if (maxLength <= 0)
+            {
+                throw new ArgumentOutOfRangeException("maxLength", maxLength, "maxLength must be greater than 0.");
+            }
+
+            byte[] buffer = new byte[1024]; // 1K bytesずつ処理
+
+            using (MemoryStream msSrc = new MemoryStream(input))
+            {
+                using (MemoryStream msDst = new MemoryStream())
+                {
+                    using (DeflateStream deflateStream = new DeflateStream(msSrc, CompressionMode.Decompress))
+                    {
+                        int bytesRead;
+                        long total = 0;
+
+                        while ((bytesRead = deflateStream.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            total += bytesRead;
+
+                            if (maxLength < total)
+                            {
+                                // 上限を超えた。残りは展開しない（#863）
+                                throw new InvalidDataException(
+                                    "The decompressed data exceeds the limit (" + maxLength + " bytes).");
+                            }
+
+                            msDst.Write(buffer, 0, bytesRead);
+                        }
+                    }
+
                     return msDst.ToArray();
                 }
             }

@@ -13,6 +13,7 @@
       | oidc-pkjwt（private_key_jwt。PAR） | 同上（PAR の要求・トークン要求の両方を private_key_jwt で認証する） | — |
       | oidc-nopar（client_secret_post。PAR なし） | 認可要求に code_challenge（S256）が載り、サインインする | code_challenge を書き換える |
       | oidc のログアウト | RP-Initiated Logout（end_session）で IdP から戻り、アプリの Cookie が消える | — |
+      | oidc・oidc-pkjwt の取り消し | サインインの後、結果の画面の「取り消し」で、サインインと同じ方法で認証して refresh_token を取り消し、**その後の「更新」を IdP が断る**（RFC 7009 §2.1。取り消しの応答は、無効なトークンでも 200 なので、更新で確かめる。§2.2。#847。MvcOidcE2E.ps1 と対） | — |
       | saml2（ITfoxtec。SP 起点） | 署名した AuthnRequest（HTTP-Redirect）を送り、HTTP-POST の応答を検証して、サインインする。NameIDPolicy の無い要求でもサインインする（SAML 2.0 Core 3.4.1 では任意） | 署名しない要求（IdP が断る）/ 応答の改ざん / 要求の ID の Cookie を消す（InResponseTo） |
 
       **PAR はライブラリの既定である**（.NET 9 以降の PushedAuthorizationBehavior.UseIfAvailable。MPAS の Discovery に PAR の口があるので使う）。
@@ -83,6 +84,7 @@
      2026/12/09  玄人 幸道         SAML2 の既知の不適合（C14N・NameIDPolicy）を正常のケースに戻し、応答の改ざん・InResponseTo の対照を戻した（#763 の直しで作ったスタブ。#762）
      2026/12/20  玄人 幸道         誤った秘密・鍵の対照（WrongSecret・WrongKey）を足した。設定を替えてアプリを起こし直す（#845）
      2026/12/20  玄人 幸道         refresh_token での更新（oidc / refresh・oidc-pkjwt / refresh。クライアント認証あり）を足した（#845）
+     2026/12/30  玄人 幸道         refresh_token の取り消し（oidc / revoke・oidc-pkjwt / revoke。クライアント認証あり。RFC 7009）を足した（#847）
      2026/12/10  玄人 幸道         鍵の入れ替えの部品を StubKeyRotation.ps1 に切り出した（Spa2E2E・ExternalLoginE2E も使う。#752）
 #>
 param(
@@ -149,6 +151,9 @@ $cases = @(
     #   RFC 6749 §6。#845。MvcOidcE2E.ps1 と対）。**更新の対照は回さない**（..\README.md の「クライアントの種別ごとの確かめ」）
     @{ Scheme = 'oidc';       Par = $true;  Tamper = 'Refresh' }
     @{ Scheme = 'oidc-pkjwt'; Par = $true;  Tamper = 'Refresh' }
+    #   Revoke（取り消した後の更新が断られることで、取り消しが効いたことを見る。RFC 7009 §2.1・§2.2。#847。MvcOidcE2E.ps1 と対）
+    @{ Scheme = 'oidc';       Par = $true;  Tamper = 'Revoke' }
+    @{ Scheme = 'oidc-pkjwt'; Par = $true;  Tamper = 'Revoke' }
     @{ Scheme = 'oidc-nopar'; Par = $false; Tamper = 'None' }
     @{ Scheme = 'oidc-nopar'; Par = $false; Tamper = 'Challenge';  Expect = 'invalid_grant' }
     #   誤った秘密・鍵（#845。MvcOidcE2E.ps1 と対）。AppConfig の環境変数でアプリを起こし直して回す。**正常の後に回す**（MPAS は、連続した認証の失敗を数える。#305）
@@ -171,8 +176,8 @@ $cases = @(
 
 foreach ($c in $cases)
 {
-    $c.Name = $c.Scheme + $(if ($c.Tamper -eq 'Logout') { ' / logout' } elseif ($c.Tamper -eq 'Refresh') { ' / refresh' } elseif ($c.Tamper -eq 'NoNameIdPolicy') { ' / NameIDPolicy なし' } else { '' })
-    $c.Kind = if ($c.Tamper -eq 'None' -or $c.Tamper -eq 'Logout' -or $c.Tamper -eq 'Refresh' -or $c.Tamper -eq 'NoNameIdPolicy') { '正常' }
+    $c.Name = $c.Scheme + $(if ($c.Tamper -eq 'Logout') { ' / logout' } elseif ($c.Tamper -eq 'Refresh') { ' / refresh' } elseif ($c.Tamper -eq 'Revoke') { ' / revoke' } elseif ($c.Tamper -eq 'NoNameIdPolicy') { ' / NameIDPolicy なし' } else { '' })
+    $c.Kind = if ($c.Tamper -eq 'None' -or $c.Tamper -eq 'Logout' -or $c.Tamper -eq 'Refresh' -or $c.Tamper -eq 'Revoke' -or $c.Tamper -eq 'NoNameIdPolicy') { '正常' }
         else { '対照（' + $c.Tamper + '）' }
 }
 
@@ -612,6 +617,27 @@ function Invoke-Case($c, [string]$password)
             if (-not $new -or $new -eq $old) { return @{ Ng = '更新しても access_token が入れ替わらない' } }
             $how = if ($c.Scheme -eq 'oidc-pkjwt') { 'private_key_jwt' } else { 'client_secret_post' }
             return @{ Ng = ''; Detail = "refresh_token で更新した（$how で認証）。access_token が入れ替わり、UserInfo の sub が同じ" }
+        }
+
+        if ($c.Tamper -eq 'Revoke')
+        {
+            # ---- 取り消し（#847）：結果の画面の「取り消し」（POST /Home/Revoke）→ 結果の画面（印 revoked）→「更新」（POST /Home/Refresh）が断られる
+            #   アプリは、取り消しでもクライアント認証をし、取り消した refresh_token を Cookie にわざと残す（HomeController.Revoke の remarks）
+            if (-not $refresh) { return @{ Ng = "$($idpInfo.Name) が refresh_token を返さない（scope に offline_access）" } }
+            $r = Send-Http $client 'POST' "$appBase/Home/Revoke" @{ __RequestVerificationToken = (Get-Field $a.Body '__RequestVerificationToken') }
+            $r = Invoke-AppFollow $client $r
+            $b = Read-AppResult $r
+            if (-not $b) { return @{ Ng = "取り消しの後が結果の画面ではない（$($r.Status) $(($r.Url -split '\?')[0])）" } }
+            if ($b.Result -ne 'OK') { return @{ Ng = "取り消せない : $($b.Message)" } }
+            if ($b.Body -notmatch 'id="revoked"') { return @{ Ng = '取り消した印（revoked）が無い' } }
+            $r = Send-Http $client 'POST' "$appBase/Home/Refresh" @{ __RequestVerificationToken = (Get-Field $b.Body '__RequestVerificationToken') }
+            $r = Invoke-AppFollow $client $r
+            $d = Read-AppResult $r
+            if (-not $d) { return @{ Ng = "取り消した後の更新が、結果・失敗の画面ではない（$($r.Status) $(($r.Url -split '\?')[0])）" } }
+            if ($d.Result -eq 'OK') { return @{ Ng = '取り消したのに、更新できた（取り消しが効いていない）' } }
+            if (-not $d.Message.Contains('更新が断られました : invalid_grant')) { return @{ Ng = "取り消した後の更新が、別の理由で NG（$($d.Message)）" } }
+            $how = if ($c.Scheme -eq 'oidc-pkjwt') { 'private_key_jwt' } else { 'client_secret_post' }
+            return @{ Ng = ''; Detail = "refresh_token を取り消した（$how で認証）。その後の更新を IdP が invalid_grant で断った" }
         }
 
         if ($c.Tamper -ne 'Logout') { return @{ Ng = ''; Detail = $detail; IdToken = (Get-TableValue $a.Body 'tokens' 'id_token') } }

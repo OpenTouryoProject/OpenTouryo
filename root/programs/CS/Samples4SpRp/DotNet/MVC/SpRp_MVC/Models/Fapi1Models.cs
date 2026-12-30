@@ -26,6 +26,9 @@
 //*  2026/11/07  玄人 幸道         新規作成（#668）
 //*  2026/12/20  玄人 幸道         一般の OIDC の更新（refresh_token の有無・access_token の指紋・更新したか）を足した（#845）
 //*  2026/11/09  玄人 幸道         FAPI2 でも使う。結果に Profile（FAPI 1.0 / 2.0）と、預け先（PAR・/ros）を足した（#668 の追加）
+//*  2026/12/30  玄人 幸道         縛った証明書の指紋（CnfX5tS256）を足した（FAPI1 の送信者の拘束を mTLS にした。#859）
+//*  2026/12/30  玄人 幸道         一般の OIDC の取り消し（refresh_token を取り消したか）を足した（#847）
+//*  2026/12/30  玄人 幸道         一般の OIDC のログアウト（ログアウトできるか・ログアウトした結果か）を足した（#849）
 //**********************************************************************************
 
 namespace SpRp_MVC.Models
@@ -83,6 +86,9 @@ namespace SpRp_MVC.Models
         /// <summary>token_type</summary>
         public string TokenType { get; set; }
 
+        /// <summary>アクセス トークンが縛られた証明書の指紋（cnf.x5t#S256。FAPI1 の oauth2・oidc だけ。RFC 8705 §3.1。#859）</summary>
+        public string CnfX5tS256 { get; set; }
+
         /// <summary>id_token のクレーム（JSON）</summary>
         public string IdTokenClaims { get; set; }
 
@@ -97,5 +103,14 @@ namespace SpRp_MVC.Models
 
         /// <summary>refresh_token で更新した結果か（#845）</summary>
         public bool Refreshed { get; set; }
+
+        /// <summary>refresh_token を取り消した結果か（RFC 7009。#847）</summary>
+        public bool Revoked { get; set; }
+
+        /// <summary>サインインしていて、ログアウト（RP-Initiated Logout）できるか（一般の OIDC だけ。#849）</summary>
+        public bool CanLogout { get; set; }
+
+        /// <summary>ログアウト（RP-Initiated Logout）から戻った結果か（#849）</summary>
+        public bool SignedOut { get; set; }
     }
 }

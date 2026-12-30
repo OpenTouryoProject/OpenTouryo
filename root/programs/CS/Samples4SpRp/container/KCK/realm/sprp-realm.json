@@ -11,8 +11,8 @@
   "clientProfiles": {
     "profiles": [
       {
-        "name": "sprp-fapi-1-advanced-dpop",
-        "description": "fapi-1-advanced without secure-response-type (accepts response_mode=query.jwt) and holder-of-key-enforcer, with dpop-bind-enforcer (OpenTouryo#771)",
+        "name": "sprp-fapi-1-advanced",
+        "description": "fapi-1-advanced without secure-response-type (accepts response_mode=query.jwt). Sender-constrained by holder-of-key-enforcer (mTLS, RFC 8705) as in the built-in profile (OpenTouryo#771, #859)",
         "executors": [
           {
             "executor": "secure-session",
@@ -68,11 +68,9 @@
             }
           },
           {
-            "executor": "dpop-bind-enforcer",
+            "executor": "holder-of-key-enforcer",
             "configuration": {
-              "auto-configure": "true",
-              "enforce-authorization-code-binding-to-dpop": "false",
-              "allow-only-refresh-token-binding": "false"
+              "auto-configure": "true"
             }
           }
         ]
@@ -95,7 +93,7 @@
           }
         ],
         "profiles": [
-          "sprp-fapi-1-advanced-dpop"
+          "sprp-fapi-1-advanced"
         ]
       },
       {
@@ -396,7 +394,7 @@
       "webOrigins": [],
       "attributes": {
         "sprp.fapi": "fapi1",
-        "dpop.bound.access.tokens": "true",
+        "tls.client.certificate.bound.access.tokens": "true",
         "pkce.code.challenge.method": "S256",
         "token.endpoint.auth.signing.alg": "PS256",
         "authorization.signed.response.alg": "RS256",
@@ -506,7 +504,8 @@
       ],
       "webOrigins": [],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://localhost:44336/Oidc/SignedOut"
       }
     },
     {
@@ -529,6 +528,7 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "token.endpoint.auth.signing.alg": "PS256",
+        "post.logout.redirect.uris": "https://localhost:44336/Oidc/SignedOut",
         "use.jwks.url": "false",
         "use.jwks.string": "true",
         "jwks.string": "{\"keys\":[{\"kty\":\"RSA\",\"alg\":\"PS256\",\"use\":\"sig\",\"n\":\"rmLnq3chsnu8k11V_acJ9EAxcHU8w6B74LmNm0WFVEQWXm9t8m6QSfdBTzej-1zEbezZYNYSsJFCgo7Yn-N1WcADSMgy6XhYbT8nbbpQ79TmkI_uiSUvKrrxRiSm2IT9RwZ7V7ftUebmB9bbC0OODZ_TbL0ZUhMlWNq0nAn0pbqebZ2Jl1XtLDTq9UrylAueRguvzE72z5BXwU18KO2yjyu4AJJH9OZ-SfRKGyYpSrw8GjDXL6nNnp5MOfNMoy1xUeHkLV_2ZUH-2KXWxBVrPmXEX3Vmyp7eVIakWfkk3ixn5sfCfLrzFHFj_21e_teOVQTeXQIQqJq7AZCGu6iqQQ\",\"e\":\"AQAB\",\"kid\":\"EsH_qKo5ycKyU6slnhEYFCvkdaYtVQxcJlo_ZZsuIBw\"}]}"

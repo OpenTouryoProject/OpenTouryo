@@ -58,6 +58,8 @@
 //*  2017/02/28  西野 大介         エラーログの見直し（その他の例外の場合、ex.ToString()を出力）
 //*  2018/07/19  西野 大介         復元後のユーザー情報をSessionに設定するコードを追加
 //*  2021/05/23  西野 大介         キャッシュ制御ヘッダの二重追加エラーの対応
+//*  2026/12/28  玄人 幸道         ACCESS ログの行に書く値を、LogSanitizer.EncodeField（列の値）・IndentContinuation
+//*                                （スタック トレース・Exception.ToString()）で無害化した（ログの偽造。CWE-117。#856）
 //**********************************************************************************
 
 using System;
@@ -260,10 +262,10 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + UserInfo.UserName +
-                "," + Request.UserHostAddress +
-                "," + eventName +
-                "," + this.ContentPageFileNoEx;
+                "," + LogSanitizer.EncodeField(UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(Request.UserHostAddress) +
+                "," + LogSanitizer.EncodeField(eventName) +
+                "," + LogSanitizer.EncodeField(this.ContentPageFileNoEx);
 
             // Log4Netへログ出力
             LogIF.InfoLog("ACCESS", strLogMessage);
@@ -445,11 +447,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + UserInfo.UserName +
-                "," + Request.UserHostAddress +
+                "," + LogSanitizer.EncodeField(UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(Request.UserHostAddress) +
                 "," + "----->" +
-                "," + this.ContentPageFileNoEx +
-                "," + fxEventArgs.ButtonID;
+                "," + LogSanitizer.EncodeField(this.ContentPageFileNoEx) +
+                "," + LogSanitizer.EncodeField(fxEventArgs.ButtonID);
 
             // Log4Netへログ出力
             LogIF.InfoLog("ACCESS", strLogMessage);
@@ -486,11 +488,11 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + UserInfo.UserName +
-                "," + Request.UserHostAddress +
+                "," + LogSanitizer.EncodeField(UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(Request.UserHostAddress) +
                 "," + "<-----" +
-                "," + this.ContentPageFileNoEx +
-                "," + fxEventArgs.ButtonID +
+                "," + LogSanitizer.EncodeField(this.ContentPageFileNoEx) +
+                "," + LogSanitizer.EncodeField(fxEventArgs.ButtonID) +
                 "," + "" +
                 "," + perfRec.ExecTime +
                 "," + perfRec.CpuTime;
@@ -654,16 +656,16 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + UserInfo.UserName +
-                "," + Request.UserHostAddress +
+                "," + LogSanitizer.EncodeField(UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(Request.UserHostAddress) +
                 "," + "<-----" +
-                "," + this.ContentPageFileNoEx +
-                "," + fxEventArgs.ButtonID +
+                "," + LogSanitizer.EncodeField(this.ContentPageFileNoEx) +
+                "," + LogSanitizer.EncodeField(fxEventArgs.ButtonID) +
                 "," + "" +
                 "," + this.perfRec.ExecTime +
                 "," + this.perfRec.CpuTime +
-                "," + baEx.messageID +
-                "," + baEx.Message; // baEx
+                "," + LogSanitizer.EncodeField(baEx.messageID) +
+                "," + LogSanitizer.EncodeField(baEx.Message); // baEx
 
             // Log4Netへログ出力
             LogIF.WarnLog("ACCESS", strLogMessage);
@@ -707,17 +709,17 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + UserInfo.UserName +
-                "," + Request.UserHostAddress +
+                "," + LogSanitizer.EncodeField(UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(Request.UserHostAddress) +
                 "," + "<-----" +
-                "," + this.ContentPageFileNoEx +
-                "," + fxEventArgs.ButtonID +
+                "," + LogSanitizer.EncodeField(this.ContentPageFileNoEx) +
+                "," + LogSanitizer.EncodeField(fxEventArgs.ButtonID) +
                 "," + "" +
                 "," + this.perfRec.ExecTime +
                 "," + this.perfRec.CpuTime +
-                "," + bsEx.messageID +
-                "," + bsEx.Message + "\r\n" +
-                "," + bsEx.StackTrace; // bsEX
+                "," + LogSanitizer.EncodeField(bsEx.messageID) +
+                "," + LogSanitizer.EncodeField(bsEx.Message) + "\r\n" +
+                "," + LogSanitizer.IndentContinuation(bsEx.StackTrace); // bsEX
 
             // Log4Netへログ出力
             LogIF.ErrorLog("ACCESS", strLogMessage);
@@ -765,17 +767,17 @@ namespace Touryo.Infrastructure.Business.Presentation
             // エラーメッセージID, エラーメッセージ等
             // ------------
             string strLogMessage =
-                "," + UserInfo.UserName +
-                "," + Request.UserHostAddress +
+                "," + LogSanitizer.EncodeField(UserInfo.UserName) +
+                "," + LogSanitizer.EncodeField(Request.UserHostAddress) +
                 "," + "<-----" +
-                "," + this.ContentPageFileNoEx +
-                "," + fxEventArgs.ButtonID +
+                "," + LogSanitizer.EncodeField(this.ContentPageFileNoEx) +
+                "," + LogSanitizer.EncodeField(fxEventArgs.ButtonID) +
                 "," + "" +
                 "," + this.perfRec.ExecTime +
                 "," + this.perfRec.CpuTime +
                 "," + "other Exception" +
-                "," + ex.Message + "\r\n" + 
-                ex.ToString(); // ex
+                "," + LogSanitizer.EncodeField(ex.Message) + "\r\n" + 
+                LogSanitizer.IndentContinuation(ex.ToString()); // ex
 
             // Log4Netへログ出力
             LogIF.ErrorLog("ACCESS", strLogMessage);

@@ -35,6 +35,7 @@
 //*  2013/07/09  西野 大介         静的SQLでもユーザパラメタを保存（操作ログで使用する用途）
 //*  2015/07/05  Sai               Implemented virtual property of IDbCommand in DamODBC class 
 //*  2017/09/06  西野 大介         IN句展開、ArrayListに加えて、List<T>のサポートを追加
+//*  2026/12/29  玄人 幸道         セキュリティの規則のアナライザ（AnalysisModeSecurity=All）の警告を、理由を書いて抑えた（#862）
 //**********************************************************************************
 
 using System;
@@ -332,6 +333,7 @@ namespace Touryo.Infrastructure.Public.Db
         /// <param name="commandText">実行するSQL文</param>
         /// <param name="commandType">コマンドの種類</param>
         /// <remarks>通常、Dao経由で利用する。</remarks>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "Dam は、呼び出し側が渡す SQL の文をそのまま実行する部品である（文を作るのは呼び出し側で、値はパラメタで渡す）。#862")]
         public override void SetSqlByCommand(string commandText, CommandType commandType)
         {
             // コマンド テキストが、動的パラメタライズド クエリであるか確認する。
@@ -503,6 +505,7 @@ namespace Touryo.Infrastructure.Public.Db
         /// SQLインジェクションされる可能性があるユーザ入力は「userParameterValue」に指定しないこと。
         /// 通常、Dao経由で利用する。
         /// </remarks>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "ユーザパラメタは、値を SQL の文に文字のまま埋める機能で、SQL インジェクションされうる利用者の入力を渡さないことを remarks で約束している。#862")]
         public override void SetUserParameter(string userParameterName, string userParameterValue)
         {
             if (this.IsDPQ)
@@ -542,6 +545,7 @@ namespace Touryo.Infrastructure.Public.Db
         /// ・動的パラメタライズド クエリ
         /// 制御用メソッド
         /// </summary>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "動的パラメタライズド クエリの定義（タグ）から文を組み立てるだけで、値はパラメタで渡す（IN 句もパラメタに展開する）。#862")]
         private void PreExecQuery()
         {
             if (this.IsDPQ)
@@ -633,6 +637,7 @@ namespace Touryo.Infrastructure.Public.Db
         /// 通常のパラメタライズド クエリの
         /// 「名前バインド」を「順番バインド」に置換する。
         /// </summary>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities", Justification = "名前付きのパラメタの記号を、ODBC の順番バインドの ? に置き換えるだけで、値は埋めない。#862")]
         private void ChangesToOrderBind()
         {
             // Command.Parametersの退避

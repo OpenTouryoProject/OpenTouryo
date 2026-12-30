@@ -34,6 +34,8 @@
 '*                                ・sqlTextFilePathを自動連結
 '*                                ・EmbeddedResourceLoaderに対応
 '*  2018/08/07  西野 大介         CommandType.StoredProcedureを設定可能に。
+'*  2026/12/29  玄人 幸道         SQLTRACE ログの行に書く値を、LogSanitizer.EncodeField（利用者の名前）・EncodeTrailingField
+'*                                （実行した SQL の情報。1 行に保つ）で包んだ（ログの偽造。CWE-117。#860）
 '**********************************************************************************
 
 Imports System
@@ -128,7 +130,8 @@ Namespace Touryo.Infrastructure.Business.Dao
 			' ------------
 			' 処理時間（実行時間）, 処理時間（CPU時間）, 実行したSQLの情報
 			' ------------
-			Dim strLogMessage As String = Convert.ToString(Me.perfRec.ExecTime) & "," & Convert.ToString(Me.perfRec.CpuTime) & "," & sql
+			' 実行したSQLの情報（行の最後の列。パラメタの値を含む）は、, と % を残して 1 行に保つ（#860）
+			Dim strLogMessage As String = Convert.ToString(Me.perfRec.ExecTime) & "," & Convert.ToString(Me.perfRec.CpuTime) & "," & LogSanitizer.EncodeTrailingField(sql)
 
 			' Log4Netへログ出力
 					' SQLトレースログ（OFF）
@@ -180,7 +183,8 @@ Namespace Touryo.Infrastructure.Business.Dao
 			' ------------
 			' 処理時間（実行時間）, 処理時間（CPU時間）, ユーザ名, 実行したSQLの情報
 			' ------------
-			Dim strLogMessage As String = (Convert.ToString(Me.perfRec.ExecTime) & "," & Convert.ToString(Me.perfRec.CpuTime) & ",") + DirectCast(Me.GetDam().Obj, MyUserInfo).UserName & "," & sql
+			' ユーザ名は列の値として符号化し、実行したSQLの情報は 1 行に保つ（#860）
+			Dim strLogMessage As String = (Convert.ToString(Me.perfRec.ExecTime) & "," & Convert.ToString(Me.perfRec.CpuTime) & ",") + LogSanitizer.EncodeField(DirectCast(Me.GetDam().Obj, MyUserInfo).UserName) & "," & LogSanitizer.EncodeTrailingField(sql)
 
 			' Log4Netへログ出力
 					' SQLトレースログ（OFF）

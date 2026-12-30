@@ -48,6 +48,7 @@
 //*                                プロセスが落ちていたのを修正（#608）。ハッシュは従来の既定のSHA1を渡す。
 //*                                合わせて、.NET側で共有キーと初期化ベクタを別々に導出しており、
 //*                                初期化ベクタが共有キーの先頭と同じになっていたのを、従来どおり連続して取り出すようにした。
+//*  2026/12/29  玄人 幸道         セキュリティの規則のアナライザ（AnalysisModeSecurity=All）の警告を、理由を書いて抑えた（#862）
 //**********************************************************************************
 
 using System;
@@ -148,6 +149,7 @@ namespace Touryo.Infrastructure.Public.Security
         /// <param name="source">暗号化するバイト配列</param>
         /// <param name="password">暗号化に使用するパスワード</param>
         /// <returns>暗号化されたバイト配列</returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5401:Do not use CreateEncryptor with non-default IV", Justification = "パスワードとソルトから鍵と IV を導出する設計で、同じパスワード・ソルトでは IV が同じになる。安全な使い方を remarks に書いている（#821）。#862")]
         public byte[] EncryptBytes(byte[] source, string password)
         {
             // 暗号化サービスプロバイダを生成
@@ -288,6 +290,7 @@ namespace Touryo.Infrastructure.Public.Security
         /// 対称アルゴリズムによる
         /// 暗号化サービスプロバイダ
         /// </returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5358:Review cipher mode usage with cryptography experts", Justification = "暗号モードは、列挙型で利用者が選べる。選べなくすると公開 API の振る舞いが変わる（後方互換性）。#862")]
         private SymmetricAlgorithm CreateSymmetricAlgorithm(EnumSymmetricAlgorithm esa)
         {
             //esa = EnumSymmetricAlgorithm.AesManaged
@@ -354,6 +357,8 @@ namespace Touryo.Infrastructure.Public.Security
         /// <param name="cm">CipherMode</param>
         /// <param name="pm">PaddingMode</param>
         /// <returns>SymmetricAlgorithm</returns>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5350:Do Not Use Weak Cryptographic Algorithms", Justification = "列挙型で利用者が選べる方式の 1 つで、相互運用と既存のデータのために残している。選べなくすると公開 API の振る舞いが変わる（後方互換性）。#862")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "列挙型で利用者が選べる方式の 1 つで、相互運用と既存のデータのために残している。選べなくすると公開 API の振る舞いが変わる（後方互換性）。#862")]
         private SymmetricAlgorithm CreateSymmetricAlgorithm(EnumSymmetricAlgorithm esa, CipherMode cm, PaddingMode pm)
         {
             #region Constructor

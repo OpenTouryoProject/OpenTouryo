@@ -38,6 +38,7 @@
 //*  2026/12/15  玄人 幸道         bearer の確認が無い Assertion・評価できない条件の付いた Assertion を断るテストを足した（#798）
 //*  2026/12/16  玄人 幸道         POST の応答・要求の rsa-sha1 の署名を、既定で断り、sigAlgs に RSAwithSHA1 を並べれば受けることのテストを足した（#822）
 //*  2026/12/17  玄人 幸道         要求に ForceAuthn を付けられる版のテストを足した（#823）
+//*  2026/12/29  玄人 幸道         Redirect の応答・要求を展開した後の大きさが上限を超えれば、読めないものとして断ることのテストを足した（#863）
 //**********************************************************************************
 
 using System;
@@ -275,6 +276,57 @@ namespace TestFramework.Authentication
             XmlDocument req;
             Assert.That(SAML2Client.VerifyRequest(null, post, new RSA[] { TestCertificates.RsaPublicKey() },
                 out iss, out id, out req), Is.False);
+        }
+
+        /// <summary>
+        /// Redirect：展開した後の大きさが上限（既定 256 KB）を超える応答・要求は、署名を確かめる前に、読めないものとして断る
+        /// （理由つきの版は Unreadable、VerifyRequest は false、bool 版の VerifyResponse は InvalidDataException。#863）。
+        /// 同じ応答でも、上限を広げれば通る（断ったのは大きさのため）。
+        /// </summary>
+        [Test]
+        [Basis("#863（HTTP-Redirect Binding のメッセージの展開に、展開した後の大きさの上限を持つ）")]
+        [Basis("設計：SAML2Bindings.DecodeRedirect の remarks（上限を超えたら InvalidDataException）")]
+        [Basis("設計：SAML2Client.VerifyRequest の remarks（外から来た値なので、読めなくても例外にせず false を返す）")]
+        public void Redirect_InflatedOverLimit_Unreadable()
+        {
+            // 署名の対象（根の要素）の外に、300,000 文字の注釈を置く（縮めると 1 KB ほど。展開すると 256 KB を超える）
+            string padding = "<!--" + new string('A', 300000) + "-->";
+            string saml = padding + SAML2BindingsTests.CreateResponse(SAML2Enum.StatusCode.Success, true).OuterXml;
+            DigitalSignParam ds = new DigitalSignParam(
+                TestCertificates.RsaPrivateKey().ExportParameters(true), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            string query = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Response, saml, "", ds);
+            Assert.That(query.Length, Is.LessThan(4096), "小さなクエリ");
+
+            SAML2VerifyResult r = SAML2Client.VerifyResponseWithReason(query, null, new RSA[] { TestCertificates.RsaPublicKey() },
+                SAML2BindingsTests.Issuer, "", "", null, null);
+            Assert.That(r.IsValid, Is.False);
+            Assert.That(r.Reason, Is.EqualTo(SAML2VerifyResult.Reasons.Unreadable));
+            Assert.That(r.ReasonDescription, Does.Contain("InvalidDataException"));
+
+            Assert.That(() => Verify(query, null, TestCertificates.RsaCer), Throws.TypeOf<System.IO.InvalidDataException>(), "bool 版");
+
+            string reqId;
+            string request = padding + SAML2Bindings.CreateRequest("https://sp.example.com/",
+                SAML2Enum.ProtocolBinding.HttpPost, SAML2Enum.NameIDFormat.EmailAddress,
+                "https://sp.example.com/acs", out reqId).OuterXml;
+            string requestQuery = SAML2Bindings.EncodeAndSignRedirect(SAML2Enum.RequestOrResponse.Request, request, "", ds);
+            string iss, id;
+            XmlDocument req;
+            Assert.That(SAML2Client.VerifyRequest(requestQuery, null, new RSA[] { TestCertificates.RsaPublicKey() },
+                out iss, out id, out req), Is.False, "要求");
+
+            long before = SAML2Bindings.MaxInflatedSize;
+            try
+            {
+                SAML2Bindings.MaxInflatedSize = 1024 * 1024;
+                SAML2VerifyResult wide = SAML2Client.VerifyResponseWithReason(query, null, new RSA[] { TestCertificates.RsaPublicKey() },
+                    SAML2BindingsTests.Issuer, "", "", null, null);
+                Assert.That(wide.IsValid, Is.True, "上限を広げれば通る : " + wide.ReasonDescription);
+            }
+            finally
+            {
+                SAML2Bindings.MaxInflatedSize = before;
+            }
         }
 
         /// <summary>理由つきの版で検証する（IdP の証明書）</summary>

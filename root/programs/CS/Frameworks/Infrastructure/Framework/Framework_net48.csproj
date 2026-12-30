@@ -155,6 +155,7 @@
     <Compile Include="Authentication\SAML2Attributes.cs" />
     <Compile Include="Authentication\SAML2Metadata.cs" />
     <Compile Include="Authentication\SAML2VerifyResult.cs" />
+    <Compile Include="Authentication\TrustedIssuer.cs" />
     <Compile Include="Business\BaseLogic.cs" />
     <Compile Include="Business\TransactionControl.cs" />
     <Compile Include="Common\BaseParameterValue.cs" />

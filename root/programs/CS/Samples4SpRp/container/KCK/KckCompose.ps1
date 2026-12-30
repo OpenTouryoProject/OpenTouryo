@@ -22,6 +22,8 @@
     ＜クライアント証明書（MTLS）＞
       **常に受け付ける**（https-client-auth=request。求めるが、無くても通す）。FAPI2 の par_mtls（tls_client_auth）が使う。
       **信頼するのは、テスト用のクライアント証明書（C:\root\files\resource\X509\SHA256RSAClientCert.cer。自己署名）だけ**で、Up のたびに cert\ に写す。
+      **E2E の対照 WrongCert の証明書（同じフォルダの SHA256RSA_Client.cer。自己署名の CN=x）も信頼する**（#848）。
+      TLS で断らずに通し、登録の Subject DN（CN=MPAS Test Client）と合わないことで、Keycloak が tls_client_auth を断るのを見るため。
       証明書を持たないクライアント（CLI など）は、そのまま通る。
 
     ＜状態は残らない＞
@@ -69,6 +71,7 @@
      2026/11/19  玄人 幸道         コメントを直した（このリポジトリの .cer を、MPAS の現行のものに揃えた。#705）
      2026/11/19  玄人 幸道         -Wsl2 を追加した（WSL2 の Docker で動かす。VM が止まらないよう、常駐のプロセスを立てる。#712）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+     2026/12/30  玄人 幸道         E2E の対照 WrongCert の証明書（SHA256RSA_Client.cer）も信頼するようにした（#848）
 #>
 [CmdletBinding()]
 param(
@@ -143,6 +146,17 @@ if ($Action -eq 'Up')
     Copy-Item $clientCer (Join-Path $certDir 'mpas-test-client.pem') -Force
     Write-Output "  MTLS : $clientCer を信頼する（https-client-auth=request）"
 
+    # **E2E の対照 WrongCert の証明書も信頼する**（登録の Subject DN と合わない証明書。TLS では通し、tls_client_auth で断られるのを見る。#848）。
+    #   この .cer は、openssl が付けた見出し（Bag Attributes）が先頭にあるので、BEGIN〜END の部分だけを写す
+    $wrongCer = Join-Path (Split-Path $clientCer) 'SHA256RSA_Client.cer'
+    $wrongPem = [regex]::Match([IO.File]::ReadAllText($wrongCer), '-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----')
+    if (-not $wrongPem.Success)
+    {
+        throw "E2E の対照 WrongCert の証明書を読めません : $wrongCer"
+    }
+    [IO.File]::WriteAllText((Join-Path $certDir 'wrong-client.pem'), $wrongPem.Value + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    Write-Output "  MTLS : $wrongCer も信頼する（E2E の対照 WrongCert。#848）"
+
     # **Linux では、コンテナの中の Keycloak の利用者が読めるよう、cert\ の読み取りを開く**（#703）。
     #   dotnet dev-certs は、書き出すファイルを所有者だけが読める（0600）にする。マウントしたファイルは、
     #   ホストの所有者・権限のまま見えるので、Keycloak（ホストとは別の利用者）は読めずに起動で止まる。
@@ -150,7 +164,7 @@ if ($Action -eq 'Up')
     #   開くのは、cert\ に書き出した写し（.gitignore の対象。localhost だけの開発用証明書と、テスト用の公開の証明書）だけ。
     if ([bool]$IsLinux)
     {
-        & chmod 0644 $pem $key (Join-Path $certDir 'mpas-test-client.pem')
+        & chmod 0644 $pem $key (Join-Path $certDir 'mpas-test-client.pem') (Join-Path $certDir 'wrong-client.pem')
         if ($LASTEXITCODE -ne 0) { throw "cert\ の読み取りを開けません（chmod の終了コード $LASTEXITCODE）。" }
     }
 }

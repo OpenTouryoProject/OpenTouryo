@@ -31,6 +31,8 @@
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
 //*  2026/12/10  玄人 幸道         Request Object の有効期間・署名鍵・DPoP の鍵を Fapi1Controller と共有した（FAPI1 も使うため。振る舞いは変えない。#767）
 //*  2026/12/20  玄人 幸道         DPoP の署名器を、要求ごとに作る（Fapi1Controller.CreateDPoPSigner。JWS はスレッドセーフでない。#839）
+//*  2026/12/30  玄人 幸道         par_mtls で、アクセス トークンが証明書に縛られたこと（cnf.x5t#S256）を確かめる（Fapi1Controller.VerifyCertificateBinding。#867）
+//*  2026/12/30  玄人 幸道         E2E の対照のための設定 SpRp_Fapi2OmitDPoPForE2E（par・ros のトークン要求に DPoP の証明を付けない）を足した（#848）
 //**********************************************************************************
 
 using System;
@@ -73,7 +75,9 @@ namespace SpRp_MVC.Controllers
     ///   **`par`・`ros` は、DPoP の証明を付ける版（`TokenRequestWithDPoPAsync`）**で、トークンを DPoP の鍵に縛る（#725）
     /// - **アクセス トークンは、送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1。DPoP（RFC 9449）か MTLS（RFC 8705））。
     ///   MPAS は、fapi2 の登録で、縛れないトークン要求を `invalid_request` で断る（MultiPurposeAuthSite#429）。
-    ///   **`par`・`ros` は、`token_type` が `DPoP` でなければ断り**（RFC 9449 §5。縛られていないトークンを受けない）、UserInfo も同じ鍵の証明を付けて呼ぶ（§7.1）
+    ///   **`par`・`ros` は、`token_type` が `DPoP` でなければ断り**（RFC 9449 §5。縛られていないトークンを受けない）、UserInfo も同じ鍵の証明を付けて呼ぶ（§7.1）。
+    ///   **`par_mtls` は、アクセス トークンの `cnf.x5t#S256` が自分の証明書の指紋でなければ断る**（RFC 8705 §3.1。mTLS では `token_type` が `Bearer` のままなので。
+    ///   `Fapi1Controller.VerifyCertificateBinding`。署名を確かめない理由は、その remarks。#867）
     /// - **response_mode は `query`（既定）か `query.jwt`（JARM）**（Request Object に入れる）。戻りの確かめは `Fapi1Controller` と同じ
     /// - **id_token は、暗号化されて返ることがある**（MPAS は、fapi2 の登録に公開鍵があると Nested JWT（JWE の中に JWS）にする。
     ///   Keycloak は、登録で暗号化を指定したとき。`Samples4SpRp/container/KCK`）。
@@ -82,6 +86,10 @@ namespace SpRp_MVC.Controllers
     /// **`par_mtls` は、クライアント証明書を求める IdP で通る**（スタブは `StubCompose.ps1 -Mtls`。MultiPurposeAuthSite#351）。
     /// 証明書は、起動のときに部品の HttpClient に載せる（`Program.CreateHttpClient`。`SpRp_ClientCertPfxFilePath`）。
     /// 求めない IdP（既定のスタブ）では、PAR が `invalid_client` で断られる。
+    ///
+    /// **E2E の対照のための設定 `SpRp_Fapi2OmitDPoPForE2E`**（既定は無し＝`false`。`MvcFapi2E2E.ps1` の対照 `NoDPoP` だけが `true` にする。#848）：
+    /// `true` なら、`par`・`ros` のトークン要求に DPoP の証明を付けない。**IdP が、縛れないトークン要求を断ることを見るため**の口で、
+    /// アプリの確かめ（`token_type` が `DPoP` でなければ断る）は省かない（IdP が縛らずに発行しても、アプリが断る）。配備では使わない。
     /// </remarks>
     public class Fapi2Controller : Controller
     {
@@ -336,7 +344,8 @@ namespace SpRp_MVC.Controllers
             // **private_key_jwt（aud は issuer。FAPI 2.0 Security Profile §5.3.2.1）か tls_client_auth（RFC 8705 §2）＋ PKCE の code_verifier**（OpenTouryo#676 の版）
             //   **トークンは送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1）：par_mtls は証明書に（RFC 8705 §3）、par・ros は DPoP の鍵に（RFC 9449。#725）
             bool mtls = s.Flow == FlowParMtls;
-            Tuple<JWS, JObject> dpop = mtls ? null : Fapi1Controller.CreateDPoPSigner();
+            bool omitDPoP = !mtls && Fapi2Controller.OmitDPoPForE2E;
+            Tuple<JWS, JObject> dpop = (mtls || omitDPoP) ? null : Fapi1Controller.CreateDPoPSigner();
             string tokenResponse;
             if (mtls)
             {
@@ -346,6 +355,16 @@ namespace SpRp_MVC.Controllers
                     client_id: clientId, client_secret: null, client_assertion: null,
                     redirect_uri: Fapi2Controller.RedirectUri, code: code, code_verifier: s.CodeVerifier,
                     authMethod: OAuth2AndOIDCEnum.AuthMethods.tls_client_auth);
+            }
+            else if (omitDPoP)
+            {
+                // **E2E の対照（NoDPoP）：DPoP の証明を付けずに送る**（IdP が、縛れないトークン要求を断ることを見る。#848）
+                result.AuthMethod = "private_key_jwt ＋ PKCE（S256）（E2E の対照：DPoP の証明を付けない）";
+                tokenResponse = await OAuth2AndOIDCClient.GetAccessTokenByCodeAsync(
+                    discovery.TokenEndpoint,
+                    client_id: clientId, client_secret: null, client_assertion: Fapi1Controller.CreateClientAssertion(clientId, issuer),
+                    redirect_uri: Fapi2Controller.RedirectUri, code: code, code_verifier: s.CodeVerifier,
+                    authMethod: OAuth2AndOIDCEnum.AuthMethods.private_key_jwt);
             }
             else
             {
@@ -392,6 +411,17 @@ namespace SpRp_MVC.Controllers
                 return "DPoP の証明を付けたのに、token_type が DPoP ではありません（" + result.TokenType + "）。縛られていないトークンは受けない。";
             }
 
+            // **par_mtls は、証明書に縛られていないトークンなら断る**（RFC 8705 §3.1。FAPI 2.0 Security Profile §5.3.2.1。#867）
+            if (mtls)
+            {
+                string bindingError = Fapi1Controller.VerifyCertificateBinding(accessToken, out string x5t);
+                result.CnfX5tS256 = x5t;
+                if (bindingError != null)
+                {
+                    return bindingError;
+                }
+            }
+
             #endregion
 
             #region id_token・UserInfo
@@ -436,7 +466,7 @@ namespace SpRp_MVC.Controllers
             result.IdTokenClaims = claims.ToString(Formatting.Indented);
 
             // **DPoP に縛られたトークンは、同じ鍵の証明を付けて送る**（Authorization: DPoP と ath。RFC 9449 §7.1。Bearer では断られる）
-            JObject userInfo = Fapi1Controller.ParseJson(mtls
+            JObject userInfo = Fapi1Controller.ParseJson(dpop == null
                 ? await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken)
                 : await OAuth2AndOIDCClient.GetUserInfoAsync(discovery.UserInfoEndpoint, accessToken, dpop.Item1, dpop.Item2));
             if (userInfo == null)
@@ -484,6 +514,16 @@ namespace SpRp_MVC.Controllers
         private static string PushedToOf(string flow)
         {
             return flow == FlowRos ? "/ros" : flow == FlowParMtls ? "PAR（tls_client_auth）" : "PAR（private_key_jwt）";
+        }
+
+        /// <summary>E2E の対照（NoDPoP）のために、par・ros のトークン要求に DPoP の証明を付けないか（SpRp_Fapi2OmitDPoPForE2E。#848）</summary>
+        /// <remarks>設定が無いか、true と読めなければ false（付ける）。クラスの remarks を参照</remarks>
+        private static bool OmitDPoPForE2E
+        {
+            get
+            {
+                return bool.TryParse(GetConfigParameter.GetConfigValue("SpRp_Fapi2OmitDPoPForE2E"), out bool omit) && omit;
+            }
         }
 
         /// <summary>戻り先（サンプル独自のキー。FAPI1 の SpRp_RedirectUri とは別の登録）</summary>

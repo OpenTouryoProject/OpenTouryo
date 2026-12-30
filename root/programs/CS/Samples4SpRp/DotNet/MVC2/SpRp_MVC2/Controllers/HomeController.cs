@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/09  玄人 幸道         新規作成（#762）
 //*  2026/12/20  玄人 幸道         refresh_token での更新（Refresh。秘密を持つクライアントは更新でも認証する）を足した（#845）
+//*  2026/12/30  玄人 幸道         refresh_token の取り消し（Revoke。秘密を持つクライアントは取り消しでも認証する。RFC 7009）を足した（#847）
 //**********************************************************************************
 
 using System;
@@ -94,6 +95,7 @@ namespace SpRp_MVC2.Controllers
 
             this.ViewData["Scheme"] = auth.Properties.Items.TryGetValue(Program.SchemeItemKey, out string s) ? s : "";
             this.ViewData["Refreshed"] = auth.Properties.Items.ContainsKey("sprp.refreshed");
+            this.ViewData["Revoked"] = auth.Properties.Items.ContainsKey("sprp.revoked");
             this.ViewData["Claims"] = this.User.Claims.Select(c => new KeyValuePair<string, string>(c.Type, c.Value)).ToList();
             this.ViewData["Tokens"] = auth.Properties.GetTokens()
                 .Select(t => new KeyValuePair<string, string>(t.Name, t.Value)).ToList();
@@ -129,22 +131,8 @@ namespace SpRp_MVC2.Controllers
             {
                 { "grant_type", "refresh_token" },
                 { "refresh_token", refreshToken },
-                { "client_id", options.ClientId },
             };
-            if (scheme == Program.OidcPrivateKeyJwtScheme)
-            {
-                IConfigurationSection section = this.config.GetSection("SpRp:OidcPrivateKeyJwt");
-                using (X509Certificate2 cert = X509CertificateLoader.LoadPkcs12FromFile(
-                    section["RsaPfxFilePath"], section["RsaPfxPassword"], X509KeyStorageFlags.EphemeralKeySet))
-                {
-                    form["client_assertion_type"] = OidcConstants.ClientAssertionTypeJwtBearer;
-                    form["client_assertion"] = Program.CreateClientAssertion(options.ClientId, options.Authority.TrimEnd('/'), cert);
-                }
-            }
-            else
-            {
-                form["client_secret"] = options.ClientSecret;
-            }
+            this.AddClientAuthentication(form, scheme, options);
 
             JsonElement token;
             using (HttpResponseMessage res = await options.Backchannel.PostAsync(discovery.TokenEndpoint, new FormUrlEncodedContent(form)))
@@ -196,6 +184,97 @@ namespace SpRp_MVC2.Controllers
             await this.HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, auth.Principal, auth.Properties);
 
             return this.Redirect("/Home/Result");
+        }
+
+        /// <summary>refresh_token を取り消す（RFC 7009）</summary>
+        /// <returns>IActionResult（結果の画面へ。失敗は Error）</returns>
+        /// <remarks>
+        /// **ASP.NET Core の OIDC は、取り消しの口を持たない**ので、取り消しの要求を自分で送る（#847。`Refresh` と同じ）。
+        /// **秘密を持つクライアントは、取り消しでもクライアント認証をする**（RFC 7009 §2.1。サインインと同じ方法：
+        /// `oidc`・`oidc-nopar` は client_secret_post、`oidc-pkjwt` は private_key_jwt）。`token_type_hint` は `refresh_token`。
+        ///
+        /// **取り消しの応答だけでは、取り消せたかが分からない**（RFC 7009 §2.2：無効なトークンでも 200 を返す）。
+        /// そこで、**取り消した refresh_token を、Cookie にわざと残す**。結果の画面の「更新」で、IdP が断ることを見られる（E2E が見る）。
+        /// 断られるのは、取り消しが効いたとき（RFC 7009 §2.1：取り消した後は使えない）。SpRp_MVC の `OidcController.Revoke` と同じ作り。
+        /// </remarks>
+        [Authorize]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Revoke()
+        {
+            AuthenticateResult auth = await this.HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            string scheme = auth.Properties.Items.TryGetValue(Program.SchemeItemKey, out string s) ? s : "";
+            string refreshToken = auth.Properties.GetTokenValue("refresh_token");
+            if (scheme == Saml2Controller.Saml2Scheme || string.IsNullOrEmpty(refreshToken))
+            {
+                return this.Redirect("/Home/Error?message=" + Uri.EscapeDataString("refresh_token がありません（" + scheme + "）。"));
+            }
+
+            OpenIdConnectOptions options = this.oidcOptions.Get(scheme);
+            OpenIdConnectConfiguration discovery = await options.ConfigurationManager.GetConfigurationAsync(this.HttpContext.RequestAborted);
+            if (string.IsNullOrEmpty(discovery.RevocationEndpoint))
+            {
+                // **取り消しの口は任意**（RFC 8414 §2 の revocation_endpoint は OPTIONAL）
+                return this.Redirect("/Home/Error?message=" + Uri.EscapeDataString("Discovery に revocation_endpoint がありません。"));
+            }
+
+            Dictionary<string, string> form = new Dictionary<string, string>
+            {
+                { "token", refreshToken },
+                { "token_type_hint", "refresh_token" },
+            };
+            this.AddClientAuthentication(form, scheme, options);
+
+            using (HttpResponseMessage res = await options.Backchannel.PostAsync(discovery.RevocationEndpoint, new FormUrlEncodedContent(form)))
+            {
+                // **成功は 200 で、本文は空でよい**（RFC 7009 §2.2）。エラーなら JSON の error がある（§2.2.1）
+                string body = await res.Content.ReadAsStringAsync();
+                if (!res.IsSuccessStatusCode)
+                {
+                    string error = "";
+                    try
+                    {
+                        JsonElement json = JsonDocument.Parse(body).RootElement;
+                        error = json.TryGetProperty("error", out JsonElement e) ? e.GetString() : "";
+                    }
+                    catch (JsonException)
+                    {
+                        // JSON でなければ、状態コードだけを出す
+                    }
+                    return this.Redirect("/Home/Error?message=" + Uri.EscapeDataString("取り消しが断られました（" + (int)res.StatusCode + "）: " + error));
+                }
+            }
+
+            // 取り消した refresh_token は、わざと残す（remarks）
+            auth.Properties.Items.Remove("sprp.refreshed");
+            auth.Properties.Items["sprp.revoked"] = "true";
+            await this.HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, auth.Principal, auth.Properties);
+
+            return this.Redirect("/Home/Result");
+        }
+
+        /// <summary>クライアント認証を、本文に足す（更新・取り消しで共通。サインインと同じ方法）</summary>
+        /// <param name="form">本文</param>
+        /// <param name="scheme">スキーム</param>
+        /// <param name="options">そのスキームの OIDC の設定</param>
+        /// <remarks>`oidc-pkjwt` は private_key_jwt（RFC 7523）、ほかは client_secret_post（RFC 6749 §2.3.1）</remarks>
+        private void AddClientAuthentication(Dictionary<string, string> form, string scheme, OpenIdConnectOptions options)
+        {
+            form["client_id"] = options.ClientId;
+            if (scheme == Program.OidcPrivateKeyJwtScheme)
+            {
+                IConfigurationSection section = this.config.GetSection("SpRp:OidcPrivateKeyJwt");
+                using (X509Certificate2 cert = X509CertificateLoader.LoadPkcs12FromFile(
+                    section["RsaPfxFilePath"], section["RsaPfxPassword"], X509KeyStorageFlags.EphemeralKeySet))
+                {
+                    form["client_assertion_type"] = OidcConstants.ClientAssertionTypeJwtBearer;
+                    form["client_assertion"] = Program.CreateClientAssertion(options.ClientId, options.Authority.TrimEnd('/'), cert);
+                }
+            }
+            else
+            {
+                form["client_secret"] = options.ClientSecret;
+            }
         }
 
         /// <summary>ログアウト（RP-Initiated Logout。IdP の end_session へ）</summary>
