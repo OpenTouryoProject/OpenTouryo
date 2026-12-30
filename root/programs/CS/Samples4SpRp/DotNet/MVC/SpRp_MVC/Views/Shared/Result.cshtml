@@ -39,6 +39,10 @@
     {
         <p id="refreshed">refresh_token で更新しました（クライアント認証あり。#845）</p>
     }
+    @if (Model.SignedOut)
+    {
+        <p id="signed-out">ログアウトしました（IdP の end_session から戻り、アプリのセッションを消した。RP-Initiated Logout。#849）</p>
+    }
     @if (Model.Revoked)
     {
         <p id="revoked">refresh_token を取り消しました（クライアント認証あり。RFC 7009。#847）。この後の「更新」は、IdP に断られるはずです</p>
@@ -56,6 +60,13 @@
                 <button id="revoke" type="submit">取り消し（refresh_token）</button>
             </form>
         }
+    }
+    @if (Model.CanLogout)
+    {
+        <form method="post" action="@Url.Action("Logout", "Oidc")">
+            @Html.AntiForgeryToken()
+            <button id="logout" type="submit">ログアウト（RP-Initiated Logout）</button>
+        </form>
     }
     @if (!string.IsNullOrEmpty(Model.IdTokenClaims))
     {

@@ -28,6 +28,7 @@
 //*  2026/11/09  玄人 幸道         FAPI2 でも使う。結果に Profile（FAPI 1.0 / 2.0）と、預け先（PAR・/ros）を足した（#668 の追加）
 //*  2026/12/30  玄人 幸道         縛った証明書の指紋（CnfX5tS256）を足した（FAPI1 の送信者の拘束を mTLS にした。#859）
 //*  2026/12/30  玄人 幸道         一般の OIDC の取り消し（refresh_token を取り消したか）を足した（#847）
+//*  2026/12/30  玄人 幸道         一般の OIDC のログアウト（ログアウトできるか・ログアウトした結果か）を足した（#849）
 //**********************************************************************************
 
 namespace SpRp_MVC.Models
@@ -105,5 +106,11 @@ namespace SpRp_MVC.Models
 
         /// <summary>refresh_token を取り消した結果か（RFC 7009。#847）</summary>
         public bool Revoked { get; set; }
+
+        /// <summary>サインインしていて、ログアウト（RP-Initiated Logout）できるか（一般の OIDC だけ。#849）</summary>
+        public bool CanLogout { get; set; }
+
+        /// <summary>ログアウト（RP-Initiated Logout）から戻った結果か（#849）</summary>
+        public bool SignedOut { get; set; }
     }
 }

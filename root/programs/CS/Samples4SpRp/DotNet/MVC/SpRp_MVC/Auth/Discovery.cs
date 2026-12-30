@@ -27,6 +27,7 @@
 //*  2026/11/09  玄人 幸道         PAR と /ros のエンドポイントを足した（FAPI2。#668 の追加）
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
 //*  2026/12/30  玄人 幸道         revocation_endpoint を足した（一般の OIDC の取り消し。#847）
+//*  2026/12/30  玄人 幸道         end_session_endpoint を足した（一般の OIDC のログアウト。#849）
 //**********************************************************************************
 
 using System;
@@ -66,6 +67,9 @@ namespace SpRp_MVC.Auth
         /// <summary>revocation_endpoint（RFC 8414 §2・RFC 7009。無ければ null）</summary>
         public Uri RevocationEndpoint { get; private set; }
 
+        /// <summary>end_session_endpoint（OpenID Connect RP-Initiated Logout 1.0 §2.1。無ければ null）</summary>
+        public Uri EndSessionEndpoint { get; private set; }
+
         /// <summary>Discovery を読む</summary>
         /// <param name="discoveryUri">Discovery の URL</param>
         /// <param name="expectedIssuer">期待する issuer</param>
@@ -99,6 +103,7 @@ namespace SpRp_MVC.Auth
                 PushedAuthorizationRequestEndpoint = Discovery.ToUri(doc, "pushed_authorization_request_endpoint"),
                 RequestObjectEndpoint = Discovery.ToUri(doc, "request_object_endpoint"),
                 RevocationEndpoint = Discovery.ToUri(doc, "revocation_endpoint"),
+                EndSessionEndpoint = Discovery.ToUri(doc, "end_session_endpoint"),
             };
         }
 

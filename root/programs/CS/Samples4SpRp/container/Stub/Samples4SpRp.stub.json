@@ -82,7 +82,9 @@
         "client_name": "SpRp_MVC_OIDC",
         "client_secret": "5cxWUqWGNBh4EE0VF3a6iLB3YGLQUsSSEha9vhb2dG0",
         "redirect_uri_code": "https://localhost:44336/Oidc/Callback",
-        "redirect_uri_token": "-"
+        "redirect_uri_token": "-",
+        // post_logout_redirect_uri は RP-Initiated Logout の戻り先（OidcController.SignedOut。#849）
+        "post_logout_redirect_uri": "https://localhost:44336/Oidc/SignedOut"
       },
 
       // ---- SpRp_MVC_OIDC_PKJWT（pkjwt の flow。鍵は SpRp_MVC と同じ公開鍵（SHA256RSA_Client.cer の JWK。alg は PS256。client_assertion を PS256 で署名する））
@@ -90,6 +92,7 @@
         "client_name": "SpRp_MVC_OIDC_PKJWT",
         "redirect_uri_code": "https://localhost:44336/Oidc/Callback",
         "redirect_uri_token": "-",
+        "post_logout_redirect_uri": "https://localhost:44336/Oidc/SignedOut",
         "token_endpoint_auth_method": "private_key_jwt",
         "jwk_rsa_publickey": "eyJrdHkiOiJSU0EiLCJhbGciOiJQUzI1NiIsIm4iOiJybUxucTNjaHNudThrMTFWX2FjSjlFQXhjSFU4dzZCNzRMbU5tMFdGVkVRV1htOXQ4bTZRU2ZkQlR6ZWotMXpFYmV6WllOWVNzSkZDZ283WW4tTjFXY0FEU01neTZYaFliVDhuYmJwUTc5VG1rSV91aVNVdktycnhSaVNtMklUOVJ3WjdWN2Z0VWVibUI5YmJDME9PRFpfVGJMMFpVaE1sV05xMG5BbjBwYnFlYloySmwxWHRMRFRxOVVyeWxBdWVSZ3V2ekU3Mno1Qlh3VTE4S08yeWp5dTRBSkpIOU9aLVNmUktHeVlwU3J3OEdqRFhMNm5ObnA1TU9mTk1veTF4VWVIa0xWXzJaVUgtMktYV3hCVnJQbVhFWDNWbXlwN2VWSWFrV2ZrazNpeG41c2ZDZkxyekZIRmpfMjFlX3RlT1ZRVGVYUUlRcUpxN0FaQ0d1NmlxUVEiLCJlIjoiQVFBQiIsImtpZCI6IkVzSF9xS281eWNLeVU2c2xuaEVZRkN2a2RhWXRWUXhjSmxvX1pac3VJQncifQ"
       },

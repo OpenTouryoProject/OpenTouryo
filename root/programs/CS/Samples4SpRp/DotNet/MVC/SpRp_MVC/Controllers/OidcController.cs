@@ -26,6 +26,7 @@
 //*  2026/12/20  玄人 幸道         新規作成（SpRp_MVC2 と同じフローを、Open棟梁 の部品で行う。#772）
 //*  2026/12/20  玄人 幸道         refresh_token での更新（Refresh。秘密を持つクライアントは更新でも認証する）を足した（#845）
 //*  2026/12/30  玄人 幸道         refresh_token の取り消し（Revoke。秘密を持つクライアントは取り消しでも認証する。RFC 7009）を足した（#847）
+//*  2026/12/30  玄人 幸道         ログアウト（Logout・SignedOut。RP-Initiated Logout）を足した。id_token を、refresh_token の有無によらずセッションに置く（#849）
 //**********************************************************************************
 
 using System;
@@ -72,6 +73,7 @@ namespace SpRp_MVC.Controllers
     /// - 戻りの確かめ（`state`・`iss`・id_token・UserInfo の `sub`）は、`Fapi2Controller` と同じ
     /// - **refresh_token が返れば、結果の画面から更新できる**（`Refresh`。#845）。**秘密を持つクライアントは、更新でもサインインと同じ方法で認証する**（RFC 6749 §6）
     /// - **refresh_token は、結果の画面から取り消せる**（`Revoke`。RFC 7009。#847）。取り消しでも、サインインと同じ方法で認証する（RFC 7009 §2.1）
+    /// - **結果の画面から、ログアウトできる**（`Logout`・`SignedOut`。OpenID Connect RP-Initiated Logout 1.0。#849。`SpRp_MVC2` と対）
     /// </remarks>
     public class OidcController : Controller
     {
@@ -92,8 +94,11 @@ namespace SpRp_MVC.Controllers
         /// <summary>セッションのキー（認可要求から戻りまでの間だけ置く）</summary>
         private const string SessionKey = "SpRp_MVC.Oidc";
 
-        /// <summary>セッションのキー（更新に使う refresh_token など。サインインの後に置く。#845）</summary>
+        /// <summary>セッションのキー（更新に使う refresh_token、ログアウトに使う id_token など。サインインの後に置く。#845・#849）</summary>
         private const string TokenSessionKey = "SpRp_MVC.Oidc.Token";
+
+        /// <summary>セッションのキー（ログアウトの state。end_session へ送ってから戻りまでの間だけ置く。#849）</summary>
+        private const string LogoutSessionKey = "SpRp_MVC.Oidc.Logout";
 
         #endregion
 
@@ -364,22 +369,22 @@ namespace SpRp_MVC.Controllers
 
             #endregion
 
-            #region 更新の準備（#845）
+            #region 更新・ログアウトの準備（#845・#849）
 
-            // **refresh_token は、サーバのセッションに置く**（画面には出さない）。更新でも同じ方法で認証するので、flow を一緒に置く
+            // **refresh_token・id_token は、サーバのセッションに置く**（画面には出さない）。更新でも同じ方法で認証するので、flow を一緒に置く。
+            // **id_token は、refresh_token の有無によらず置く**（ログアウトの id_token_hint。OpenID Connect RP-Initiated Logout 1.0 §2）
             string refreshToken = (string)token[OAuth2AndOIDCConst.RefreshToken];
             result.AccessTokenHash = OidcController.Fingerprint(accessToken);
             result.CanRefresh = !string.IsNullOrEmpty(refreshToken);
-            if (result.CanRefresh)
+            result.CanLogout = true;
+            this.HttpContext.Session.SetString(TokenSessionKey, JsonConvert.SerializeObject(new JObject
             {
-                this.HttpContext.Session.SetString(TokenSessionKey, JsonConvert.SerializeObject(new JObject
-                {
-                    { "flow", s.Flow },
-                    { "client_id", clientId },
-                    { "refresh_token", refreshToken },
-                    { "sub", (string)claims[OAuth2AndOIDCConst.sub] },
-                }));
-            }
+                { "flow", s.Flow },
+                { "client_id", clientId },
+                { "refresh_token", refreshToken },
+                { "id_token", idToken },
+                { "sub", (string)claims[OAuth2AndOIDCConst.sub] },
+            }));
 
             #endregion
 
@@ -427,6 +432,11 @@ namespace SpRp_MVC.Controllers
             }
 
             JObject t = JObject.Parse(saved);
+            if (string.IsNullOrEmpty((string)t["refresh_token"]))
+            {
+                // **id_token だけを置いたセッション**（IdP が refresh_token を返さなかった。#849）
+                return "refresh_token がありません（IdP が返さなかった）。";
+            }
             string flow = (string)t["flow"];
             string clientId = (string)t["client_id"];
             string issuer = CmnClientParams.Isser;
@@ -495,6 +505,7 @@ namespace SpRp_MVC.Controllers
             }
             this.HttpContext.Session.SetString(TokenSessionKey, t.ToString(Formatting.None));
             result.CanRefresh = true;
+            result.CanLogout = true;
 
             return null;
         }
@@ -542,6 +553,11 @@ namespace SpRp_MVC.Controllers
             }
 
             JObject t = JObject.Parse(saved);
+            if (string.IsNullOrEmpty((string)t["refresh_token"]))
+            {
+                // **id_token だけを置いたセッション**（IdP が refresh_token を返さなかった。#849）
+                return "refresh_token がありません（IdP が返さなかった）。";
+            }
             string flow = (string)t["flow"];
             string clientId = (string)t["client_id"];
             string issuer = CmnClientParams.Isser;
@@ -584,7 +600,98 @@ namespace SpRp_MVC.Controllers
 
             // 取り消した refresh_token は、わざと残す（remarks）
             result.CanRefresh = true;
+            result.CanLogout = true;
             return null;
+        }
+
+        #endregion
+
+        #region ログアウト（#849）
+
+        /// <summary>ログアウトする（OpenID Connect RP-Initiated Logout 1.0。IdP の end_session へリダイレクトする）</summary>
+        /// <returns>IActionResult（IdP の end_session へのリダイレクト。失敗は結果の画面）</returns>
+        /// <remarks>
+        /// - **end_session に、`id_token_hint`・`post_logout_redirect_uri`・`state`・`client_id` を付ける**（§2。`post_logout_redirect_uri` は IdP に登録した値。§3）。
+        ///   `id_token_hint` は、サインインのときの id_token（更新の応答の id_token は使わない。`SpRp_MVC2` と同じ）
+        /// - **アプリのセッション（refresh_token・id_token）は、リダイレクトの前に消す**（IdP から戻らなくても、アプリはログアウトした状態になる。
+        ///   ASP.NET Core の OIDC の SignOut と同じ順）。戻りで確かめる `state` だけを、別のキーに置く
+        /// - **状態を変える要求なので、POST にし、CSRF の対策（`ValidateAntiForgeryToken`）を付ける**（`SpRp_MVC2` はライブラリに合わせて GET のリンク）
+        /// </remarks>
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Logout()
+        {
+            Fapi1Result failed = new Fapi1Result { Profile = Profile, ResponseMode = "（ログアウト）" };
+
+            try
+            {
+                string saved = this.HttpContext.Session.GetString(TokenSessionKey);
+                if (string.IsNullOrEmpty(saved))
+                {
+                    failed.Error = "サインインしていません（セッションが切れたか、このサンプルでサインインしていない）。";
+                    return this.View("Result", failed);
+                }
+
+                JObject t = JObject.Parse(saved);
+                failed.Flow = (string)t["flow"];
+
+                Discovery discovery = await Discovery.LoadAsync(CmnClientParams.SpRp_DiscoveryUri, CmnClientParams.Isser);
+                if (discovery.EndSessionEndpoint == null)
+                {
+                    // **end_session_endpoint は任意**（OpenID Connect RP-Initiated Logout 1.0 §2.1）
+                    failed.Error = "Discovery に end_session_endpoint がありません。";
+                    return this.View("Result", failed);
+                }
+
+                // **state は、推測できない乱数**（§2。戻りで、送った値と同じかを見る）
+                string state = GetPassword.Base64UrlSecret(32);
+                this.HttpContext.Session.Remove(TokenSessionKey);
+                this.HttpContext.Session.SetString(LogoutSessionKey, state);
+
+                string query = string.Join("&", new[]
+                {
+                    "id_token_hint=" + Uri.EscapeDataString((string)t["id_token"]),
+                    "post_logout_redirect_uri=" + Uri.EscapeDataString(OidcController.PostLogoutRedirectUri),
+                    "state=" + Uri.EscapeDataString(state),
+                    "client_id=" + Uri.EscapeDataString((string)t["client_id"]),
+                });
+                string endSession = discovery.EndSessionEndpoint.ToString();
+                return this.Redirect(endSession + (endSession.Contains("?") ? "&" : "?") + query);
+            }
+            catch (Exception ex)
+            {
+                failed.Error = "例外 : " + ex.GetType().Name + " : " + ex.Message;
+                return this.View("Result", failed);
+            }
+        }
+
+        /// <summary>ログアウトの戻り（post_logout_redirect_uri。SpRp_OidcPostLogoutRedirectUri）</summary>
+        /// <param name="state">state</param>
+        /// <returns>IActionResult（結果の画面）</returns>
+        /// <remarks>
+        /// **戻りの `state` が、送った値と同じかを確かめる**（OpenID Connect RP-Initiated Logout 1.0 §3。違えば NG）。
+        /// アプリのセッションは、`Logout` で既に消してある。
+        /// </remarks>
+        [HttpGet]
+        public IActionResult SignedOut(string state)
+        {
+            Fapi1Result result = new Fapi1Result { Profile = Profile, ResponseMode = "（ログアウト）" };
+
+            string saved = this.HttpContext.Session.GetString(LogoutSessionKey);
+            this.HttpContext.Session.Remove(LogoutSessionKey);
+
+            if (string.IsNullOrEmpty(saved))
+            {
+                result.Error = "ログアウトの記録がありません（セッションが切れたか、このサンプルからログアウトしていない）。";
+            }
+            else if (!string.Equals(state, saved, StringComparison.Ordinal))
+            {
+                result.Error = "state が、ログアウトで送った値と違います。";
+            }
+
+            result.Ok = result.Error == null;
+            result.SignedOut = result.Ok;
+            return this.View("Result", result);
         }
 
         #endregion
@@ -631,6 +738,12 @@ namespace SpRp_MVC.Controllers
         private static string RedirectUri
         {
             get { return GetConfigParameter.GetConfigValue("SpRp_OidcRedirectUri"); }
+        }
+
+        /// <summary>ログアウトの後の戻り先（サンプル独自のキー。#849）</summary>
+        private static string PostLogoutRedirectUri
+        {
+            get { return GetConfigParameter.GetConfigValue("SpRp_OidcPostLogoutRedirectUri"); }
         }
 
         #endregion

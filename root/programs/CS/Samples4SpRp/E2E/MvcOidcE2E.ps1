@@ -14,9 +14,10 @@
       | secret_nopar（oidc-nopar。PAR なし ＋ client_secret_post） | 同上（認可要求に code_challenge（S256）が載る） | code_challenge を書き換える / 秘密を書き換える（トークン要求が断られる。#845） |
 
       | secret / refresh・pkjwt / refresh（oidc / refresh・oidc-pkjwt / refresh） | サインインの後、結果の画面の「更新」で、サインインと同じ方法で認証して更新する（access_token が入れ替わる。RFC 6749 §6。#845） | —（下の「更新の対照」） |
+      | secret / logout（oidc / logout） | サインインの後、結果の画面の「ログアウト」で、IdP の end_session（id_token_hint・post_logout_redirect_uri・state）へ行き、戻ると、**アプリのセッションが消えている**（その後の「更新」が断られる。OpenID Connect RP-Initiated Logout 1.0 §2・§3。#849） | ログアウトの戻りの state を書き換える（LogoutState。アプリが断る） |
       | secret / revoke・pkjwt / revoke（oidc / revoke・oidc-pkjwt / revoke） | サインインの後、結果の画面の「取り消し」で、サインインと同じ方法で認証して refresh_token を取り消し、**その後の「更新」を IdP が断る**（RFC 7009 §2.1。取り消しの応答は、無効なトークンでも 200 なので、更新で確かめる。§2.2。#847） | — |
 
-      **対にしないもの**：SpRp_MVC2 のログアウト（RP-Initiated Logout）と SAML2（SpRp_MVC には無い）。
+      **対にしないもの**：SAML2（SpRp_MVC には無い）。**ログアウトは #849 で対にした**（SpRp_MVC2 には、ログアウトの state の対照は無い。ライブラリが確かめる）。
       **更新の対照は回さない**（誤った秘密で起こし直すと、SpRp_MVC はサーバのセッションごと refresh_token が消える。..\README.md の「クライアントの種別ごとの確かめ」）。
 
       **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**（MvcFapi1E2E.ps1 と同じ考え方）。
@@ -87,6 +88,7 @@
      2026/12/20  玄人 幸道         誤った秘密・鍵の対照（WrongSecret・WrongKey）を足した。設定を替えてアプリを起こし直す（#845）
      2026/12/20  玄人 幸道         refresh_token での更新（secret / refresh・pkjwt / refresh。クライアント認証あり）を足した（#845）
      2026/12/30  玄人 幸道         refresh_token の取り消し（secret / revoke・pkjwt / revoke。クライアント認証あり。RFC 7009）を足した（#847）
+     2026/12/30  玄人 幸道         ログアウト（secret / logout。RP-Initiated Logout）と、その戻りの state の対照（LogoutState）を足した（Mvc2E2E.ps1 の oidc / logout と対。#849）
 #>
 [CmdletBinding()]
 param(
@@ -133,6 +135,7 @@ $testUser = $idpInfo.User
 $appPort = 44336
 $appBase = "https://localhost:$appPort"
 $callback = "$appBase/Oidc/Callback"
+$signedOut = "$appBase/Oidc/SignedOut"   # ログアウトの後の戻り先（SpRp_OidcPostLogoutRedirectUri。#849）
 $appDll = Join-Path $here '..\DotNet\MVC\SpRp_MVC\bin\Debug\net10.0\SpRp_MVC.dll'
 
 # ------------------------------------------------------------------
@@ -140,6 +143,7 @@ $appDll = Join-Path $here '..\DotNet\MVC\SpRp_MVC\bin\Debug\net10.0\SpRp_MVC.dll
 # ------------------------------------------------------------------
 #   Tamper : None（正常）/ State（戻りの state を書き換える）/ RequestUri（認可要求の request_uri を書き換える。IdP が断る）
 #            / Challenge（PAR なしの認可要求の code_challenge を書き換える。トークン要求が invalid_grant で断られる）
+#            / Logout（正常にサインインしてから、RP-Initiated Logout。#849）/ LogoutState（ログアウトの戻りの state を書き換える。アプリが断る）
 #   Par    : 認可要求が client_id・request_uri だけか（PAR）、パラメタがクエリに載るか（PAR なし）
 #   Expect : 結果の画面の NG の理由に含まれるべき文言（アプリが断る対照。IdP が断る対照は、code が届かないことを見る）
 $cases = @(
@@ -152,6 +156,9 @@ $cases = @(
     # **取り消し（#847）**：取り消した後の更新が断られることで、取り消しが効いたことを見る（RFC 7009 §2.1・§2.2）
     @{ Flow = 'secret';       Par = $true;  Tamper = 'Revoke' }
     @{ Flow = 'pkjwt';        Par = $true;  Tamper = 'Revoke' }
+    # **ログアウト（#849。Mvc2E2E.ps1 の oidc / logout と対）**：戻ると、アプリのセッションが消えている
+    @{ Flow = 'secret';       Par = $true;  Tamper = 'Logout' }
+    @{ Flow = 'secret';       Par = $true;  Tamper = 'LogoutState'; Expect = 'state が、ログアウトで送った値と違います' }
     @{ Flow = 'secret_nopar'; Par = $false; Tamper = 'None' }
     @{ Flow = 'secret_nopar'; Par = $false; Tamper = 'Challenge';  Expect = 'invalid_grant' }
     # **誤った秘密・鍵（#845）**：設定（AppConfig）を替えて、アプリを起こし直して回す。**正常の後に回す**（MPAS は、連続した認証の失敗を数え、成功で消す。#305）
@@ -163,8 +170,8 @@ $cases = @(
 
 foreach ($c in $cases)
 {
-    $c.Name = $c.Flow + $(if ($c.Tamper -eq 'Refresh') { ' / refresh' } elseif ($c.Tamper -eq 'Revoke') { ' / revoke' } else { '' })
-    $c.Kind = if ($c.Tamper -in 'None', 'Refresh', 'Revoke') { '正常' } else { '対照（' + $c.Tamper + '）' }
+    $c.Name = $c.Flow + $(if ($c.Tamper -eq 'Refresh') { ' / refresh' } elseif ($c.Tamper -eq 'Revoke') { ' / revoke' } elseif ($c.Tamper -in 'Logout', 'LogoutState') { ' / logout' } else { '' })
+    $c.Kind = if ($c.Tamper -in 'None', 'Refresh', 'Revoke', 'Logout') { '正常' } else { '対照（' + $c.Tamper + '）' }
 }
 
 if ($SkipControl) { $cases = @($cases | Where-Object { $_.Tamper -eq 'None' }) }
@@ -238,13 +245,14 @@ function Get-Field([string]$html, [string]$name)
 # ------------------------------------------------------------------
 # **スタブの中のリダイレクトだけを辿る。** アプリの戻り先へのリダイレクトが来たら、その URL を返す（届けない）。
 # 戻り値 : @{ Callback = <戻り先の URL>; Error = <止まった理由> }
-function Invoke-UntilCallback($client, $res, [string]$password)
+function Invoke-UntilCallback($client, $res, [string]$password, [string]$target = $callback)
 {
+    # $target : 辿り着けば止めるアプリの URL（既定は認可応答の戻り先。ログアウトでは post_logout_redirect_uri。#849）
     for ($i = 0; $i -lt 20; $i++)
     {
         if ($res.Status -ge 300 -and $res.Status -lt 400 -and $res.Location)
         {
-            if ($res.Location.StartsWith($callback)) { return @{ Callback = $res.Location } }
+            if ($res.Location.StartsWith($target)) { return @{ Callback = $res.Location } }
             if (-not $res.Location.StartsWith($stubBase))
             {
                 return @{ Error = "スタブからアプリ以外へリダイレクトした（$(($res.Location -split '\?')[0])）" }
@@ -454,6 +462,50 @@ function Invoke-Case($c, [string]$password)
             if (-not $why.Contains('更新が断られました : invalid_grant')) { return "取り消した後の更新が、別の理由で NG（$why）" }
             $how = if ($c.Flow -eq 'pkjwt') { 'private_key_jwt' } else { 'client_secret_post' }
             $script:caseDetail = "refresh_token を取り消した（$how で認証）。その後の更新を IdP が invalid_grant で断った"
+            return ''
+        }
+
+        if ($c.Tamper -in 'Logout', 'LogoutState')
+        {
+            # ---- ログアウト（#849）：結果の画面の「ログアウト」（POST /Oidc/Logout）→ IdP の end_session → アプリ（/Oidc/SignedOut）
+            #   アプリは、リダイレクトの前にセッション（refresh_token・id_token）を消し、戻りの state を確かめる（OidcController.Logout の remarks）
+            if ($result -ne 'OK') { return "サインインできない : $text" }
+            if ($res.Body -notmatch 'id="logout"') { return 'ログアウトのボタンが無い' }
+            $token = Get-Field $res.Body '__RequestVerificationToken'
+            $r = Send-Http $client 'POST' "$appBase/Oidc/Logout" @{ __RequestVerificationToken = $token }
+            if ($r.Status -lt 300 -or $r.Status -ge 400 -or -not $r.Location.StartsWith($stubBase))
+            {
+                return "Logout の後が $($r.Status)（IdP の end_session へのリダイレクトではない : $(($r.Location -split '\?')[0])）"
+            }
+            if (-not (Get-QueryValue $r.Location 'id_token_hint') -or (Get-QueryValue $r.Location 'post_logout_redirect_uri') -ne $signedOut -or -not (Get-QueryValue $r.Location 'state'))
+            {
+                return 'end_session に id_token_hint・post_logout_redirect_uri・state が無い（か、戻り先が違う）'
+            }
+            $u = Invoke-UntilCallback $client $r $password $signedOut
+            if ($u.Error) { return "ログアウト : $($u.Error)" }
+            $back = $u.Callback
+            if ((Get-QueryValue $back 'state') -ne (Get-QueryValue $r.Location 'state')) { return 'IdP が、ログアウトの戻りに、送った state をそのまま返さない' }
+            if ($c.Tamper -eq 'LogoutState') { $back = Set-QueryValue $back 'state' (Edit-Base64Url (Get-QueryValue $back 'state')) }
+            $r2 = Send-Http $client 'GET' $back $null
+            $m2 = [regex]::Match($r2.Body, 'id="result" data-result="(OK|NG)">([^<]*)<')
+            if (-not $m2.Success) { return "ログアウトの戻りが、結果の画面ではない（$($r2.Status)）" }
+            $why = [System.Net.WebUtility]::HtmlDecode($m2.Groups[2].Value)
+            if ($c.Tamper -eq 'LogoutState')
+            {
+                if ($m2.Groups[1].Value -eq 'OK') { return 'state を書き換えたのに、ログアウトの戻りが OK になった' }
+                if (-not $why.Contains($c.Expect)) { return "NG だが、理由が違う（期待 : $($c.Expect)。実際 : $why）" }
+                $script:caseDetail = 'ログアウトの戻りの state を書き換えると、アプリが断る'
+                return ''
+            }
+            if ($m2.Groups[1].Value -ne 'OK') { return "ログアウトの戻りが NG : $why" }
+            if ($r2.Body -notmatch 'id="signed-out"') { return 'ログアウトした印（signed-out）が無い' }
+            # アプリのセッションが消えたこと（サインインのときの画面から「更新」を押しても、refresh_token が無い）
+            $r3 = Send-Http $client 'POST' "$appBase/Oidc/Refresh" @{ __RequestVerificationToken = $token }
+            $m3 = [regex]::Match($r3.Body, 'id="result" data-result="(OK|NG)">([^<]*)<')
+            if (-not $m3.Success) { return "ログアウトの後の更新が、結果の画面ではない（$($r3.Status)）" }
+            if ($m3.Groups[1].Value -eq 'OK') { return 'ログアウトの後も、更新できた（アプリのセッションが残っている）' }
+            if (-not ([System.Net.WebUtility]::HtmlDecode($m3.Groups[2].Value)).Contains('refresh_token がありません（サインインしていないか')) { return "ログアウトの後の更新が、別の理由で NG（$([System.Net.WebUtility]::HtmlDecode($m3.Groups[2].Value))）" }
+            $script:caseDetail = 'end_session（id_token_hint・post_logout_redirect_uri・state）から戻り、アプリのセッションが消えた'
             return ''
         }
 
