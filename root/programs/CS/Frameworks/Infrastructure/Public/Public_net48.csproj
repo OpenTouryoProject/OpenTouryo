@@ -57,6 +57,8 @@
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
     <DocumentationFile>..\Build_net48\OpenTouryo.Public.XML</DocumentationFile>
+    <!-- XML コメントの書き漏れ（CS1572・CS1573・CS1574・CS1591）は、エラーにする（#871） -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS1572;CS1573;CS1574;CS1591</WarningsAsErrors>
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
@@ -67,6 +69,8 @@
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
     <DocumentationFile>..\Build_net48\OpenTouryo.Public.XML</DocumentationFile>
+    <!-- XML コメントの書き漏れ（CS1572・CS1573・CS1574・CS1591）は、エラーにする（#871） -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS1572;CS1573;CS1574;CS1591</WarningsAsErrors>
     <Prefer32Bit>false</Prefer32Bit>
   </PropertyGroup>
   <ItemGroup>

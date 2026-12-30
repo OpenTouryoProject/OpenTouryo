@@ -52,6 +52,7 @@
 //*                                RFC 9101 6.3・CIBA Core 7.1.1）。今の版の remarks に、照合は呼び出し側で行うことを書いた（#780）
 //*  2026/12/13  玄人 幸道         jti を、綴りの違う CreateJitClaim ではなく CreateJtiClaim で作るようにした（#786）
 //*  2026/12/17  玄人 幸道         CreateCiba が exp・iat・nbf を JSON の数値で入れるようにした（RFC 7519 4.1.4〜4.1.6・CIBA Core 7.1.1。#809）
+//*  2026/12/30  玄人 幸道         CreateCore の XML コメントに、足りなかった param を足した（CS1573。#871）
 //**********************************************************************************
 
 using System;
@@ -386,9 +387,24 @@ namespace Touryo.Infrastructure.Framework.Authentication
         }
 
         /// <summary>Create の本体</summary>
+        /// <param name="iss">iss（クライアントの client_id）</param>
+        /// <param name="aud">aud（認可サーバの Issuer）</param>
+        /// <param name="response_type">response_type</param>
+        /// <param name="response_mode">response_mode</param>
+        /// <param name="redirect_uri">redirect_uri</param>
+        /// <param name="scopes">scope</param>
+        /// <param name="state">state</param>
+        /// <param name="nonce">nonce</param>
+        /// <param name="max_age">max_age</param>
+        /// <param name="prompt">prompt</param>
+        /// <param name="login_hint">login_hint</param>
+        /// <param name="claims">claims（ClaimsInRO）</param>
         /// <param name="code_challenge">空なら code_challenge・code_challenge_method を入れない</param>
         /// <param name="code_challenge_method">code_challenge が空でないときに入れる（呼び出し側で既定を決めておく）</param>
         /// <param name="lifetime">有効期間。null なら exp・nbf・iat を入れない。1 秒未満なら ArgumentOutOfRangeException</param>
+        /// <param name="rsaPrivateKey">署名の RSAParameters 秘密鍵</param>
+        /// <param name="alg">署名の alg（JwtConst の RS256・RS384・RS512・PS256・PS384・PS512）</param>
+        /// <returns>Request Object（JWS）</returns>
         private static string CreateCore(
             string iss, string aud, string response_type, string response_mode,
             string redirect_uri, string scopes, string state, string nonce,
