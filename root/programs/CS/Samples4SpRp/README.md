@@ -86,7 +86,7 @@ realm は「サンプルの設定を変えずに通る」ように作り、**MPA
 | refresh_token の更新 | ROPC の 1 件（Basic で認証。Keycloak だけ）。**認可コード フロー**：`MvcOidcE2E.ps1` の `secret / refresh`・`pkjwt / refresh` と、`Mvc2E2E.ps1` の `oidc / refresh`・`oidc-pkjwt / refresh`（サインインと同じ方法で認証して更新する。両方。#845）。認証を付けない更新・誤った秘密での更新が断られる対照は回さない（アプリを起こし直すと、`SpRp_MVC` はサーバのセッションごと refresh_token が消える） | 4 つの SPA のうち 3 つ（`client_id` だけ。両方。`SpRp_Blazor2` は口が無い）、CLI・CLI2（Keycloak だけ。スタブの登録（device）が refresh_token を返さない。MultiPurposeAuthSite#634） | — |
 | 取り消し（RFC 7009） | **認可コード フロー**：`MvcOidcE2E.ps1` の `secret / revoke`・`pkjwt / revoke` と、`Mvc2E2E.ps1` の `oidc / revoke`・`oidc-pkjwt / revoke`（サインインと同じ方法で認証して取り消し、**その後の更新を IdP が `invalid_grant` で断る**。両方。#847） | `SpRp_CLI` の Device・PKCE（Keycloak だけ。スタブの登録（device）が refresh_token を返さない。MultiPurposeAuthSite#634） | 取り消しの応答は、無効なトークンでも 200（RFC 7009 §2.2）なので、更新が断られることで確かめる |
 | 送信者の拘束（DPoP・mTLS） | `MvcFapi1E2E.ps1`・`MvcFapi2E2E.ps1`：正常の側（アプリが拘束を確かめる）と、**IdP が断る対照**（証明書を載せない `NoCert`、DPoP の証明を付けない `NoDPoP`、登録と違う証明書の `WrongCert`。両方。#848） | （拘束を登録したクライアントが無い） | 縛ったトークンを資源サーバに送るケースは無い（`RsBearerE2E.ps1` は Bearer だけ） |
-| 資源サーバに Bearer で呼ぶ | `RsBearerE2E.ps1`（`SpRp_CLI_Batch`。断る側も。両方。2.9 節） | 4 つの SPA（両方。断る側は `RsBearerE2E.ps1` が受け持つ） | — |
+| 資源サーバに Bearer で呼ぶ | `RsBearerE2E.ps1`（`SpRp_CLI_Batch`。断る側も。両方。信頼する認可サーバの組 2 つ（`-TrustedIssuers`）も。2.9 節） | 4 つの SPA（両方。断る側は `RsBearerE2E.ps1` が受け持つ） | — |
 | ログアウト（RP-Initiated Logout） | `MvcOidcE2E.ps1` の `secret / logout`（戻りの `state` を書き換える対照 `LogoutState` も）と、`Mvc2E2E.ps1` の `oidc / logout`（`end_session` から戻ると、アプリの状態が消える。両方。#849） | 4 つの SPA（両方。2.8 節）。CLI には無い | **CLI は扱わない**（アプリの側に、ログアウトで消すサインインの状態（Cookie・セッション）が無い。#849） |
 
 ## 1. 計画と進み具合
@@ -724,6 +724,45 @@ cd root\programs\CS\Samples4SpRp\E2E
 - 応答の `reason` は、E2E が断った理由を見るために返す（サンプルだから）。実際の資源サーバでは、理由はログに書き、相手には `invalid_token` だけを返す方がよい
 - **扱わないもの**：JWE（Nested JWT）、失効の確かめ、送信者の拘束（`cnf`）
 - **資源サーバは、スクリプトが起動し、終わったら止める**（2.8.1 節と同じ。`-UseBuiltResourceServer` も同じ）
+
+### 2.9.1 信頼する認可サーバの組（`-TrustedIssuers`。#855・#866）
+
+**設定 `OAuth2AndOidcTrustedIssuers`（信頼する認可サーバの組の一覧。各要素は `issuer`・`jwks_uri`・`audiences`・`require_at_jwt`）が在れば、資源サーバは、トークンの `iss` で組を 1 つ選び、その組の鍵・`aud`・`typ` だけで確かめる**（#855）。
+クライアントの設定（`SpRp_Issuer`・`SpRp_JwkSetUri`・`OAuth2AndOidcClientIDs`）は使わない。属性に乗る口（設定を読む `AccessToken.Verify`）も、直に使う口も、同じ設定を読む（直に使う口は、設定が在れば設定を読む版（2 引数）で確かめる。#866）。
+
+```powershell
+.\RsBearerE2E.ps1 -TrustedIssuers              # スタブ（16 件）
+.\RsBearerE2E.ps1 -Idp KCK -TrustedIssuers     # Keycloak（16 件）
+```
+
+**組は 2 つ書く**：この IdP の組と、**もう一方の IdP の組**（スタブの回なら Keycloak、Keycloak の回ならスタブ）。**もう一方の IdP は動いていなくてよい**
+（部品は、トークンの `iss` で組を 1 つ選び、その組の `jwks_uri` からだけ鍵を引く。一覧に無い `iss`・選ばれない組の鍵は取りに行かない）。
+**2 つの IdP を同時に起動しなくても、組を 2 つ書いた 1 つの資源サーバが、`iss` ごとに正しい組で確かめることを見られる**ので、CI の `linux-stub`・`linux-kck` も回す（#866）。
+
+| 組 | `audiences` | トークンの種類の見分け方（`ResourceTokenKindRules`） |
+|---|---|---|
+| この IdP | `SpRp_CLI_Batch` | この IdP の規則 |
+| もう一方の IdP | `SpRp_CLI_Batch`・`SpRp_RS_Outsider` | もう一方の IdP の規則 |
+
+- `require_at_jwt` は書かない（組に無ければ、設定 `OAuth2AndOidcRequireAtJwt`（`true`）を使う）。「`typ` を求めない組」の回だけ書く
+- **組の一覧だけで確かめていることを見るため、`OAuth2AndOidcClientIDs` にも `SpRp_RS_Outsider` を足す**
+
+| ケース（`-TrustedIssuers` で変わる・足すもの。両方の口） | 確かめること |
+|---|---|
+| 対照：組の取り違え（この IdP の `SpRp_RS_Outsider`） | もう一方の IdP の組の `audiences` と `OAuth2AndOidcClientIDs` には在るが、この IdP の組に無いので、「未認証」・401 `InvalidAudience`（認可サーバ A の組の値を、B のトークンが名乗っても通さない。RFC 7519 4.1.3） |
+| 正常：`typ` を求めない組 | この IdP の組だけ `require_at_jwt` を `false` にして資源サーバを起動し直し（もう一方の組と `OAuth2AndOidcRequireAtJwt` は `true`）、この IdP の ID トークンが通る（`UserName` が `sub`・200）。`typ` を求めるかが、`iss` で選んだ組の値で決まることの対照（断る側は、2.9 節の「ID トークンを送る」。**この形を勧めるのではない**） |
+| 対照：一覧に無い IdP | 組をもう一方の IdP だけにして資源サーバを起動し直し、この IdP のアクセス トークンは「未認証」・401 `InvalidIssuer` |
+
+- ほかのケース（正常の 2 件、署名・ID トークンの対照）は、2.9 節と同じ（組の一覧の経路で通る）
+- **トークンの種類の見分け方は、IdP ごとに違う**：MPAS は利用者のトークンにも `client_id` を書く（RFC 9068 2.2）ので `PresenceClaim:client_id` では利用者のトークンを `Client` とみなし、
+  Keycloak は `urn:mpas:client_token` を書かないので `BooleanClaim:urn:mpas:client_token` ではクライアントだけのトークンを `User` とみなす。設定 `OAuth2AndOidcTokenKindRule` は 1 つの規則なので、規則の違う認可サーバを並べると、どちらかを見誤る
+- **部品は `iss` で組を選んで基本の確かめ（署名・`iss`・`aud`・`typ`・`exp`）をし、`iss` ごとに違う追加の判断は、呼び出し側が足す**（部品の不具合ではない。#866 の人の判断）。
+  足す口は、結果を返す `AccessToken.Verify` の `classifyKind`（確かめた後のペイロードが渡り、`iss` を読める）である。
+  **直に使う口（`ResourceController.KindByIssuer`）は、サンプルだけが読む設定 `ResourceTokenKindRules`**（要素は `issuer` と `rule`。`rule` は `OAuth2AndOidcTokenKindRule` と同じ形）から、`iss` の一致する規則を選んで渡す（一致しなければ `OAuth2AndOidcTokenKindRule`。形が誤っていれば `InvalidOperationException`）
+- **属性に乗る口は、基盤の親クラス 2（`MyBaseAsyncApiController`）が `OAuth2AndOidcTokenKindRule` の規則 1 つで見分ける**（この E2E では、回の IdP の規則にする）。
+  規則の違う認可サーバを属性に乗る口で受けるなら、親クラス 2 を改造して、`iss` で切り替える関数を渡す
+- **資源サーバを起動し直すので、戻す環境変数の消し方に注意する**：PowerShell 7 では、`SetEnvironmentVariable` に `$null` を渡すと空の値で残る（前の回の組の要素を空の値で読む）ので、無かった変数は `[NullString]::Value` で消す（#866）
+- **PowerShell 5.1 と 7 の両方で、スタブ・Keycloak とも通ることを確かめた**（#866）。CI は、結果を E2E の下に置かない（`linux-idp-compare` が比べるのは、`-TrustedIssuers` を付けない回）
 
 **前提** : スタブ（`StubCompose.ps1`。`Samples4SpRp.stub.json` を渡す。`SpRp_CLI_Batch`・`SpRp_RS_Outsider` と、ROPC を開ける設定）か Keycloak（`KckCompose.ps1`）、
 テスト利用者のパスワード（スタブは MPAS の `appsettings.json` の `TestUserPWD`。`-MpasRoot` か環境変数 `OT_MPAS_PATH`）、**ポート 44335 が空いている**、資源サーバが参照する DLL（2.8.1 節と同じ）。

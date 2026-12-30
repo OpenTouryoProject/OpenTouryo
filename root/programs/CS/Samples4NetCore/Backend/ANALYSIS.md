@@ -128,7 +128,9 @@ app.UseSession(...);             // セッションを使うなら（MVC_Sample 
 - **`GET api/json/claims` は、Bearer の検証の結果を返す**（`{ userName, roles, scopes }`。#649）。
   **SPA のサンプル（`JS/Samples4SpRp`）が使う。** トークンが無い・検証に失敗したときも 200 で、`userName` は「未認証」。DB は読まない
 - **`GET api/resource/claims` は、属性に乗らず、部品（結果を返す `AccessToken.Verify`）を直に使って Bearer を確かめる手本**（`Controllers/ResourceController.cs`。#846・#851）。
-  確かめに通らなければ 401（RFC 6750 3.1）。ケースは [`Samples4SpRp/README.md`](../../Samples4SpRp/README.md) 2.9 節
+  確かめに通らなければ 401（RFC 6750 3.1）。ケースは [`Samples4SpRp/README.md`](../../Samples4SpRp/README.md) 2.9 節。
+  **設定 `OAuth2AndOidcTrustedIssuers`（信頼する認可サーバの組の一覧。#855）が在れば、設定を読む `AccessToken.Verify`（2 引数）で確かめ、トークンの種類の見分け方を `iss` ごとに選んで渡す**
+  （`KindByIssuer`。サンプルだけが読む設定 `ResourceTokenKindRules`。規則の違う認可サーバを並べるため。部品は `iss` で組を選んで基本の確かめをし、`iss` ごとの追加の判断は呼び出し側が足す。#866。同 2.9.1 節）
 - **OpenAPI を標準機能で出す**（`AddOpenApi` / `MapOpenApi`、`/openapi/v1.json`。#580）。
   `Microsoft.OpenApi` は脆弱性のある推移的な版を避けるため csproj に明示している
 - `MVC_Sample` と違い、**Cookie 認証・セッション・データ保護を持たない**（`AddMvc` も不要。#582）。
