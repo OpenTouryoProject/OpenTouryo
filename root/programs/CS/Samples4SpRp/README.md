@@ -33,7 +33,7 @@ SPA（Public クライアント）は [`JS/Samples4SpRp/README.md`](../../JS/Sam
 | 送信者の拘束 | `SpRp_MVC`：**mTLS**（FAPI1 の `oauth2`・`oidc`（#859）と FAPI2 の `par_mtls`（#867）。アクセス トークンの `cnf.x5t#S256` が自分の証明書の指紋でなければ断る）・**DPoP**（FAPI2 の `par`。`token_type` が `DPoP` でなければ断る） | 無し |
 | id_token の検証 | 部品（`IdToken.Verify`。鍵は `kid` で `jwks_uri` から引く）＋ `at_hash`・`c_hash`・nonce | MVC2：ライブラリ。CLI2：**自前**（`JsonWebTokenHandler`。OidcClient 7.x は検証器を持たない） |
 | UserInfo（`sub` の一致） | 部品 ＋ `sub` の照合は自前 | ライブラリ（CLI2 の Device は自前） |
-| refresh_token での更新 | CLI の ROPC（秘密を持つ。Basic で認証して更新。#752）と、CLI の Device・PKCE（秘密を持たない。`client_id` だけで更新し、取り消しも。#768）。どちらも Keycloak の回だけ（スタブは refresh_token を返さない）。`SpRp_MVC` の一般の OIDC（秘密を持つ。サインインと同じ方法で認証して更新。#845。両方の IdP）。下の「クライアントの種別ごとの確かめ」 | CLI2：ライブラリ（`RefreshTokenAsync`）。MVC2：アプリがトークン要求を送る（ASP.NET Core の OIDC に更新の口が無い。#845） |
+| refresh_token での更新 | CLI の ROPC（秘密を持つ。Basic で認証して更新。#752）と、CLI の Device・PKCE（秘密を持たない。`client_id` だけで更新し、取り消しも。#768）。どちらも Keycloak の回だけ（スタブの登録（`device`）には refresh_token が返らない。MultiPurposeAuthSite#634）。`SpRp_MVC` の一般の OIDC（秘密を持つ。サインインと同じ方法で認証して更新。#845。両方の IdP）。**取り消し（RFC 7009）も、秘密を持つクライアントはサインインと同じ方法で認証する**（`SpRp_MVC`・`SpRp_MVC2`。取り消した後の更新が断られることで確かめる。#847。両方の IdP）。下の「クライアントの種別ごとの確かめ」 | CLI2：ライブラリ（`RefreshTokenAsync`）。MVC2：アプリがトークン要求を送る（ASP.NET Core の OIDC に更新の口が無い。#845） |
 | ログアウト | アプリのサインアウトだけ | MVC2：RP-Initiated Logout |
 | SAML2 | 部品（`SAML2Client`。署名した AuthnRequest、応答は `VerifyResponseWithReason`） | ITfoxtec（`Saml2RedirectBinding`・`Saml2PostBinding`） |
 
@@ -83,8 +83,8 @@ realm は「サンプルの設定を変えずに通る」ように作り、**MPA
 | クライアント認証（誤った秘密・鍵の対照） | CLI の cc（秘密の書き換え。両方）・jwtbearer（鍵の取り違え。スタブだけ）。**認可コード フロー**：`MvcOidcE2E.ps1` の `WrongSecret`（`secret_nopar` のトークン要求）・`WrongKey`（`pkjwt` の PAR の要求）と、`Mvc2E2E.ps1` の同じ 2 件（`oidc-nopar`・`oidc-pkjwt`）。両方（#845） | 公開クライアントを FAPI の登録で断る（`MvcFapi1E2E.ps1` の `PublicClient`。両方） | 設定を差し替えてアプリを起こし直す。理由は IdP によって違う（2.5 節） |
 | PKCE の書き換えの対照 | `MvcOidcE2E.ps1` の `secret_nopar`・`Mvc2E2E.ps1` の `oidc-nopar`（両方） | 4 つの SPA、`SpRp_CLI` の PKCE（`CliLoginE2E.ps1` の `対照（code_challenge）`。#845）。両方 | `SpRp_CLI2` は回さない（ライブラリの既定で PAR を使い、`code_challenge` が URL に載らない） |
 | PKCE を付けない要求（格下げ） | — | `SpRp_CLI` の PKCE（`対照（PKCE なし）`。#845）。両方。**スタブも Keycloak も、認可要求には code を返し、`code_verifier` を付けたトークン要求を断る**（RFC 9700 2.1.1） | コンフィデンシャルは回さない（PKCE の要否は、クライアントの認証とは別の扱い） |
-| refresh_token の更新 | ROPC の 1 件（Basic で認証。Keycloak だけ）。**認可コード フロー**：`MvcOidcE2E.ps1` の `secret / refresh`・`pkjwt / refresh` と、`Mvc2E2E.ps1` の `oidc / refresh`・`oidc-pkjwt / refresh`（サインインと同じ方法で認証して更新する。両方。#845）。認証を付けない更新・誤った秘密での更新が断られる対照は回さない（アプリを起こし直すと、`SpRp_MVC` はサーバのセッションごと refresh_token が消える） | 4 つの SPA のうち 3 つ（`client_id` だけ。両方。`SpRp_Blazor2` は口が無い）、CLI・CLI2（Keycloak だけ。スタブの登録（device）が refresh_token を返さない） | コンフィデンシャルは #845 で足す |
-| 取り消し（RFC 7009） | — | `SpRp_CLI` の Device・PKCE（Keycloak だけ） | #847（秘密を持つクライアントの取り消し） |
+| refresh_token の更新 | ROPC の 1 件（Basic で認証。Keycloak だけ）。**認可コード フロー**：`MvcOidcE2E.ps1` の `secret / refresh`・`pkjwt / refresh` と、`Mvc2E2E.ps1` の `oidc / refresh`・`oidc-pkjwt / refresh`（サインインと同じ方法で認証して更新する。両方。#845）。認証を付けない更新・誤った秘密での更新が断られる対照は回さない（アプリを起こし直すと、`SpRp_MVC` はサーバのセッションごと refresh_token が消える） | 4 つの SPA のうち 3 つ（`client_id` だけ。両方。`SpRp_Blazor2` は口が無い）、CLI・CLI2（Keycloak だけ。スタブの登録（device）が refresh_token を返さない。MultiPurposeAuthSite#634） | — |
+| 取り消し（RFC 7009） | **認可コード フロー**：`MvcOidcE2E.ps1` の `secret / revoke`・`pkjwt / revoke` と、`Mvc2E2E.ps1` の `oidc / revoke`・`oidc-pkjwt / revoke`（サインインと同じ方法で認証して取り消し、**その後の更新を IdP が `invalid_grant` で断る**。両方。#847） | `SpRp_CLI` の Device・PKCE（Keycloak だけ。スタブの登録（device）が refresh_token を返さない。MultiPurposeAuthSite#634） | 取り消しの応答は、無効なトークンでも 200（RFC 7009 §2.2）なので、更新が断られることで確かめる |
 | 送信者の拘束（DPoP・mTLS） | `MvcFapi1E2E.ps1`・`MvcFapi2E2E.ps1`：正常の側（アプリが拘束を確かめる）と、**IdP が断る対照**（証明書を載せない `NoCert`、DPoP の証明を付けない `NoDPoP`、登録と違う証明書の `WrongCert`。両方。#848） | （拘束を登録したクライアントが無い） | 縛ったトークンを資源サーバに送るケースは無い（`RsBearerE2E.ps1` は Bearer だけ） |
 | 資源サーバに Bearer で呼ぶ | `RsBearerE2E.ps1`（`SpRp_CLI_Batch`。断る側も。両方。2.9 節） | 4 つの SPA（両方。断る側は `RsBearerE2E.ps1` が受け持つ） | — |
 | ログアウト（RP-Initiated Logout） | `Mvc2E2E.ps1` の `oidc / logout` だけ（`SpRp_MVC` はアプリのサインアウトだけ） | 4 つの SPA（両方。2.8 節）。CLI には無い | #849（`SpRp_MVC` の一般の OIDC のログアウト） |
@@ -340,7 +340,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 
 ```powershell
 cd root\programs\CS\Samples4SpRp\E2E
-.\MvcOidcE2E.ps1                     # 3 つのフロー × 正常・対照・更新（10 件。Keycloak も同じ）
+.\MvcOidcE2E.ps1                     # 3 つのフロー × 正常・対照・更新・取り消し（12 件。Keycloak も同じ）
 .\MvcOidcE2E.ps1 -Only pkjwt         # 絞る（ケース名の部分一致）
 .\MvcOidcE2E.ps1 -Idp KCK            # Keycloak で回す（2.5 節）
 ```
@@ -353,12 +353,13 @@ cd root\programs\CS\Samples4SpRp\E2E
 | `pkjwt`（PAR ＋ `private_key_jwt`） | `oidc-pkjwt` | 同上 | 登録と違う鍵で `client_assertion` に署名する（PAR の要求を IdP が断る。`WrongKey`。#845） |
 | `secret_nopar`（PAR なし ＋ `client_secret_post`） | `oidc-nopar` | 同上（認可要求に `code_challenge`（S256）が載る） | `code_challenge` を書き換える（トークン要求が `invalid_grant` で断られる）/ 秘密を書き換える（トークン要求を IdP が断る。`WrongSecret`。#845） |
 | `secret / refresh`・`pkjwt / refresh` | `oidc / refresh`・`oidc-pkjwt / refresh` | サインインの後、結果の画面の「更新」で、サインインと同じ方法で認証して refresh_token で更新する（access_token が入れ替わり、新しい access_token の UserInfo の `sub` が同じ。RFC 6749 §6。#845） | —（更新の対照は回さない。冒頭の「クライアントの種別ごとの確かめ」） |
+| `secret / revoke`・`pkjwt / revoke` | `oidc / revoke`・`oidc-pkjwt / revoke` | サインインの後、結果の画面の「取り消し」で、サインインと同じ方法で認証して refresh_token を取り消す（`token_type_hint=refresh_token`。RFC 7009 §2.1）。**その後の「更新」を IdP が `invalid_grant` で断る**（取り消しの応答は、無効なトークンでも 200 なので、更新で確かめる。§2.2。#847） | — |
 | — | `oidc / logout` | — | — |
 
 | E2E | スタブ | Keycloak |
 |---|---|---|
-| `MvcOidcE2E.ps1`（`SpRp_MVC`） | 10 件 | 10 件 |
-| `Mvc2E2E.ps1 -Only oidc`（`SpRp_MVC2`） | 11 件 | 11 件 |
+| `MvcOidcE2E.ps1`（`SpRp_MVC`） | 12 件 | 12 件 |
+| `Mvc2E2E.ps1 -Only oidc`（`SpRp_MVC2`） | 13 件 | 13 件 |
 
 - **対称でないところ**：`SpRp_MVC2` のログアウト（RP-Initiated Logout）と SAML2 は、`SpRp_MVC` に無い。
   **応答の受け方**も違う（`SpRp_MVC` はクエリ、`SpRp_MVC2` は form_post。ライブラリの既定）
@@ -451,15 +452,15 @@ cd ..\..\E2E
 | 外部ログインの SAML2 の SP の登録 | — | `http://` ＋ client_id。要求の署名を確かめ、`mail` の属性を出す。**`saml.authnstatement` を `true` にする**（JSON で取り込むと既定で入らず、assertion に `AuthnStatement` が無くなる。Profiles §4.1.4.2 で必須） |
 | 外部ログインの SAML2 の応答の Binding | **HTTP-POST だけ**（MultiPurposeAuthSite#445 から。要求の `ProtocolBinding` によらない） | **要求の `ProtocolBinding` に従う**（`saml.force.post.binding` は `false`）。サンプルが POST を求めるので POST で返る。ACS は `saml_assertion_consumer_url_post` にも登録した（#737） |
 
-**IdP ごとのケースの数**（CI の run 46185688565。どれも NG は 0 件。数は E2E の結果の表の件数で、前提の確かめを含まない。**FAPI の 2 行は、#848 の後に手元で回した数**）
+**IdP ごとのケースの数**（CI の run 46185688565。どれも NG は 0 件。数は E2E の結果の表の件数で、前提の確かめを含まない。**FAPI の 2 行は #848 の後、`MvcOidcE2E.ps1`・`Mvc2E2E.ps1` は #847 の後に、手元で回した数**）
 
 | E2E（ジョブ） | スタブ | Keycloak | 差の理由（上の表） |
 |---|---|---|---|
 | `MvcFapi1E2E.ps1`（linux-stub・linux-kck） | 8 件 | 10 件 | FAPI1 の `response_mode=query`（スタブは、`oauth2`・`oidc` の query の正常 2 件を対照 `NonJarm` に替え、query の `State` の対照 2 件を省く）。`pkce` は、どちらも対照 `PublicClient` 2 件（#771）。`NoCert` は、どちらも 1 件（#848） |
 | `MvcFapi2E2E.ps1 -Mtls`（同上） | 14 件 | 13 件 | FAPI2 の `ros`（スタブだけ、IdP が断る対照 1 件。Keycloak では回さない） |
-| `MvcOidcE2E.ps1`（同上。この run の後に足した。#772） | 10 件 | 10 件 | 無し（誤った秘密・鍵の対照 2 件と更新 2 件は #845） |
+| `MvcOidcE2E.ps1`（同上。この run の後に足した。#772） | 12 件 | 12 件 | 無し（誤った秘密・鍵の対照 2 件と更新 2 件は #845、取り消し 2 件は #847） |
 | `CliLoginE2E.ps1`（同上。net10.0） | 20 件 | 18 件 | `jwtbearer`（2 件。Keycloak では回さない）。**この run の後に `SpRp_CLI2`（#762。スタブ・Keycloak とも 4 件）と、`SpRp_CLI` の PKCE の対照 2 件（#845）を足した** |
-| `Mvc2E2E.ps1`（同上。この run の後に足した。#762） | 16 件 | 11 件 | `SpRp_MVC2` の SAML2（5 件。Keycloak では回さない） |
+| `Mvc2E2E.ps1`（同上。この run の後に足した。#762） | 18 件 | 13 件 | `SpRp_MVC2` の SAML2（5 件。Keycloak では回さない） |
 | `ExternalLoginE2E.ps1 -Lang CS`（同上。net10.0） | 2 件 | 2 件 | 無し |
 | `RsBearerE2E.ps1`（同上。この run の後に足した。#844） | 5 件 | 5 件 | 無し |
 | `ExternalLoginE2E.ps1 -Only 'net48'`（win-stub・win-kck） | 8 件 | 8 件 | 無し |
@@ -569,6 +570,7 @@ cd root\programs\CS\Samples4SpRp\E2E
 | `oidc`（正常） | 認可要求が PAR（`request_uri`）、form_post で戻り、id_token を検証し、UserInfo を得てサインインする（`sub`・`email`） |
 | `oidc`（対照：State・RequestUri） | 戻りの `state` を書き換えると、アプリが断る。認可要求の `request_uri` を書き換えると、IdP が断る |
 | `oidc / refresh`・`oidc-pkjwt / refresh`（#845） | サインインの後、結果の画面の「更新」（`POST /Home/Refresh`）で、サインインと同じ方法（`client_secret_post`・`private_key_jwt`）で認証して更新する。ASP.NET Core の OIDC は更新の口を持たないので、アプリがトークン要求を送る。access_token が入れ替わり、新しい access_token の UserInfo の `sub` が同じ |
+| `oidc / revoke`・`oidc-pkjwt / revoke`（#847） | サインインの後、結果の画面の「取り消し」（`POST /Home/Revoke`）で、サインインと同じ方法で認証して refresh_token を取り消す。ASP.NET Core の OIDC は取り消しの口を持たないので、アプリが要求を送る（取り消しの口は、ライブラリが読んだ Discovery の `revocation_endpoint`）。**その後の「更新」を IdP が `invalid_grant` で断る**（RFC 7009 §2.1・§2.2） |
 | `oidc / logout` | RP-Initiated Logout：`end_session` に `id_token_hint`・`post_logout_redirect_uri` が付き、IdP から戻ると、アプリの Cookie が消える |
 | `oidc-pkjwt`（正常・対照：WrongKey） | `private_key_jwt` で、PAR の要求とトークン要求を認証して、サインインする。登録と違う鍵で署名すると、PAR の要求が断られる（#845） |
 | `oidc-nopar`（正常・対照：Challenge・WrongSecret） | 認可要求に `code_challenge`（S256）が載る。それを書き換えると、トークン要求が `invalid_grant` で断られる。秘密を書き換えると、トークン要求が断られる（#845） |
@@ -975,6 +977,9 @@ Open棟梁 の部品で、`SpRp_MVC2`（ASP.NET Core の OIDC）と同じこと�
 - 戻り先は **`SpRp_OidcRedirectUri`**（`/Oidc/Callback`）。登録は `SpRp_MVC_OIDC`・`SpRp_MVC_OIDC_PKJWT`（normal。3 節）。**Keycloak は PKCE S256 を必須にし、PAR は必須にしない**（`SpRp_MVC2` の登録と同じ形）
 - **DPoP・JARM・暗号化した id_token は使わない。** 戻りの確かめ（`state`・`iss`・id_token・UserInfo の `sub`）は FAPI と同じ（下の表）。補助（`client_assertion` の作成・id_token の検証）は `Fapi1Controller` のものを共有する
 - **`client_secret_post` にしたのは、`SpRp_MVC2`（ASP.NET Core の OIDC の既定）と揃えるため**
+- **refresh_token が返れば、結果の画面から更新（`Refresh`。#845）と取り消し（`Revoke`。RFC 7009。#847）ができる。** どちらも、サインインと同じ方法で認証する（RFC 6749 §6・RFC 7009 §2.1）。
+  refresh_token はサーバのセッションに置き、画面には出さない。**取り消した refresh_token は、セッションにわざと残す**（取り消しの応答は、無効なトークンでも 200 なので（RFC 7009 §2.2）、その後の「更新」が断られることで、取り消しが効いたことを見る。E2E が見る）。
+  取り消しの口は Discovery の `revocation_endpoint`（無ければ取り消さずに NG。RFC 8414 §2 で任意）
 
 **確かめていること**（サンプルとして、省かずに書いてある）
 
@@ -1033,6 +1038,8 @@ cd root\programs\CS\Samples4SpRp\DotNet\MVC2
 | `oidc-nopar` | PAR を使わない（認可要求に `code_challenge` が載る）、応答は `form_post` | `client_secret_post` |
 
 - 結果の画面に、id_token と UserInfo のクレームと、トークン（`SaveTokens`）を出す。**ログアウトは RP-Initiated Logout**（`end_session`。`id_token_hint`・`post_logout_redirect_uri` はライブラリが付ける）
+- **refresh_token の更新（`Refresh`。#845）と取り消し（`Revoke`。RFC 7009。#847）は、ライブラリに口が無いので、アプリが要求を送る。** どちらも、サインインと同じ方法で認証する（クライアント認証の付け方は `HomeController.AddClientAuthentication` で共通）。
+  取り消した refresh_token は Cookie にわざと残す（`SpRp_MVC` と同じ作り。その後の「更新」が断られることで、取り消しが効いたことを見る）
 
 **ライブラリの既定のまま通すことを先に確かめた。** 既定から変えたものと、その理由（`Program.cs` の remarks にも書いた）。
 
@@ -1179,7 +1186,7 @@ cd root\programs\CS\Samples4SpRp\DotNet\CLI2
 - **MPAS の PAR の口は、以前は資格情報でのクライアント認証を必須にしており、秘密を持たないクライアントの要求を `invalid_client`（401）で断った。**
   RFC 9126 2 は、PAR の口のクライアント認証を「トークン エンドポイントと同じ規則」とし、MPAS のトークン エンドポイントは秘密なし ＋ PKCE の引き換えを受けるので、口によって食い違っていた。
   サンプルは PAR を止めて回避していたが、**MultiPurposeAuthSite#507 で MPAS が直したので、ライブラリの既定（PAR を使う）に戻した**
-- **いまの登録（`client_mode` = `device`）には、refresh_token が返らない**（React2（normal）には返る）。そのため、スタブでは更新までは進まない（秘密を持たないクライアントの更新は、MultiPurposeAuthSite#506 で MPAS が受けるようになった）
+- **いまの登録（`client_mode` = `device`）には、refresh_token が返らない**（React2（normal）には返る。MPAS の `ClientModePolicy` の refresh_token の行が `device` を通さない。意図かは MultiPurposeAuthSite#634 で確かめる）。そのため、スタブでは更新までは進まない（秘密を持たないクライアントの更新は、MultiPurposeAuthSite#506 で MPAS が受けるようになった）
 - **state・PKCE・nonce・id_token の検証・UserInfo、Device の拒否（`access_denied`）は、ライブラリの既定のまま通った**
 - **`-Idp KCK` でも回る**（IdP は環境変数 `SpRp__Authority` で差し替える。2.5 節）。Keycloak も PAR と refresh_token の更新を受ける
 
