@@ -524,7 +524,7 @@ namespace SpRp_MVC.Controllers
             return Tuple.Create(JwsFactory.CreateFromPrivateJwk(JwtConst.ES256, privateJwk), JwkOperator.ToPublic(privateJwk));
         }
 
-        /// <summary>アクセス トークンが、自分のクライアント証明書に縛られているかを確かめる（#859）</summary>
+        /// <summary>アクセス トークンが、自分のクライアント証明書に縛られているかを確かめる（FAPI1 の oauth2・oidc。#859。FAPI2 の par_mtls も使う。#867）</summary>
         /// <param name="accessToken">アクセス トークン（JWT）</param>
         /// <param name="x5t">トークンの cnf.x5t#S256（無ければ null。結果の画面に出す）</param>
         /// <returns>縛られていれば null、そうでなければ理由</returns>

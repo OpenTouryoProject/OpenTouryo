@@ -16,6 +16,8 @@
 
       **par_mtls は、スタブが証明書を受け付けるときだけ通る**（..\container\Stub\StubCompose.ps1 -Mtls。MultiPurposeAuthSite#351）。
       **-Mtls を付けなければ、par_mtls のケースは作らない**（既定のスタブでは、PAR が invalid_client で断られる）。
+      **par_mtls のトークンはクライアント証明書に縛られる**（RFC 8705 §3）。アプリが、アクセス トークンの cnf.x5t#S256 を自分の証明書の指紋と比べて、
+      違えば NG にする。このスクリプトは、OK の結果の画面に縛った証明書（id="cnf-x5t"）が出ていることも見る（アプリの確かめを外すと、ここで落ちる。#867）。
 
       **対照が要るのは、確かめる処理を省いた実装でも、正常の側は通ってしまうため**（MvcFapi1E2E.ps1 と同じ考え方）。
 
@@ -97,6 +99,7 @@
      2026/12/03  玄人 幸道         設定の環境変数を Remove-Item で消す（PowerShell 7 では SetEnvironmentVariable(<名前>, $null) で空の値が残る。#744）
      2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
      2026/12/10  玄人 幸道         ros の正常・対照（5 件）を、PAR を使わない認可要求を IdP が断る対照 Ros（1 件）に替えた（MultiPurposeAuthSite#497。#767）
+     2026/12/30  玄人 幸道         par_mtls の正常のケースで、縛った証明書（cnf.x5t#S256）が結果に出ていることも見る（#867）
 #>
 [CmdletBinding()]
 param(
@@ -443,6 +446,11 @@ function Invoke-Case($c, [string]$password)
         if ($c.Tamper -eq 'None')
         {
             if ($result -ne 'OK') { return $text }
+            # **par_mtls は、トークンが証明書に縛られたこと（cnf.x5t#S256）が結果に出ている**（RFC 8705 §3.1。#867）
+            if ($c.Flow -eq 'par_mtls' -and -not ([regex]::IsMatch($res.Body, 'id="cnf-x5t">[A-Za-z0-9_-]{43}<')))
+            {
+                return 'OK だが、縛った証明書（cnf.x5t#S256）が結果に出ていない'
+            }
             return ''
         }
 

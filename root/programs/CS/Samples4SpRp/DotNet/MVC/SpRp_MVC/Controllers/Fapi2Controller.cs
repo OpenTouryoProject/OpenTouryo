@@ -31,6 +31,7 @@
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
 //*  2026/12/10  玄人 幸道         Request Object の有効期間・署名鍵・DPoP の鍵を Fapi1Controller と共有した（FAPI1 も使うため。振る舞いは変えない。#767）
 //*  2026/12/20  玄人 幸道         DPoP の署名器を、要求ごとに作る（Fapi1Controller.CreateDPoPSigner。JWS はスレッドセーフでない。#839）
+//*  2026/12/30  玄人 幸道         par_mtls で、アクセス トークンが証明書に縛られたこと（cnf.x5t#S256）を確かめる（Fapi1Controller.VerifyCertificateBinding。#867）
 //**********************************************************************************
 
 using System;
@@ -73,7 +74,9 @@ namespace SpRp_MVC.Controllers
     ///   **`par`・`ros` は、DPoP の証明を付ける版（`TokenRequestWithDPoPAsync`）**で、トークンを DPoP の鍵に縛る（#725）
     /// - **アクセス トークンは、送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1。DPoP（RFC 9449）か MTLS（RFC 8705））。
     ///   MPAS は、fapi2 の登録で、縛れないトークン要求を `invalid_request` で断る（MultiPurposeAuthSite#429）。
-    ///   **`par`・`ros` は、`token_type` が `DPoP` でなければ断り**（RFC 9449 §5。縛られていないトークンを受けない）、UserInfo も同じ鍵の証明を付けて呼ぶ（§7.1）
+    ///   **`par`・`ros` は、`token_type` が `DPoP` でなければ断り**（RFC 9449 §5。縛られていないトークンを受けない）、UserInfo も同じ鍵の証明を付けて呼ぶ（§7.1）。
+    ///   **`par_mtls` は、アクセス トークンの `cnf.x5t#S256` が自分の証明書の指紋でなければ断る**（RFC 8705 §3.1。mTLS では `token_type` が `Bearer` のままなので。
+    ///   `Fapi1Controller.VerifyCertificateBinding`。署名を確かめない理由は、その remarks。#867）
     /// - **response_mode は `query`（既定）か `query.jwt`（JARM）**（Request Object に入れる）。戻りの確かめは `Fapi1Controller` と同じ
     /// - **id_token は、暗号化されて返ることがある**（MPAS は、fapi2 の登録に公開鍵があると Nested JWT（JWE の中に JWS）にする。
     ///   Keycloak は、登録で暗号化を指定したとき。`Samples4SpRp/container/KCK`）。
@@ -390,6 +393,17 @@ namespace SpRp_MVC.Controllers
             if (!mtls && !string.Equals(result.TokenType, OAuth2AndOIDCConst.DPoP, StringComparison.OrdinalIgnoreCase))
             {
                 return "DPoP の証明を付けたのに、token_type が DPoP ではありません（" + result.TokenType + "）。縛られていないトークンは受けない。";
+            }
+
+            // **par_mtls は、証明書に縛られていないトークンなら断る**（RFC 8705 §3.1。FAPI 2.0 Security Profile §5.3.2.1。#867）
+            if (mtls)
+            {
+                string bindingError = Fapi1Controller.VerifyCertificateBinding(accessToken, out string x5t);
+                result.CnfX5tS256 = x5t;
+                if (bindingError != null)
+                {
+                    return bindingError;
+                }
             }
 
             #endregion

@@ -30,7 +30,7 @@ SPA（Public クライアント）は [`JS/Samples4SpRp/README.md`](../../JS/Sam
 | PKCE | CLI の PKCE・`SpRp_MVC`（FAPI・一般の OIDC）は S256。`MVC_Sample` は使わない | 既定で S256 |
 | 認可応答の受け方 | クエリ（GET）。`SpRp_MVC` は JARM（`query.jwt`）も。state・iss（RFC 9207）の照合は自前 | CLI2：クエリ（ループバック）。MVC2：form_post（既定）。照合はライブラリ |
 | クライアント認証（トークン要求） | `MVC_Sample`：`client_secret`。`SpRp_MVC`：`private_key_jwt`（PS256）・`tls_client_auth`、一般の OIDC は `client_secret_post`・`private_key_jwt`（#772）。CLI の PKCE・Device：無し。CLI のバッチ：`client_secret`・JWT Bearer | MVC2：`client_secret`・`private_key_jwt`（`client_assertion` は自前で作り、イベントで差し込む）。CLI2：無し |
-| 送信者の拘束 | `SpRp_MVC`：**mTLS**（FAPI1 の `oauth2`・`oidc`。アクセス トークンの `cnf.x5t#S256` が自分の証明書の指紋でなければ断る。#859。FAPI2 の `par_mtls`）・**DPoP**（FAPI2 の `par`。`token_type` が `DPoP` でなければ断る） | 無し |
+| 送信者の拘束 | `SpRp_MVC`：**mTLS**（FAPI1 の `oauth2`・`oidc`（#859）と FAPI2 の `par_mtls`（#867）。アクセス トークンの `cnf.x5t#S256` が自分の証明書の指紋でなければ断る）・**DPoP**（FAPI2 の `par`。`token_type` が `DPoP` でなければ断る） | 無し |
 | id_token の検証 | 部品（`IdToken.Verify`。鍵は `kid` で `jwks_uri` から引く）＋ `at_hash`・`c_hash`・nonce | MVC2：ライブラリ。CLI2：**自前**（`JsonWebTokenHandler`。OidcClient 7.x は検証器を持たない） |
 | UserInfo（`sub` の一致） | 部品 ＋ `sub` の照合は自前 | ライブラリ（CLI2 の Device は自前） |
 | refresh_token での更新 | CLI の ROPC（秘密を持つ。Basic で認証して更新。#752）と、CLI の Device・PKCE（秘密を持たない。`client_id` だけで更新し、取り消しも。#768）。どちらも Keycloak の回だけ（スタブは refresh_token を返さない）。`SpRp_MVC` の一般の OIDC（秘密を持つ。サインインと同じ方法で認証して更新。#845。両方の IdP）。下の「クライアントの種別ごとの確かめ」 | CLI2：ライブラリ（`RefreshTokenAsync`）。MVC2：アプリがトークン要求を送る（ASP.NET Core の OIDC に更新の口が無い。#845） |
@@ -942,6 +942,7 @@ PAR にしたのは、MPAS 独自の `/ros` と違い、Keycloak にもあるた
 - **Request Object には、`code_challenge`（S256）と `exp`・`nbf`・`iat` を入れる**（`RequestObject.Create` の有効期間・PKCE を受ける版。#660・#675。FAPI 2.0 Security Profile §5.3.2.2、Message Signing §5.3.1）。署名鍵は `SpRp_RsaPfxFilePath`
 - **アクセス トークンは送信者に縛る**（FAPI 2.0 Security Profile §5.3.2.1）。**`par`・`ros`（MPAS では `/authorize` で断られる）は DPoP**（RFC 9449。鍵はプロセスごとに作る EC の P-256。登録は要らない）、`par_mtls` は証明書（RFC 8705）。
   **`par`・`ros` は、`token_type` が `DPoP` でなければ NG にし**（RFC 9449 §5）、UserInfo も同じ鍵の証明を付けて呼ぶ（§7.1）。
+  **`par_mtls` は、アクセス トークンの `cnf.x5t#S256` が自分の証明書の指紋でなければ NG にし**（RFC 8705 §3.1。FAPI1 の `oauth2`・`oidc` と同じ `Fapi1Controller.VerifyCertificateBinding`。署名は確かめない。#867）、結果の画面に縛った証明書を出す（E2E もその表示を確かめる）。
   MPAS は、fapi2 の登録で縛れないトークン要求を `invalid_request` で断る（MultiPurposeAuthSite#429。#725 で、それに合わせた）。結果の画面の `token_type` は `DPoP` になる
 - **`aud` は、Request Object も `client_assertion` も IdP の issuer**（RFC 9101 §4、FAPI 2.0 Security Profile §5.3.2.1。MPAS は fapi2 の登録の `client_assertion` の `aud` を issuer に限る）
 - **預けられなければ、リダイレクトせずに結果の画面で NG を出す**（IdP の `error` を見せる）
