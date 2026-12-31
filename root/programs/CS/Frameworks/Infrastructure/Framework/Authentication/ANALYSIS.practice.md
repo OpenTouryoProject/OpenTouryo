@@ -168,7 +168,7 @@ OpenSSF Scorecard <https://github.com/ossf/scorecard>、GitHub の Dependabot・
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-3RD-REVIEW | 暗号・認証の部品の、第三者によるコードの検査（監査） | NIST SP 800-115 | — | 人が決める（費用・外部との契約） | — |
+| PRC-3RD-REVIEW | 暗号・認証の部品の、第三者によるコードの検査（監査） | NIST SP 800-115 | — | 当てない（外部の人・組織に頼むあてが無い。2026-12-31 に人が決めた。独立した目は、別のモデルのレビュー（[`quality-reviewer`](../../../../../../../.claude/agents/quality-reviewer.md)。`fixed` の前の差分）と、LLM とは別系統の検査（`PRC-TOOL-CODEQL`・`PRC-TOOL-NETANALYZERS`）で補う。同じ系統の AI のレビューは、人の監査の代わりにはならない。頼むあてができたら見直す） | — |
 | PRC-3RD-REPORT | 脆弱性の報告を受ける窓口 | GitHub の Private vulnerability reporting | [`SECURITY.md`](../../../../../../../SECURITY.md)・[`Security.ja.md`](../../../../../../../Security.ja.md)、`GitHubUsage.md` 1 節（有効） | 当てた（報奨金は無い。設けるかは人が決める） | — |
 
 ---
@@ -185,13 +185,13 @@ OpenSSF Scorecard <https://github.com/ossf/scorecard>、GitHub の Dependabot・
 | 6. 似たライブラリの過去の脆弱性 | 4 | 0 | 1 | 3 | 0 | 0 |
 | 7. テストの技法 | 8 | 2 | 2 | 4 | 0 | 0 |
 | 8. 静的な検査と供給網 | 6 | 6 | 0 | 0 | 0 | 0 |
-| 9. 第三者の検査 | 2 | 1 | 0 | 0 | 0 | 1 |
-| 計 | 61 | 20 | 20 | 15 | 4 | 2 |
+| 9. 第三者の検査 | 2 | 1 | 0 | 0 | 1 | 0 |
+| 計 | 61 | 20 | 20 | 15 | 5 | 1 |
 
 - **出典の候補の拾い漏れは、別のモデル（claude-sonnet-5-5）でレビューした**（#852 の完了の条件）。採った候補で 10 行（`PRC-FAPI2-AM`・`PRC-ASVS-V1`・`PRC-WEBAPP-OTHER`・`PRC-RFC9864`・`PRC-XMLDSIG-CORE`・`PRC-NIST131A`・`PRC-NIST132`・`PRC-RES-OAUTH`・`PRC-RES-OIDC`・`PRC-RES-FAPI`）を足し、`PRC-ASVS-OTHER` から V1 を分け、`PRC-TECH-RFCEX` を「一部」に直した。
   OWASP の Cheat Sheet（SAML・JWT）は、版を持たない手引きなので、行にしていない（当てる要件は ASVS と各仕様が持つ）
 - 「一部」「未」の 35 行は、#852 で、当てる手順ごとに 11 件（#872〜#882）を起票した（人の判断）
-- 「人が決める」の 2 行（`PRC-ASVS-LEVEL`・`PRC-3RD-REVIEW`）は、2026-12-31 に人に示した
+- 「人が決める」の 2 行（`PRC-ASVS-LEVEL`・`PRC-3RD-REVIEW`）は、2026-12-31 に人に示した。`PRC-3RD-REVIEW` は、同じ日に人が「当てない」と決めた。`PRC-ASVS-LEVEL` は、#877 に着手するときに決める
 
 ## 11. 本書の直し方
 
