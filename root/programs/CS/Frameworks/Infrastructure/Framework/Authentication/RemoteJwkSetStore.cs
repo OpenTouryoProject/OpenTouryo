@@ -36,11 +36,13 @@
 //*                                WarmUpAsync：戻り値を、キャッシュに鍵が在るかではなく、今回の取得で読めたかにした（#786）
 //*  2026/12/17  玄人 幸道         取得（OAuth2AndOIDCClient.GetStringAsync）が、https（かループバックの http）でない URL から取らなくなったことを、IsUsableKeySource の remarks に書いた（#811）
 //*  2026/12/17  玄人 幸道         GetJwkByDiscoveryAsync・ResolveJwksUriAsync が、discovery の URL が期待する Issuer から作った形かを確かめるようにした。GetJwkByIssuerAsync・ResolveJwksUriByIssuerAsync・DiscoveryUrlOfIssuer を追加（OIDC Discovery 4.1・4.3、RFC 8414 3.1・3.3。#812）
+//*  2026/12/31  玄人 幸道         署名の検証の鍵を kid と alg で選ぶ GetJwkAsync(jwkSetUrl, kid, alg, httpClient) を追加（JwkSet.SelectJwkForVerify。#884）
 //**********************************************************************************
 
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -292,6 +294,39 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 await RemoteJwkSetStore.FetchOnceAsync(
                     jwkSetUrl, client, () => RemoteJwkSetStore.FetchJwkSetAsync(jwkSetUrl, client)).ConfigureAwait(false);
                 jwk = RemoteJwkSetStore.PickOne(jwkSetUrl, client, kid, out bool _);
+            }
+
+            return jwk;
+        }
+
+        /// <summary>JWK Set の URL から、署名の検証に使う鍵を kid と alg で選ぶ</summary>
+        /// <param name="jwkSetUrl">string（相手の JWK Set の URL）</param>
+        /// <param name="kid">string（JWS のヘッダの kid）</param>
+        /// <param name="alg">string（JWS のヘッダの alg）</param>
+        /// <param name="httpClient">HttpClient（この呼び出しで取りに行くもの。null なら HttpClient プロパティ、それも null なら共有の OAuth2AndOIDCClient.HttpClient）</param>
+        /// <returns>JWK（選べなければ null）</returns>
+        /// <remarks>
+        /// 自由に利用できる（#884）。取り方（キャッシュ・取り直し・取得中のまとめ）は GetJwkAsync(jwkSetUrl, kid, httpClient) と同じ。
+        /// 選び方は JwkSet.SelectJwkForVerify（kid と alg に合い、use・key_ops が検証を表し、秘密の値を持たない鍵が、ちょうど 1 本）。
+        /// 選べなければ（下限を過ぎていれば）取り直す（ロールオーバーで鍵が入れ替わった場合のため）。
+        /// GetJwkAsync(jwkSetUrl, kid[, httpClient]) は、kid が最初に合った鍵を返す（従来どおり）。
+        /// discovery・Issuer から引く版（GetJwkByDiscoveryAsync・GetJwkByIssuerAsync）に、alg で選ぶ版は無い。
+        /// </remarks>
+        public static async Task<JObject> GetJwkAsync(string jwkSetUrl, string kid, string alg, HttpClient httpClient)
+        {
+            if (string.IsNullOrEmpty(jwkSetUrl) || string.IsNullOrEmpty(kid))
+            {
+                return null;
+            }
+
+            HttpClient client = RemoteJwkSetStore.Resolve(httpClient);
+            JObject jwk = RemoteJwkSetStore.PickForVerify(jwkSetUrl, client, kid, alg, out bool canRefetch);
+
+            if (jwk == null && canRefetch)
+            {
+                await RemoteJwkSetStore.FetchOnceAsync(
+                    jwkSetUrl, client, () => RemoteJwkSetStore.FetchJwkSetAsync(jwkSetUrl, client)).ConfigureAwait(false);
+                jwk = RemoteJwkSetStore.PickForVerify(jwkSetUrl, client, kid, alg, out bool _);
             }
 
             return jwk;
@@ -892,6 +927,36 @@ namespace Touryo.Infrastructure.Framework.Authentication
 
                 List<JObject> jwks = RemoteJwkSetStore.PickJwksFromCache(key, kid, 1);
                 return (jwks.Count == 0) ? null : jwks[0];
+            }
+        }
+
+        /// <summary>キャッシュから、署名の検証に使う鍵を kid と alg で選ぶ（#884）</summary>
+        /// <param name="key">string（キャッシュの鍵＝JWK Set の URL）</param>
+        /// <param name="httpClient">HttpClient（取り直しの下限を数える組）</param>
+        /// <param name="kid">string</param>
+        /// <param name="alg">string</param>
+        /// <param name="canRefetch">取り直してよいか（下限を過ぎているか）</param>
+        /// <returns>JWK（選べなければ null。JwkSet.SelectJwkForVerify）</returns>
+        private static JObject PickForVerify(string key, HttpClient httpClient, string kid, string alg, out bool canRefetch)
+        {
+            lock (RemoteJwkSetStore._lock)
+            {
+                canRefetch = !RemoteJwkSetStore._attempted.TryGetValue(new FetchKey(key, httpClient), out DateTime attemptedAt)
+                    || RemoteJwkSetStore._minRefetchInterval < (DateTime.UtcNow - attemptedAt);
+
+                if (!RemoteJwkSetStore._cache.TryGetValue(key, out Entry entry) || entry.JwkSet == null)
+                {
+                    return null;
+                }
+
+                JArray keys = entry.JwkSet[JwtConst.keys] as JArray;
+                if (keys == null)
+                {
+                    return null;
+                }
+
+                JObject jwk = JwkSet.SelectJwkForVerify(keys.OfType<JObject>(), kid, alg);
+                return jwk == null ? null : (JObject)jwk.DeepClone();
             }
         }
 

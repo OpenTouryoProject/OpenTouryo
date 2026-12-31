@@ -1,5 +1,6 @@
 ﻿//**********************************************************************************
 //* Copyright (C) 2007,2016 Hitachi Solutions,Ltd.
+//*  2026/12/31  玄人 幸道         検証の鍵を kid と alg で選ぶ GetJwkObject(kid, alg)・SetJwkSetObject(kid, alg) を追加（JwkSet.SelectJwkForVerify。#884）
 //**********************************************************************************
 
 #region Apache License
@@ -138,6 +139,38 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 // リーダーロックを解放
                 this._rwLock.ReleaseReaderLock();
             }
+        }
+
+        /// <summary>署名の検証に使う鍵を、kid と alg で選ぶ</summary>
+        /// <param name="kid">string（JWS のヘッダの kid）</param>
+        /// <param name="alg">string（JWS のヘッダの alg）</param>
+        /// <returns>JwkObject（選べなければ null）</returns>
+        /// <remarks>
+        /// 選び方は JwkSet.SelectJwkForVerify（kid と alg に合う、公開鍵だけの鍵がちょうど 1 本。#884）。
+        /// GetJwkObject(kid) は、kid が最初に合った鍵を返す（従来どおり）。
+        /// </remarks>
+        public JObject GetJwkObject(string kid, string alg)
+        {
+            try
+            {
+                this._rwLock.AcquireReaderLock(Timeout.Infinite);
+                return JwkSet.GetJwkObject(this._jwkSet, kid, alg);
+            }
+            finally
+            {
+                this._rwLock.ReleaseReaderLock();
+            }
+        }
+
+        /// <summary>JWK Set を取り直し、署名の検証に使う鍵を、kid と alg で選ぶ</summary>
+        /// <param name="kid">string（JWS のヘッダの kid）</param>
+        /// <param name="alg">string（JWS のヘッダの alg）</param>
+        /// <returns>JwkObject（選べなければ null）</returns>
+        /// <remarks>取り直し方は SetJwkSetObject(kid)、選び方は GetJwkObject(kid, alg)（#884）。</remarks>
+        public JObject SetJwkSetObject(string kid, string alg)
+        {
+            this.SetJwkSetObject(kid);
+            return this.GetJwkObject(kid, alg);
         }
 
         /// <summary>SetJwkSetObjectAsync</summary>

@@ -26,6 +26,7 @@
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/16  玄人 幸道         JWK Set の重なる keys・JWS_HS* の JWK が JSON であること・EC の変換器が文字列でない分からないメンバを無視することのテストを足した（RFC 7517 4・5。#817）
 //*  2026/12/31  玄人 幸道         JWK の use・key_ops が署名の検証を表さなければ、検証器を作らないことのテストを足した（RFC 7517 4.2・4.3。#884）
+//*  2026/12/31  玄人 幸道         鍵の組から検証の鍵を kid と alg で選ぶ（JwkSet.SelectJwkForVerify）テストを足した（RFC 7517 4.5。#884）
 //**********************************************************************************
 
 using System;
@@ -358,12 +359,15 @@ namespace TestPublic.Security.Jwt
 
         /// <summary>
         /// use・key_ops が署名の検証を表さない JWK からは、検証器を作らない（null）。RSA の JWK も同じ。
+        /// JSON の null（UseNull・KeyOpsNull）は、文字列・配列でないので断る（null を無いとは読まない。部品の方針で、仕様は決めていない）。
         /// </summary>
         /// <param name="extra">JWK に足すメンバ</param>
         [TestCase(",\"use\":\"enc\"", TestName = "UseKeyOps_Rejected_UseEnc")]
         [TestCase(",\"use\":\"Sig\"", TestName = "UseKeyOps_Rejected_UseWrongCase")]
         [TestCase(",\"use\":\"x-nunit\"", TestName = "UseKeyOps_Rejected_UseOther")]
         [TestCase(",\"use\":1", TestName = "UseKeyOps_Rejected_UseNotString")]
+        [TestCase(",\"use\":null", TestName = "UseKeyOps_Rejected_UseNull")]
+        [TestCase(",\"key_ops\":null", TestName = "UseKeyOps_Rejected_KeyOpsNull")]
         [TestCase(",\"key_ops\":[\"encrypt\"]", TestName = "UseKeyOps_Rejected_Encrypt")]
         [TestCase(",\"key_ops\":[\"sign\"]", TestName = "UseKeyOps_Rejected_SignOnly")]
         [TestCase(",\"key_ops\":[]", TestName = "UseKeyOps_Rejected_Empty")]
@@ -395,6 +399,100 @@ namespace TestPublic.Security.Jwt
                 }
 
                 Assert.That(JwsFactory.CreateFromJwk("RS256", rsaJwk), Is.Null, "RSA");
+            }
+        }
+
+        #endregion
+
+        #region 鍵の組から kid と alg で選ぶ（RFC 7517 4.5）
+
+        /// <summary>RSA の公開鍵の JWK（kid とメンバを足す）</summary>
+        private static JObject RsaJwk(RSA rsa, string kid, bool withPrivate = false, string extra = null)
+        {
+            JObject jwk = withPrivate
+                ? JObject.Parse(new RsaPrivateKeyConverter().ParamToJwk(rsa.ExportParameters(true)))
+                : JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(rsa.ExportParameters(false)));
+            jwk["kid"] = kid;
+
+            if (extra != null)
+            {
+                foreach (JProperty p in JObject.Parse(extra).Properties())
+                {
+                    jwk[p.Name] = p.Value;
+                }
+            }
+
+            return jwk;
+        }
+
+        /// <summary>
+        /// kty の違う鍵が同じ kid を持つ鍵の組では、alg で選べる（RFC 7517 4.5 の例）。
+        /// 以前の GetJwkObject(jwkSet, kid) は、最初に合った鍵を返す（従来どおり）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7517 4.5（鍵の組では鍵ごとに違う kid を使うべきだが、kty の違う鍵が同じ kid を持つ例がある）")]
+        [Basis("OTR-REQ-RFC7517-4.5-1")]
+        public void SelectJwkForVerify_ByAlg()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                JwkSet set = new JwkSet();
+                set.keys.Add(Rfc7520EcJwk(",\"kid\":\"k1\""));
+                set.keys.Add(RsaJwk(rsa, "k1"));
+
+                Assert.That((string)JwkSet.GetJwkObject(set, "k1", "ES512")["kty"], Is.EqualTo("EC"));
+                Assert.That((string)JwkSet.GetJwkObject(set, "k1", "RS256")["kty"], Is.EqualTo("RSA"));
+                Assert.That((string)JwkSet.GetJwkObject(set, "k1", "PS256")["kty"], Is.EqualTo("RSA"));
+                Assert.That(JwkSet.GetJwkObject(set, "k1", "ES256"), Is.Null, "crv の合わない alg");
+                Assert.That(JwkSet.GetJwkObject(set, "K1", "RS256"), Is.Null, "kid は大文字小文字を区別する");
+                Assert.That(JwkSet.GetJwkObject(set, "k1", null), Is.Null);
+                Assert.That(JwkSet.GetJwkObject(set, null, "RS256"), Is.Null);
+                Assert.That(JwkSet.GetJwkObject(null, "k1", "RS256"), Is.Null);
+
+                Assert.That((string)JwkSet.GetJwkObject(set, "k1")["kty"], Is.EqualTo("EC"), "kid だけで引く口は、最初に合った鍵（従来どおり）");
+
+                JWS verifier = JwsFactory.CreateFromJwk("ES512", JwkSet.GetJwkObject(set, "k1", "ES512"));
+                Assert.That(verifier.Verify(Rfc7520Es512), Is.True);
+            }
+        }
+
+        /// <summary>
+        /// alg で絞っても 2 本以上が当たれば、曖昧として選ばない。使い方の違う鍵・秘密の値を持つ鍵は、候補にしない。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7517 4.5（鍵の組の中では、鍵ごとに違う kid を使うべき）")]
+        [Basis("RFC 7517 4.2（use が sig でない鍵は署名に使わない）")]
+        [Basis("Project Wycheproof testvectors_v1（DuplicateKid・MixedKeySet。RFC で決まっていないが、断るのがよい）")]
+        [Basis("OTR-REQ-RFC7517-4.5-1")]
+        public void SelectJwkForVerify_AmbiguousOrNotUsable()
+        {
+            using (RSA a = RSA.Create(2048))
+            using (RSA b = RSA.Create(2048))
+            {
+                // 同じ kid の RSA が 2 本：曖昧
+                JwkSet duplicate = new JwkSet();
+                duplicate.keys.Add(RsaJwk(a, "k1"));
+                duplicate.keys.Add(RsaJwk(b, "k1"));
+                Assert.That(JwkSet.GetJwkObject(duplicate, "k1", "RS256"), Is.Null, "同じ kid の RSA が 2 本");
+
+                // 暗号化用の鍵は候補にしないので、署名用の 1 本を選ぶ
+                JwkSet byUse = new JwkSet();
+                byUse.keys.Add(RsaJwk(a, "k1", extra: "{\"use\":\"enc\"}"));
+                byUse.keys.Add(RsaJwk(b, "k1", extra: "{\"use\":\"sig\"}"));
+                Assert.That((string)JwkSet.GetJwkObject(byUse, "k1", "RS256")["n"], Is.EqualTo((string)byUse.keys[1]["n"]));
+
+                // 秘密の値を持つ鍵は候補にしない（公開鍵だけが残れば、それを選ぶ）
+                JwkSet withPrivate = new JwkSet();
+                withPrivate.keys.Add(RsaJwk(a, "k1", withPrivate: true));
+                Assert.That(JwkSet.GetJwkObject(withPrivate, "k1", "RS256"), Is.Null, "秘密鍵だけ");
+                withPrivate.keys.Add(RsaJwk(b, "k1"));
+                Assert.That((string)JwkSet.GetJwkObject(withPrivate, "k1", "RS256")["n"], Is.EqualTo((string)withPrivate.keys[1]["n"]));
+
+                // 共通鍵（oct）は、HS* では選ばない（公開の鍵の組の共通鍵は使わない）
+                JwkSet oct = new JwkSet();
+                oct.keys.Add(JObject.Parse("{\"kty\":\"oct\",\"kid\":\"k1\",\"k\":\"" +
+                    CustomEncode.ToBase64UrlString(new byte[32]) + "\"}"));
+                Assert.That(JwkSet.GetJwkObject(oct, "k1", "HS256"), Is.Null);
             }
         }
 

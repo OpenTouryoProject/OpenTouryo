@@ -1,5 +1,6 @@
 ﻿//**********************************************************************************
 //* Copyright (C) 2007,2016 Hitachi Solutions,Ltd.
+//*  2026/12/31  玄人 幸道         組の jwks_uri から引く検証の鍵を、kid と alg で選ぶようにした（RemoteJwkSetStore.GetJwkAsync(jwkSetUrl, kid, alg, httpClient)。#884）
 //**********************************************************************************
 
 #region Apache License
@@ -816,7 +817,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="alg">ヘッダの alg（RS256 か ES256。CmnJwtToken.Verify が絞ってから呼ぶ）</param>
         /// <returns>検証鍵（引けなければ null）</returns>
         /// <remarks>
-        /// 鍵の扱いは、設定から選ぶとき（CmnJwtToken.SelectVerificationKey）と同じ：RSA は 2048 ビット以上（#754）、JWK を alg で使う（kty・crv が合わなければ null）。
+        /// 鍵の扱いは、設定から選ぶとき（CmnJwtToken.SelectVerificationKey）と同じ：RSA は 2048 ビット以上（#754）、JWK を alg で使う（kty・crv が合わなければ null）、JWK は kid と alg で選ぶ（2 本以上なら曖昧として引けない。秘密の値を持つ鍵は使わない。#884）。
         /// 違うのは、kid が無いときと、引けなかったときに、証明書へ倒さないこと。
         /// </remarks>
         private static JWS SelectVerificationKeyFromJwkSet(string jwkSetUrl, string jws, string alg)
@@ -828,7 +829,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
 
             // 同期の経路なので、取れるまで待つ（要求のスレッドの同期コンテキストで待たないよう、スレッド プールで動かす）
-            JObject jwk = Task.Run(() => RemoteJwkSetStore.GetJwkAsync(jwkSetUrl, kid)).GetAwaiter().GetResult();
+            JObject jwk = Task.Run(() => RemoteJwkSetStore.GetJwkAsync(jwkSetUrl, kid, alg, null)).GetAwaiter().GetResult();
             if (jwk == null || !JwsFactory.HasAcceptableKeyLength(jwk))
             {
                 return null;

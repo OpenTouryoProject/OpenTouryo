@@ -35,6 +35,7 @@
 //*                                WarmUpAsync が、取り直しに失敗したら、前の鍵が残っていても false を返すことにした（#786）
 //*  2026/12/17  玄人 幸道         http（ループバックでない）の JWK Set・discovery からは取らないことのテストを足した（#811）
 //*  2026/12/17  玄人 幸道         #715 の、別の Issuer の呼び出しのテストを、同じ discovery の URL を作る Issuer に替えた。[Obsolete] にした GetRegistrationEndpointAsync の警告を抑えた（#812）
+//*  2026/12/31  玄人 幸道         署名の検証の鍵を kid と alg で選ぶ GetJwkAsync(jwkSetUrl, kid, alg, httpClient) のテストを追加（#884）
 //**********************************************************************************
 
 using System;
@@ -140,6 +141,54 @@ namespace TestFramework.Authentication
                 Thread.Sleep(20);
                 Assert.That(RemoteJwkSetStore.GetJwkAsync(JwksUri, "unknown").Result, Is.Null);
                 Assert.That(http.Requests.Count, Is.EqualTo(2));
+            }
+        }
+
+        /// <summary>
+        /// kid と alg で選ぶ版は、alg に合う鍵を選び、曖昧なら null。選べなければ取り直す（下限の内側なら取りに行かない）。#884
+        /// </summary>
+        [Test]
+        [Basis("設計：RemoteJwkSetStore.GetJwkAsync(jwkSetUrl, kid, alg, httpClient) の remarks（JwkSet.SelectJwkForVerify で選ぶ。選べなければ取り直す）")]
+        [Basis("RFC 7517 4.5（kty の違う鍵が同じ kid を持つ例）")]
+        public void GetJwkAsync_KidAndAlg()
+        {
+            JObject ec;
+            using (ECDsa key = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            {
+                ec = JObject.Parse(new EccPublicKeyConverter(JWS_ECDSA.ES._256).ParamToJwk(key.ExportParameters(false)));
+            }
+
+            JObject rsa = (JObject)this._jwk.DeepClone();
+            rsa["kid"] = "k1";
+            ec["kid"] = "k1";
+            // 同じ kid の RSA が 2 本
+            JObject dup = (JObject)this._jwk.DeepClone();
+            dup["kid"] = "k2";
+            JObject dup2 = (JObject)this._jwk.DeepClone();
+            dup2["kid"] = "k2";
+            string jwks = new JObject(new JProperty("keys", new JArray(ec, rsa, dup, dup2))).ToString();
+
+            CountingHandler handler = new CountingHandler(req => StubHttp.Json(HttpStatusCode.OK, jwks));
+            using (HttpClient client = new HttpClient(handler))
+            {
+                JObject got = RemoteJwkSetStore.GetJwkAsync(JwksUri, "k1", "RS256", client).Result;
+                Assert.That((string)got["kty"], Is.EqualTo("RSA"));
+                Assert.That(JwsFactory.CreateFromJwk("RS256", got), Is.Not.Null);
+                Assert.That((string)RemoteJwkSetStore.GetJwkAsync(JwksUri, "k1", "ES256", client).Result["kty"], Is.EqualTo("EC"));
+                Assert.That(handler.Urls.Count, Is.EqualTo(1));
+
+                // kid だけで引く版は、最初に合った鍵（従来どおり）
+                Assert.That((string)RemoteJwkSetStore.GetJwkAsync(JwksUri, "k1", client).Result["kty"], Is.EqualTo("EC"));
+
+                // 同じ kid の RSA が 2 本：曖昧（下限の内側なので、取りに行かない）
+                Assert.That(RemoteJwkSetStore.GetJwkAsync(JwksUri, "k2", "RS256", client).Result, Is.Null);
+                Assert.That(handler.Urls.Count, Is.EqualTo(1));
+
+                // 下限を過ぎていれば、選べないときに取り直す
+                RemoteJwkSetStore.MinRefetchInterval = TimeSpan.Zero;
+                Thread.Sleep(20);
+                Assert.That(RemoteJwkSetStore.GetJwkAsync(JwksUri, "k2", "RS256", client).Result, Is.Null);
+                Assert.That(handler.Urls.Count, Is.EqualTo(2));
             }
         }
 

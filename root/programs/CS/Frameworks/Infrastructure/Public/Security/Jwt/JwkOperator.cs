@@ -26,6 +26,7 @@
 //*  2026/10/22  玄人 幸道         新規作成（汎用認証サイトから移した。#634 の A-4）
 //*  2026/10/22  玄人 幸道         指紋の JSON のキー名の直書きを JwtConst に寄せた
 //*  2026/12/16  玄人 幸道         ToStringMembers を足し、GetString を internal にした（分からないメンバを値の型を問わず無視して読む。RFC 7517 4。#817）
+//*  2026/12/31  玄人 幸道         ToPublic が、key_ops の秘密鍵の操作（sign・decrypt・unwrapKey）を、対になる公開鍵の操作（verify・encrypt・wrapKey）に写すようにした（RFC 7517 4.3。#884）
 //**********************************************************************************
 
 using System;
@@ -197,12 +198,22 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             return true;
         }
 
+        /// <summary>key_ops の秘密鍵の操作と、対になる公開鍵の操作（RFC 7517 4.3）</summary>
+        private static readonly Dictionary<string, string> PublicKeyOps = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            { "sign", JwtConst.key_ops_verify }, { "decrypt", "encrypt" }, { "unwrapKey", "wrapKey" }
+        };
+
         /// <summary>秘密鍵の項目を落とした JWK を作る</summary>
         /// <param name="jwk">JWK（秘密鍵でもよい）</param>
         /// <returns>公開鍵の JWK（引数は変えない）</returns>
         /// <remarks>
         /// 自由に利用できる。
         /// 秘密鍵の JWK から、DPoP の証明のヘッダに入れる公開鍵を作るときに使う。
+        /// **key_ops の秘密鍵の操作は、対になる公開鍵の操作に写す**（sign → verify、decrypt → encrypt、unwrapKey → wrapKey。
+        /// 公開鍵の操作とほかの値はそのまま。写して重なった値は 1 つにする。RFC 7517 4.3。#884）。
+        /// 写さないと、秘密鍵の ["sign"] がそのまま残り、受け手（JwsFactory.CreateFromJwk）が検証に使えない鍵になる。
+        /// 2026/12/31 までは、key_ops をそのまま残していた。key_ops が配列でなければ、そのまま残す。
         /// </remarks>
         public static JObject ToPublic(JObject jwk)
         {
@@ -216,6 +227,29 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             foreach (string member in JwkOperator.PrivateMembers)
             {
                 ret.Remove(member);
+            }
+
+            JArray ops = ret[JwtConst.key_ops] as JArray;
+            if (ops != null)
+            {
+                JArray mapped = new JArray();
+                HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+
+                foreach (JToken op in ops)
+                {
+                    JToken value = op;
+                    if (op.Type == JTokenType.String && JwkOperator.PublicKeyOps.ContainsKey((string)op))
+                    {
+                        value = JwkOperator.PublicKeyOps[(string)op];
+                    }
+
+                    if (value.Type != JTokenType.String || seen.Add((string)value))
+                    {
+                        mapped.Add(value);
+                    }
+                }
+
+                ret[JwtConst.key_ops] = mapped;
             }
 
             return ret;

@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/31  玄人 幸道         新規作成（#880）
 //*  2026/12/31  玄人 幸道         JWK の use・key_ops の 6 件を、観測から Jws_Verify へ移した（#884）
+//*  2026/12/31  玄人 幸道         RSA・EC の鍵の組から、kid と alg で選ぶようにした（#884）
 //**********************************************************************************
 
 using System;
@@ -52,7 +53,8 @@ namespace TestPublic.Security.Jwt
     ///
     /// **部品を使う側（Framework）が通る経路で確かめる**：
     /// ・JWS：ヘッダの alg と、ベクタの鍵（JWK）から、検証器を作る（RSA・EC は JwsFactory.CreateFromJwk。
-    ///   jwks_uri の鍵で検証するときと同じ。HMAC は JWS_HS*(JWK)）。鍵の組（keys）なら、ヘッダの kid で JwkSet.GetJwkObject から引く
+    ///   jwks_uri の鍵で検証するときと同じ。HMAC は JWS_HS*(JWK)）。鍵の組（keys）なら、RSA・EC はヘッダの kid と alg で
+    ///   JwkSet.GetJwkObject から選ぶ（#884）。HS* は kid だけで引く（受け手が持つ共通鍵の鍵の組から選ぶ口は、部品に無い）
     /// ・JWE：ヘッダの alg・enc に当たる部品（RSA-OAEP ＋ A256GCM、RSA1_5 ＋ A128CBC-HS256）に、ベクタの秘密鍵を渡して復号する
     /// 部品が持たない alg・enc の JWE のベクタは、回さずに数える（Coverage が件数を測る）。
     /// ベクタの result と部品の振る舞いが違う JWS は、KnownDeviations に理由の Issue と並べ、観測として測る（Jws_Verify_Known）。
@@ -174,7 +176,7 @@ namespace TestPublic.Security.Jwt
         /// <remarks>
         /// **今の振る舞いを写した観測**（Jws_Verify_Known が測る）。直したら、ここから外して Jws_Verify に移す。
         /// ・鍵の alg と違う alg で署名したもの：MatchJwkAlg が既定で false なので受ける（RFC 8725 3.1。#819）。true なら断る（Jws_Verify_MatchJwkAlg）
-        /// ・鍵の組の重なり・混在：#884（JWK の use・key_ops は #884 で確かめるようにしたので、ここに無い）
+        /// ・共通鍵の鍵の組の重なり・混在（HS256）：#884（RSA・EC は kid と alg で選ぶが、共通鍵の鍵の組から選ぶ口は部品に無い。Framework は公開の鍵の組の共通鍵を使わない）
         /// ・ROCA の弱い RSA 鍵：#885
         /// ・base64url の非正規な書き方：#886
         /// ・不正な文字を挿したもの（ベクタは valid）：部品は断る（Compact Serialization の文字を確かめる。#814）
@@ -325,13 +327,21 @@ namespace TestPublic.Security.Jwt
 
             try
             {
+                bool hmac = alg == JwtConst.HS256 || alg == JwtConst.HS384 || alg == JwtConst.HS512;
+
                 if (key["keys"] != null)
                 {
-                    jwk = JwkSet.GetJwkObject(JwkSet.ParseJwkSet(key.ToString()), (string)header["kid"]);
+                    JwkSet set = JwkSet.ParseJwkSet(key.ToString());
+
+                    // RSA・EC は、Framework と同じく kid と alg で選ぶ（曖昧・秘密の値を持つ鍵は選ばない。#884）。
+                    // HS* は、受け手が持つ共通鍵の鍵の組から引く。部品にその口は無いので、kid だけで引く（最初に合った鍵）
+                    jwk = hmac
+                        ? JwkSet.GetJwkObject(set, (string)header["kid"])
+                        : JwkSet.GetJwkObject(set, (string)header["kid"], alg);
                 }
 
                 JWS jws;
-                if (alg == JwtConst.HS256 || alg == JwtConst.HS384 || alg == JwtConst.HS512)
+                if (hmac)
                 {
                     // HMAC の鍵は、部品を使う側では client_secret から作る（JWK の oct だけを鍵にする）
                     if (jwk == null || (string)jwk["kty"] != "oct")
