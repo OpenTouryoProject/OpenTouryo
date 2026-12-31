@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規作成（#816）
 //*  2026/12/31  玄人 幸道         ROCA（CVE-2017-15361）の弱い RSA 鍵を断るテストを追加（#885）
+//*  2027/01/01  玄人 幸道         空の HMAC 鍵と、公開鍵の JWK を HMAC の鍵にするのを断るテストを追加（#878）
 //**********************************************************************************
 
 using System;
@@ -81,6 +82,39 @@ namespace TestPublic.Security.Jwt
             JWS_HMACSHA ok = fromKey(new byte[min]);
             Assert.That(ok.Verify(ok.Create("{\"sub\":\"nunit\"}")), Is.True, "鍵：ちょうど");
             Assert.That(fromJwk(jwk(min)).Verify(ok.Create("{\"sub\":\"nunit\"}")), Is.True, "JWK：ちょうど");
+        }
+
+        /// <summary>
+        /// HMAC の鍵が空なら断る（鍵から作る版・JWK の k が空の文字列）。
+        /// 公開鍵の JWK（RSA・EC）・JWK Set を HMAC の鍵として渡しても断る（kty が oct でない）。
+        /// </summary>
+        [TestCase("HS256")]
+        [TestCase("HS384")]
+        [TestCase("HS512")]
+        [Basis("RFC 7518 3.2（ハッシュの出力と同じ長さ以上の鍵を使わなければならない）")]
+        [Basis("RFC 7517 4.1（kty は鍵の型。HMAC の鍵は oct。RFC 7518 6.4）")]
+        [Basis("OTR-REQ-RFC7518-3.2-2")]
+        [Basis("#878（空の HMAC 鍵：GHSA-8m4g-j4wp-wgcg・GHSA-9j54-fg26-wv3r・GHSA-pxh4-856f-4h89・GHSA-c32j-vqhx-rx3x。公開鍵を HMAC の鍵に：GHSA-xgmm-8j9v-c9wx・GHSA-w2cx-738m-mc7w）")]
+        public void Hmac_EmptyKeyOrPublicKeyJwk_Throws(string alg)
+        {
+            Func<byte[], JWS_HMACSHA> fromKey = k =>
+                alg == "HS256" ? (JWS_HMACSHA)new JWS_HS256(k) : alg == "HS384" ? (JWS_HMACSHA)new JWS_HS384(k) : new JWS_HS512(k);
+            Func<string, JWS_HMACSHA> fromJwk = j =>
+                alg == "HS256" ? (JWS_HMACSHA)new JWS_HS256(j) : alg == "HS384" ? (JWS_HMACSHA)new JWS_HS384(j) : new JWS_HS512(j);
+
+            Assert.Throws<ArgumentException>(() => fromKey(new byte[0]), "鍵：空");
+            Assert.Throws<ArgumentException>(() => fromJwk("{\"kty\":\"oct\",\"k\":\"\"}"), "JWK：k が空");
+
+            using (RSA rsa = RSA.Create(2048))
+            using (ECDsa ec = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            {
+                string rsaJwk = new RsaPublicKeyConverter().ParamToJwk(rsa.ExportParameters(false));
+                string ecJwk = new EccPublicKeyConverter().ParamToJwk(ec.ExportParameters(false));
+
+                Assert.Throws<ArgumentException>(() => fromJwk(rsaJwk), "公開鍵の JWK：RSA");
+                Assert.Throws<ArgumentException>(() => fromJwk(ecJwk), "公開鍵の JWK：EC");
+                Assert.Throws<ArgumentException>(() => fromJwk("{\"keys\":[" + rsaJwk + "]}"), "JWK Set");
+            }
         }
 
         #endregion

@@ -26,6 +26,7 @@
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/15  玄人 幸道         nbf を確かめるテスト（ID トークン・アクセス トークン・JARM の応答）を足した（#803）
 //*  2026/12/21  玄人 幸道         bool を返す AccessToken.Verify を Obsolete にしたので、警告（CS0618）を抑えた（振る舞いは従来どおり確かめる。#851）
+//*  2027/01/01  玄人 幸道         iss・aud の部分一致（前方・後方・部分の文字列）を断ることのテストを足した（#878）
 //**********************************************************************************
 
 using System;
@@ -201,6 +202,42 @@ namespace TestFramework.Authentication
                 Assert.That(JwtRequirementTests.VerifyIdToken(upper, this._opPublic), Is.False, "IdToken：" + claim);
                 Assert.That(JwtRequirementTests.VerifyAccessToken(upper, this._opPublic), Is.False, "AccessToken：" + claim);
                 Assert.That(JwtRequirementTests.VerifyResponseObject(upper, this._opPublic), Is.False, "ResponseObject：" + claim);
+            }
+        }
+
+        /// <summary>
+        /// iss・aud は完全に一致するときだけ受ける。期待する値の前の部分・後ろに足した値・一部分・空文字・空の配列（aud）は断る（ID トークン・アクセス トークン・JARM の応答）。#878
+        /// </summary>
+        [Test]
+        [Basis("RFC 7519 7.3（文字列の比べ方は、符号位置で比べる）")]
+        [Basis("OpenID Connect Core 1.0 3.1.3.7 の 2（Issuer Identifier は iss と完全に一致しなければならない）")]
+        [Basis("OTR-REQ-OIDC-CORE-3.1.3.7-2")]
+        [Basis("#878（GHSA-75c5-xw7c-p5pm：iss の部分一致を受ける。GHSA-w73w-5m7g-f7qc：空の配列の aud を受ける）")]
+        public void IssAud_PartialMatch_Rejected()
+        {
+            foreach (string claim in new[] { OAuth2AndOIDCConst.iss, OAuth2AndOIDCConst.aud })
+            {
+                string expected = claim == OAuth2AndOIDCConst.iss ? Iss : Aud;
+                List<JToken> values = new List<JToken>
+                {
+                    expected.Substring(0, expected.Length - 1), expected + "x", expected.Substring(1, expected.Length - 2), ""
+                };
+                if (claim == OAuth2AndOIDCConst.aud)
+                {
+                    // 空の配列（GHSA-w73w-5m7g-f7qc：空の配列の aud を、空文字として扱う）
+                    values.Add(new JArray());
+                }
+
+                foreach (JToken value in values)
+                {
+                    JObject p = JwtRequirementTests.Payload();
+                    p[claim] = value;
+                    string jwt = this._op.Create(p.ToString(Formatting.None));
+
+                    Assert.That(JwtRequirementTests.VerifyIdToken(jwt, this._opPublic), Is.False, "IdToken：" + claim + "=" + value.ToString(Formatting.None));
+                    Assert.That(JwtRequirementTests.VerifyAccessToken(jwt, this._opPublic), Is.False, "AccessToken：" + claim + "=" + value.ToString(Formatting.None));
+                    Assert.That(JwtRequirementTests.VerifyResponseObject(jwt, this._opPublic), Is.False, "ResponseObject：" + claim + "=" + value.ToString(Formatting.None));
+                }
             }
         }
 

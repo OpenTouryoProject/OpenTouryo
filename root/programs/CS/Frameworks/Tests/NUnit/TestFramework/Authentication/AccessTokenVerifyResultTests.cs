@@ -27,6 +27,7 @@
 //*  2026/12/19  玄人 幸道         従来の Verify でも scope と scopes の両方を読み、配列でない roles・scopes で例外にならないことのテストを足した（#838）
 //*  2026/12/21  玄人 幸道         VerifyForResource を Verify に戻したのに追随し、設定を読む Verify・KindByPresenceClaim・KindByRule のテストを足した（#851）
 //*  2026/12/29  玄人 幸道         確かめた結果からクレームの一覧を作る ToClaims のテストを足した（#854）
+//*  2027/01/01  玄人 幸道         期限の過ぎたトークンでも、署名が合わなければ InvalidSignature になる（署名を期限より先に確かめる）ことのテストを足した（#878）
 //**********************************************************************************
 
 using System;
@@ -288,6 +289,21 @@ namespace TestFramework.Authentication
                 Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature), "JWT でない（typ を見ない）");
             Assert.That(AccessToken.Verify(null, this._asPublic, Iss, new[] { Aud }, null, null, false).Reason,
                 Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature), "null（例外にしない）");
+        }
+
+        /// <summary>exp が過ぎ、署名も合わないトークンは、Expired ではなく InvalidSignature（署名を、期限より先に確かめる）。#878</summary>
+        [Test]
+        [Basis("設計：AccessToken.Verify の remarks（確かめる順の表：2 が署名、5 が exp）")]
+        [Basis("#878（GHSA-29wx-vh33-7x7r：期限切れの誤りだけを見て、署名の誤りを見落とす）")]
+        public void Reason_InvalidSignatureBeforeExpired()
+        {
+            JObject p = Payload();
+            p[OAuth2AndOIDCConst.exp] = DateTimeOffset.Now.AddHours(-1).ToUnixTimeSeconds();
+            string at = this.Sign(p);
+
+            Assert.That(this.Verify(at).Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.Expired), "対照：署名が合えば Expired");
+            Assert.That(AccessToken.Verify(at, this._otherPublic, Iss, new[] { Aud }, null, null, true).Reason,
+                Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidSignature), "署名が合わない");
         }
 
         /// <summary>ペイロードが JSON のオブジェクトでなければ Malformed。</summary>
