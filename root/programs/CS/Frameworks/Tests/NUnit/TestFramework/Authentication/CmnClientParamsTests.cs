@@ -745,7 +745,7 @@ namespace TestFramework.Authentication
         /// 攻撃者の鍵で署名し、その公開鍵をヘッダの jwk に入れ、kid を JWK Set の鍵に合わせても、JWK Set の鍵で確かめるので false（#878）
         /// </summary>
         [Test]
-        [Basis("RFC 8725 3.10（受け手は、使う鍵を、自分が信頼するものに限る）")]
+        [Basis("設計：CmnJwtToken.Verify の remarks（jws を渡さないとき、JWK は JwkSetFilePath か jwks_uri から引く）")]
         [Basis("#878（GHSA-wvwj-cvrp-7pv5・GHSA-jfxm-w8g2-4rcv：ヘッダの jwk の鍵で検証して、署名を偽れる）")]
         public void CmnJwtToken_IgnoresHeaderJwk()
         {

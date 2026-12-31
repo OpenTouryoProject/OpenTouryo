@@ -122,7 +122,7 @@ Framework の検証の口は、非対称の alg（`JwsFactory.IsSupported`）だ
 | GHSA-4w3g-jfj2-cw2q | `github.com/go-jose/go-jose` | medium | CBC-HMAC の復号で、引数の確かめが足りず、空のバッファを読もうとして落ちる | 形を先に確かめ（`JWE.Decrypt` の `JWS.IsCompactSerialization`）、復号の途中の例外は false にまとめる。IV・暗号文・認証タグが空でも、例外にせず断る | 守る（測る） | `JweRequirementTests.EmptyIvCiphertextOrTag_Rejected`（#878）・`Malformed_Rejected` | `OTR-REQ-RFC7516-5.2-1` |
 | GHSA-86r9-39j9-99wp | `github.com/square/go-jose` | critical | ECDH-ES で、相手の公開鍵が受け手の曲線の上にあるかを確かめない（無効な曲線の攻撃で秘密鍵が漏れる） | ECDH-ES を扱わない | 当たらない | — | `OTR-THR-RFC8725-2.5-1` |
 | GHSA-3fx4-7f69-5mmg | `github.com/square/go-jose` | high | 32 ビットの環境で、CBC-HMAC の長さの計算の整数があふれ、認証タグの確かめをすり抜ける | AES-CBC-HMAC の部品（`AeadAesCbc.InitAL`）は、AL（AAD のビット数）を `int` で計算し、AAD が 2^28 バイト（256 MiB）以上だとあふれる（RFC 7518 5.2.2.1 は 64 ビット）。偽るには、AAD の長さが 2^29 バイトの倍数だけ違う 2 つのメッセージが要り、ずらした分を ASCII の AAD と、選べない IV・暗号文に一致させる必要があるので、現実には成り立たないと見て、弱点としては扱わない（施主の判断） | 当たる | — | #887 |
-| GHSA-jfmq-4g4m-99rh | `com.nimbusds:nimbus-jose-jwt` | low | CBC-HMAC で、HMAC の誤りを見つけた後も処理を進め、詰め物の誤りが外から見える（詰め物の誤りで暗号文を解かれる） | 認証タグを定数時間で先に確かめ、合わなければ復号しない（`AeadAesCbc.Decrypt`。#735）。詰め物を崩した暗号文も、認証タグで断る | 守る（測る） | `JweRequirementTests.CbcHmac_PaddingBroken_Rejected`（#878） | `OTR-REQ-RFC7516-5.2-16`・`OTR-THR-CT-3` |
+| GHSA-jfmq-4g4m-99rh | `com.nimbusds:nimbus-jose-jwt` | low | CBC-HMAC で、HMAC の誤りを見つけた後も処理を進め、詰め物の誤りが外から見える（詰め物の誤りで暗号文を解かれる） | 認証タグを定数時間で先に確かめ、合わなければ復号しない（`AeadAesCbc.Decrypt`。#735）。詰め物を崩した暗号文も、認証タグで断る | 守る（測らない） | 認証タグを先に確かめる順序は、テストで測れない（コードを読んで確かめた。結果が同じことは `JweRequirementTests.CbcHmac_PaddingBroken_Rejected`（#878）が測る） | `OTR-REQ-RFC7516-5.2-16`・`OTR-THR-CT-3` |
 | GHSA-2qp9-wg27-9pcv | `com.nimbusds:nimbus-jose-jwt` | high | バイトからビットに直すときに、あふれを確かめず、AAD と暗号文の境目をずらして、同じ HMAC で別の平文を作る | AES-CBC-HMAC の部品（`AeadAesCbc.InitAL`）は、AL（AAD のビット数）を `int` で計算し、AAD が 2^28 バイト（256 MiB）以上だとあふれる（RFC 7518 5.2.2.1 は 64 ビット）。偽るには、AAD の長さが 2^29 バイトの倍数だけ違う 2 つのメッセージが要り、ずらした分を ASCII の AAD と、選べない IV・暗号文に一致させる必要があるので、現実には成り立たないと見て、弱点としては扱わない（施主の判断） | 当たる | — | #887 |
 | GHSA-jgvc-jfgh-rjvv | `org.bitbucket.b_c:jose4j` | medium | RSA1_5 の鍵の復号の誤りが外から見え、選んだ暗号文の攻撃で、同じ鍵の RSA1_5・RSA-OAEP の暗号文を解かれる | 鍵の復号の誤り（RSA1_5 の詰め物の誤りなど）は、その場で断らず、乱数の CEK で進めて認証タグで断る（RFC 7516 11.5。#819）。Framework は、設定の秘密鍵を 1 つの alg（`CmnJwtToken.DecryptionAlg`。既定 RSA-OAEP）でだけ使う（#819） | 守る（測る） | `JweRequirementTests.DecryptKeyError_ProceedsWithRandomCek`・`EncryptedKeyErrors_SameResult` | `OTR-REQ-RFC7516-11.5-1`・`OTR-THR-RFC8725-3.2-1`・`OTR-THR-RFC8725-2.1-3` |
 | GHSA-7g24-qg88-p43q | `org.bitbucket.b_c:jose4j` | high | PBES2 の反復の回数（`p2c`）を、1000 以下の少ない値にできる | PBES2 を扱わない | 当たらない | — | — |
@@ -141,7 +141,7 @@ Framework の検証の口は、非対称の alg（`JwsFactory.IsSupported`）だ
 | GHSA-mj4x-wcxf-hm8x | `json-jwt` | medium | AES-GCM の JWE で、認証タグを正しく確かめず、タグを偽れる | GCM の認証タグは 128 ビットで確かめる（BouncyCastle の `GcmBlockCipher` に 128 ビットを渡す。`AeadAesGcm`）。タグを変えたもの・12 オクテットに切ったものも断る | 守る（測る） | `JweRequirementTests.Tampered_Rejected` | `OTR-REQ-RFC7516-5.2-16` |
 | GHSA-cff7-6h4q-q5pj | `json-jwt` | high | JWE の文字列を分けるときに、部分の数を確かめない | 区切りがちょうど 4 つ（5 つの部分）でなければ断る（`JWS.IsCompactSerialization`。#818） | 守る（測る） | `JweRequirementTests.Malformed_Rejected` | `OTR-REQ-RFC7516-5.2-1` |
 
-**2.2 節の集計**：24 件。守る（測る） 14 件（うち、#878 でテストを足して測るようにしたもの 4 件）、守る（測らない） 1 件、当たらない 7 件、当たる 2 件（#887）。
+**2.2 節の集計**：24 件。守る（測る） 13 件（うち、#878 でテストを足して測るようにしたもの 3 件）、守る（測らない） 2 件、当たらない 7 件、当たる 2 件（#887）。
 
 ### 2.3 読み込みの DoS・鍵の取得・OAuth の型
 
