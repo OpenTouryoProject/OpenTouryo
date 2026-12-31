@@ -56,7 +56,7 @@ namespace TestPublic.Security.Jwt
     /// 部品が持たない alg・enc の JWE のベクタは、回さずに数える（Coverage が件数を測る）。
     /// ベクタの result と部品の振る舞いが違う JWS は、KnownDeviations に理由の Issue と並べ、観測として測る（Jws_Verify_Known）。
     ///
-    /// **MatchJwkAlg は静的な設定**なので、Jws_Verify_MatchJwkAlg は finally で既定（false）に戻す。
+    /// **MatchJwkAlg は静的な設定**なので、Jws_Verify_MatchJwkAlg は finally で元の値に戻す。
     /// このクラスのテストを並行して回さない（NUnit の既定は並行しない）。
     /// </remarks>
     [TestFixture]
@@ -275,6 +275,7 @@ namespace TestPublic.Security.Jwt
         public void Jws_Verify_MatchJwkAlg(Vector v)
         {
             bool accepted;
+            bool original = JwsFactory.MatchJwkAlg;
             try
             {
                 JwsFactory.MatchJwkAlg = true;
@@ -282,7 +283,7 @@ namespace TestPublic.Security.Jwt
             }
             finally
             {
-                JwsFactory.MatchJwkAlg = false;
+                JwsFactory.MatchJwkAlg = original;
             }
 
             Assert.That(accepted, Is.False, v.Comment);
@@ -418,6 +419,40 @@ namespace TestPublic.Security.Jwt
             {
                 Assert.That(string.Concat(payload.Select(b => b.ToString("x2"))), Is.EqualTo(v.Pt.ToLowerInvariant()));
             }
+        }
+
+        /// <summary>
+        /// 別の実装が作った JWE（RFC 7520 5.1・5.2 の例）を、秘密鍵の JWK から復号すると、RFC 7520 の平文（図 72）が返る。
+        /// </summary>
+        /// <remarks>
+        /// Wycheproof は、RFC 7520 の図 81（5.1）・図 92（5.2）を、json_web_encryption_test の tcId 128・129 に写している
+        /// （JWE の Compact Serialization と平文が、RFC の図と同じことを、写すときに確かめた）。鍵は図 73（5.1）・図 84（5.2）。
+        /// </remarks>
+        /// <param name="tcId">Wycheproof の tcId</param>
+        /// <param name="alg">ヘッダの alg</param>
+        /// <param name="enc">ヘッダの enc</param>
+        [TestCase(128, "RSA1_5", "A128CBC-HS256", TestName = "Rfc7520_5_1_RSA1_5_A128CBC-HS256")]
+        [TestCase(129, "RSA-OAEP", "A256GCM", TestName = "Rfc7520_5_2_RSA-OAEP_A256GCM")]
+        [Basis("RFC 7520 5.1（RSA1_5 ＋ A128CBC-HS256。図 81）・5.2（RSA-OAEP ＋ A256GCM。図 92）の JWE の例、5 の平文（図 72）")]
+        [Basis("RFC 7516 5.2（復号の手順）")]
+        public void Rfc7520_Decrypt(int tcId, string alg, string enc)
+        {
+            Vector v = WycheproofJoseTests.Load("json_web_encryption_test").Single(x => x.TcId == tcId);
+            JObject header = WycheproofJoseTests.ReadHeader(v.Token);
+            Assert.That((string)header["alg"], Is.EqualTo(alg));
+            Assert.That((string)header["enc"], Is.EqualTo(enc));
+
+            RSAParameters param = new RsaPrivateKeyConverter().JwkToParam(v.PrivateKey);
+            JWE jwe = alg == JwtConst.RSA_OAEP
+                ? (JWE)new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, param)
+                : new JWE_Rsa15A128CbcHS256_Param(EnumASymmetricAlgorithm.RsaCng, param);
+
+            byte[] payload;
+            Assert.That(jwe.Decrypt((string)v.Token, out payload), Is.True);
+            Assert.That(payload, Is.EqualTo(System.Text.Encoding.UTF8.GetBytes(
+                "You can trust us to stick with you through thick and thin\u2013to the bitter end. " +
+                "And you can trust us to keep any secret of yours\u2013closer than you keep it yourself. " +
+                "But you cannot trust us to let you face trouble alone, and go off without a word. We are your friends, Frodo.")));
         }
 
         #endregion

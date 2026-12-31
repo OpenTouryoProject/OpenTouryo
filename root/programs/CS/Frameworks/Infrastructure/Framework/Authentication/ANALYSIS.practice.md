@@ -138,9 +138,9 @@ Project Wycheproof（C2SP）<https://github.com/C2SP/wycheproof>（`testvectors_
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-TECH-RFCEX | 仕様の例（テスト ベクタ）を、別の実装が作った値として、検証・復号できることを測る | RFC 7520（JOSE の例）、RFC 7515・RFC 7516 の付録、RFC 7638 3.1、RFC 4231 など | `JwsRequirementTests`（RFC 7520 4.1〜4.3）・`JwkRequirementTests`（RFC 7520 3.1）・`JweRequirementTests`（RFC 7516 付録 A）。`[Basis]` に節を書く（`QUALITY.md` 7 節） | 一部（RFC 7520 は 4.1〜4.3 だけを当て、4 節の残り（4.4 の HMAC など）・5 節（JWE の例）・6 節（入れ子）は当てた行が無い。当てるときは要求の一覧に行を足す） | #756・#880 |
-| PRC-TECH-VECTORS | 暗号の既知の攻撃のテスト ベクタ（不正な署名・不正な暗号文・弱い鍵）で、署名の検証と復号が断るかを測る | Project Wycheproof（`json_web_*` と、RSA・ECDSA・HMAC・AES-GCM・AES-CBC と HMAC の各ファイル）。RSA1_5 の JWE の復号が、詰め物の誤りを区別させずに失敗するか（RFC 7516 §11.4・RFC 7518 §8.3 の適応的選択暗号文攻撃）も、ここで測る | —（RFC 7516 §11.5 の、乱数の CEK に差し替える振る舞いは #818・#819 の単体テストが測る） | 未 | #880 |
-| PRC-TECH-INTEROP | 相互運用・差分：ほかの実装を相手に一巡を回し、振る舞いを突き合わせる | — （技法。`QUALITY.md` 2 節の外部の基準） | `Samples4SpRp` の E2E：MPAS のスタブと Keycloak を IdP に、`CompareIdpE2E.ps1 -Strict` で 2 つの結果を突き合わせる（CI の `linux-idp-compare`。#870）。SAML の SP の相手に別の実装（`Samples4SpRp/DotNet/MVC2` の ITfoxtec。#763） | 一部（JOSE の層を、別のライブラリが作った・受けた値で突き合わせるのは、RFC の例（`PRC-TECH-RFCEX`）だけ） | #880 |
+| PRC-TECH-RFCEX | 仕様の例（テスト ベクタ）を、別の実装が作った値として、検証・復号できることを測る | RFC 7520（JOSE の例）、RFC 7515・RFC 7516 の付録、RFC 7638 3.1、RFC 4231 など | `JwsRequirementTests`（RFC 7520 4.1〜4.4・6 の入れ子の中の JWS）・`JwkRequirementTests`（RFC 7520 3.1）・`JweRequirementTests`（RFC 7516 付録 A）・`WycheproofJoseTests.Rfc7520_Decrypt`（RFC 7520 5.1・5.2。Wycheproof が写した図 81・92）。`[Basis]` に節を書く（`QUALITY.md` 7 節）。RFC 7520 の残り（4.5〜4.8 の JSON Serialization・切り離した本文、5.3〜5.13 の方式、6 の外側の A128GCM）は、部品が持たない形・方式なので当てない | 当てた（#880。部品が持つ alg・enc と形の例は、すべて当てた） | #756・#880 |
+| PRC-TECH-VECTORS | 暗号の既知の攻撃のテスト ベクタ（不正な署名・不正な暗号文・弱い鍵）で、署名の検証と復号が断るかを測る | Project Wycheproof（`json_web_*` と、RSA・ECDSA・HMAC・AES-GCM・AES-CBC と HMAC の各ファイル）。RSA1_5 の JWE の復号が、詰め物の誤りを区別させずに失敗するか（RFC 7516 §11.4・RFC 7518 §8.3 の適応的選択暗号文攻撃）も、ここで測る | `WycheproofJoseTests`（#880）：JOSE の 4 つのファイル（`json_web_signature_test`・`json_web_encryption_test`・`json_web_key_test`・`json_web_crypto_test`。版 cb2308fa を `TestPublic/Security/Jwt/Wycheproof` に写した）を、部品を使う側と同じ経路（`JwsFactory.CreateFromJwk`・`JwkSet.GetJwkObject`・`JWE.Decrypt`）で回す。JWS の 476 件のうち 453 件はベクタの result どおり。違う 23 件は、理由の Issue と並べて観測に残した（#819 の 7 件・#884 の 9 件・#885 の 2 件・#886 の 3 件・部品の方が厳しい 2 件）。JWE は部品が持つ alg・enc の 4 件だけ。暗号そのもののファイル（RSA・ECDSA・HMAC・AES-GCM など）は、部品が暗号を .NET に任せるので当てない（人の判断）。RSA1_5 の詰め物を変えたベクタは enc が A128GCM で回せないので、詰め物の誤りを区別させない振る舞い（RFC 7516 §11.5）は、引き続き #818・#819 の単体テストが測る | 当てた（#880） | #880（ベクタと違う振る舞い：#884・#885・#886） |
+| PRC-TECH-INTEROP | 相互運用・差分：ほかの実装を相手に一巡を回し、振る舞いを突き合わせる | — （技法。`QUALITY.md` 2 節の外部の基準） | `Samples4SpRp` の E2E：MPAS のスタブと Keycloak を IdP に、`CompareIdpE2E.ps1 -Strict` で 2 つの結果を突き合わせる（CI の `linux-idp-compare`。#870）。SAML の SP の相手に別の実装（`Samples4SpRp/DotNet/MVC2` の ITfoxtec。#763）。JOSE の層は、別の実装が作った値（RFC 7520 の例・Wycheproof のベクタ。`PRC-TECH-RFCEX`・`PRC-TECH-VECTORS`）を部品が受け、部品が作った値を Keycloak が受ける（E2E：`MvcFapi1E2E.ps1`・`MvcFapi2E2E.ps1` の private_key_jwt のクライアントの assertion と、`MvcFapi2E2E.ps1` の par の DPoP の証明。CI の `linux-kck`） | 当てた（#880） | #880 |
 | PRC-TECH-GOLDEN | 後方互換：部品の出力が、net48・net10.0・Linux で変わらないことを測る | — （技法。`QUALITY.md` 7 節） | Golden（`Tests/Golden/**/Result*.txt`。`2_RunAllTests.ps1`、CI の `build-and-test.yml`）。観測として扱い、落ちたら変わってよいかを人が判断する | 当てた | — |
 | PRC-TECH-COVERAGE | テストが、変えた分岐を通っているかを行で見る | — （技法） | [`Tests/COVERAGE.md`](../../../Tests/COVERAGE.md)（`2_RunAllTests.ps1 -Coverage`。判定には使わない） | 当てた | — |
 | PRC-TECH-MUTATION | ミューテーション テスト：検証の処理を変えたら、テストが落ちるか | Stryker.NET | — | 未 | #881 |
@@ -183,15 +183,16 @@ OpenSSF Scorecard <https://github.com/ossf/scorecard>、GitHub の Dependabot・
 | 4. 改訂・XML 署名・暗号と連携の指針 | 9 | 0 | 6 | 1 | 2 | 0 |
 | 5. 既知の攻撃の型 | 5 | 0 | 4 | 1 | 0 | 0 |
 | 6. 似たライブラリの過去の脆弱性 | 4 | 0 | 1 | 3 | 0 | 0 |
-| 7. テストの技法 | 8 | 2 | 2 | 4 | 0 | 0 |
+| 7. テストの技法 | 8 | 5 | 0 | 3 | 0 | 0 |
 | 8. 静的な検査と供給網 | 6 | 6 | 0 | 0 | 0 | 0 |
 | 9. 第三者の検査 | 2 | 1 | 0 | 0 | 1 | 0 |
-| 計 | 61 | 20 | 20 | 16 | 5 | 0 |
+| 計 | 61 | 23 | 18 | 15 | 5 | 0 |
 
 - **出典の候補の拾い漏れは、別のモデル（claude-sonnet-5-5）でレビューした**（#852 の完了の条件）。採った候補で 10 行（`PRC-FAPI2-AM`・`PRC-ASVS-V1`・`PRC-WEBAPP-OTHER`・`PRC-RFC9864`・`PRC-XMLDSIG-CORE`・`PRC-NIST131A`・`PRC-NIST132`・`PRC-RES-OAUTH`・`PRC-RES-OIDC`・`PRC-RES-FAPI`）を足し、`PRC-ASVS-OTHER` から V1 を分け、`PRC-TECH-RFCEX` を「一部」に直した。
   OWASP の Cheat Sheet（SAML・JWT）は、版を持たない手引きなので、行にしていない（当てる要件は ASVS と各仕様が持つ）
 - 「一部」「未」の 35 行は、#852 で、当てる手順ごとに 11 件（#872〜#882）を起票した（人の判断）
 - 「人が決める」の 2 行（`PRC-ASVS-LEVEL`・`PRC-3RD-REVIEW`）は、2026-12-31 に人に示した。`PRC-3RD-REVIEW` は、同じ日に人が「当てない」と決めた。`PRC-ASVS-LEVEL` は、同じ日に人が方針を決め、要件ごとの仕分けを #877 に回したので「未」にした
+- `PRC-TECH-RFCEX`・`PRC-TECH-VECTORS`・`PRC-TECH-INTEROP` は、#880 で当てた（2026-12-31）
 
 ## 11. 本書の直し方
 

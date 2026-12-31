@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う口（Create(byte[])・Verify(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
+//*  2026/12/31  玄人 幸道         RFC 7520 の 4.4（HS256）と 6（入れ子の中の JWS。PS256）の例を足した（#880）
 //**********************************************************************************
 
 using System;
@@ -65,6 +66,19 @@ namespace TestPublic.Security.Jwt
             "{\"kty\":\"EC\",\"kid\":\"bilbo.baggins@hobbiton.example\",\"use\":\"sig\",\"crv\":\"P-521\"," +
             "\"x\":\"AHKZLLOsCOzz5cY97ewNUajB957y-C-U88c3v13nmGZx6sYl_oJXu9A5RkTKqjqvjyekWF-7ytDyRXYgCF5cj0Kt\"," +
             "\"y\":\"AdymlHvOiLxXkEhayXQnNCvDX4h9htZaCJN34kfmC6pV5OhQHiraVySsUdaQkAgDPrwQrJmbnX9cwlGfP-HqHZR1\"}";
+
+        /// <summary>RFC 7520 6.1（入れ子の例の署名に使う RSA 2048 ビットの鍵の公開鍵。図 224 の n・e）</summary>
+        private const string Rfc7520NestedRsaPublicJwk =
+            "{\"kty\":\"RSA\",\"kid\":\"hobbiton.example\",\"use\":\"sig\"," +
+            "\"n\":\"kNrPIBDXMU6fcyv5i-QHQAQ-K8gsC3HJb7FYhYaw8hXbNJa-t8q0lDKwLZgQXYV-ffWxXJv5GGrlZE4GU52lfMEegTDzYTrRQ3tepgKFjMGg6Iy6f" +
+            "kl1ZNsx2gEonsnlShfzA9GJwRTmtKPbk1s-hwx1IU5AT-AIelNqBgcF2vE5W25_SGGBoaROVdUYxqETDggM1z5cKV4ZjDZ8-lh4oVB07bkac6LQdHpJUUyS" +
+            "H_Er20DXx30Kyi97PciXKTS-QKXnmm8ivyRCmux22ZoPUind2BKC5OiG4MwALhaL2Z2k8CsRdfy-7dg7z41Rp6D0ZeEvtaUp4bX4aKraL4rTfw\"," +
+            "\"e\":\"AQAB\"}";
+
+        /// <summary>RFC 7520 3.5（HMAC SHA-256 の対称鍵。図 5）</summary>
+        private const string Rfc7520HmacJwk =
+            "{\"kty\":\"oct\",\"kid\":\"018c0ae5-4d9b-471b-bfd6-eef314bc7037\",\"use\":\"sig\",\"alg\":\"HS256\"," +
+            "\"k\":\"hJtXIZ2uSN5kbQfbtTNWbpdmhkV8FJG-Onbc6mxCcYg\"}";
 
         /// <summary>RFC 7520 4 の署名の例の、ヘッダと本文の後ろ（共通の本文）</summary>
         private const string Rfc7520Payload =
@@ -160,6 +174,14 @@ namespace TestPublic.Security.Jwt
                 "AE_R_YZCChjn4791jSQCrdPZCNYqHXCTZH0-JZGYNlaAjP2kqaluUIIUnC9qvbu9Plon7KRTzoNEuT4Va2cmL1eJAQy3mtPBu_u_sDDyYjnAMDxXPn7XrT0lw-kv" +
                 "AD890jl8e2puQens_IEKBpHABlsbEPX6sFY8OcGDqoRuBomu9xQ2")
                 .SetName("Rfc7520_4_3_ES512");
+
+            yield return new TestCaseData("PS256", Rfc7520NestedRsaPublicJwk,
+                "eyJhbGciOiJQUzI1NiIsInR5cCI6IkpXVCJ9." +
+                "eyJpc3MiOiJob2JiaXRvbi5leGFtcGxlIiwiZXhwIjoxMzAwODE5MzgwLCJodHRwOi8vZXhhbXBsZS5jb20vaXNfcm9vdCI6dHJ1ZX0." +
+                "dPpMqwRZxFYi1UfcDAaf8M99o7kwUWtiXZ-ByvVuJih4MhJ_aZqciprz0OWaIAkIvn1qskChirjKvY9ESZNUCP4JjvfyPS-nqjJxYoA5ztWOyFk2cZNIPXjc" +
+                "JXSQwXPO9tEe-v4VSqgD0aKHqPxYog4N6Cz1lKph1U1sYDSI67_bLL7elg_vkjfMp5_W5l5LuUYGMeh6hxQIaIUXf9EwV2JmvTMuZ-vBOWy0Sniy1EFo72CR" +
+                "TvmtrIf5AROo5MNliY3KtUxeP-SOmD-LEYwW9SlkohYzMVAZDDOrVbv7KVRHpeYNaK75KEQqdCEEkS_rskZS-Qtt_nlegTWh1mEYaA")
+                .SetName("Rfc7520_6_PS256");
         }
 
         /// <summary>
@@ -170,6 +192,7 @@ namespace TestPublic.Security.Jwt
         /// <param name="jws">JWS（Compact Serialization）</param>
         [TestCaseSource(nameof(Rfc7520Signatures))]
         [Basis("RFC 7520 4.1（RS256）・4.2（PS384）・4.3（ES512）の JWS の例")]
+        [Basis("RFC 7520 6.3（入れ子の例の、中の JWS。PS256。図 228。外側の JWE は A128GCM で、部品が持たないので確かめない）")]
         [Basis("RFC 7518 3.3（RSASSA-PKCS1-v1_5）・3.5（RSASSA-PSS。MGF1 は同じハッシュ、ソルトはハッシュの出力と同じ長さ）・3.4（ECDSA。R と S を連ねる）")]
         [Basis("RFC 7515 5.2 の手順 8・10（署名を検証し、通らなければ無効）")]
         [Basis("OTR-REQ-RFC7518-3.3-1")]
@@ -179,6 +202,27 @@ namespace TestPublic.Security.Jwt
         {
             JWS verifier = JwsFactory.CreateFromJwk(alg, JObject.Parse(jwk));
             Assert.That(verifier, Is.Not.Null);
+            Assert.That(verifier.Verify(jws), Is.True);
+
+            string[] parts = jws.Split('.');
+            string tampered = parts[0] + "." + B64("{\"x\":1}") + "." + parts[2];
+            Assert.That(verifier.Verify(tampered), Is.False, "本文を変えれば通らない");
+        }
+
+        /// <summary>
+        /// 別の実装が作った HS256 の JWS（RFC 7520 4.4 の例）を、対称鍵の JWK から作った検証器で検証できる。1 文字変えれば通らない。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7520 4.4（HS256。鍵は 3.5 の図 5、JWS は図 34）")]
+        [Basis("RFC 7518 3.2（HMAC SHA-2）")]
+        [Basis("RFC 7515 5.2 の手順 8・10（署名を検証し、通らなければ無効）")]
+        public void Rfc7520_4_4_HS256()
+        {
+            string jws =
+                "eyJhbGciOiJIUzI1NiIsImtpZCI6IjAxOGMwYWU1LTRkOWItNDcxYi1iZmQ2LWVlZjMxNGJjNzAzNyJ9." + Rfc7520Payload + "." +
+                "s0h6KThzkfBBBkLspW1h84VsJZFTsPPqMDA7g1Md7p0";
+
+            JWS verifier = new JWS_HS256(Rfc7520HmacJwk);
             Assert.That(verifier.Verify(jws), Is.True);
 
             string[] parts = jws.Split('.');
