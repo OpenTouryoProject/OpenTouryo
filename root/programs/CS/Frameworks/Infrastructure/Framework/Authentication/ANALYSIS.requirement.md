@@ -292,12 +292,12 @@ ID の `<仕様>` は `RFC7519`・`RFC7523`・`RFC10070`・`RFC9101`・`RFC9068`
 | OTR-REQ-RFC9068-4-6 | いまの時刻は、`exp` より前 | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify`・`AccessTokenVerifyResultTests.Reason_Expired_NotYetValid` | 測る（OTR-REQ-RFC7519-4.1.4-1 と同じ 1 秒の余裕） |
 | OTR-REQ-RFC9068-4-7 | 失敗なら、RFC 6750 3.1 の `invalid_token` で返す | `AccessToken.Verify`（結果を返す版の `Reason`） | `AccessTokenVerifyResultTests` の `Reason_*` | 測らない（**使う側**が応答を返す。部品は、結果を返す `Verify` で、落ちた理由（`Reason`）を返す。#825） |
 
-### 2.7 集計（2026-12-17）
+### 2.7 集計（2026-12-17。2026-12-31 に、ID トークンの行の数を直した（#852））
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 共通（RFC 7519） | 8 | 6 | 2 | 0 | 0 | 0 | 0 |
-| ID トークン（OIDC Core） | 11 | 7 | 1 | 0 | 0 | 0 | 3 |
+| ID トークン（OIDC Core） | 13 | 7 | 1 | 0 | 0 | 0 | 5 |
 | JARM | 6 | 5 | 0 | 0 | 0 | 0 | 1 |
 | クライアント認証・認可グラント（RFC 7523・RFC 10070） | 9 | 5 | 1 | 0 | 0 | 0 | 3 |
 | 要求オブジェクト（RFC 9101） | 10 | 5 | 0 | 0 | 0 | 0 | 5 |
