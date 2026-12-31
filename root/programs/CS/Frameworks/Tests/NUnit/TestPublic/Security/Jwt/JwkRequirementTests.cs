@@ -27,6 +27,7 @@
 //*  2026/12/16  玄人 幸道         JWK Set の重なる keys・JWS_HS* の JWK が JSON であること・EC の変換器が文字列でない分からないメンバを無視することのテストを足した（RFC 7517 4・5。#817）
 //*  2026/12/31  玄人 幸道         JWK の use・key_ops が署名の検証を表さなければ、検証器を作らないことのテストを足した（RFC 7517 4.2・4.3。#884）
 //*  2026/12/31  玄人 幸道         鍵の組から検証の鍵を kid と alg で選ぶ（JwkSet.SelectJwkForVerify）テストを足した（RFC 7517 4.5。#884）
+//*  2027/01/01  玄人 幸道         鍵の組の中の壊れた RSA の JWK が、ほかの鍵の選び方と検証を妨げないことのテストを足した（#878）
 //**********************************************************************************
 
 using System;
@@ -453,6 +454,38 @@ namespace TestPublic.Security.Jwt
 
                 JWS verifier = JwsFactory.CreateFromJwk("ES512", JwkSet.GetJwkObject(set, "k1", "ES512"));
                 Assert.That(verifier.Verify(Rfc7520Es512), Is.True);
+            }
+        }
+
+        /// <summary>
+        /// 鍵の組に壊れた RSA の JWK（n が base64url でない・e が無い）が在っても、ほかの鍵は選べて検証に使える。
+        /// 壊れた鍵を選んでも、検証器を作らず null を返す（例外にしない）。#878
+        /// </summary>
+        [Test]
+        [Basis("設計：JwsFactory.CreateFromJwk の remarks（外から来る値を扱うため、読めなければ例外にせず null）")]
+        [Basis("#878（GHSA-w6j9-cwv2-h6wq：壊れた RSA の JWK 1 本で、鍵の組の全体を読めなくなる）")]
+        public void SelectJwkForVerify_MalformedNeighbor()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                JObject good = RsaJwk(rsa, "good");
+                JObject badN = RsaJwk(rsa, "badN");
+                badN["n"] = "!!not base64url!!";
+                JObject noE = RsaJwk(rsa, "noE");
+                noE.Remove("e");
+
+                JwkSet set = new JwkSet();
+                set.keys.Add(badN);
+                set.keys.Add(noE);
+                set.keys.Add(good);
+
+                JWS_RS256_Param signer = new JWS_RS256_Param(rsa.ExportParameters(true));
+                string jws = signer.Create("{\"sub\":\"nunit\"}");
+
+                JWS verifier = JwsFactory.CreateFromJwk("RS256", JwkSet.GetJwkObject(set, "good", "RS256"));
+                Assert.That(verifier.Verify(jws), Is.True, "ほかの鍵は使える");
+                Assert.That(JwsFactory.CreateFromJwk("RS256", JwkSet.GetJwkObject(set, "badN", "RS256")), Is.Null, "n が壊れた鍵");
+                Assert.That(JwsFactory.CreateFromJwk("RS256", JwkSet.GetJwkObject(set, "noE", "RS256")), Is.Null, "e が無い鍵");
             }
         }
 

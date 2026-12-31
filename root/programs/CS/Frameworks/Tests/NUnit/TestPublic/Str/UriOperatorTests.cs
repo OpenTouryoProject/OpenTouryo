@@ -32,6 +32,7 @@
 //*  2026/12/02  玄人 幸道         TryCreateAbsoluteUri のテストと、寄せた IsHttpsOrLoopback・GetUrlWithoutQueryAndFragment の、
 //*                                結果が変わる入力のケースを足した（#728。Linux でも回る）
 //*  2026/12/11  玄人 幸道         GetParameterFromQueryString が名前の一致で探すようになったので、後方の一致・空の値・素片・
+//*  2027/01/01  玄人 幸道         ユーザ情報（@ の前）にループバックの名前を書いた http の URL を、ループバックとしないことのテストを足した（#878）
 //*                                クエリ文字列だけ・null・記号を含む名前のケースを足した
 //**********************************************************************************
 
@@ -108,6 +109,20 @@ namespace TestPublic.Str
         public string GetUrlWithoutQueryAndFragment(string url)
         {
             return UriOperator.GetUrlWithoutQueryAndFragment(url);
+        }
+
+        /// <summary>
+        /// ユーザ情報（@ の前）にループバックの名前を書いても、ホストが別なら、http はループバックとしない（ホストは Uri で読む）。#878
+        /// </summary>
+        [TestCase("http://localhost:80@evil.example/cb")]
+        [TestCase("http://127.0.0.1@evil.example/jwks")]
+        [TestCase("http://localhost@evil.example:80/jwks")]
+        [Basis("RFC 3986 3.2（authority の @ の前はユーザ情報で、ホストは @ の後）")]
+        [Basis("RFC 8252 7.3（ループバックの http を許すのは、ホストがループバックのとき）")]
+        [Basis("#878（GHSA-jj7h-c3hg-m23x：文字列の前方一致で、ユーザ情報のループバックを通す）")]
+        public void IsHttpsOrLoopback_UserInfoIsNotHost(string url)
+        {
+            Assert.That(UriOperator.IsHttpsOrLoopback(url), Is.False);
         }
 
         /// <summary>https は可。http はループバックだけ可。</summary>

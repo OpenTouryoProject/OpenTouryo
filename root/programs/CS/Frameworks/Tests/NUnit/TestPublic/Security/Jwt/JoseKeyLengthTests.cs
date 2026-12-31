@@ -26,6 +26,7 @@
 //*  2026/12/15  玄人 幸道         新規作成（#816）
 //*  2026/12/31  玄人 幸道         ROCA（CVE-2017-15361）の弱い RSA 鍵を断るテストを追加（#885）
 //*  2027/01/01  玄人 幸道         空の HMAC 鍵と、公開鍵の JWK を HMAC の鍵にするのを断るテストを追加（#878）
+//*  2027/01/01  玄人 幸道         16384 ビットより長い RSA の JWK から検証器を作らないこと・BOM の付いた公開鍵の JWK を HMAC の鍵にしないことのテストを足した（#878）
 //**********************************************************************************
 
 using System;
@@ -94,7 +95,7 @@ namespace TestPublic.Security.Jwt
         [Basis("RFC 7518 3.2（ハッシュの出力と同じ長さ以上の鍵を使わなければならない）")]
         [Basis("RFC 7517 4.1（kty は鍵の型。HMAC の鍵は oct。RFC 7518 6.4）")]
         [Basis("OTR-REQ-RFC7518-3.2-2")]
-        [Basis("#878（空の HMAC 鍵：GHSA-8m4g-j4wp-wgcg・GHSA-9j54-fg26-wv3r・GHSA-pxh4-856f-4h89・GHSA-c32j-vqhx-rx3x。公開鍵を HMAC の鍵に：GHSA-xgmm-8j9v-c9wx・GHSA-w2cx-738m-mc7w）")]
+        [Basis("#878（空の HMAC 鍵：GHSA-8m4g-j4wp-wgcg・GHSA-9j54-fg26-wv3r・GHSA-pxh4-856f-4h89・GHSA-c32j-vqhx-rx3x。公開鍵を HMAC の鍵に：GHSA-xgmm-8j9v-c9wx・GHSA-w2cx-738m-mc7w・GHSA-r6x4-923q-g947）")]
         public void Hmac_EmptyKeyOrPublicKeyJwk_Throws(string alg)
         {
             Func<byte[], JWS_HMACSHA> fromKey = k =>
@@ -114,12 +115,41 @@ namespace TestPublic.Security.Jwt
                 Assert.Throws<ArgumentException>(() => fromJwk(rsaJwk), "公開鍵の JWK：RSA");
                 Assert.Throws<ArgumentException>(() => fromJwk(ecJwk), "公開鍵の JWK：EC");
                 Assert.Throws<ArgumentException>(() => fromJwk("{\"keys\":[" + rsaJwk + "]}"), "JWK Set");
+                // BOM で始まる JWK は、JSON として読めず、例外になる（例外の型は JSON の読み手のもの。HMAC の鍵として受けないことだけを見る）
+                Assert.That(() => fromJwk("\uFEFF" + rsaJwk), Throws.Exception, "公開鍵の JWK の前に BOM（GHSA-r6x4-923q-g947）");
             }
         }
 
         #endregion
 
         #region RSA
+
+        /// <summary>
+        /// 16384 ビットより長い RSA の法の JWK からは、検証器を作らない（null。.NET の RSA が読み込みで断る）。
+        /// 相手が選ぶ鍵（DPoP の証明のヘッダの jwk など）で、検証に時間をかけさせないため。#878
+        /// </summary>
+        [Test]
+        [Observation("上限は .NET の RSA（Windows の CNG・Linux の OpenSSL）が決める。部品の約束ではない（#878 で、Windows で確かめた）")]
+        [Basis("#878（GHSA-mgcc-cww5-fp2q：大きな RSA の鍵の JWK で、CPU を使わせる）")]
+        public void Rsa_HugeModulusJwk_NotUsable()
+        {
+            byte[] n = new byte[16392 / 8];
+            using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(n);
+            }
+            n[0] |= 0x80;
+            n[n.Length - 1] |= 0x01;
+
+            JObject jwk = new JObject
+            {
+                ["kty"] = "RSA",
+                ["n"] = CustomEncode.ToBase64UrlString(n),
+                ["e"] = "AQAB"
+            };
+
+            Assert.That(JwsFactory.CreateFromJwk("RS256", jwk), Is.Null);
+        }
 
         /// <summary>RSAParameters から作る JWS（RS*・PS*）と JWE（RSA1_5・RSA-OAEP）は、1024 ビットの鍵を断り、2048 ビットなら通る。</summary>
         [Test]

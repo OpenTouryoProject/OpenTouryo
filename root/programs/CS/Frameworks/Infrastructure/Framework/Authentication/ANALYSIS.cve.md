@@ -46,10 +46,10 @@ NuGet の `System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTo
 
 | 節 | 型 | 状態 |
 |---|---|---|
-| 2.1 | JWS・JWT の検証（alg の取り違え・`none`・空の鍵と短い鍵・`crit`・ヘッダの `jwk`・クレームの照合・書き方） | 当てた（42 件） |
+| 2.1 | JWS・JWT の検証（alg の取り違え・`none`・空の鍵と短い鍵・`crit`・ヘッダの `jwk`・クレームの照合・書き方） | 当てた（43 件） |
 | 2.2 | JWE（`zip`・PBES2・RSA1_5・CBC-HMAC・GCM のタグ・ECDH-ES） | 当てた（24 件。当たる 2 件は #887） |
-| 2.3 | 読み込みの DoS・鍵の取得・OAuth の型 | 未 |
-| 3 | .NET の JWT・OIDC の部品 | 未 |
+| 2.3 | 読み込みの DoS・鍵の取得・OAuth の型 | 当てた（26 件。当たる 1 件は #888、受け入れた 3 件） |
+| 3 | .NET の JWT・OIDC の部品 | 当てた（2 件） |
 
 ## 2. JOSE・JWT の実装
 
@@ -96,6 +96,7 @@ Framework の検証の口は、非対称の alg（`JwsFactory.IsSupported`）だ
 | GHSA-hxm8-2xgr-2p9m | `pyjwt` | medium | 署名の部分に base64url でない文字を足しても受ける（同じ署名に別の書き方ができ、トークンの文字列で無効にした JWT を通す） | Compact Serialization の形を確かめ、base64url でない文字・使われないビットが 0 でない書き方を断る（`JWS.IsCompactSerialization`。#814・#886） | 守る（測る） | `JwsCompactSerializationTests.Jws_Malformed_False`・`Jws_NonCanonicalBase64Url_False` | `OTR-REQ-RFC7515-5.2-2` |
 | GHSA-ffc3-869f-jxw9 | `pyjwt` | critical | 公開鍵を HMAC の鍵にする守りが、空白・改行を変えた PEM を見落とす | `GHSA-7vr2-2fgp-9w7p` と同じ | 守る（測る） | `JwtTokenTests.CmnJwtToken_Verify_UnexpectedAlg` | `OTR-THR-RFC8725-2.1-1` |
 | GHSA-w2cx-738m-mc7w | `pyjwt` | high | JWK Set などの入れ物に入れた公開鍵の JWK を、HMAC の鍵にする | HMAC の検証器を JWK から作る版は、`kty` が `oct` の JWK だけを受ける（JWK Set も `ArgumentException`） | 守る（測る） | `JoseKeyLengthTests.Hmac_EmptyKeyOrPublicKeyJwk_Throws`（#878） | `OTR-THR-RFC8725-2.1-1` |
+| GHSA-r6x4-923q-g947 | `pyjwt` | high | 公開鍵の JWK を HMAC の鍵にするのを断る確かめが、前に BOM の付いた JWK を見逃す（`GHSA-xgmm-8j9v-c9wx` の直し漏れ） | 鍵の形を中身から見分けない（HMAC の検証器を JWK から作る版は、JSON として読み、`kty` が `oct` の JWK だけを受ける）。BOM の付いた JWK は JSON として読めず、例外になる。Framework は HS* を受けない | 守る（測る） | `JoseKeyLengthTests.Hmac_EmptyKeyOrPublicKeyJwk_Throws`（#878） | `OTR-THR-RFC8725-2.1-1` |
 | GHSA-p4g4-x82p-q773 | `pyjwt` | high | DER の公開鍵を HMAC の鍵にする（文字の目印で見分ける守りをすり抜ける） | `GHSA-7vr2-2fgp-9w7p` と同じ | 守る（測る） | `JwtTokenTests.CmnJwtToken_Verify_UnexpectedAlg` | `OTR-THR-RFC8725-2.1-1` |
 | GHSA-gvp8-978c-rx2q | `pyjwt` | medium | 呼ぶ側の確かめ方の設定（辞書）を書き換え、使い回すと、後の呼び出しでクレームの確かめが外れる | 検証の口は、確かめ方を呼び出しごとの引数で受け、渡された値を書き換えない。全体の設定（`CmnJwtToken.ClockSkewSeconds`・`JwsFactory.MatchJwkAlg` など）を、検証の途中で書き換えない | 当たらない | — | — |
 | GHSA-x33g-cr3x-6449 | `pyjwt` | medium | OKP の秘密の JWK の `x` と `d` が合わなくても受ける（公開鍵と秘密鍵の取り違え） | OKP（EdDSA）を扱わない | 当たらない | — | — |
@@ -106,7 +107,7 @@ Framework の検証の口は、非対称の alg（`JwsFactory.IsSupported`）だ
 | GHSA-c8v6-786g-vjx6 | `json-jwt` | medium | 署名と暗号化の取り違えで、JWE が署名の確かめをすり抜ける | `GHSA-gwp4-mcv4-w95j` と同じ | 守る（測る） | `JwtTokenTests.CmnJwtToken_Verify_NestedJwt` | `OTR-REQ-RFC7519-7.2-1`・`OTR-THR-RFC8725-2.3-1` |
 | GHSA-c32j-vqhx-rx3x | `jwt`（RubyGems） | high | 空の HMAC 鍵で検証する（鍵を引く関数が空・`nil` を返したときも） | `GHSA-8m4g-j4wp-wgcg` と同じ。Framework は、鍵を選べなければ断る | 守る（測る） | `JoseKeyLengthTests.Hmac_EmptyKeyOrPublicKeyJwk_Throws`（#878） | `OTR-REQ-RFC7518-3.2-2`・`OTR-THR-RFC8725-2.1-4` |
 
-**2.1 節の集計**：42 件。守る（測る） 36 件（うち、#878 でテストを足して測るようにしたもの 13 件）、守る（測らない） 1 件、当たらない 5 件、当たる 0 件。
+**2.1 節の集計**：43 件。守る（測る） 37 件（うち、#878 でテストを足して測るようにしたもの 14 件）、守る（測らない） 1 件、当たらない 5 件、当たる 0 件。
 
 ### 2.2 JWE
 
@@ -141,3 +142,52 @@ Framework の検証の口は、非対称の alg（`JwsFactory.IsSupported`）だ
 | GHSA-cff7-6h4q-q5pj | `json-jwt` | high | JWE の文字列を分けるときに、部分の数を確かめない | 区切りがちょうど 4 つ（5 つの部分）でなければ断る（`JWS.IsCompactSerialization`。#818） | 守る（測る） | `JweRequirementTests.Malformed_Rejected` | `OTR-REQ-RFC7516-5.2-1` |
 
 **2.2 節の集計**：24 件。守る（測る） 14 件（うち、#878 でテストを足して測るようにしたもの 4 件）、守る（測らない） 1 件、当たらない 7 件、当たる 2 件（#887）。
+
+### 2.3 読み込みの DoS・鍵の取得・OAuth の型
+
+**部品の口**：トークンの形と JSON の読み込み（`JWS.IsCompactSerialization`・`JwtReader`・Newtonsoft.Json）、鍵の取得（`RemoteJwkSetStore`・`OAuth2AndOIDCClient.GetStringAsync`・`SAML2Metadata`）、URL の確かめ（`UriOperator.IsHttpsOrLoopback`）。
+**部品は OAuth2 / OIDC のクライアント（RP）の口だけを持ち、認可サーバの口を持たない。** 認可サーバの型（`redirect_uri`・`request_uri`・scope・登録の管理）は当たらない。
+**トークンの大きさに上限を持たない。** 入力の大きさに比例する資源は、要求の大きさの上限（Kestrel・IIS）が抑える（施主の判断。#878）。
+
+| advisory | 製品 | 深刻度 | 型 | 部品の同じ口と判定 | 判定 | テスト | 要求・脅威 |
+|---|---|---|---|---|---|---|---|
+| GHSA-c6gw-w398-hv78 | `github.com/go-jose/go-jose` | medium | `.` をとても多く並べた文字列を、数を確かめる前に分けて、区切りの数に比例するメモリを使う | 部品も、区切りの数を数えずに `Split('.')` する（`JWS.IsCompactSerialization`・`CmnJwtToken.Verify` など）。使うメモリは入力の大きさに比例する（`.` を 100 万個並べた約 2 MB の文字列で、約 16 MB）。部品はトークンの大きさに上限を持たず、要求の大きさの上限（Kestrel・IIS。`Authorization` のヘッダは既定 32 KB）が抑える。入力に比例する以上には増えないので、直さない（施主の判断） | 当たる（受け入れた） | — | #878 |
+| GHSA-mgcc-cww5-fp2q | `github.com/go-jose/go-jose` | high | JWK の RSA の鍵の値（法・素数）の大きさを確かめずに確かめの計算に渡し、CPU を使わせる | JWK の RSA の鍵は、法の長さが 2048 ビット以上か（#749）と ROCA（#885）を見て、.NET の RSA に読み込む。法が 16384 ビットより長い鍵は、.NET の RSA が読み込みで断り、検証器を作らない（null）。秘密鍵の素数を確かめる計算はしない | 守る（測る） | `JoseKeyLengthTests.Rsa_HugeModulusJwk_NotUsable`（#878） | `OTR-REQ-RFC7518-3.3-2` |
+| GHSA-vvm8-gf78-28g4 | `github.com/go-jose/go-jose` | medium | 入れ子のとても深い JSON で、読み手の再帰が落ちる | JSON の読み手（Newtonsoft.Json 13.0.4）は、既定で深さ 64 を超えると例外を投げる（再帰で落ちない）。署名を確かめる前に読むヘッダは、その例外を false にまとめる | 守る（測る） | `JwtRequirementTests.DeeplyNestedJson_Rejected`（#878） | — |
+| GHSA-mh63-6h87-95cp | `github.com/golang-jwt/jwt` | high | ヘッダを読むときに、`.` の数を確かめる前に分けて、大きなメモリを使う | `GHSA-c6gw-w398-hv78` と同じ（入力に比例するだけで、要求の大きさの上限が抑える。直さない（施主の判断）） | 当たる（受け入れた） | — | #878 |
+| GHSA-gvpg-vgmx-xg6w | `com.nimbusds:nimbus-jose-jwt` | high | PBES2 の JWE の `p2c` をとても大きくして、復号に資源を使わせる | PBES2 を扱わない | 当たらない | — | — |
+| GHSA-xwmg-2g98-w7v9 | `com.nimbusds:nimbus-jose-jwt` | medium | 入れ子のとても深い JSON で、読み手が落ちる | `GHSA-vvm8-gf78-28g4` と同じ（深さ 64 で読むのをやめる） | 守る（測る） | `JwtRequirementTests.DeeplyNestedJson_Rejected`（#878） | — |
+| GHSA-5h4j-qrvg-9xhw | `node-jose` | high | 自前の楕円曲線の計算の誤りで、処理が止まらなくなる | 楕円曲線の計算は .NET（Windows の CNG・Linux の OpenSSL）に任せ、自前で計算しない | 当たらない | — | — |
+| GHSA-pq5p-34cr-23v9 | `authlib` | high | 何百 MB のヘッダ・署名の部分を、断る前に base64url から戻して読む | 部品も、部分の大きさに上限を持たず、署名を確かめる前にヘッダを戻して読む。`GHSA-c6gw-w398-hv78` と同じく、入力に比例するだけで、要求の大きさの上限が抑える。直さない（施主の判断） | 当たる（受け入れた） | — | #878 |
+| GHSA-fg6f-75jq-6523 | `authlib` | medium | キャッシュに置いた `state` を、始めた利用者のセッションに結び付けずに使い、ログインの CSRF でアカウントを乗っ取られる | 部品は `state` を保存しない（照合する値は、呼び出し側が渡す）。サンプルの置き場所は #738 で見た | 当たらない | — | — |
+| GHSA-jj8c-mmj3-mmgv | `authlib` | medium | キャッシュを使うときの、`state` の CSRF（`GHSA-fg6f-75jq-6523` の別の口） | `GHSA-fg6f-75jq-6523` と同じ（部品は `state` を保存しない） | 当たらない | — | — |
+| GHSA-r95x-qfjj-fjj2 | `authlib` | medium | OIDC の implicit・hybrid の認可サーバで、`redirect_uri` を確かめずにリダイレクトする | 部品は認可サーバの口を持たない（クライアントの口だけ） | 当たらない | — | — |
+| GHSA-w8p2-r796-3vmq | `authlib` | medium | 認可サーバが、扱わない `response_type` のエラーを、確かめていない `redirect_uri` へ返す | 部品は認可サーバの口を持たない | 当たらない | — | — |
+| GHSA-x4rv-c3wx-4cr8 | `authlib` | medium | 認可サーバが、JAR の `request_uri` を確かめずに取りに行く（SSRF） | 部品は認可サーバの口を持たず、`request_uri` を取りに行かない（PAR の応答の `request_uri` を受けて送るだけ） | 当たらない | — | — |
+| GHSA-q686-2qmg-hqc7 | `authlib` | medium | 認可サーバの implicit で、許した scope でなく要求の scope を見て ID トークンを出す | 部品は認可サーバの口を持たない | 当たらない | — | — |
+| GHSA-jj7h-c3hg-m23x | `authlib` | low | ループバックの http を許す確かめを、ユーザ情報（`http://localhost:80@evil.example/`）ですり抜ける | URL を `Uri` で読み、ホストがループバックのときだけ http を許す（`UriOperator.IsHttpsOrLoopback`。#806）。ユーザ情報にループバックの名前を書いても、ホストは `@` の後なので断る | 守る（測る） | `UriOperatorTests.IsHttpsOrLoopback_UserInfoIsNotHost`（#878） | — |
+| GHSA-c73q-w75p-j82v | `authlib` | high | 動的なクライアント登録の管理（RFC 7592）の例で、登録のアクセス トークンをクライアントに結び付けない | 部品は登録の口（認可サーバ）を持たない（クライアントとして登録を要求するだけ） | 当たらない | — | — |
+| GHSA-j857-7rvv-vj97 | `jwcrypto` | medium | 圧縮率のとても高い `zip` の JWE で、資源を使わせる（JWT の爆弾） | JWE は `zip` が在れば断り、展開しない（`JWE.HasNoZip`。#818） | 守る（測る） | `JweRequirementTests.Zip_Rejected` | `OTR-REQ-RFC7516-4.1.3-1` |
+| GHSA-w7vc-732c-9m39 | `pyjwt` | medium | `b64=false` の切り離した JWS で、使わない部分の base64url を上限なしに戻す | `b64` を扱わない（`crit` に挙げれば、理解できない拡張として断る。`JWS.HasUnderstoodCritOrNone`。#813） | 当たらない | — | `OTR-REQ-RFC7515-4.1.11-1` |
+| GHSA-993g-76c3-p5m4 | `pyjwt` | medium | JWK Set を取りに行く URL の scheme を限らず、`file://`・`ftp://`・`data:` から鍵を読ませる | https（かループバックの http）でなければ取りに行かない（`IsAllowedEndpoint`・`RemoteJwkSetStore.IsUsableKeySource`。#811） | 守る（測る） | `RemoteJwkSetStoreTests.GetJwk_RequiresHttps` | — |
+| GHSA-fhv5-28vv-h8m8 | `pyjwt` | low | 攻撃者が選ぶ `kid` のたびに、JWK Set を取りに行く | 知らない `kid` での取り直しは、URL と HttpClient の組ごとに下限（`RemoteJwkSetStore.MinRefetchInterval`。既定 1 分）に 1 回まで。取得中の要求はまとめる（#718） | 守る（測る） | `RemoteJwkSetStoreTests.GetJwkAsync_CachesByUrl`・`GetJwkAsync_Concurrent_FetchesOnce` | — |
+| GHSA-8wjv-2p76-3863 | `pyjwt` | medium | 入れ子のとても深いヘッダで、読み手の再帰が落ちる | `GHSA-vvm8-gf78-28g4` と同じ（深さ 64 で読むのをやめ、false にまとめる） | 守る（測る） | `JwtRequirementTests.DeeplyNestedJson_Rejected`（#878） | — |
+| GHSA-9v7f-9g4p-ffgj | `pyjwt` | high | JWK Set を取りに行くとき、リダイレクトを辿る | 取得の共通の場所（`OAuth2AndOIDCClient.GetStringAsync`）は、送る前の URL だけを確かめ、HttpClient が辿ったリダイレクトの先を確かめない（jwks_uri・discovery・SAML2 のメタデータ）。公開の Issue にして直す（施主の判断） | 当たる | — | #888 |
+| GHSA-2gx3-rcp4-g85q | `pyjwt` | medium | 知らない `kid` での取り直しに、下限が無い（`GHSA-fhv5-28vv-h8m8` の直し漏れ） | `GHSA-fhv5-28vv-h8m8` と同じ（取り直しの下限。失敗した取得も下限に数える） | 守る（測る） | `RemoteJwkSetStoreTests.GetJwkAsync_CachesByUrl`・`GetJwkAsync_Concurrent_FailedFetchDoesNotStall` | — |
+| GHSA-w6j9-cwv2-h6wq | `pyjwt` | medium | JWK Set の中の壊れた RSA の JWK 1 本で、鍵の組の全体を読めなくなる | 鍵の組は鍵ごとに扱う。オブジェクトでない要素は飛ばし、壊れた鍵からは検証器を作らない（null）。ほかの鍵は選べて使える | 守る（測る） | `JwkRequirementTests.SelectJwkForVerify_MalformedNeighbor`（#878）・`RemoteJwkSetStoreTests.PickJwksFromCache_MalformedJwkSet` | `OTR-REQ-RFC7517-4.5-1` |
+| GHSA-42vr-xj54-vc7v | `pyjwt` | medium | 署名を確かめる前に読むペイロードの、入れ子のとても深い JSON で、読み手が落ちる | 署名を確かめる前にペイロードを読むのは、組の一覧で確かめる `AccessToken.Verify`（`iss` で組を選ぶ。#855）だけで、読めなければ組を選ばず `InvalidIssuer` にする（鍵も取りに行かない） | 守る（測る） | `AccessTokenTrustedIssuersTests.DeeplyNestedPayload_InvalidIssuer`（#878） | — |
+| GHSA-jwrc-g2q2-pq5p | `pyjwt` | medium | PEM の形かを見る正規表現が、入力の長さの 2 乗の時間をかける（ReDoS） | JOSE の部品は、鍵の形を正規表現で見分けない（鍵の形は、呼ぶ口で決まる）。認証の部品の正規表現は、SAML2 のメタデータの `cacheDuration` を読むもの 1 つで、先頭で固定する（#766 の観点） | 当たらない | — | — |
+
+**2.3 節の集計**：26 件。守る（測る） 11 件（うち、#878 でテストを足して測るようにしたもの 7 件）、当たらない 11 件、当たる 1 件（#888）、当たる（受け入れた） 3 件。
+
+## 3. .NET の JWT・OIDC の部品
+
+**.NET の部品（`Microsoft.IdentityModel.*`・`Microsoft.AspNetCore.Authentication.JwtBearer`）の advisory を、Open棟梁 の部品の同じ口に当てる。**
+Open棟梁 の JOSE・JWT の部品は、これらの部品を使わない（自前の実装）。依存パッケージとしての版は、`CheckVulnerability.ps1` が見る（#610）。
+
+| advisory | 製品 | 深刻度 | 型 | 部品の同じ口と判定 | 判定 | テスト | 要求・脅威 |
+|---|---|---|---|---|---|---|---|
+| GHSA-q7cg-43mg-qp69 | `Microsoft.AspNetCore.Authentication.JwtBearer` | medium | 読めない JWT を、ログに書く（CVE-2021-34532） | 認証・JOSE の部品は、トークンをログ（`LogIF`）・例外のメッセージに書かない（コードを読んで確かめた。取得の失敗は `Debug.WriteLine` に例外だけを書く） | 守る（測らない） | ログに書かないことは、テストで測っていない | — |
+| GHSA-59j7-ghrg-fj52 | `Microsoft.IdentityModel.JsonWebTokens`・`System.IdentityModel.Tokens.Jwt` | medium | 圧縮した JWE を上限なしに展開し、メモリを使わせる（CVE-2024-21319） | JWE は `zip` が在れば断り、展開しない（`JWE.HasNoZip`。#818） | 守る（測る） | `JweRequirementTests.Zip_Rejected` | `OTR-REQ-RFC7516-4.1.3-1` |
+
+**3 節の集計**：2 件。守る（測る） 1 件、守る（測らない） 1 件。

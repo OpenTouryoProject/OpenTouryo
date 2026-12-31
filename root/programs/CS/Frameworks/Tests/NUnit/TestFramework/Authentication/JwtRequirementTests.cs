@@ -27,6 +27,7 @@
 //*  2026/12/15  玄人 幸道         nbf を確かめるテスト（ID トークン・アクセス トークン・JARM の応答）を足した（#803）
 //*  2026/12/21  玄人 幸道         bool を返す AccessToken.Verify を Obsolete にしたので、警告（CS0618）を抑えた（振る舞いは従来どおり確かめる。#851）
 //*  2027/01/01  玄人 幸道         iss・aud の部分一致（前方・後方・部分の文字列）を断ることのテストを足した（#878）
+//*  2027/01/01  玄人 幸道         入れ子のとても深い JSON のヘッダを例外にせず断ること・ペイロードを結果を返す AccessToken.Verify が Malformed で断ることのテストを足した（#878）
 //**********************************************************************************
 
 using System;
@@ -239,6 +240,40 @@ namespace TestFramework.Authentication
                     Assert.That(JwtRequirementTests.VerifyResponseObject(jwt, this._opPublic), Is.False, "ResponseObject：" + claim + "=" + value.ToString(Formatting.None));
                 }
             }
+        }
+
+        /// <summary>
+        /// 入れ子のとても深い JSON（10000 段の配列）をヘッダに持つ JWT は、署名を確かめる前に、例外にせず false で断る（ID トークン・アクセス トークン・JARM の応答・CmnJwtToken）。
+        /// 正しく署名したペイロードに持つものは、結果を返す AccessToken.Verify が Malformed で断る。
+        /// JSON の読み手（Newtonsoft.Json）が、既定の深さの上限（64）で読むのをやめる。#878
+        /// </summary>
+        [Test]
+        [Observation("深さの上限は Newtonsoft.Json の既定（JsonReader.MaxDepth。13.0.1 から 64）が決める。部品の約束ではない")]
+        [Basis("#878（GHSA-xwmg-2g98-w7v9・GHSA-vvm8-gf78-28g4・GHSA-8wjv-2p76-3863・GHSA-42vr-xj54-vc7v：深い入れ子の JSON で、読み手が落ちる）")]
+        public void DeeplyNestedJson_Rejected()
+        {
+            string deep = new string('[', 10000) + new string(']', 10000);
+
+            // ペイロード：正しく署名する
+            JObject p = JwtRequirementTests.Payload();
+            string payloadJson = p.ToString(Formatting.None).TrimEnd('}') + ",\"x\":" + deep + "}";
+            string deepPayload = this._op.Create(payloadJson);
+
+            // ヘッダ：署名の前に断る（署名は、もとの JWT のものを付ける）
+            string[] parts = this._op.Create(p.ToString(Formatting.None)).Split('.');
+            string deepHeader = CustomEncode.ToBase64UrlString(CustomEncode.StringToByte(
+                "{\"alg\":\"RS256\",\"x\":" + deep + "}", CustomEncode.UTF_8)) + "." + parts[1] + "." + parts[2];
+
+            // 署名を確かめる前に読むヘッダ：どの口も false（JSON の読み手が深さの上限で読むのをやめ、口がそれを false にする）
+            Assert.That(JwtRequirementTests.VerifyIdToken(deepHeader, this._opPublic), Is.False, "IdToken");
+            Assert.That(JwtRequirementTests.VerifyAccessToken(deepHeader, this._opPublic), Is.False, "AccessToken");
+            Assert.That(JwtRequirementTests.VerifyResponseObject(deepHeader, this._opPublic), Is.False, "ResponseObject");
+            string payload;
+            Assert.That(CmnJwtToken.Verify(deepHeader, this._opPublic, null, out payload), Is.False, "CmnJwtToken");
+
+            // 署名を確かめた後に読むペイロード：結果を返す AccessToken.Verify は Malformed
+            Assert.That(AccessToken.Verify(deepPayload, this._opPublic, Iss, new[] { Aud }, null, null, false).Reason,
+                Is.EqualTo(AccessTokenVerifyResult.Reasons.Malformed), "AccessToken（結果を返す版）");
         }
 
         /// <summary>
