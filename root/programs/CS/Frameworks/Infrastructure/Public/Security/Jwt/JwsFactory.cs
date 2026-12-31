@@ -29,6 +29,7 @@
 //*  2026/12/15  玄人 幸道         HMAC の鍵の最小の長さ GetMinHmacKeyBytes と、JWS・JWE が鍵を受け取ったときに長さを確かめる RequireAcceptableKeyLength を追加（RFC 7518 3.2・3.3・3.5・4.2・4.3。#816）
 //*  2026/12/15  玄人 幸道         JWK の alg と、渡された alg を照合する HasMatchingJwkAlg と、CreateFromJwk でそれを行うかの MatchJwkAlg（既定 false）を追加（RFC 8725 3.1。#819）
 //*  2026/12/31  玄人 幸道         JWK の use・key_ops が署名の検証を表すかを見る IsUsableForVerify を追加し、CreateFromJwk で確かめるようにした（RFC 7517 4.2・4.3。#884）
+//*  2026/12/31  玄人 幸道         ROCA（CVE-2017-15361）の弱い RSA 鍵を見分ける IsRocaVulnerable を追加し、HasAcceptableKeyLength・RequireAcceptableKeyLength で断るようにした（#885）
 //**********************************************************************************
 
 using System;
@@ -271,6 +272,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// **alg は受けない。alg と鍵の種類の照合（IsSameKeyType）を、先に行うこと**
         /// （kty が RSA でない・無い鍵は true になるので、これだけでは「RS* に使ってよい鍵」とは言えない）。
         /// 外から来る値を扱うため、読めなくても例外にせず false を返す。
+        /// **ROCA（CVE-2017-15361）の弱い RSA 鍵も false**（IsRocaVulnerable。長さが足りても、公開鍵から秘密鍵を求められる。#885）。
+        /// 2026/12/31 までは、ROCA の鍵でも長さが足りれば true を返していた。
         /// </remarks>
         public static bool HasAcceptableKeyLength(JObject jwk)
         {
@@ -303,7 +306,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 return false;
             }
 
-            return JwsFactory.GetBitLength(modulus) >= JwsFactory.MinRsaKeyBits;
+            return JwsFactory.GetBitLength(modulus) >= JwsFactory.MinRsaKeyBits
+                && !JwsFactory.IsRocaVulnerable(modulus);
         }
 
         /// <summary>HMAC の鍵に求める最小のバイト数</summary>
@@ -351,15 +355,29 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// RSA の JWS（RS*・PS*）・JWE（RSA1_5・RSA-OAEP）が、鍵を受け取ったときに使う（#816。RFC 7518 3.3・3.5・4.2・4.3）。
         /// 数え方は HasAcceptableKeyLength(RSAParameters) と同じ（法のビット数。先頭の 0 のバイトは数えない）。
         /// RSA でない鍵（EC・DSA）は見ない（EC は、曲線が alg に合うことを IsSameKeyType が確かめる）。
+        /// **ROCA（CVE-2017-15361）の弱い RSA 鍵も例外にする**（IsRocaVulnerable。その鍵の署名は、誰でも偽造できる。#885）。
         /// </remarks>
         internal static void RequireAcceptableKeyLength(AsymmetricAlgorithm aa, string paramName)
         {
             RSA rsa = aa as RSA;
 
-            if (rsa != null && !JwsFactory.HasAcceptableKeyLength(rsa.ExportParameters(false)))
+            if (rsa == null)
+            {
+                return;
+            }
+
+            RSAParameters param = rsa.ExportParameters(false);
+
+            if (param.Modulus == null || JwsFactory.GetBitLength(param.Modulus) < JwsFactory.MinRsaKeyBits)
             {
                 throw new ArgumentException(
                     "The RSA key must be " + JwsFactory.MinRsaKeyBits + " bits or longer (RFC 7518 3.3, 3.5, 4.2, 4.3).", paramName);
+            }
+
+            if (JwsFactory.IsRocaVulnerable(param.Modulus))
+            {
+                throw new ArgumentException(
+                    "The RSA key has the ROCA fingerprint (CVE-2017-15361). Generate a new key.", paramName);
             }
         }
 
@@ -369,11 +387,85 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <remarks>
         /// 自由に利用できる。JWK を受ける版と同じ数え方である（先頭の 0 のバイトは数えない。RFC 7518 3.3・3.5）。
         /// JwtAssertion・RequestObject の RSAParameters を受ける検証の版が使う（#754）。
+        /// **ROCA（CVE-2017-15361）の弱い RSA 鍵も false**（IsRocaVulnerable。#885）。2026/12/31 までは、長さだけを見ていた。
         /// </remarks>
         public static bool HasAcceptableKeyLength(RSAParameters param)
         {
             return param.Modulus != null
-                && JwsFactory.GetBitLength(param.Modulus) >= JwsFactory.MinRsaKeyBits;
+                && JwsFactory.GetBitLength(param.Modulus) >= JwsFactory.MinRsaKeyBits
+                && !JwsFactory.IsRocaVulnerable(param.Modulus);
+        }
+
+        /// <summary>ROCA の見分けに使う小さな素数（3 から 167 まで）</summary>
+        private static readonly int[] RocaPrimes =
+        {
+            3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97,
+            101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167
+        };
+
+        /// <summary>素数ごとの、65537 の冪の余りの集合（RocaPrimes と同じ順）</summary>
+        private static readonly bool[][] RocaSubgroups = JwsFactory.CreateRocaSubgroups();
+
+        /// <summary>RocaSubgroups を作る（素数 p ごとに、65537^k mod p の値に印を付ける）</summary>
+        /// <returns>素数ごとの、余りの集合</returns>
+        private static bool[][] CreateRocaSubgroups()
+        {
+            bool[][] ret = new bool[JwsFactory.RocaPrimes.Length][];
+
+            for (int i = 0; i < JwsFactory.RocaPrimes.Length; i++)
+            {
+                int p = JwsFactory.RocaPrimes[i];
+                bool[] set = new bool[p];
+                int x = 1;
+
+                while (!set[x])
+                {
+                    set[x] = true;
+                    x = (int)((long)x * 65537 % p);
+                }
+
+                ret[i] = set;
+            }
+
+            return ret;
+        }
+
+        /// <summary>RSA の鍵の法が、ROCA（CVE-2017-15361）の弱い鍵の形か</summary>
+        /// <param name="modulus">法（n。符号なし・ビッグ エンディアン。JWK の n・RSAParameters.Modulus）</param>
+        /// <returns>ROCA の弱い鍵の形なら true（null・空なら false）</returns>
+        /// <remarks>
+        /// 自由に利用できる。
+        /// ROCA の鍵（Infineon の RSALib が作った鍵）は、素数が p = k * M + (65537^a mod M) の形をしており、公開鍵から秘密鍵を求められる。
+        /// その法は、小さな素数（3〜167）で割った余りが、どれも 65537 の冪のどれかに一致する。
+        /// ここでは、発見者の検出器（crocs-muni/roca の detect.py の has_fingerprint_moduli）と同じ見分け方をする
+        /// （素数の一覧は同じ。余りの集合は、検出器の定数を写さず、65537 の冪から作る）。
+        /// 正しく作った鍵が当たる確率は、各素数で余りの集合に入る割合の積で、きわめて小さい。
+        /// HasAcceptableKeyLength・RequireAcceptableKeyLength が使う（#885）。
+        /// </remarks>
+        public static bool IsRocaVulnerable(byte[] modulus)
+        {
+            if (modulus == null || modulus.Length == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < JwsFactory.RocaPrimes.Length; i++)
+            {
+                int p = JwsFactory.RocaPrimes[i];
+                int r = 0;
+
+                foreach (byte b in modulus)
+                {
+                    r = (r * 256 + b) % p;
+                }
+
+                if (!JwsFactory.RocaSubgroups[i][r])
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         #endregion

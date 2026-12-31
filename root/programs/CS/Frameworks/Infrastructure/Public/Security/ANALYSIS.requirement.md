@@ -222,7 +222,7 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 | 変換器の `kid` を、DPoP の `jkt` に流用しない（4.3） | — | `OTR-REQ-RFC9449-6.1-1` | `jkt` は SHA-256 の指紋。流用しないのは使う側の注意 |
 | `IsSameKeyType` で、alg と鍵（`crv`）を照合する（4.4） | #634 | `OTR-REQ-RFC7518-3.4-3`・`OTR-REQ-RFC7518-3.6-1`・`OTR-THR-RFC8725-2.1-1` | |
 | `MatchJwkAlg`（JWK の `alg` との照合。既定 `false`）（4.4） | #819 | `OTR-THR-RFC8725-2.1-3` | 既定を切るのは相互運用のため（1 本の RSA の鍵を RS256〜PS512 の署名に使い、JWK Set に RS256 で載せる発行者。汎用認証サイトもそう）。`JwsFactoryTests.HasMatchingJwkAlg`・`CreateFromJwk_MatchJwkAlg` |
-| `HasAcceptableKeyLength`（RSA は 2048 ビット以上）（4.4） | #749・#754 | `OTR-REQ-RFC7518-3.3-2`・`OTR-THR-RFC8725-2.1-4` | |
+| `HasAcceptableKeyLength`（RSA は 2048 ビット以上。ROCA の弱い鍵も断る）（4.4） | #749・#754・#885 | `OTR-REQ-RFC7518-3.3-2`・`OTR-THR-RFC8725-2.1-4` | |
 | 鍵を渡さずに作る RSA の鍵は 2048 ビット（4.4） | #755 | `OTR-REQ-RFC7518-3.3-2`・`OTR-REQ-RFC7518-4.2-1` | 既定で作る鍵の長さは、`RsaFactory` の側（JOSE の一覧の外） |
 | `JwtReader` で読んだ値を、検証の代わりにしない（4.4） | — | `OTR-THR-RFC8725-2.9-2` | 行にしない（使う側の注意。部品は、検証しない口を分け、読めなければ null を返す：`JwsFactoryTests.JwtReader_TryRead`） |
 | `JWS_Header.jwk`（DPoP 用）（4.4） | — | `OTR-REQ-RFC9449-4.2-1` | |

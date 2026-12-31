@@ -40,6 +40,7 @@
 //*                                一覧を受ける版を足した。ダイジェストも一覧の方式のハッシュだけを受ける（以前は rsa-sha1・sha1 も受けた。#822）
 //*  2026/12/29  玄人 幸道         DecodeRedirect：展開した後の大きさに上限（既定 256 KB。MaxInflatedSize・引数で変えられる）を設け、
 //*                                超えたら展開をやめて InvalidDataException にした（展開の爆弾。CWE-409。#863）
+//*  2026/12/31  玄人 幸道         鍵を断るときの例外のメッセージに、ROCA の弱い鍵を断ることを足した（#885）
 //**********************************************************************************
 
 using System;
@@ -196,7 +197,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     if (!SAML2Bindings.HasAcceptableKey(ds.AsymmetricAlgorithm as RSA))
                     {
                         throw new ArgumentException(
-                            "The RSA key must be " + JwsFactory.MinRsaKeyBits + " bits or longer (NIST SP 800-131A Rev. 2).", nameof(ds));
+                            "The RSA key must be " + JwsFactory.MinRsaKeyBits + " bits or longer (NIST SP 800-131A Rev. 2)"
+                            + " and must not have the ROCA fingerprint (CVE-2017-15361).", nameof(ds));
                     }
 
                     queryStringTemplate += "&" + SAML2Const.QueryParamSigAlg + "=" + CustomEncode.UrlEncode(sigAlg);

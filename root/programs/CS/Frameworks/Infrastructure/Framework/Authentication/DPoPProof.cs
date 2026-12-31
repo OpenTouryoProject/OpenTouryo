@@ -37,6 +37,7 @@
 //*  2026/12/15  玄人 幸道         Create で、signer の alg が非対称の署名でない・publicJwk の鍵の種類が合わない・
 //*                                publicJwk が signer の鍵と組でないなら、ArgumentException にした（RFC 9449 4.2。#807）
 //*  2026/12/20  玄人 幸道         signer の JWSHeader を作る間だけ書き換えて戻すので、signer を並行して使わないことを remarks に書いた（#839。#837 の変更は #840 で取り下げた）
+//*  2026/12/31  玄人 幸道         jwk の鍵を断るときのエラーの説明に、ROCA の弱い鍵を断ることを足した（#885）
 //**********************************************************************************
 
 using System;
@@ -354,11 +355,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
                     return false;
                 }
 
-                // RSA の鍵は 2048 ビット以上（RFC 7518 3.3・3.5。鍵を選ぶのはクライアントなので、ここで見る。#749）
+                // RSA の鍵は 2048 ビット以上（RFC 7518 3.3・3.5。鍵を選ぶのはクライアントなので、ここで見る。#749）。
+                // ROCA（CVE-2017-15361）の弱い鍵も断る（#885）
                 if (!JwsFactory.HasAcceptableKeyLength(jwk))
                 {
                     errDescription = "The RSA key in the jwk of the DPoP proof must be "
-                        + JwsFactory.MinRsaKeyBits + " bits or larger.";
+                        + JwsFactory.MinRsaKeyBits + " bits or larger and must not have the ROCA fingerprint (CVE-2017-15361).";
                     return false;
                 }
 

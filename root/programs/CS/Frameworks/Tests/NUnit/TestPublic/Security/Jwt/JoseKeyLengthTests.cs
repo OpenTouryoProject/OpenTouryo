@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規作成（#816）
+//*  2026/12/31  玄人 幸道         ROCA（CVE-2017-15361）の弱い RSA 鍵を断るテストを追加（#885）
 //**********************************************************************************
 
 using System;
@@ -236,6 +237,78 @@ namespace TestPublic.Security.Jwt
             }
 
             return path;
+        }
+
+        #endregion
+
+        #region ROCA（#885）
+
+        /// <summary>Wycheproof の ROCA の鍵（json_web_key_test の jws_rsa_roca_key）の、秘密鍵の JWK を読む</summary>
+        /// <returns>秘密鍵の JWK</returns>
+        private static JObject ReadRocaPrivateJwk()
+        {
+            string path = Path.Combine(
+                Path.GetDirectoryName(typeof(JoseKeyLengthTests).Assembly.Location), "Security", "Jwt", "Wycheproof", "json_web_key_test.json");
+
+            foreach (JObject group in JObject.Parse(File.ReadAllText(path))["testGroups"])
+            {
+                if ((string)group["comment"] == "jws_rsa_roca_key")
+                {
+                    return (JObject)group["private"]["keys"][0];
+                }
+            }
+
+            throw new InvalidOperationException("jws_rsa_roca_key が見つからない");
+        }
+
+        /// <summary>
+        /// ROCA の弱い RSA 鍵（2049 ビット。長さは足りる）を、見分けて断る：
+        /// IsRocaVulnerable が true、HasAcceptableKeyLength（JWK・RSAParameters）が false、
+        /// 検証器を作る口は null、署名器を作る口は ArgumentException。
+        /// </summary>
+        [Test]
+        [Basis("CVE-2017-15361（ROCA。Infineon の RSALib が作った RSA 鍵は、公開鍵から秘密鍵を求められる）")]
+        [Basis("Wycheproof：json_web_key_test の tcId 7・json_web_crypto_test の tcId 46（rejectsKeyWithRocaVulnerability。invalid）")]
+        [Basis("設計：JwsFactory.IsRocaVulnerable・HasAcceptableKeyLength・RequireAcceptableKeyLength の remarks")]
+        public void Roca_WycheproofKey_Rejected()
+        {
+            JObject priv = JoseKeyLengthTests.ReadRocaPrivateJwk();
+            JObject pub = JwkOperator.ToPublic(priv);
+            byte[] n = CustomEncode.FromBase64UrlString((string)pub["n"]);
+            RSAParameters param = new RsaPrivateKeyConverter().JwkToParam(priv.ToString());
+
+            Assert.That(n.Length * 8, Is.GreaterThanOrEqualTo(JwsFactory.MinRsaKeyBits), "長さは足りる");
+            Assert.That(JwsFactory.IsRocaVulnerable(n), Is.True, "IsRocaVulnerable");
+            Assert.That(JwsFactory.HasAcceptableKeyLength(pub), Is.False, "HasAcceptableKeyLength(JObject)");
+            Assert.That(JwsFactory.HasAcceptableKeyLength(param), Is.False, "HasAcceptableKeyLength(RSAParameters)");
+            Assert.That(JwsFactory.CreateFromJwk("RS256", pub), Is.Null, "CreateFromJwk");
+
+            // この秘密鍵のパラメタは、.NET の RSA（Windows の CSP・CNG）が読めない（CryptographicException。法が 2049 ビットで、ほかの値の長さが合わない）。
+            // 部品の確かめ（RequireAcceptableKeyLength）を通すため、公開鍵のパラメタで作る（読み込みは通り、確かめで断る）
+            RSAParameters pubParam = new RSAParameters() { Modulus = param.Modulus, Exponent = param.Exponent };
+            Assert.Throws<ArgumentException>(() => JwsFactory.CreateFromRsaParameters("RS256", pubParam), "CreateFromRsaParameters");
+            Assert.Throws<ArgumentException>(() => new JWS_RS256_Param(pubParam), "JWS_RS256_Param");
+            Assert.Throws<ArgumentException>(() => new JWS_PS256_Param(pubParam), "JWS_PS256_Param");
+            Assert.Throws<ArgumentException>(() => new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, pubParam), "JWE_RsaOaepAesGcm_Param");
+        }
+
+        /// <summary>正しく作った RSA 鍵（2048・3072 ビット）は、ROCA の鍵と見分けない。null・空も false。</summary>
+        [Test]
+        [Observation("正しく作った鍵が当たる確率がきわめて小さいことは、乱数の鍵で数本を確かめた（証明ではない）")]
+        public void Roca_GeneratedKeys_NotRejected()
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                using (RSA rsa = RSA.Create(i % 2 == 0 ? 2048 : 3072))
+                {
+                    RSAParameters param = rsa.ExportParameters(false);
+                    Assert.That(JwsFactory.IsRocaVulnerable(param.Modulus), Is.False);
+                    Assert.That(JwsFactory.HasAcceptableKeyLength(param), Is.True);
+                }
+            }
+
+            Assert.That(JwsFactory.IsRocaVulnerable(null), Is.False);
+            Assert.That(JwsFactory.IsRocaVulnerable(new byte[0]), Is.False);
         }
 
         #endregion
