@@ -196,6 +196,7 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
 
 **要求の一覧**（OAuth 2.0・OIDC・SAML 2.0 などの仕様の MUST と、受け持つテスト）は [`Authentication/ANALYSIS.requirement.md`](Authentication/ANALYSIS.requirement.md)、
 **脅威の一覧**（RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0 と、定数時間の比べ方・乱数）は [`Authentication/ANALYSIS.threat.md`](Authentication/ANALYSIS.threat.md)（#756）。
+どの外の出典（規格・RFC・論文・ツールの文書）を、どの一覧・テスト・CI で当てたかの**プラクティスの一覧**は [`Authentication/ANALYSIS.practice.md`](Authentication/ANALYSIS.practice.md)（#852。JOSE を含む）。
 
 ### 8.1 OAuth2 / OIDC
 

@@ -4,7 +4,7 @@
 
 上位: [`Public/ANALYSIS.md`](../ANALYSIS.md) / [`Infrastructure/ANALYSIS.md`](../../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../../ANALYSIS.md)
 
-JOSE（JWS・JWE・JWK・JWA）の**要求の一覧**（仕様の MUST と、受け持つテスト）は [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)、**脅威の一覧**（RFC 8725 と、定数時間の比べ方・乱数）は [`ANALYSIS.threat.md`](ANALYSIS.threat.md)（#756）。
+JOSE（JWS・JWE・JWK・JWA）の**要求の一覧**（仕様の MUST と、受け持つテスト）は [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)、**脅威の一覧**（RFC 8725 と、定数時間の比べ方・乱数）は [`ANALYSIS.threat.md`](ANALYSIS.threat.md)（#756）。どの外の出典を、どの一覧・テスト・CI で当てたかの**プラクティスの一覧**は、`Framework.Authentication` と合わせて [`Framework/Authentication/ANALYSIS.practice.md`](../../Framework/Authentication/ANALYSIS.practice.md)（#852）。
 
 ---
 
