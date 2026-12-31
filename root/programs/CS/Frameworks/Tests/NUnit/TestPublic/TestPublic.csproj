@@ -109,4 +109,10 @@
     <None Include="..\..\..\..\..\..\files\resource\X509\SHA521ECDSA.pfx" Link="X509\SHA521ECDSA.pfx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!--Project Wycheproof の JOSE のテスト ベクタ（Security/Jwt/WycheproofJoseTests.cs。#880）。
+        写した版と取り直し方は Security/Jwt/Wycheproof/README.md。出力先の同じ場所へ複写する。-->
+    <None Update="Security\Jwt\Wycheproof\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
