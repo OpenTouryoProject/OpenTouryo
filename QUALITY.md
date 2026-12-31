@@ -115,7 +115,7 @@
 - [ ] **相手が選んだ鍵**（DPoP の証明のヘッダの `jwk` など）で検証するとき、**RSA の鍵の長さ（2048 ビット以上）を確かめているか**（`JwsFactory.HasAcceptableKeyLength`。RFC 7518 3.3・3.5。#749）
 - [ ] **署名器・検証器・JWE を、鍵を受け取って作る口を足したなら、その口でも鍵の長さを確かめているか**（`JwsFactory.RequireAcceptableKeyLength`。HMAC はハッシュの出力以上、RSA は 2048 ビット以上。RFC 7518 3.2・3.3・3.5・4.2・4.3。#816。ROCA（CVE-2017-15361）の弱い RSA 鍵も、長さが足りても断る。`JwsFactory.IsRocaVulnerable`。#885）。
       **XML 署名・HTTP-Redirect の署名（`SignedXml2`・`SAML2Bindings`）も同じ**（作る口は例外、検証する口は false。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）
-- [ ] **JWS・JWE の検証・復号の口を足したなら、ヘッダの `crit` と、Compact Serialization の形を確かめているか**（`JWS.HasUnderstoodCritOrNone`・`JWS.IsCompactSerialization`。理解できない拡張を挙げたもの・区切りの数や base64url の文字が違うものは無効。RFC 7515 4.1.11・5.2・RFC 7516 4.1.13・5.2。#813・#814・#818）。
+- [ ] **JWS・JWE の検証・復号の口を足したなら、ヘッダの `crit` と、Compact Serialization の形を確かめているか**（`JWS.HasUnderstoodCritOrNone`・`JWS.IsCompactSerialization`。理解できない拡張を挙げたもの・区切りの数や base64url の文字が違うもの・最後の文字の使われないビットが 0 でないもの（RFC 4648 3.5。#886）は無効。RFC 7515 4.1.11・5.2・RFC 7516 4.1.13・5.2。#813・#814・#818）。
       JWE は、**戻さない `zip` を断り（`JWE.HasNoZip`。RFC 7516 4.1.3）、復号した CEK の長さを `enc` と比べているか**（違えば乱数の CEK に差し替えて認証タグで失敗させる。その場で断ると長さの誤りを区別できる。RFC 7516 5.2 の手順 9、11.5 節。#818）。
       **鍵の復号が例外を投げたとき（RSA1_5 の詰め物の誤りなど）も、同じく乱数の CEK で進めているか**（RFC 7516 11.5。#819）
 - [ ] **JWK・鍵の組から署名の検証器を作る口を足したなら、`use`・`key_ops` が検証を表す鍵だけを使い（`JwsFactory.IsUsableForVerify`。RFC 7517 4.2・4.3）、鍵の組からは `kid` と `alg` で 1 本に選んでいるか**（`JwkSet.SelectJwkForVerify`。同じ `kid` の鍵が 2 本以上なら曖昧として使わない・秘密の値を持つ鍵を信じない。RFC 7517 4.5。`kid` が最初に合った鍵を使うと、暗号化用の鍵・公開された秘密鍵でも検証する。Wycheproof のベクタで見つかった。#884）

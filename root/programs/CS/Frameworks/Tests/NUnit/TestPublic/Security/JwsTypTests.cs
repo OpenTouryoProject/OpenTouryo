@@ -27,6 +27,7 @@
 //*  2026/10/16  玄人 幸道         JWSHeader が基底（JWS）に移ったので、リフレクションをやめた（#615）
 //*  2026/10/29  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
 //*  2026/12/17  玄人 幸道         ヘッダの typ だけを照合する HasTyp のテストを足した（#805）
+//*  2026/12/31  玄人 幸道         HasTyp_Malformed_False の仮の部分を、正規な base64url（AA）にした（#886）
 //**********************************************************************************
 
 using System;
@@ -258,21 +259,22 @@ namespace TestPublic.Security
             Func<string, string> b64 = s => CustomEncode.ToBase64UrlString(CustomEncode.StringToByte(s, CustomEncode.UTF_8));
             string body = b64("{}");
 
+            // 仮の部分は、正規な base64url（AA。使われないビットが 0）にする（0 でないと、形の確かめで先に断られ、ほかの確かめに届かない。#886）
             Assert.That(JWS.HasTyp(null, JwtConst.AT_JWT), Is.False, "null");
             Assert.That(JWS.HasTyp("", JwtConst.AT_JWT), Is.False, "空文字");
             Assert.That(JWS.HasTyp(b64("{\"typ\":\"at+jwt\"}") + "." + body, JwtConst.AT_JWT), Is.False, "区切りが 2 つ");
-            Assert.That(JWS.HasTyp(b64("{\"typ\":\"at+jwt\"}") + "." + body + ".xx.yy", JwtConst.AT_JWT), Is.False, "区切りが 4 つ");
-            Assert.That(JWS.HasTyp(b64("not json") + "." + body + ".xx", JwtConst.AT_JWT), Is.False, "ヘッダが JSON でない");
-            Assert.That(JWS.HasTyp(b64("[]") + "." + body + ".xx", JwtConst.AT_JWT), Is.False, "ヘッダが JSON のオブジェクトでない");
-            Assert.That(JWS.HasTyp(b64("{\"typ\":1}") + "." + body + ".xx", JwtConst.AT_JWT), Is.False, "typ が数値");
-            Assert.That(JWS.HasTyp(CustomEncode.ToBase64UrlString(new byte[] { 0x7B, 0xFF, 0x7D }) + "." + body + ".xx", JwtConst.AT_JWT),
+            Assert.That(JWS.HasTyp(b64("{\"typ\":\"at+jwt\"}") + "." + body + ".AA.AA", JwtConst.AT_JWT), Is.False, "区切りが 4 つ");
+            Assert.That(JWS.HasTyp(b64("not json") + "." + body + ".AA", JwtConst.AT_JWT), Is.False, "ヘッダが JSON でない");
+            Assert.That(JWS.HasTyp(b64("[]") + "." + body + ".AA", JwtConst.AT_JWT), Is.False, "ヘッダが JSON のオブジェクトでない");
+            Assert.That(JWS.HasTyp(b64("{\"typ\":1}") + "." + body + ".AA", JwtConst.AT_JWT), Is.False, "typ が数値");
+            Assert.That(JWS.HasTyp(CustomEncode.ToBase64UrlString(new byte[] { 0x7B, 0xFF, 0x7D }) + "." + body + ".AA", JwtConst.AT_JWT),
                 Is.False, "ヘッダが UTF-8 として正しくない");
 
             // JWE（5 つの区切り）は、外側のヘッダの typ を見る
-            Assert.That(JWS.HasTyp(b64("{\"typ\":\"at+jwt\"}") + ".aa.bb.cc.dd", JwtConst.AT_JWT), Is.True, "JWE の外側のヘッダ");
+            Assert.That(JWS.HasTyp(b64("{\"typ\":\"at+jwt\"}") + ".AA.AA.AA.AA", JwtConst.AT_JWT), Is.True, "JWE の外側のヘッダ");
 
-            Assert.Throws<ArgumentNullException>(() => JWS.HasTyp(b64("{}") + "." + body + ".xx", null));
-            Assert.Throws<ArgumentNullException>(() => JWS.HasTyp(b64("{}") + "." + body + ".xx", ""));
+            Assert.Throws<ArgumentNullException>(() => JWS.HasTyp(b64("{}") + "." + body + ".AA", null));
+            Assert.Throws<ArgumentNullException>(() => JWS.HasTyp(b64("{}") + "." + body + ".AA", ""));
         }
 
         #endregion

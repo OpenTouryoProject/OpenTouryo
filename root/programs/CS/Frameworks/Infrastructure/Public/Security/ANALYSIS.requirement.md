@@ -32,7 +32,7 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
 | OTR-REQ-RFC7515-5.2-1 | Compact Serialization は、3 つの部分をちょうど 2 つの `.` で区切る | `Verify`（`JWS.IsCompactSerialization`） | `JwsCompactSerializationTests.Jws_Malformed_False`・`Jws_NullOrEmpty_False`・`Jws_EmptyPayload_True`（空の本文は受ける） | 測る（#814。区切りがちょうど 2 つでなければ、例外でなく `false`） |
-| OTR-REQ-RFC7515-5.2-2 | ヘッダ・本文・署名の base64url は、改行・空白・ほかの文字を含まない（手順 2・6・7。RFC 7515 2 は末尾の `=` を除く） | `Verify`（`JWS.IsCompactSerialization`。`CustomEncode.FromBase64UrlString` は寛容なので、その前に確かめる） | `JwsCompactSerializationTests.Jws_Malformed_False` | 測る（#814。`A-Z`・`a-z`・`0-9`・`-`・`_` 以外の文字（`=`・`+`・`/`・空白・改行）と、4 で割って 1 余る長さを、例外でなく `false`） |
+| OTR-REQ-RFC7515-5.2-2 | ヘッダ・本文・署名の base64url は、改行・空白・ほかの文字を含まない（手順 2・6・7。RFC 7515 2 は末尾の `=` を除く） | `Verify`（`JWS.IsCompactSerialization`。`CustomEncode.FromBase64UrlString` は寛容なので、その前に確かめる） | `JwsCompactSerializationTests.Jws_Malformed_False`・`Jws_NonCanonicalBase64Url_False` | 測る（#814。`A-Z`・`a-z`・`0-9`・`-`・`_` 以外の文字（`=`・`+`・`/`・空白・改行）と、4 で割って 1 余る長さを、例外でなく `false`。最後の文字の使われないビットが 0 でない非正規な書き方も `false`：RFC 4648 3.5。#886） |
 | OTR-REQ-RFC7515-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである。JSON の後ろに余分な文字が続けば無効（RFC 7515 10.12 も同じ） | `Verify` | `JwsRequirementTests.HeaderNotJsonObject_Rejected`・`JoseThreatTests.Jws_NonUtf8Header_Rejected`・`Jws_InvalidUtf8Header_Rejected`（HS256・RS256）・`Jws_InvalidUtf8Header_Rejected_Es256` | 測る（#820。壊れた UTF-8 は、置き換え文字にせず `false` で断る（`JWS.TryDecodeUtf8`。`Verify(jwt, typ)` も同じ）。UTF-16・UTF-32 も断る。JSON でないものは、今も例外で断る（断り方は仕様が決めない。テストは例外の型を見ない）） |
 | OTR-REQ-RFC7515-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `Verify`（Newtonsoft.Json） | `JwsRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと。断るか最後の値を使うかは、仕様がどちらも許すので確かめない） |
 | OTR-REQ-RFC7515-4-2 | この仕様に無いヘッダは、`crit` に挙げていなければ、分からなくても無視する | `Verify` | `JwsRequirementTests.UnknownHeader_Ignored` | 測る |
@@ -164,7 +164,7 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-RFC7516-5.2-1 | Compact Serialization は、ちょうど 5 つの部分を `.` で連ねる。各部は、余分な文字の無い base64url（手順 1・2） | `JWE.Decrypt`（`JWS.IsCompactSerialization`） | `JweRequirementTests.Malformed_Rejected`・`NullOrEmpty_Rejected` | 測る（#818。区切りがちょうど 4 つでない、部分に base64url でない文字（`=`・`+`・`/`・空白・改行）がある、4 で割って 1 余る長さ、ヘッダが空を、例外でなく `false`。JWS の #814 と同じ関数） |
+| OTR-REQ-RFC7516-5.2-1 | Compact Serialization は、ちょうど 5 つの部分を `.` で連ねる。各部は、余分な文字の無い base64url（手順 1・2） | `JWE.Decrypt`（`JWS.IsCompactSerialization`） | `JweRequirementTests.Malformed_Rejected`・`NonCanonicalBase64Url_Rejected`・`NullOrEmpty_Rejected` | 測る（#818。使われないビットが 0 でない非正規な書き方も断る：#886。区切りがちょうど 4 つでない、部分に base64url でない文字（`=`・`+`・`/`・空白・改行）がある、4 で割って 1 余る長さ、ヘッダが空を、例外でなく `false`。JWS の #814 と同じ関数） |
 | OTR-REQ-RFC7516-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである | `JWE.Decrypt`（Newtonsoft.Json） | `JweRequirementTests.HeaderNotJsonObject_Rejected`・`InvalidUtf8Header_Rejected`（両方の方式）・`JweTypTests.Decrypt_BrokenHeader_ReturnsFalse` | 測る（#820。壊れた UTF-8 は、置き換え文字にせず `false` で断る。復号した平文も、UTF-8 として正しくなければ `false`：`InvalidUtf8Plaintext_Rejected`（文字列で返す口だけ。バイト列で返す口は平文を確かめない：`OTR-REQ-RFC7516-1-1`）。JSON でないものも断る） |
 | OTR-REQ-RFC7516-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `JWE.Decrypt` | `JweRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと） |
 | OTR-REQ-RFC7516-4-2 | 分からないヘッダのパラメタは無視する（`crit` に挙がったものを除く。RFC 7515 4 と同じ） | `JWE.Decrypt` | `JweRequirementTests.UnknownHeader_Ignored` | 測る |

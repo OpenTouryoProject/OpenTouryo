@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規作成（#814）
+//*  2026/12/31  玄人 幸道         base64url の非正規な書き方（使われないビットが 0 でない）を断るテスト（Jws_NonCanonicalBase64Url_False）を追加（#886）
 //**********************************************************************************
 
 using System;
@@ -195,6 +196,70 @@ namespace TestPublic.Security.Jwt
             Assert.That(verifier.Verify(""), Is.False);
             Assert.That(verifier.Verify(null, "JWT"), Is.False);
             Assert.That(verifier.Verify("", "JWT"), Is.False);
+        }
+
+        /// <summary>
+        /// 部分の最後の文字の、使われないビットが 0 でない JWS（非正規な書き方。同じバイト列に読める）は、Verify・Verify(jwt, typ) とも false。
+        /// ヘッダ・本文・署名のうち、長さを 4 で割って割り切れない部分ごとに作る。#886
+        /// </summary>
+        /// <param name="alg">alg</param>
+        [TestCase("HS256")]
+        [TestCase("RS256")]
+        [TestCase("PS256")]
+        [TestCase("ES256")]
+        [Basis("RFC 4648 3.5（使われないビットが 0 でない符号化を、デコーダは断ってよい）")]
+        [Basis("RFC 7515 2（base64url は RFC 4648 5）")]
+        [Basis("Wycheproof：json_web_signature_test の tcId 367・370・375（invalidBase64Padding など。invalid）")]
+        [Basis("#886")]
+        public void Jws_NonCanonicalBase64Url_False(string alg)
+        {
+            Tuple<Func<string, string>, JWS> sv = SignerAndVerifier(alg);
+            // 本文の長さを、4 で割って割り切れないようにする
+            string jws = sv.Item1("{\"alg\":\"" + alg + "\",\"typ\":\"JWT\",\"x\":\"a\"}");
+            Assert.That(sv.Item2.Verify(jws), Is.True, "正しい JWS");
+
+            string[] p = jws.Split('.');
+            int tested = 0;
+            for (int i = 0; i < p.Length; i++)
+            {
+                string nc = NonCanonicalBase64Url.Of(p[i]);
+                if (nc == null)
+                {
+                    continue;
+                }
+
+                Assert.That(CustomEncode.FromBase64UrlString(nc), Is.EqualTo(CustomEncode.FromBase64UrlString(p[i])), "同じバイト列に読める（" + i + "）");
+
+                string[] q = (string[])p.Clone();
+                q[i] = nc;
+                string m = string.Join(".", q);
+                Assert.That(sv.Item2.Verify(m), Is.False, "部分 " + i);
+                Assert.That(sv.Item2.Verify(m, "JWT"), Is.False, "部分 " + i + "（typ を照合する版）");
+                tested++;
+            }
+
+            Assert.That(tested, Is.GreaterThan(0), "非正規な書き方を作れる部分が在る");
+        }
+    }
+
+    /// <summary>base64url の非正規な書き方を作る（#886）</summary>
+    internal static class NonCanonicalBase64Url
+    {
+        /// <summary>base64url の文字</summary>
+        private const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+        /// <summary>最後の文字の、使われないビットの最下位を 1 にした書き方（同じバイト列に読める）</summary>
+        /// <param name="part">正規な base64url の部分</param>
+        /// <returns>非正規な書き方。長さを 4 で割って割り切れる（使われないビットが無い）・空なら null</returns>
+        public static string Of(string part)
+        {
+            if (string.IsNullOrEmpty(part) || part.Length % 4 == 0)
+            {
+                return null;
+            }
+
+            int value = Alphabet.IndexOf(part[part.Length - 1]);
+            return part.Substring(0, part.Length - 1) + Alphabet[value | 1];
         }
     }
 }

@@ -28,6 +28,7 @@
 //*  2026/12/15  玄人 幸道         ヘッダ・平文が UTF-8 として正しくない JWE を断ることのテストを足した（#820）
 //*  2026/12/15  玄人 幸道         鍵の復号が例外を投げても、乱数の CEK で本文の復号まで進むことのテストを足した（#819）
 //*  2026/12/19  玄人 幸道         平文をバイト列のまま暗号化・復号する口（Create(byte[])・Decrypt(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
+//*  2026/12/31  玄人 幸道         base64url の非正規な書き方（使われないビットが 0 でない）を断るテスト（NonCanonicalBase64Url_Rejected）を追加（#886）
 //**********************************************************************************
 
 using System;
@@ -378,6 +379,45 @@ namespace TestPublic.Security.Jwt
         #endregion
 
         #region Compact Serialization の形（RFC 7516 5.2 の手順 1・2、7.1。#818）
+
+        /// <summary>
+        /// 部分の最後の文字の、使われないビットが 0 でない JWE（非正規な書き方。同じバイト列に読める）は、例外にせず false と空の平文で断る。
+        /// 長さを 4 で割って割り切れない部分ごとに作る。#886
+        /// </summary>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM")]
+        [TestCase("RSA1_5_A128CBC-HS256")]
+        [Basis("RFC 4648 3.5（使われないビットが 0 でない符号化を、デコーダは断ってよい）")]
+        [Basis("RFC 7516 2（base64url は RFC 7515 2・RFC 4648 5）")]
+        [Basis("#886")]
+        public void NonCanonicalBase64Url_Rejected(string name)
+        {
+            Tuple<string, JWE> v = ValidAndDecrypter(name);
+            string payload;
+            Assert.That(v.Item2.Decrypt(v.Item1, out payload), Is.True, "対照（もとの JWE）");
+
+            string[] p = v.Item1.Split('.');
+            int tested = 0;
+            for (int i = 0; i < p.Length; i++)
+            {
+                string nc = NonCanonicalBase64Url.Of(p[i]);
+                if (nc == null)
+                {
+                    continue;
+                }
+
+                string[] q = (string[])p.Clone();
+                q[i] = nc;
+                bool result = true;
+                payload = "x";
+                Assert.DoesNotThrow(() => result = v.Item2.Decrypt(string.Join(".", q), out payload), "部分 " + i);
+                Assert.That(result, Is.False, "部分 " + i);
+                Assert.That(payload, Is.Empty, "部分 " + i);
+                tested++;
+            }
+
+            Assert.That(tested, Is.GreaterThan(0), "非正規な書き方を作れる部分が在る");
+        }
 
         /// <summary>形の壊れた JWE を作る（もとの JWE の部分を変える）</summary>
         /// <param name="jwe">正しい JWE</param>

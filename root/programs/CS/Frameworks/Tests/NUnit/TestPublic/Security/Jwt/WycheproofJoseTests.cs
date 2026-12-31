@@ -27,6 +27,7 @@
 //*  2026/12/31  玄人 幸道         JWK の use・key_ops の 6 件を、観測から Jws_Verify へ移した（#884）
 //*  2026/12/31  玄人 幸道         RSA・EC の鍵の組から、kid と alg で選ぶようにした（#884）
 //*  2026/12/31  玄人 幸道         ROCA の弱い RSA 鍵の 2 件を、観測からベクタどおりの検証へ移した（#885）
+//*  2026/12/31  玄人 幸道         base64url の非正規な書き方の 375 を、観測からベクタどおりの検証へ移した。367・370 は、ベクタの文字列が正規なので、理由を直して観測に残した（#886）
 //**********************************************************************************
 
 using System;
@@ -178,7 +179,7 @@ namespace TestPublic.Security.Jwt
         /// **今の振る舞いを写した観測**（Jws_Verify_Known が測る）。直したら、ここから外して Jws_Verify に移す。
         /// ・鍵の alg と違う alg で署名したもの：MatchJwkAlg が既定で false なので受ける（RFC 8725 3.1。#819）。true なら断る（Jws_Verify_MatchJwkAlg）
         /// ・共通鍵の鍵の組の重なり・混在（HS256）：#884（RSA・EC は kid と alg で選ぶが、共通鍵の鍵の組から選ぶ口は部品に無い。Framework は公開の鍵の組の共通鍵を使わない）
-        /// ・base64url の非正規な書き方：#886
+        /// ・invalidBase64Padding・invalidBase64PaddingInPayload（ベクタは invalid）：ベクタの jws の文字列は、= を含まない正規な base64url で、MAC も合うので、部品は受ける（RFC 7515 2 に照らして正しい形。#886 で調べた。375 の非正規な書き方は断る）
         /// ・不正な文字を挿したもの（ベクタは valid）：部品は断る（Compact Serialization の文字を確かめる。#814）
         /// </remarks>
         private static readonly Dictionary<string, string> KnownDeviations = new Dictionary<string, string>()
@@ -190,7 +191,6 @@ namespace TestPublic.Security.Jwt
             { "json_web_key_test_1", "#884" }, { "json_web_key_test_4", "#884" },
             { "json_web_crypto_test_47", "#884" },
             { "json_web_signature_test_367", "#886" }, { "json_web_signature_test_370", "#886" },
-            { "json_web_signature_test_375", "#886" },
             { "json_web_signature_test_372", "#814" }, { "json_web_signature_test_373", "#814" }
         };
 
@@ -299,7 +299,7 @@ namespace TestPublic.Security.Jwt
             Assert.That(jws.Count, Is.EqualTo(401 + 26 + 49), "JWS のベクタ（すべて回す）");
             Assert.That(WycheproofJoseTests.KnownDeviations.Keys.All(k => jws.Any(v => v.ToString() == k)), Is.True,
                 "KnownDeviations の件は、どれもベクタに在る");
-            Assert.That(WycheproofJoseTests.KnownDeviations.Count, Is.EqualTo(15));
+            Assert.That(WycheproofJoseTests.KnownDeviations.Count, Is.EqualTo(14));
 
             List<Vector> jwe = WycheproofJoseTests.Load("json_web_encryption_test")
                 .Concat(WycheproofJoseTests.Load("json_web_crypto_test")).Where(x => x.IsJwe).ToList();
