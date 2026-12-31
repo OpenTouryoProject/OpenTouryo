@@ -29,6 +29,7 @@
 //*  2026/12/15  玄人 幸道         鍵の復号が例外を投げても、乱数の CEK で本文の復号まで進むことのテストを足した（#819）
 //*  2026/12/19  玄人 幸道         平文をバイト列のまま暗号化・復号する口（Create(byte[])・Decrypt(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
 //*  2026/12/31  玄人 幸道         base64url の非正規な書き方（使われないビットが 0 でない）を断るテスト（NonCanonicalBase64Url_Rejected）を追加（#886）
+//*  2027/01/01  玄人 幸道         CBC-HMAC の暗号文を変えて詰め物を崩したもの・暗号化した鍵・IV・暗号文・認証タグの部分が空のものを断るテストを足した（#878）
 //**********************************************************************************
 
 using System;
@@ -733,6 +734,70 @@ namespace TestPublic.Security.Jwt
             }
         }
 
+
+        /// <summary>
+        /// 暗号化した鍵の部分が空の JWE は、例外にせず false と空の平文で断る（鍵の復号の誤りとして、乱数の CEK で進めて認証タグで断る）。#878
+        /// </summary>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM")]
+        [TestCase("RSA1_5_A128CBC-HS256")]
+        [Basis("RFC 7516 11.5（暗号化した鍵の形式・長さの誤りを区別しない）")]
+        [Basis("OTR-REQ-RFC7516-11.5-1")]
+        [Basis("#878（GHSA-78h2-9frx-2jm8：暗号化した鍵の部分が空で、復号が落ちる）")]
+        public void EmptyEncryptedKey_Rejected(string name)
+        {
+            Tuple<string, JWE> v = ValidAndDecrypter(name);
+            string[] parts = v.Item1.Split('.');
+            string payload = "x";
+
+            Assert.That(v.Item2.Decrypt(parts[0] + "." + "." + parts[2] + "." + parts[3] + "." + parts[4], out payload), Is.False);
+            Assert.That(payload, Is.Empty);
+        }
+
+        /// <summary>
+        /// IV・暗号文・認証タグのどれかが空の JWE は、例外にせず false と空の平文で断る。#878
+        /// </summary>
+        /// <param name="name">方式</param>
+        [TestCase("RSA-OAEP_A256GCM")]
+        [TestCase("RSA1_5_A128CBC-HS256")]
+        [Basis("RFC 7516 5.2 の手順 16（認証タグが正しくなければ、復号の結果を出さずに断る）")]
+        [Basis("OTR-REQ-RFC7516-5.2-16")]
+        [Basis("#878（GHSA-4w3g-jfj2-cw2q：CBC-HMAC の復号で、空のバッファを読もうとして落ちる）")]
+        public void EmptyIvCiphertextOrTag_Rejected(string name)
+        {
+            Tuple<string, JWE> v = ValidAndDecrypter(name);
+
+            foreach (int part in new[] { 2, 3, 4 })
+            {
+                string[] parts = v.Item1.Split('.');
+                parts[part] = "";
+                string payload = "x";
+
+                Assert.That(v.Item2.Decrypt(string.Join(".", parts), out payload), Is.False, "空の部分：" + part);
+                Assert.That(payload, Is.Empty);
+            }
+        }
+
+        /// <summary>
+        /// A128CBC-HS256：暗号文の最後のブロックを変えて詰め物（PKCS#7）を崩した JWE も、認証タグで断る（false と空の平文。例外にしない）。
+        /// 認証タグを先に確かめ、合わなければ復号しないので、詰め物の誤りは外から見えない。#878
+        /// </summary>
+        [Test]
+        [Basis("RFC 7518 5.2.2.2（認証タグを確かめ、合わなければ復号せずに断る）")]
+        [Basis("OTR-REQ-RFC7516-5.2-16")]
+        [Basis("#878（GHSA-jfmq-4g4m-99rh・GHSA-58f5-hfqc-jgch：詰め物の誤りが外から見え、暗号文を解かれる）")]
+        public void CbcHmac_PaddingBroken_Rejected()
+        {
+            Tuple<string, JWE> v = ValidAndDecrypter("RSA1_5_A128CBC-HS256");
+            string[] parts = v.Item1.Split('.');
+            byte[] ciphertext = CustomEncode.FromBase64UrlString(parts[3]);
+            ciphertext[ciphertext.Length - 1] ^= 0x01;
+            parts[3] = B64(ciphertext);
+            string payload = "x";
+
+            Assert.That(v.Item2.Decrypt(string.Join(".", parts), out payload), Is.False);
+            Assert.That(payload, Is.Empty);
+        }
 
         /// <summary>
         /// 鍵の復号（DecryptKey）が例外を投げても、その場で断らず、enc の求める長さの乱数の CEK で本文の復号まで進め、

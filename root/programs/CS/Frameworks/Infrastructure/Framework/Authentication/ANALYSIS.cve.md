@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.cve.md — 似た製品の過去の脆弱性を、認証の部品の同じ口に当てた結果
 
-対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型を当てた）
+対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型と、2.2 節の JWE の型を当てた）
 
 上位: [`ANALYSIS.practice.md`](ANALYSIS.practice.md)（`PRC-CVE-JOSE`・`PRC-CVE-DOTNET` の行の当て方は、本書を指す） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)・[`Public/Security/ANALYSIS.requirement.md`](../../Public/Security/ANALYSIS.requirement.md) /
@@ -28,7 +28,7 @@
   | 当たる（受け入れた） | 同じ性質が在るが、人が方針として受け入れた（理由と、決めた Issue を書く） |
 
 - **テスト**：NUnit のテスト（`クラス.メソッド`）。（#878）は #878 で足した
-- **要求・脅威**：要求の一覧（`OTR-REQ-…`）・脅威の一覧（`OTR-THR-…`）の行。advisory の型が、既にある行に当たるなら、その行を書く
+- **要求・脅威**：当たるものは、直す Issue の番号を書く。ほかは、要求の一覧（`OTR-REQ-…`）・脅威の一覧（`OTR-THR-…`）の行。advisory の型が、既にある行に当たるなら、その行を書く
 
 ## 1. 調べ方
 
@@ -46,8 +46,8 @@ NuGet の `System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTo
 
 | 節 | 型 | 状態 |
 |---|---|---|
-| 2.1 | JWS・JWT の検証（alg の取り違え・`none`・空の鍵・`crit`・ヘッダの `jwk`・クレームの照合・書き方） | 当てた（41 件） |
-| 2.2 | JWE（`zip`・PBES2・RSA1_5・CBC-HMAC・GCM のタグ・ECDH-ES） | 未 |
+| 2.1 | JWS・JWT の検証（alg の取り違え・`none`・空の鍵と短い鍵・`crit`・ヘッダの `jwk`・クレームの照合・書き方） | 当てた（42 件） |
+| 2.2 | JWE（`zip`・PBES2・RSA1_5・CBC-HMAC・GCM のタグ・ECDH-ES） | 当てた（24 件。当たる 2 件は #887） |
 | 2.3 | 読み込みの DoS・鍵の取得・OAuth の型 | 未 |
 | 3 | .NET の JWT・OIDC の部品 | 未 |
 
@@ -65,6 +65,7 @@ Framework の検証の口は、非対称の alg（`JwsFactory.IsSupported`）だ
 |---|---|---|---|---|---|---|---|
 | GHSA-8xf4-w7qw-pjjw | `firebase/php-jwt` | critical | 型の違う鍵を並べた鍵の組から `kid` で鍵を引き、ヘッダの `alg` で使う（RSA の公開鍵を HMAC の鍵にする） | 鍵の組からは `kid` と `alg` で、`alg` の `kty`（EC は `crv` も）の鍵だけを選ぶ（`JwkSet.SelectJwkForVerify`。#884）。共通鍵は選ばない | 守る（測る） | `JwkRequirementTests.SelectJwkForVerify_ByAlg`・`CmnClientParamsTests.CmnJwtToken_SelectsJwkByKidAndAlg` | `OTR-REQ-RFC7517-4.5-1`・`OTR-THR-RFC8725-2.1-1`・`OTR-THR-RFC8725-2.1-3` |
 | GHSA-h533-5v22-8vcp | `firebase/php-jwt` | critical | `alg` が `none` の JWT を、署名を確かめずに受ける | `none` の検証器は無い。検証器はヘッダの `alg` が自分の alg と同じときだけ確かめ、Framework は非対称の alg だけを受ける | 守る（測る） | `JwsRequirementTests.AlgNoneOrMissing_Rejected`・`JwtTokenTests.CmnJwtToken_Verify_UnexpectedAlg` | `OTR-REQ-RFC7518-3.6-1`・`OTR-THR-RFC8725-2.1-1` |
+| GHSA-2x45-7fc3-mxwq | `firebase/php-jwt` | low | 署名の鍵の長さを確かめず、短い鍵を受ける（v7.0.0 で、HMAC・RSA の鍵の最小の長さを確かめるようにした。CVE-2025-45769） | HMAC の鍵はハッシュの出力より短ければ、RSA の鍵は 2048 ビットより短ければ、検証器・署名器を作るときに断る（`JwsFactory.RequireAcceptableKeyLength`・`HasAcceptableKeyLength`。#749・#816） | 守る（測る） | `JoseKeyLengthTests.Hmac_ShortKey_Throws`・`Rsa_Param_ShortKey_Throws` | `OTR-REQ-RFC7518-3.2-2`・`OTR-REQ-RFC7518-3.3-2`・`OTR-THR-RFC8725-2.1-4` |
 | GHSA-w73w-5m7g-f7qc | `github.com/dgrijalva/jwt-go` | high | 空の配列の `aud` を、型の判定に失敗して空文字として扱う（`aud` を確かめない受け手で通る） | `aud` の照合（`CmnJwtToken.ContainsAud`・`AllAudsTrusted`）は、空の配列・空文字・文字列でない要素を断る | 守る（測る） | `JwtRequirementTests.IssAud_PartialMatch_Rejected`（#878）・`JwtTokenTests.Verify_AudNotString` | `OTR-REQ-RFC7519-4.1.3-1`・`OTR-THR-RFC8725-2.7-3` |
 | GHSA-29wx-vh33-7x7r | `github.com/golang-jwt/jwt` | low | 期限切れで署名も正しくない JWT で、期限切れの誤りだけを見て、署名の誤りを見落とす（誤りの返し方の文書が分かりにくい） | 検証の口は真偽値を返し、署名が合わなければクレームを読まずに断る。理由を返す `AccessToken.Verify` も、署名（`InvalidSignature`）を期限（`Expired`）より先に確かめる（`AccessToken` の remarks の表） | 守る（測る） | `AccessTokenVerifyResultTests.Reason_InvalidSignatureBeforeExpired`（#878） | — |
 | GHSA-f6vf-pq8c-69m4 | `com.nimbusds:nimbus-jose-jwt` | critical | 読めない JWT で、予期しない例外を投げる（落ちる・確かめをすり抜ける） | Framework の検証の口は、形の壊れた入力を例外にせず断る（`CmnJwtToken.TryVerifySignature`）。JOSE の検証器は形を先に確かめる（`JWS.IsCompactSerialization`。#814）。ヘッダが JSON でないなどの例外は remarks に書いてあり、例外で通ることは無い | 守る（測る） | `JwtTokenTests.CmnJwtToken_Verify_Malformed`・`JwsCompactSerializationTests.Jws_Malformed_False` | `OTR-REQ-RFC7515-5.2-2` |
@@ -105,4 +106,38 @@ Framework の検証の口は、非対称の alg（`JwsFactory.IsSupported`）だ
 | GHSA-c8v6-786g-vjx6 | `json-jwt` | medium | 署名と暗号化の取り違えで、JWE が署名の確かめをすり抜ける | `GHSA-gwp4-mcv4-w95j` と同じ | 守る（測る） | `JwtTokenTests.CmnJwtToken_Verify_NestedJwt` | `OTR-REQ-RFC7519-7.2-1`・`OTR-THR-RFC8725-2.3-1` |
 | GHSA-c32j-vqhx-rx3x | `jwt`（RubyGems） | high | 空の HMAC 鍵で検証する（鍵を引く関数が空・`nil` を返したときも） | `GHSA-8m4g-j4wp-wgcg` と同じ。Framework は、鍵を選べなければ断る | 守る（測る） | `JoseKeyLengthTests.Hmac_EmptyKeyOrPublicKeyJwk_Throws`（#878） | `OTR-REQ-RFC7518-3.2-2`・`OTR-THR-RFC8725-2.1-4` |
 
-**2.1 節の集計**：41 件。守る（測る） 35 件（うち、#878 でテストを足して測るようにしたもの 13 件）、守る（測らない） 1 件、当たらない 5 件、当たる 0 件。
+**2.1 節の集計**：42 件。守る（測る） 36 件（うち、#878 でテストを足して測るようにしたもの 13 件）、守る（測らない） 1 件、当たらない 5 件、当たる 0 件。
+
+### 2.2 JWE
+
+**部品の口**：JWE の復号（`JWE.Decrypt`。型は `JWE_RsaOaepAesGcm*`（RSA-OAEP ＋ A256GCM）と `JWE_Rsa15A128CbcHS256*`（RSA1_5 ＋ A128CBC-HS256））と、それを使う `CmnJwtToken.Verify`。
+**PBES2・鍵の包み（`*KW`）・ECDH-ES・`dir` は扱わない。** `zip` は戻さず、在れば断る（#818）。
+
+| advisory | 製品 | 深刻度 | 型 | 部品の同じ口と判定 | 判定 | テスト | 要求・脅威 |
+|---|---|---|---|---|---|---|---|
+| GHSA-2c7c-3mj9-8fqh | `github.com/go-jose/go-jose` | medium | PBES2 の JWE で、`p2c`（反復の回数）をとても大きくして、復号に資源を使わせる | PBES2 を扱わない（JWE の型は RSA-OAEP ＋ A256GCM と RSA1_5 ＋ A128CBC-HS256 だけで、ヘッダの `alg`・`enc` が型と違えば断る） | 当たらない | — | — |
+| GHSA-c5q2-7r4c-mv6g | `github.com/go-jose/go-jose` | medium | 圧縮した平文（`zip`）を、上限なしに展開する（展開の爆弾） | JWE は `zip` が在れば断り、展開しない（`JWE.HasNoZip`。#818） | 守る（測る） | `JweRequirementTests.Zip_Rejected` | `OTR-REQ-RFC7516-4.1.3-1` |
+| GHSA-78h2-9frx-2jm8 | `github.com/go-jose/go-jose` | high | 鍵の包み（`*KW`）の JWE で、暗号化した鍵の部分が空だと、復号が落ちる | 鍵の包みを扱わない。RSA の鍵の復号は、暗号化した鍵の部分が空でも例外にせず、乱数の CEK で進めて認証タグで断る（#819） | 守る（測る） | `JweRequirementTests.EmptyEncryptedKey_Rejected`（#878） | `OTR-REQ-RFC7516-11.5-1` |
+| GHSA-4w3g-jfj2-cw2q | `github.com/go-jose/go-jose` | medium | CBC-HMAC の復号で、引数の確かめが足りず、空のバッファを読もうとして落ちる | 形を先に確かめ（`JWE.Decrypt` の `JWS.IsCompactSerialization`）、復号の途中の例外は false にまとめる。IV・暗号文・認証タグが空でも、例外にせず断る | 守る（測る） | `JweRequirementTests.EmptyIvCiphertextOrTag_Rejected`（#878）・`Malformed_Rejected` | `OTR-REQ-RFC7516-5.2-1` |
+| GHSA-86r9-39j9-99wp | `github.com/square/go-jose` | critical | ECDH-ES で、相手の公開鍵が受け手の曲線の上にあるかを確かめない（無効な曲線の攻撃で秘密鍵が漏れる） | ECDH-ES を扱わない | 当たらない | — | `OTR-THR-RFC8725-2.5-1` |
+| GHSA-3fx4-7f69-5mmg | `github.com/square/go-jose` | high | 32 ビットの環境で、CBC-HMAC の長さの計算の整数があふれ、認証タグの確かめをすり抜ける | AES-CBC-HMAC の部品（`AeadAesCbc.InitAL`）は、AL（AAD のビット数）を `int` で計算し、AAD が 2^28 バイト（256 MiB）以上だとあふれる（RFC 7518 5.2.2.1 は 64 ビット）。偽るには、AAD の長さが 2^29 バイトの倍数だけ違う 2 つのメッセージが要り、ずらした分を ASCII の AAD と、選べない IV・暗号文に一致させる必要があるので、現実には成り立たないと見て、弱点としては扱わない（施主の判断） | 当たる | — | #887 |
+| GHSA-jfmq-4g4m-99rh | `com.nimbusds:nimbus-jose-jwt` | low | CBC-HMAC で、HMAC の誤りを見つけた後も処理を進め、詰め物の誤りが外から見える（詰め物の誤りで暗号文を解かれる） | 認証タグを定数時間で先に確かめ、合わなければ復号しない（`AeadAesCbc.Decrypt`。#735）。詰め物を崩した暗号文も、認証タグで断る | 守る（測る） | `JweRequirementTests.CbcHmac_PaddingBroken_Rejected`（#878） | `OTR-REQ-RFC7516-5.2-16`・`OTR-THR-CT-3` |
+| GHSA-2qp9-wg27-9pcv | `com.nimbusds:nimbus-jose-jwt` | high | バイトからビットに直すときに、あふれを確かめず、AAD と暗号文の境目をずらして、同じ HMAC で別の平文を作る | AES-CBC-HMAC の部品（`AeadAesCbc.InitAL`）は、AL（AAD のビット数）を `int` で計算し、AAD が 2^28 バイト（256 MiB）以上だとあふれる（RFC 7518 5.2.2.1 は 64 ビット）。偽るには、AAD の長さが 2^29 バイトの倍数だけ違う 2 つのメッセージが要り、ずらした分を ASCII の AAD と、選べない IV・暗号文に一致させる必要があるので、現実には成り立たないと見て、弱点としては扱わない（施主の判断） | 当たる | — | #887 |
+| GHSA-jgvc-jfgh-rjvv | `org.bitbucket.b_c:jose4j` | medium | RSA1_5 の鍵の復号の誤りが外から見え、選んだ暗号文の攻撃で、同じ鍵の RSA1_5・RSA-OAEP の暗号文を解かれる | 鍵の復号の誤り（RSA1_5 の詰め物の誤りなど）は、その場で断らず、乱数の CEK で進めて認証タグで断る（RFC 7516 11.5。#819）。Framework は、設定の秘密鍵を 1 つの alg（`CmnJwtToken.DecryptionAlg`。既定 RSA-OAEP）でだけ使う（#819） | 守る（測る） | `JweRequirementTests.DecryptKeyError_ProceedsWithRandomCek`・`EncryptedKeyErrors_SameResult` | `OTR-REQ-RFC7516-11.5-1`・`OTR-THR-RFC8725-3.2-1`・`OTR-THR-RFC8725-2.1-3` |
+| GHSA-7g24-qg88-p43q | `org.bitbucket.b_c:jose4j` | high | PBES2 の反復の回数（`p2c`）を、1000 以下の少ない値にできる | PBES2 を扱わない | 当たらない | — | — |
+| GHSA-6qvw-249j-h44c | `org.bitbucket.b_c:jose4j` | medium | PBES2 の `p2c` を大きくして、復号に CPU を使わせる | PBES2 を扱わない | 当たらない | — | — |
+| GHSA-3677-xxcr-wjqv | `org.bitbucket.b_c:jose4j` | high | 圧縮率のとても高い `zip` の JWE で、展開にメモリと時間を使わせる | JWE は `zip` が在れば断り、展開しない（`JWE.HasNoZip`。#818） | 守る（測る） | `JweRequirementTests.Zip_Rejected` | `OTR-REQ-RFC7516-4.1.3-1` |
+| GHSA-58f5-hfqc-jgch | `jose`（npm） | medium | CBC-HMAC で、認証タグと復号の両方を行い、詰め物の誤りにかかる時間の差から暗号文を解かれる | 認証タグが合わなければ復号しないので、詰め物を確かめる時間の差は生まれない（`AeadAesCbc.Decrypt`）。認証タグは定数時間で比べる（#735） | 守る（測らない） | 時間はテストで測れない（タグが合わなければ復号しないことは、コードを読んで確かめた。結果が同じことは `JweRequirementTests.CbcHmac_PaddingBroken_Rejected`（#878）が測る） | `OTR-THR-CT-3` |
+| GHSA-jv3g-j58f-9mq9 | `jose`（npm） | medium | PBES2 の `p2c` を大きくして、復号に資源を使わせる | PBES2 を扱わない | 当たらない | — | — |
+| GHSA-hhhv-q57g-882q | `jose`（npm） | medium | 圧縮率のとても高い `zip` の JWE で、資源を使わせる（JWE の長さの上限では防げない） | JWE は `zip` が在れば断り、展開しない（`JWE.HasNoZip`。#818） | 守る（測る） | `JweRequirementTests.Zip_Rejected` | `OTR-REQ-RFC7516-4.1.3-1` |
+| GHSA-rvj9-8cvx-3vq9 | `node-jose` | medium | ECDH-ES の無効な曲線の攻撃で、秘密鍵を割り出される | ECDH-ES を扱わない | 当たらない | — | `OTR-THR-RFC8725-2.5-1` |
+| GHSA-g7f3-828f-7h7m | `authlib` | medium | `zip=DEF` の JWE を、上限なしに展開する | JWE は `zip` が在れば断り、展開しない（`JWE.HasNoZip`。#818） | 守る（測る） | `JweRequirementTests.Zip_Rejected` | `OTR-REQ-RFC7516-4.1.3-1` |
+| GHSA-7432-952r-cw78 | `authlib` | high | RSA1_5 を既定で受け、下の暗号の部品が返す乱数を例外に変えて、詰め物の誤りを外に見せる（Bleichenbacher の攻撃） | .NET の RSA は詰め物の誤りで例外を投げるが、部品はその例外で断らず、乱数の CEK で進めて認証タグで断る（#819）。Framework は、設定の秘密鍵を既定では RSA-OAEP でだけ使う | 守る（測る） | `JweRequirementTests.DecryptKeyError_ProceedsWithRandomCek`・`EncryptedKeyErrors_SameResult` | `OTR-REQ-RFC7516-11.5-1`・`OTR-THR-RFC8725-3.2-1` |
+| GHSA-wg33-x934-3ghh | `jwcrypto` | medium | RSA1_5 で、詰め物の誤りを乱数で隠さない（Million Message Attack） | `GHSA-7432-952r-cw78` と同じ（乱数の CEK で進める） | 守る（測る） | `JweRequirementTests.DecryptKeyError_ProceedsWithRandomCek` | `OTR-REQ-RFC7516-11.5-1`・`OTR-THR-RFC8725-3.2-1` |
+| GHSA-cw2r-4p82-qv79 | `jwcrypto` | medium | PBES2 の `p2c` に上限が無く、復号に資源を使わせる | PBES2 を扱わない | 当たらない | — | — |
+| GHSA-fjrm-76x2-c4q4 | `jwcrypto` | medium | `zip` の展開の大きさを抑えず、入力の大きさの上限だけでは防げない | JWE は `zip` が在れば断り、展開しない（`JWE.HasNoZip`。#818） | 守る（測る） | `JweRequirementTests.Zip_Rejected` | `OTR-REQ-RFC7516-4.1.3-1` |
+| GHSA-cjwg-qfpm-7377 | `python-jose` | medium | 圧縮率のとても高い `zip` の JWE で、資源を使わせる（JWT の爆弾） | JWE は `zip` が在れば断り、展開しない（`JWE.HasNoZip`。#818） | 守る（測る） | `JweRequirementTests.Zip_Rejected` | `OTR-REQ-RFC7516-4.1.3-1` |
+| GHSA-mj4x-wcxf-hm8x | `json-jwt` | medium | AES-GCM の JWE で、認証タグを正しく確かめず、タグを偽れる | GCM の認証タグは 128 ビットで確かめる（BouncyCastle の `GcmBlockCipher` に 128 ビットを渡す。`AeadAesGcm`）。タグを変えたもの・12 オクテットに切ったものも断る | 守る（測る） | `JweRequirementTests.Tampered_Rejected` | `OTR-REQ-RFC7516-5.2-16` |
+| GHSA-cff7-6h4q-q5pj | `json-jwt` | high | JWE の文字列を分けるときに、部分の数を確かめない | 区切りがちょうど 4 つ（5 つの部分）でなければ断る（`JWS.IsCompactSerialization`。#818） | 守る（測る） | `JweRequirementTests.Malformed_Rejected` | `OTR-REQ-RFC7516-5.2-1` |
+
+**2.2 節の集計**：24 件。守る（測る） 14 件（うち、#878 でテストを足して測るようにしたもの 4 件）、守る（測らない） 1 件、当たらない 7 件、当たる 2 件（#887）。
