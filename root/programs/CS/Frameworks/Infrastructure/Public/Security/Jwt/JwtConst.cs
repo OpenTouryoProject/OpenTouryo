@@ -32,6 +32,7 @@
 //*  2026/10/15  玄人 幸道         AT_JWT（at+jwt）を追加（#611）
 //*  2026/10/22  玄人 幸道         DPOP_JWT（dpop+jwt）、ヘッダの typ / jwk のキー名、oct を追加（#634）
 //*  2026/10/22  玄人 幸道         typ の値（JWT / AT_JWT / DPOP_JWT）を Header の Region へ移し、kty の値の説明を揃えた（値は変えていない）
+//*  2026/12/31  玄人 幸道         JWK の key_ops のキー名と、use の値 sig・key_ops の値 verify を追加（RFC 7517 4.2・4.3。#884）
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Public.Security.Jwt
@@ -144,6 +145,15 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
 
         /// <summary>use : key useパラメタ</summary>
         public const string use = "use";
+
+        /// <summary>use の値 sig（署名。RFC 7517 4.2）</summary>
+        public const string use_sig = "sig";
+
+        /// <summary>key_ops : key operationsパラメタ（RFC 7517 4.3）</summary>
+        public const string key_ops = "key_ops";
+
+        /// <summary>key_ops の値 verify（署名・MAC の検証。RFC 7517 4.3）</summary>
+        public const string key_ops_verify = "verify";
 
         #region Keys
 

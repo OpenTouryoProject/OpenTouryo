@@ -92,7 +92,7 @@ RFC 7638（JWK Thumbprint）<https://www.rfc-editor.org/rfc/rfc7638>。
 ID の `<仕様>` は `RFC7517`・`RFC7518`・`RFC7638`。
 
 **部品が持つもの**：JWK と鍵のパラメタの変換（`RsaPublicKeyConverter`・`RsaPrivateKeyConverter`・`EccPublicKeyConverter`・`EccPrivateKeyConverter` の `ParamToJwk`・`JwkToParam`、`JWS_HS*` の `JWK`・`Init(jwkString)`）、JWK から検証器を作る口（`JwsFactory.CreateFromJwk`）、JWK Set のファイル（`JwkSet`）、JWK の指紋と公開鍵だけの JWK（`JwkOperator`）。
-**部品が持たないもの**：`key_ops`、JWK の `x5u`・`x5c`・`x5t`・`x5t#S256`（作らず、読まない）、JWK・JWK Set の暗号化（RFC 7517 7・8）。`kid` の比べ方は 1 節（`OTR-REQ-RFC7515-4.1.4-1`）に書いた。相手の `jwks_uri` から取る JWK Set（`RemoteJwkSetStore`）は、対になる一覧の 5 節に書いた。
+**部品が持たないもの**：`key_ops` を作ること（読むときは、在れば確かめる。#884）、JWK の `x5u`・`x5c`・`x5t`・`x5t#S256`（作らず、読まない）、JWK・JWK Set の暗号化（RFC 7517 7・8）。`kid` の比べ方は 1 節（`OTR-REQ-RFC7515-4.1.4-1`）に書いた。相手の `jwks_uri` から取る JWK Set（`RemoteJwkSetStore`）は、対になる一覧の 5 節に書いた。
 
 ### 2.1 鍵を読む役（`JwkToParam`・`JwsFactory.CreateFromJwk`・`JwkSet.LoadJwkSet`・`JWS_HS*` の `Init(jwkString)`）
 
@@ -102,9 +102,10 @@ ID の `<仕様>` は `RFC7517`・`RFC7518`・`RFC7638`。
 | OTR-REQ-RFC7517-5-3 | JWK Set のメンバの名前が重なれば、断るか、字句の上で最後の値を使う | `JwkSet.LoadJwkSet`・`JwkSet.ParseJwkSet`（`JwkSetStore` も使う） | `JwkRequirementTests.JwkSet_DuplicateKeys_UsesLast` | 測る（最後の `keys` だけを使う。2026-12-16 より前は、両方の配列の JWK を連ねて読んでいた。#817） |
 | OTR-REQ-RFC7517-4-2 | 分からないメンバは無視する（JWK Set も同じ：5） | 変換器・`JwsFactory.CreateFromJwk`・`JwkSet`・`JwkOperator.Thumbprint`・`JWS_HS*` の `Init(jwkString)` | `JwkRequirementTests.UnknownMember_Ignored`・`UnknownNonStringMember_Ignored_EcPrivate`・`UnknownNonStringMember_Ignored_EcCng`・`JwkOperatorTests.Thumbprint_Rfc7638Example`・`JwsHmacTests.Jwk_UseAndAlgOptional` | 測る（`JWS_HS*` の `Init(jwkString)`・`EccPrivateKeyConverter.JwkToParam(string)`・`EccPublicKeyConverter.JwkToCng(string)` は、2026-12-16 より前は、値が配列・オブジェクトのメンバ（`key_ops` など）で `JsonReaderException` だった。#817） |
 | OTR-REQ-RFC7517-4.1-1 | `kty` は在らなければならず、大文字小文字を区別する。鍵の種類で、使うメンバが決まる | `JwsFactory.IsSameKeyType`・変換器の `JwkToParam` | `JoseCaseSensitiveTests.Jwk_Rsa_LowerCaseKty_Throws`・`JwsFactoryTests.IsSameKeyType_RejectsAlgorithmConfusion` | 一部（`JwsFactory.CreateFromJwk` は `kty`・`crv` を確かめる。`EccPublicKeyConverter.JwkToParam` は `kty` を見ない。`RsaPublicKeyConverter.JwkToParam` は、`kty` が無いと `NullReferenceException`） |
-| OTR-REQ-RFC7517-4.2-1 | `use` の値（`sig`・`enc`）は大文字小文字を区別する | `JWS_HS*` の `Init(jwkString)` | `JoseCaseSensitiveTests.Jwk_Hmac_WrongCase_Throws` | 測る（HS の JWK だけ。RSA・EC の読み手は `use` を見ない。`use` は任意で、無ければ受ける：`JwsHmacTests.Jwk_UseAndAlgOptional`。2026-12-16 より前は必須だった。#817） |
+| OTR-REQ-RFC7517-4.2-1 | `use` の値（`sig`・`enc`）は大文字小文字を区別する | `JWS_HS*` の `Init(jwkString)` | `JoseCaseSensitiveTests.Jwk_Hmac_WrongCase_Throws` | 測る（`use` は任意で、無ければ受ける：`JwsHmacTests.Jwk_UseAndAlgOptional`。2026-12-16 より前は必須だった。#817。RSA・EC の読み手も、2026-12-31 から `use` を見る：`OTR-REQ-RFC7517-4.2-2`） |
+| OTR-REQ-RFC7517-4.2-2 | `use` が在れば、その鍵の使い方である。署名の検証には `sig` の鍵だけを使う | `JWS_HS*` の `Init(jwkString)`・`JwsFactory.CreateFromJwk`（`IsUsableForVerify`） | `JwkRequirementTests.UseKeyOps_Accepted`・`UseKeyOps_Rejected`・`WycheproofJoseTests.Jws_Verify`（rejectWrongUse・rejectsWrongUse） | 測る（#884。`use` が `sig` でない JWK からは検証器を作らない。2026-12-31 までは、RSA・EC の JWK は `use` を見ず、暗号化用の鍵でも検証器を作っていた） |
 | OTR-REQ-RFC7517-4.4-1 | JWK の `alg` は大文字小文字を区別する | `JWS_HS*` の `Init(jwkString)` | `JoseCaseSensitiveTests.Jwk_Hmac_WrongCase_Throws` | 測る（HS の JWK だけ。`alg` は任意で、無ければ受ける：`JwsHmacTests.Jwk_UseAndAlgOptional`。2026-12-16 より前は必須だった。#817。RSA・EC の読み手は、既定では JWK の `alg` と照合しない：`JwsFactory.MatchJwkAlg`（#819）） |
-| OTR-REQ-RFC7517-4.3-1 | `key_ops` の値を重ねない。`use` と両方を使うなら、意味を合わせる | — | — | 測らない（部品は `key_ops` を作らず、読まない） |
+| OTR-REQ-RFC7517-4.3-1 | `key_ops` の値を重ねない。`use` と両方を使うなら、意味を合わせる | `JwsFactory.CreateFromJwk`（`IsUsableForVerify`） | `JwkRequirementTests.UseKeyOps_Accepted`・`UseKeyOps_Rejected`・`WycheproofJoseTests.Jws_Verify`（rejectWrongKeyOps） | 測る（#884。RSA・EC の JWK は、`key_ops` が在れば、文字列の配列で、重ならず、`verify` を含み、`use` と両方在れば暗号化の値を含まないときだけ、検証器を作る。部品は `key_ops` を作らない。HS の JWK の読み手は `key_ops` を見ない（署名にも検証にも使う鍵なので）。2026-12-31 までは、どの読み手も `key_ops` を見なかった） |
 | OTR-REQ-RFC7517-4.6-1 | `x5u`・`x5c` の証明書の鍵は、JWK の鍵と合う。`x5u` は TLS で取る（4.7〜4.9 も同じ） | — | — | 測らない（部品は JWK の `x5*` を使わない） |
 | OTR-REQ-RFC7517-5-1 | JWK Set は `keys` のメンバ（JWK の配列）を持つ | `JwkSet.LoadJwkSet` | `JwkSetTests.Save_And_Load` | 一部（`keys` の無い JWK Set は、空の JWK Set として読む） |
 | OTR-REQ-RFC7518-6.2.1.1-1 | `crv` は `P-256`・`P-384`・`P-521` | `EccKeyConverter` | `EccKeyConverterTests.Public_RoundTrip` | 測る |
@@ -134,11 +135,11 @@ ID の `<仕様>` は `RFC7517`・`RFC7518`・`RFC7638`。
 | OTR-REQ-RFC7638-3.3-1 | メンバの名前と値は、エスケープせずに表す（エスケープの要る値の指紋は、仕様が定めない） | `JwkOperator.Thumbprint` | — | 測らない（RSA・EC・`oct` のメンバの値は base64url で、エスケープの要る文字を含まない） |
 | OTR-REQ-RFC7638-3.3-2 | 整数のメンバは、小数部・指数部の無い JSON の数で表す | — | — | 測らない（RSA・EC・`oct` の必須のメンバは文字列だけ） |
 
-### 2.4 集計（2026-12-16）
+### 2.4 集計（2026-12-31）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 鍵を読む役 | 11 | 7 | 2 | 0 | 0 | 0 | 2 |
+| 鍵を読む役 | 12 | 9 | 2 | 0 | 0 | 0 | 1 |
 | 鍵を作る役 | 8 | 6 | 1 | 0 | 0 | 0 | 1 |
 | JWK Thumbprint | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
 

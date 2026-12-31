@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/31  玄人 幸道         新規作成（#880）
+//*  2026/12/31  玄人 幸道         JWK の use・key_ops の 6 件を、観測から Jws_Verify へ移した（#884）
 //**********************************************************************************
 
 using System;
@@ -173,7 +174,7 @@ namespace TestPublic.Security.Jwt
         /// <remarks>
         /// **今の振る舞いを写した観測**（Jws_Verify_Known が測る）。直したら、ここから外して Jws_Verify に移す。
         /// ・鍵の alg と違う alg で署名したもの：MatchJwkAlg が既定で false なので受ける（RFC 8725 3.1。#819）。true なら断る（Jws_Verify_MatchJwkAlg）
-        /// ・JWK の use・key_ops、鍵の組の重なり・混在：#884
+        /// ・鍵の組の重なり・混在：#884（JWK の use・key_ops は #884 で確かめるようにしたので、ここに無い）
         /// ・ROCA の弱い RSA 鍵：#885
         /// ・base64url の非正規な書き方：#886
         /// ・不正な文字を挿したもの（ベクタは valid）：部品は断る（Compact Serialization の文字を確かめる。#814）
@@ -184,9 +185,6 @@ namespace TestPublic.Security.Jwt
             { "json_web_signature_test_336", "#819" }, { "json_web_signature_test_338", "#819" },
             { "json_web_signature_test_340", "#819" }, { "json_web_key_test_19", "#819" },
             { "json_web_key_test_20", "#819" },
-            { "json_web_signature_test_353", "#884" }, { "json_web_signature_test_354", "#884" },
-            { "json_web_signature_test_355", "#884" }, { "json_web_signature_test_356", "#884" },
-            { "json_web_key_test_6", "#884" }, { "json_web_key_test_21", "#884" },
             { "json_web_key_test_1", "#884" }, { "json_web_key_test_4", "#884" },
             { "json_web_crypto_test_47", "#884" },
             { "json_web_key_test_7", "#885" }, { "json_web_crypto_test_46", "#885" },
@@ -300,7 +298,7 @@ namespace TestPublic.Security.Jwt
             Assert.That(jws.Count, Is.EqualTo(401 + 26 + 49), "JWS のベクタ（すべて回す）");
             Assert.That(WycheproofJoseTests.KnownDeviations.Keys.All(k => jws.Any(v => v.ToString() == k)), Is.True,
                 "KnownDeviations の件は、どれもベクタに在る");
-            Assert.That(WycheproofJoseTests.KnownDeviations.Count, Is.EqualTo(23));
+            Assert.That(WycheproofJoseTests.KnownDeviations.Count, Is.EqualTo(17));
 
             List<Vector> jwe = WycheproofJoseTests.Load("json_web_encryption_test")
                 .Concat(WycheproofJoseTests.Load("json_web_crypto_test")).Where(x => x.IsJwe).ToList();

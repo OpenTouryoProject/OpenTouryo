@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/16  玄人 幸道         JWK Set の重なる keys・JWS_HS* の JWK が JSON であること・EC の変換器が文字列でない分からないメンバを無視することのテストを足した（RFC 7517 4・5。#817）
+//*  2026/12/31  玄人 幸道         JWK の use・key_ops が署名の検証を表さなければ、検証器を作らないことのテストを足した（RFC 7517 4.2・4.3。#884）
 //**********************************************************************************
 
 using System;
@@ -327,6 +328,74 @@ namespace TestPublic.Security.Jwt
             byte[] d = CustomEncode.FromBase64UrlString((string)ecPriv["d"]);
             Assert.That(d, Has.Length.EqualTo(32));
             Assert.That(d[0], Is.EqualTo(0));
+        }
+
+        #endregion
+
+        #region use・key_ops（RFC 7517 4.2・4.3）
+
+        /// <summary>
+        /// use・key_ops が署名の検証を表す JWK（どちらも無い・use が sig・key_ops に verify）からは、検証器を作り、検証できる。
+        /// </summary>
+        /// <param name="extra">JWK に足すメンバ</param>
+        [TestCase("", TestName = "UseKeyOps_Accepted_None")]
+        [TestCase(",\"use\":\"sig\"", TestName = "UseKeyOps_Accepted_UseSig")]
+        [TestCase(",\"key_ops\":[\"verify\"]", TestName = "UseKeyOps_Accepted_Verify")]
+        [TestCase(",\"key_ops\":[\"sign\",\"verify\"]", TestName = "UseKeyOps_Accepted_SignVerify")]
+        [TestCase(",\"use\":\"sig\",\"key_ops\":[\"verify\"]", TestName = "UseKeyOps_Accepted_Both")]
+        [Basis("RFC 7517 4.2（use の sig は署名。use は任意）・4.3（key_ops の verify は署名・MAC の検証。key_ops は任意。sign と verify は組にしてよい）")]
+        [Basis("OTR-REQ-RFC7517-4.2-2")]
+        [Basis("OTR-REQ-RFC7517-4.3-1")]
+        public void UseKeyOps_Accepted(string extra)
+        {
+            JObject jwk = Rfc7520EcJwk(extra);
+            Assert.That(JwsFactory.IsUsableForVerify(jwk), Is.True);
+
+            JWS verifier = JwsFactory.CreateFromJwk("ES512", jwk);
+            Assert.That(verifier, Is.Not.Null);
+            Assert.That(verifier.Verify(Rfc7520Es512), Is.True);
+        }
+
+        /// <summary>
+        /// use・key_ops が署名の検証を表さない JWK からは、検証器を作らない（null）。RSA の JWK も同じ。
+        /// </summary>
+        /// <param name="extra">JWK に足すメンバ</param>
+        [TestCase(",\"use\":\"enc\"", TestName = "UseKeyOps_Rejected_UseEnc")]
+        [TestCase(",\"use\":\"Sig\"", TestName = "UseKeyOps_Rejected_UseWrongCase")]
+        [TestCase(",\"use\":\"x-nunit\"", TestName = "UseKeyOps_Rejected_UseOther")]
+        [TestCase(",\"use\":1", TestName = "UseKeyOps_Rejected_UseNotString")]
+        [TestCase(",\"key_ops\":[\"encrypt\"]", TestName = "UseKeyOps_Rejected_Encrypt")]
+        [TestCase(",\"key_ops\":[\"sign\"]", TestName = "UseKeyOps_Rejected_SignOnly")]
+        [TestCase(",\"key_ops\":[]", TestName = "UseKeyOps_Rejected_Empty")]
+        [TestCase(",\"key_ops\":\"verify\"", TestName = "UseKeyOps_Rejected_NotArray")]
+        [TestCase(",\"key_ops\":[\"verify\",\"verify\"]", TestName = "UseKeyOps_Rejected_Duplicate")]
+        [TestCase(",\"key_ops\":[\"Verify\"]", TestName = "UseKeyOps_Rejected_WrongCase")]
+        [TestCase(",\"use\":\"sig\",\"key_ops\":[\"verify\",\"encrypt\"]", TestName = "UseKeyOps_Rejected_Inconsistent")]
+        [Basis("RFC 7517 4.2（use は大文字小文字を区別する。enc は暗号化）・4.3（key_ops は配列。値を重ねてはならない。use と両方使うなら、意味を合わせなければならない）")]
+        [Basis("Project Wycheproof testvectors_v1（rejectWrongUse・rejectWrongKeyOps・rejectsWrongUse）")]
+        [Basis("OTR-REQ-RFC7517-4.2-2")]
+        [Basis("OTR-REQ-RFC7517-4.3-1")]
+        public void UseKeyOps_Rejected(string extra)
+        {
+            JObject ec = Rfc7520EcJwk(extra);
+            Assert.That(JwsFactory.IsUsableForVerify(ec), Is.False);
+            Assert.That(JwsFactory.CreateFromJwk("ES512", ec), Is.Null, "EC");
+
+            using (RSA rsa = RSA.Create(2048))
+            {
+                JObject rsaJwk = JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(rsa.ExportParameters(false)));
+                Assert.That(JwsFactory.CreateFromJwk("RS256", rsaJwk), Is.Not.Null, "use・key_ops の無い RSA の JWK");
+
+                foreach (JProperty p in ec.Properties())
+                {
+                    if (p.Name == "use" || p.Name == "key_ops")
+                    {
+                        rsaJwk[p.Name] = p.Value.DeepClone();
+                    }
+                }
+
+                Assert.That(JwsFactory.CreateFromJwk("RS256", rsaJwk), Is.Null, "RSA");
+            }
         }
 
         #endregion
