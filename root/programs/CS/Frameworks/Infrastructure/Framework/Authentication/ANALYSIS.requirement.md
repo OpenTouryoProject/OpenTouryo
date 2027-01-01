@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2026-12-29（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-01（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節。#888・#889 で、HttpClient が辿ったリダイレクトの行を足した）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -342,6 +342,7 @@ ID の `<仕様>` は `RFC6749`・`RFC6750`・`RFC7617`・`RFC7636`・`RFC7009`�
 | OTR-REQ-RFC6749-10.9-1 | 認可サーバの TLS のサーバ証明書を確かめる（RFC 6750 5.3・RFC 7662 4 も同じ） | `HttpClient`（.NET） | — | 測らない（.NET の既定が確かめる。確かめない `HttpClient` を渡すのは使う側） |
 | OTR-REQ-RFC7009-2-1 | 取り消しのエンドポイントの URL が HTTPS であることを、クライアントが確かめる | `RevokeTokenAsync` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`CmnClientParamsTests.OAuth2AndOIDCClient_RequireHttpsBySettings` | 測る（#806。`https` でなければ送らずに `ArgumentException`。ループバックの `http` は通す。設定 `OAuth2AndOidcRequireHttps` を `false` にすると確かめない） |
 | OTR-REQ-RFC6750-5.3-1 | Bearer トークンを送る要求は、常に TLS（https）を使う（RFC 6749 10.3・10.8 も同じ） | 各要求 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`RequiresHttps_RelativeUri` | 測る（#806。各口で、`https` でなければ送らない。ループバックの `http` は通す。汎用の `SendAsync` は確かめない） |
+| OTR-REQ-RFC6750-5.3-2 | TLS で確かめた送り先（URL のホスト）を、辿った先で崩さない：HttpClient がリダイレクトを辿った応答を、送り先の応答（トークンの応答など）として使わない（5.3・RFC 6749 10.3・10.4 は資格情報・トークンを TLS で送り先へ送ることを求め、転送は直接定めない。RFC 9110 15.4.8・15.4.9 は、307・308 で要求の本文を送り直すことを許す） | 各要求（`SendCoreAsync`） | `OAuth2AndOIDCClientHttpClientTests.RejectsRedirected`・`SendRedirectTests.Followed_Throws`・`NoAutoRedirect_NotFollowed`・`NotRedirected_Body` | 一部（#889。辿った応答は `InvalidOperationException`。**辿った時点で本文は送られている**ので、送る前に防ぐのは `HttpClient` を `AllowAutoRedirect = false` で作る使う側（`HttpClient` プロパティの remarks。サンプルはこの形にした）） |
 | OTR-REQ-RFC6750-2-1 | 1 つの要求で、トークンを 2 つ以上の方法で送らない | `GetUserInfoAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 測る（Authorization ヘッダだけ。GET で本文が無い） |
 | OTR-REQ-RFC7636-4.2-1 | S256 を使えるクライアントは、S256 を使う | `OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod` | `IdPSideTests.VerifyPkce`（RFC 7636 付録 B の値） | 測る（部品は S256 だけを作る） |
 | OTR-REQ-RFC7636-4.5-1 | トークン要求に `code_verifier` を入れる | `OAuth2AndOIDCClient.GetAccessTokenByCodeWithPkceAsync`（秘密の版と `client_assertion` の版） | `OAuth2AndOIDCClientRequestsTests.Code_Pkce`・`Code_Pkce_PublicClient`・`Code_PrivateKeyJwtWithPkce` | 測る（#670。ANALYSIS.md の注意書きから足した） |
@@ -367,14 +368,15 @@ ID の `<仕様>` は `RFC6749`・`RFC6750`・`RFC7617`・`RFC7636`・`RFC7009`�
 | OTR-REQ-RFC6749-3.1.2-1 | リダイレクト URI のクエリは、パラメタを足すときに残す | `OAuth2AndOIDCSpec.BuildRedirectUrl` | `OAuth2AndOIDCSpecTests.BuildRedirectUrl` | 測る（値は URL エンコードする） |
 | OTR-REQ-RFC9207-2-1 | 認可応答（エラーの応答も）に `iss` を入れる | `OAuth2AndOIDCSpec.BuildRedirectUrl` | `OAuth2AndOIDCSpecTests.BuildRedirectUrl` | 測る（JARM の `response` のときは入れない。JWT の中に在る） |
 
-### 3.3 集計（2026-12-17）
+### 3.3 集計（2026-12-17。2027-01-01 に、#889 の行を足した）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| クライアントの役 | 24 | 14 | 0 | 0 | 0 | 0 | 10 |
+| クライアントの役 | 25 | 14 | 1 | 0 | 0 | 0 | 10 |
 | 認可サーバ・リソース サーバの役を助ける関数 | 9 | 8 | 0 | 0 | 0 | 0 | 1 |
 
 - 不適合は無い（#806（送り先の URL が `https` かを確かめない）は 2026/12/17 に直した）
+- 一部は OTR-REQ-RFC6750-5.3-2（#889。転送の後の応答は使わないが、本文が送られるのを防ぐのは `HttpClient` を作る使う側）
 - **次は DPoP・CIBA・デバイス グラント**（4 節）。動的登録・メタデータと `RemoteJwkSetStore` は、その後の段
 
 ---

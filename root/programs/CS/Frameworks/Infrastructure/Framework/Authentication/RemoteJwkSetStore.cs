@@ -38,6 +38,7 @@
 //*  2026/12/17  玄人 幸道         GetJwkByDiscoveryAsync・ResolveJwksUriAsync が、discovery の URL が期待する Issuer から作った形かを確かめるようにした。GetJwkByIssuerAsync・ResolveJwksUriByIssuerAsync・DiscoveryUrlOfIssuer を追加（OIDC Discovery 4.1・4.3、RFC 8414 3.1・3.3。#812）
 //*  2026/12/31  玄人 幸道         署名の検証の鍵を kid と alg で選ぶ GetJwkAsync(jwkSetUrl, kid, alg, httpClient) を追加（JwkSet.SelectJwkForVerify。#884）
 //*  2027/01/01  玄人 幸道         取得が、リダイレクトを辿った応答と 2xx でない応答の鍵を使わなくなったことを、IsUsableKeySource の remarks に書いた（#888）
+//*  2027/01/01  玄人 幸道         HttpClient プロパティの remarks に、AllowAutoRedirect を false にして作ることを書いた（#889）
 //**********************************************************************************
 
 using System;
@@ -198,6 +199,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         ///
         /// 取得のたびに読むので、設定した後の取得から効く（取得済みのキャッシュは、そのまま）。
         /// OAuth2AndOIDCClient.HttpClient とは別に持つ（こちらが null でなければ、jwks_uri・discovery の取得は共有のものを使わない）。
+        /// **HttpClient は、HttpClientHandler の AllowAutoRedirect を false にして作ること**（OAuth2AndOIDCClient.HttpClient の remarks。#888・#889）。
         /// </remarks>
         public static HttpClient HttpClient
         {

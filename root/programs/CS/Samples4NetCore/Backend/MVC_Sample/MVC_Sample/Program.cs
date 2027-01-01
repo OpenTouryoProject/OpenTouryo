@@ -35,7 +35,8 @@ namespace MVC_Sample
         public static void Main(string[] args)
         {
             // OpenID用
-            OAuth2AndOIDCClient.HttpClient = new HttpClient();
+            // 転送を辿らない（辿ると、要求の本文の資格情報を転送先へ送り直す。#889）
+            OAuth2AndOIDCClient.HttpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
 
             // BuildWebHostが返すIWebHostをRunする。
             // 呼び出し元スレッドは終了までブロックされる。

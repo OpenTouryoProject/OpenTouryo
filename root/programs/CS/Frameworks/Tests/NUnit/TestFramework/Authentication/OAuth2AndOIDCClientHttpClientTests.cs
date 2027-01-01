@@ -33,6 +33,7 @@
 //*  2026/12/17  玄人 幸道         Cases を、呼ぶ URL を渡せる Calls から作るようにし、送り先の URL が https かを確かめるテストを足した（#806）
 //*  2026/12/17  玄人 幸道         鍵・メタデータを取る口が、http の URL からは取らないことのテストを足し、DoesNotCheckHttps を SendAsync だけにした（#811）
 //*  2026/12/17  玄人 幸道         [Obsolete] にした GetRegistrationEndpointAsync の呼び出しで、警告を抑えた（#812）
+//*  2027/01/01  玄人 幸道         資格情報・トークンを送る口が、リダイレクトを辿った応答を例外にすることのテストを足した（#889）
 //**********************************************************************************
 
 using System;
@@ -271,6 +272,8 @@ namespace TestFramework.Authentication
 
         private static IEnumerable<TestCaseData> NotCheckingHttpsCases() { return HttpsCases(NotCheckingHttps.Contains, "DoesNotCheckHttps_"); }
 
+        private static IEnumerable<TestCaseData> SendingRedirectedCases() { return HttpsCases(IsSendingPort, "RejectsRedirected_"); }
+
         /// <summary>口を呼んで待つ。投げた例外（同期でも、Task の失敗でも）を返す。投げなければ null</summary>
         private static Exception Run(Func<Uri, HttpClient, Task> call, Uri uri, HttpClient client)
         {
@@ -466,6 +469,61 @@ namespace TestFramework.Authentication
 
             Assert.That(ex, Is.Null);
             Assert.That(arg.Count, Is.EqualTo(1), "送る");
+        }
+
+        /// <summary>
+        /// 資格情報・トークンを送る口は、HttpClient がリダイレクトを辿った応答（応答の RequestMessage.RequestUri が、送った URL と違う）を受けたら、
+        /// InvalidOperationException にする（辿った先が作った応答を、送り先の応答として使わない。#889）。
+        /// 別のホスト・同じホストの別のパス・http への降格のどれも。辿っていない応答（同じ URL）は、AllowsHttpsAndLoopback が確かめる。
+        /// </summary>
+        [Test, TestCaseSource(nameof(SendingRedirectedCases))]
+        [Basis("設計：OAuth2AndOIDCClient の SendCoreAsync（private）の remarks（HttpClient がリダイレクトを辿った応答を受けたら、InvalidOperationException にする）")]
+        [Basis("#889")]
+        public void RejectsRedirected(Func<Uri, HttpClient, Task> call)
+        {
+            foreach (string landed in new string[]
+            {
+                "https://evil.example.com/endpoint", "https://op.example.com/other", "http://op.example.com/endpoint",
+            })
+            {
+                RedirectedHandler handler = new RedirectedHandler(new Uri(landed));
+                Exception ex = Run(call, Endpoint, new HttpClient(handler, false));
+
+                Assert.That(ex, Is.InstanceOf<InvalidOperationException>(), landed);
+                Assert.That(handler.Count, Is.EqualTo(1), "送った（辿ったのは HttpClient）：" + landed);
+            }
+
+            using (StubHttp shared = new StubHttp((req, body) =>
+            {
+                HttpResponseMessage res = StubHttp.Json(HttpStatusCode.OK, "{}");
+                res.RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://evil.example.com/endpoint");
+                return res;
+            }))
+            {
+                Assert.That(Run(call, Endpoint, null), Is.InstanceOf<InvalidOperationException>(), "共有の HttpClient でも");
+            }
+        }
+
+        /// <summary>辿った先の URL を、応答の RequestMessage に書いて答える HttpMessageHandler（HttpClientHandler が辿ったときの形）</summary>
+        private sealed class RedirectedHandler : HttpMessageHandler
+        {
+            private readonly Uri _landed;
+            private int _count = 0;
+
+            public int Count { get { return Volatile.Read(ref this._count); } }
+
+            public RedirectedHandler(Uri landed)
+            {
+                this._landed = landed;
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Interlocked.Increment(ref this._count);
+                HttpResponseMessage res = StubHttp.Json(HttpStatusCode.OK, "{}");
+                res.RequestMessage = new HttpRequestMessage(request.Method, this._landed);
+                return Task.FromResult(res);
+            }
         }
 
         /// <summary>

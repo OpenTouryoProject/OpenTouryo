@@ -16,6 +16,7 @@
 '*  2011/12/07  西野 大介         Application_ErrorにACCESSログを追加
 '*  2012/04/05  西野 大介         Application_OnPreRequestHandlerExecute
 '*                                OnPostRequestHandlerExecuteにACCESSログを追加
+'*  2027/01/01  玄人 幸道         共有の HttpClient を、転送を辿らない（AllowAutoRedirect = false）ものにした（#889）
 '**********************************************************************************
 ' System
 Imports System
@@ -83,7 +84,8 @@ Public Class [Global]
         BundleConfig.RegisterBundles(BundleTable.Bundles)
 
         ' JwkSet取得用
-        OAuth2AndOIDCClient.HttpClient = New HttpClient()
+        ' 転送を辿らない（辿ると、要求の本文の資格情報を転送先へ送り直す。#889）
+        OAuth2AndOIDCClient.HttpClient = New HttpClient(New HttpClientHandler With {.AllowAutoRedirect = False})
     End Sub
 
     ''' <summary>

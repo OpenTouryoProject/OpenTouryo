@@ -22,6 +22,7 @@
 //*                                  確認を飛ばす指定（--yes）を足す）
 //*  2026/11/06  玄人 幸道         コメントの設定キーを、改名後の SpRp_Issuer にした（#666）
 //*  2026/12/07  玄人 幸道         フォルダを Sample4SpRp から Samples4SpRp に改名したのに合わせた（#750）
+//*  2027/01/01  玄人 幸道         共有の HttpClient を、転送を辿らない（AllowAutoRedirect = false）ものにした（#889）
 //**********************************************************************************
 
 using System;
@@ -74,7 +75,8 @@ namespace DAG_Login_CLI
                 .FullName.Replace(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             GetConfigParameter.InitConfiguration(dir + "/appsettings.json");
             // デバイスフロー用
-            OAuth2AndOIDCClient.HttpClient = new HttpClient();
+            // 転送を辿らない（辿ると、要求の本文の資格情報を転送先へ送り直す。#889）
+            OAuth2AndOIDCClient.HttpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
 
             #region rootCommand
             // Create a root command with some options

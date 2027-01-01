@@ -57,7 +57,8 @@ namespace ASPNETWebService
 
             //// 認証に関するOWINミドルウェアの設定を行う。
             //StartupAuth.Configure(app);
-            OAuth2AndOIDCClient.HttpClient = new HttpClient(); // JwkSet取得用
+            // 転送を辿らない（辿ると、要求の本文の資格情報を転送先へ送り直す。#889）
+            OAuth2AndOIDCClient.HttpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }); // JwkSet取得用
 
             GlobalConfiguration.Configuration.Initializer(GlobalConfiguration.Configuration);
         }

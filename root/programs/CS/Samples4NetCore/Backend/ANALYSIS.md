@@ -24,7 +24,8 @@
 
 ```csharp
 // Program.cs
-OAuth2AndOIDCClient.HttpClient = new HttpClient();   // 静的な HttpClient を差し込む
+// 静的な HttpClient を差し込む。転送は辿らない（辿ると、要求の本文の資格情報を転送先へ送り直す。#889）
+OAuth2AndOIDCClient.HttpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
 
 // Startup.cs（コンストラクタ）
 GetConfigParameter.InitConfiguration(configuration);  // ★必須。無いと設定がすべて読めない
