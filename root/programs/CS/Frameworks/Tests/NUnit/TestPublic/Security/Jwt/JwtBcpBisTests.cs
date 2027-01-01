@@ -103,11 +103,15 @@ namespace TestPublic.Security.Jwt
 
             // 対照：HS256 の綴りなら、同じ作り方の JWS が通る
             Assert.That(verifiers[0].Verify(JwtBcpBisTests.SignHmac("{\"alg\":\"HS256\"}")), Is.True, "対照（HS256）");
+            Assert.That(verifiers[0].Verify(JwtBcpBisTests.SignHmac("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"), "JWT"), Is.True, "対照（HS256。typ を照合する版）");
 
             foreach (string alg in JwtBcpBisTests.NoneVariants)
             {
                 string unsigned = B64("{\"alg\":\"" + alg + "\"}") + "." + B64(JwtBcpBisTests.Payload) + ".";
                 string signed = JwtBcpBisTests.SignHmac("{\"alg\":\"" + alg + "\"}");
+                // typ を照合する版は、typ が合わなければ alg を見る前に断るので、typ を入れて alg の照合まで届かせる
+                string unsignedTyp = B64("{\"alg\":\"" + alg + "\",\"typ\":\"JWT\"}") + "." + B64(JwtBcpBisTests.Payload) + ".";
+                string signedTyp = JwtBcpBisTests.SignHmac("{\"alg\":\"" + alg + "\",\"typ\":\"JWT\"}");
 
                 Assert.That(JwsFactory.IsSupported(alg), Is.False, alg + "：扱う alg");
                 foreach (JWS verifier in verifiers)
@@ -115,7 +119,8 @@ namespace TestPublic.Security.Jwt
                     string name = verifier.GetType().Name + "：" + alg;
                     Assert.That(IsFalseWithoutThrow(() => verifier.Verify(unsigned)), Is.True, name + "（署名なし）");
                     Assert.That(IsFalseWithoutThrow(() => verifier.Verify(signed)), Is.True, name + "（HMAC の署名）");
-                    Assert.That(IsFalseWithoutThrow(() => verifier.Verify(unsigned, "JWT")), Is.True, name + "（署名なし。typ を照合する版）");
+                    Assert.That(IsFalseWithoutThrow(() => verifier.Verify(unsignedTyp, "JWT")), Is.True, name + "（署名なし。typ を照合する版）");
+                    Assert.That(IsFalseWithoutThrow(() => verifier.Verify(signedTyp, "JWT")), Is.True, name + "（HMAC の署名。typ を照合する版）");
                 }
             }
         }

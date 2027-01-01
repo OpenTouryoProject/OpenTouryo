@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Public.Security の JOSE）
 
-対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`） / 最終更新: 2026-12-19（#756 で作成。JWS と JWA の署名の節・JWK と JWK Thumbprint の節・JWE と JWA の暗号の節。UTF-8 の行は脅威の一覧から直した。#826 で、本文・平文を任意のオクテット列として扱う行を足した）
+対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`） / 最終更新: 2027-01-02（#756 で作成。JWS と JWA の署名の節・JWK と JWK Thumbprint の節・JWE と JWA の暗号の節。UTF-8 の行は脅威の一覧から直した。#826 で、本文・平文を任意のオクテット列として扱う行を足した。#873 で、JSON の文法の行を不適合にした（#890））
 
 上位: [`Public/Security/ANALYSIS.md`](ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 対になる一覧: [`Framework/Authentication/ANALYSIS.requirement.md`](../../Framework/Authentication/ANALYSIS.requirement.md)（JWT の検証・OAuth 2.0・OIDC・SAML 2.0） / 脅威の一覧: [`ANALYSIS.threat.md`](ANALYSIS.threat.md)
@@ -33,7 +33,7 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 |---|---|---|---|---|
 | OTR-REQ-RFC7515-5.2-1 | Compact Serialization は、3 つの部分をちょうど 2 つの `.` で区切る | `Verify`（`JWS.IsCompactSerialization`） | `JwsCompactSerializationTests.Jws_Malformed_False`・`Jws_NullOrEmpty_False`・`Jws_EmptyPayload_True`（空の本文は受ける） | 測る（#814。区切りがちょうど 2 つでなければ、例外でなく `false`） |
 | OTR-REQ-RFC7515-5.2-2 | ヘッダ・本文・署名の base64url は、改行・空白・ほかの文字を含まない（手順 2・6・7。RFC 7515 2 は末尾の `=` を除く） | `Verify`（`JWS.IsCompactSerialization`。`CustomEncode.FromBase64UrlString` は寛容なので、その前に確かめる） | `JwsCompactSerializationTests.Jws_Malformed_False`・`Jws_NonCanonicalBase64Url_False` | 測る（#814。`A-Z`・`a-z`・`0-9`・`-`・`_` 以外の文字（`=`・`+`・`/`・空白・改行）と、4 で割って 1 余る長さを、例外でなく `false`。最後の文字の使われないビットが 0 でない非正規な書き方も `false`：RFC 4648 3.5。#886） |
-| OTR-REQ-RFC7515-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである。JSON の後ろに余分な文字が続けば無効（RFC 7515 10.12 も同じ） | `Verify` | `JwsRequirementTests.HeaderNotJsonObject_Rejected`・`JoseThreatTests.Jws_NonUtf8Header_Rejected`・`Jws_InvalidUtf8Header_Rejected`（HS256・RS256）・`Jws_InvalidUtf8Header_Rejected_Es256` | 測る（#820。壊れた UTF-8 は、置き換え文字にせず `false` で断る（`JWS.TryDecodeUtf8`。`Verify(jwt, typ)` も同じ）。UTF-16・UTF-32 も断る。JSON でないものは、今も例外で断る（断り方は仕様が決めない。テストは例外の型を見ない）） |
+| OTR-REQ-RFC7515-5.2-3 | ヘッダは、UTF-8 の、完全に有効な JSON のオブジェクトである。JSON の後ろに余分な文字が続けば無効（RFC 7515 10.12 も同じ） | `Verify` | `JwsRequirementTests.HeaderNotJsonObject_Rejected`・`JoseThreatTests.Jws_NonUtf8Header_Rejected`・`Jws_InvalidUtf8Header_Rejected`（HS256・RS256）・`Jws_InvalidUtf8Header_Rejected_Es256` | 不適合（#890。JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）を、Newtonsoft.Json が受ける（#873 で確かめた）。ほかは測る：壊れた UTF-8 は、置き換え文字にせず `false` で断る（#820。`JWS.TryDecodeUtf8`。`Verify(jwt, typ)` も同じ）。UTF-16・UTF-32 も断る。JSON でないものは、今も例外で断る（断り方は仕様が決めない。テストは例外の型を見ない）） |
 | OTR-REQ-RFC7515-4-1 | ヘッダの名前が重なれば、断るか、字句の上で最後の値を使う | `Verify`（Newtonsoft.Json） | `JwsRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る（前の値を使わないこと。断るか最後の値を使うかは、仕様がどちらも許すので確かめない） |
 | OTR-REQ-RFC7515-4-2 | この仕様に無いヘッダは、`crit` に挙げていなければ、分からなくても無視する | `Verify` | `JwsRequirementTests.UnknownHeader_Ignored` | 測る |
 | OTR-REQ-RFC7515-4.1.11-1 | `crit` は分かって処理しなければならず、挙げた拡張が分からなければ、JWS は無効（5.2 の手順 5） | `Verify`（`JWS.HasUnderstoodCritOrNone`） | `JoseCritTests.Jws_Crit_Rejected`・`JwtAssertionTests.Rsa_RejectsCrit` | 測る（#813。部品が理解する拡張は無いので、`crit` が在れば、値の形に関わらず `false`） |
@@ -70,14 +70,14 @@ ID の `<仕様>` は `RFC7515`・`RFC7518`。
 | OTR-REQ-RFC7518-3.6-2 | 署名の無い JWS の署名の値は空 | — | — | 測らない（部品は `none` の JWS を作らない） |
 | OTR-REQ-RFC7515-2-2 | 本文（JWS Payload）は任意のオクテット列である（2 の定義） | `JWS_HS*`・`JWS_RS*`・`JWS_PS*`・`JWS_ES*` の `Create(byte[])` | `JwsRequirementTests.Bytes_RoundTrip`（HS256・RS256・ES256）・`StringAndBytes_SameJws` | 測る（#826。2026-12-19 より前は `Create(string)` だけで、本文は文字列を UTF-8 にしたものに限られた。`Create(string)` は今も同じ JWS を作る） |
 
-### 1.3 集計（2026-12-19）
+### 1.3 集計（2027-01-02）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 検証する役 | 27 | 22 | 2 | 0 | 0 | 0 | 3 |
+| 検証する役 | 27 | 21 | 2 | 0 | 0 | 1 | 3 |
 | 署名する役 | 6 | 4 | 0 | 0 | 0 | 0 | 2 |
 
-- 不適合は無い（#814・#813 で直した）
+- 不適合は 1 行（`OTR-REQ-RFC7515-5.2-3`：JSON の文法に合わない入力を受ける。#873 で見つけ、#890 で直す。ヘッダは署名・認証タグで守られるので、弱点としては扱わない）。ほかは #814・#813 で直した
 - 形の壊れた JWS（区切りの数・base64url の文字が違う）・UTF-8 として正しくないヘッダは、`false` で断る（#814・#820）。ヘッダが JSON のオブジェクトでない JWS は、今も例外で断る。仕様は断り方を決めていないので、不適合にはしない
 - **次は JWK・JWK Thumbprint**（RFC 7517・RFC 7638。2 節）と **JWE**（RFC 7516・RFC 7518 4・5 節）
 
