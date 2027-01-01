@@ -37,6 +37,7 @@
 //*  2026/12/17  玄人 幸道         取得（OAuth2AndOIDCClient.GetStringAsync）が、https（かループバックの http）でない URL から取らなくなったことを、IsUsableKeySource の remarks に書いた（#811）
 //*  2026/12/17  玄人 幸道         GetJwkByDiscoveryAsync・ResolveJwksUriAsync が、discovery の URL が期待する Issuer から作った形かを確かめるようにした。GetJwkByIssuerAsync・ResolveJwksUriByIssuerAsync・DiscoveryUrlOfIssuer を追加（OIDC Discovery 4.1・4.3、RFC 8414 3.1・3.3。#812）
 //*  2026/12/31  玄人 幸道         署名の検証の鍵を kid と alg で選ぶ GetJwkAsync(jwkSetUrl, kid, alg, httpClient) を追加（JwkSet.SelectJwkForVerify。#884）
+//*  2027/01/01  玄人 幸道         取得が、リダイレクトを辿った応答と 2xx でない応答の鍵を使わなくなったことを、IsUsableKeySource の remarks に書いた（#888）
 //**********************************************************************************
 
 using System;
@@ -682,6 +683,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 登録の検査など、URL を受け付ける所で使うこと。
         /// **2026/12/17 から、取得（この型の各口・OAuth2AndOIDCClient.GetJwkSetAsync など）も、同じ判定に外れる URL からは取らない**
         /// （取りに行かずに、取れなかったときと同じく null・空を返す。設定 OAuth2AndOidcRequireHttps が false なら取る。#811）。
+        /// **2027/01/01 から、取得の HttpClient がリダイレクトを辿った応答と、成功（2xx）でない応答の鍵も使わない**（取れなかったときと同じ。#888）。
+        /// jwks_uri・discovery の URL を移したときは、設定・登録の URL を転送の後のものに直す。
         /// 登録の検査で断れば、誤った URL に、取れないまま気付かずにいることを防げる。
         /// **この判定は、設定 OAuth2AndOidcRequireHttps を見ない**（false の配備でも http を断る）。登録の検査は、取得の設定によらず厳しく保つため（#811）。
         /// **2026/12/02 から、符号化していない空白・非 ASCII・"|" などを含む URL は false**

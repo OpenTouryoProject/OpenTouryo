@@ -248,6 +248,10 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   **例外にはせず、取れなかったときと同じく空・`null` を返す**（取得の口の従来の約束）。そのため、`http` の取得元を設定した配備では、
   鍵が引けずに署名の検証に失敗する形で表れる。SAML2 のメタデータは、署名者の鍵を渡さない口（`GetAsync`・`Parse`）では署名を確かめないので、TLS が守りである（鍵を受ける口は #801）。
   2026/12/17 までは、`http` からも取っていた
+- **鍵・メタデータの取得は、`HttpClient` がリダイレクトを辿った応答と、成功（2xx）でない応答を、本文を読まずに空にする**（`GetStringAsync`。#888）。
+  辿ったかは、応答の `RequestMessage.RequestUri` が送った URL と違うかで見る（net48・net10.0 の `HttpClientHandler` は、辿った先の URL をここに書き戻す）。同じホストの中の転送も断る。
+  **利用者の `HttpClient` の設定（`AllowAutoRedirect`）は変えない。** jwks_uri・discovery・メタデータの URL を移したときは、設定の URL を転送の後のものに直す。
+  2026/12/31 までは、辿った先の本文も、エラーの本文もそのまま返していた
 - **SAML2 のメタデータの署名を確かめる口（`SAML2Metadata.ParseSigned`・`GetSignedAsync`）を足した**（SAML Metadata 2.0 4.3.3.2。#801）。
   署名者の公開鍵（`RSA`）を、メタデータの外から受ける。**鍵を渡したら署名は必須**（署名を外した書き換えを通さない）。
   根の `EntityDescriptor` の `ID` を指す、根の直下の enveloped の署名だけを受け、変換は enveloped（必須。3.1.1）と Exclusive C14N だけ（3.1.4）。

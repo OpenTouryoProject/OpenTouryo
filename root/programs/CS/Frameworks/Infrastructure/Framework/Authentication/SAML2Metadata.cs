@@ -32,6 +32,7 @@
 //*  2026/12/17  玄人 幸道         GetAsync が、https（かループバックの http）でない URL からは取らなくなったことを remarks に書いた（SAML Metadata 4。#811）
 //*  2026/12/17  玄人 幸道         メタデータの署名を確かめる GetSignedAsync・ParseSigned を追加（SAML Metadata 4.3.3.2。#801）
 //*  2026/12/17  玄人 幸道         validUntil・cacheDuration に従って保持し、validUntil の過ぎたメタデータを読まないようにした（SAML Metadata 4.3.1。#802）
+//*  2027/01/01  玄人 幸道         GetAsync が、リダイレクトを辿った応答と 2xx でない応答を、取れなかったときと同じく扱うことを remarks に書いた（#888）
 //**********************************************************************************
 
 using System;
@@ -239,6 +240,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **2026/12/17 から、metadataUrl が https（かループバックの http）でなければ、取りに行かない**（取れなかったときと同じ扱い。
         /// SAML Metadata 4 は取得を TLS で守ることを SHOULD とし、この版はメタデータの署名を確かめないため（確かめるなら GetSignedAsync。#801）。
         /// 設定 OAuth2AndOidcRequireHttps が false なら取る。#811）。
+        /// **2027/01/01 から、HttpClient がリダイレクトを辿った応答と、成功（2xx）でない応答も、取れなかったときと同じ扱い**（#888。メタデータの URL を移したときは、転送の後の URL を渡す）。
         /// </remarks>
         public static Task<SAML2Metadata> GetAsync(string metadataUrl, string expectedEntityId, HttpClient httpClient)
         {

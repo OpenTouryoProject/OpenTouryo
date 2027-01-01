@@ -49,6 +49,7 @@
 //*                                （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2。設定 OAuth2AndOidcRequireHttps で外せる。汎用の SendAsync は確かめない。#806）
 //*  2026/12/17  玄人 幸道         鍵・メタデータの取得（GetStringAsync）も、取得元の URL が https（かループバックの http）でなければ、取りに行かずに空文字を返すようにした
 //*                                （OIDC Discovery 7.1・RFC 8414 6.1・SAML Metadata 4。設定 OAuth2AndOidcRequireHttps を共有する。#811）
+//*  2027/01/01  玄人 幸道         鍵・メタデータの取得（GetStringAsync）で、リダイレクトを辿った応答と、成功（2xx）でない応答を、空文字にした（#888）
 //**********************************************************************************
 
 using System;
@@ -233,8 +234,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 相手の公開情報（JWK Set・Discovery・SAML2 メタデータ）を取りに行く口が共有する。
         /// 以前は GetJwkSetAsync の中身で、名前が JwkSet のまま他の取得にも使われていた。
         /// 取れなくても例外にしない（呼び出し側が、設定の値など別の手段に倒せるように）。
-        /// 状態コードは見ない（エラーの本文もそのまま返す。従来の GetJwkSetAsync と同じ）。
         /// **取得元の URL が https（かループバックの http）でなければ、取りに行かずに空文字を返す**（#811。IsAllowedEndpoint）。
+        /// **HttpClient がリダイレクトを辿った応答（応答の RequestMessage.RequestUri が、送った URL と違う）は、本文を読まずに空文字を返す**（#888）。
+        /// 信頼した jwks_uri などが別の場所へ転送すると、その場所の鍵・メタデータを使うことになるため（同じホストの中の転送も断る）。
+        /// 利用者の HttpClient の設定（AllowAutoRedirect）は変えない。URL を移したときは、設定の URL を転送の後のものに直す。
+        /// 応答の RequestMessage・RequestUri が無い（独自の HttpMessageHandler など）ときは、辿っていないとみなす。
+        /// **成功（2xx）でない応答も、本文を読まずに空文字を返す**（#888。2026-12-31 までは状態コードを見ず、エラーの本文もそのまま返していた）。
         /// ただし、設定 OAuth2AndOidcRequireHttps の値が true / false 以外なら FrameworkException（設定の誤りは、通信の失敗と違い、例外で知らせる）。
         /// </remarks>
         internal static Task<string> GetStringAsync(Uri uri)
@@ -248,7 +253,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>本文（HttpClient が無い・通信に失敗したときは空文字）</returns>
         /// <remarks>
         /// RemoteJwkSetStore.HttpClient（jwks_uri などを取りに行く専用の HttpClient）を使うための口。
-        /// 取れなくても例外にしない・状態コードを見ないことは、上の版と同じ。
+        /// 取れなくても例外にしない・リダイレクトを辿った応答と 2xx でない応答を空文字にすることは、上の版と同じ（#888）。
         /// </remarks>
         internal static async Task<string> GetStringAsync(Uri uri, HttpClient httpClient)
         {
@@ -283,7 +288,21 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 try
                 {
                     httpResponseMessage = await client.SendAsync(httpRequestMessage).ConfigureAwait(false);
-                    return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                    if (OAuth2AndOIDCClient.IsRedirected(uri, client, httpResponseMessage))
+                    {
+                        // リダイレクトを辿った（辿った先の鍵・メタデータを使わない。#888）。
+                        Debug.WriteLine("The response was redirected in OAuth2AndOIDCClient.GetStringAsync method.");
+                    }
+                    else if (!httpResponseMessage.IsSuccessStatusCode)
+                    {
+                        // 成功（2xx）でない（エラーの本文を、鍵・メタデータとして返さない。#888）。
+                        Debug.WriteLine("The response status is not success in OAuth2AndOIDCClient.GetStringAsync method.");
+                    }
+                    else
+                    {
+                        return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -293,6 +312,43 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
 
             return ""; // 空
+        }
+
+        /// <summary>HttpClient が、リダイレクトを辿った応答か</summary>
+        /// <param name="requestUri">送った URL（相対なら、HttpClient の BaseAddress と合わせて見る）</param>
+        /// <param name="client">HttpClient</param>
+        /// <param name="response">HttpResponseMessage</param>
+        /// <returns>辿ったなら true</returns>
+        /// <remarks>
+        /// HttpClientHandler は、辿った先の URL を、応答の RequestMessage.RequestUri に書き戻す（net48・net10.0。#888 のテストで確かめた）。
+        /// 比べるのは scheme・ホスト・ポート・パス・クエリ（フラグメントは送らないので比べない）。
+        /// 応答の RequestMessage・RequestUri が無いとき・送った URL が絶対にならないときは、false（辿ったとは言えない）。
+        /// </remarks>
+        private static bool IsRedirected(Uri requestUri, HttpClient client, HttpResponseMessage response)
+        {
+            if (response == null || response.RequestMessage == null || response.RequestMessage.RequestUri == null)
+            {
+                return false;
+            }
+
+            Uri sent = requestUri;
+            if (sent != null && !sent.IsAbsoluteUri)
+            {
+                sent = (client != null && client.BaseAddress != null) ? new Uri(client.BaseAddress, sent) : null;
+            }
+            else if (sent == null && client != null)
+            {
+                sent = client.BaseAddress;
+            }
+
+            Uri received = response.RequestMessage.RequestUri;
+            if (sent == null || !received.IsAbsoluteUri)
+            {
+                return false;
+            }
+
+            return Uri.Compare(sent, received, UriComponents.HttpRequestUrl,
+                UriFormat.UriEscaped, StringComparison.Ordinal) != 0;
         }
 
         #endregion

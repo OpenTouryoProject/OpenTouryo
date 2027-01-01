@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.cve.md — 似た製品の過去の脆弱性を、認証の部品の同じ口に当てた結果
 
-対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型と、2.2 節の JWE の型を当てた。#887 で、2.2 節の当たる 2 件（CBC-HMAC の AL のあふれ）を直した）
+対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型と、2.2 節の JWE の型を当てた。#887 で、2.2 節の当たる 2 件（CBC-HMAC の AL のあふれ）を、#888 で、2.3 節の当たる 1 件（鍵の取得がリダイレクトを辿る）を直した）
 
 上位: [`ANALYSIS.practice.md`](ANALYSIS.practice.md)（`PRC-CVE-JOSE`・`PRC-CVE-DOTNET` の行の当て方は、本書を指す） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)・[`Public/Security/ANALYSIS.requirement.md`](../../Public/Security/ANALYSIS.requirement.md) /
@@ -48,7 +48,7 @@ NuGet の `System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTo
 |---|---|---|
 | 2.1 | JWS・JWT の検証（alg の取り違え・`none`・空の鍵と短い鍵・`crit`・ヘッダの `jwk`・クレームの照合・書き方） | 当てた（43 件） |
 | 2.2 | JWE（`zip`・PBES2・RSA1_5・CBC-HMAC・GCM のタグ・ECDH-ES） | 当てた（24 件。当たる 2 件は #887 で直した） |
-| 2.3 | 読み込みの DoS・鍵の取得・OAuth の型 | 当てた（26 件。当たる 1 件は #888、受け入れた 3 件） |
+| 2.3 | 読み込みの DoS・鍵の取得・OAuth の型 | 当てた（26 件。当たる 1 件は #888 で直した、受け入れた 3 件） |
 | 3 | .NET の JWT・OIDC の部品 | 当てた（2 件） |
 
 ## 2. JOSE・JWT の実装
@@ -172,13 +172,13 @@ Framework の検証の口は、非対称の alg（`JwsFactory.IsSupported`）だ
 | GHSA-993g-76c3-p5m4 | `pyjwt` | medium | JWK Set を取りに行く URL の scheme を限らず、`file://`・`ftp://`・`data:` から鍵を読ませる | https（かループバックの http）でなければ取りに行かない（`IsAllowedEndpoint`・`RemoteJwkSetStore.IsUsableKeySource`。#811） | 守る（測る） | `RemoteJwkSetStoreTests.GetJwk_RequiresHttps` | — |
 | GHSA-fhv5-28vv-h8m8 | `pyjwt` | low | 攻撃者が選ぶ `kid` のたびに、JWK Set を取りに行く | 知らない `kid` での取り直しは、URL と HttpClient の組ごとに下限（`RemoteJwkSetStore.MinRefetchInterval`。既定 1 分）に 1 回まで。取得中の要求はまとめる（#718） | 守る（測る） | `RemoteJwkSetStoreTests.GetJwkAsync_CachesByUrl`・`GetJwkAsync_Concurrent_FetchesOnce` | — |
 | GHSA-8wjv-2p76-3863 | `pyjwt` | medium | 入れ子のとても深いヘッダで、読み手の再帰が落ちる | `GHSA-vvm8-gf78-28g4` と同じ（深さ 64 で読むのをやめ、false にまとめる） | 守る（測る） | `JwtRequirementTests.DeeplyNestedJson_Rejected`（#878） | — |
-| GHSA-9v7f-9g4p-ffgj | `pyjwt` | high | JWK Set を取りに行くとき、リダイレクトを辿る | 取得の共通の場所（`OAuth2AndOIDCClient.GetStringAsync`）は、送る前の URL だけを確かめ、HttpClient が辿ったリダイレクトの先を確かめない（jwks_uri・discovery・SAML2 のメタデータ）。公開の Issue にして直す（施主の判断） | 当たる | — | #888 |
+| GHSA-9v7f-9g4p-ffgj | `pyjwt` | high | JWK Set を取りに行くとき、リダイレクトを辿る | 取得の共通の場所（`OAuth2AndOIDCClient.GetStringAsync`）は、HttpClient がリダイレクトを辿った応答（応答の `RequestMessage.RequestUri` が送った URL と違う）を、本文を読まずに空文字にする（jwks_uri・discovery・SAML2 のメタデータ。同じホストの中の転送も断る。2xx でない応答も空文字）。#888 で直した（2026-12-31 までは、送る前の URL だけを確かめ、辿った先を確かめなかった。施主の判断で、公開の Issue にして直した） | 守る（測る） | `FetchRedirectTests.Redirected_Empty`・`Loopback_Redirected_Empty`・`NonSuccess_Empty`・`RemoteJwkSetStore_Redirected_Null`・`SAML2Metadata_Redirected_Null` | `OTR-REQ-OIDCDISC-7.1-2`（#888） |
 | GHSA-2gx3-rcp4-g85q | `pyjwt` | medium | 知らない `kid` での取り直しに、下限が無い（`GHSA-fhv5-28vv-h8m8` の直し漏れ） | `GHSA-fhv5-28vv-h8m8` と同じ（取り直しの下限。失敗した取得も下限に数える） | 守る（測る） | `RemoteJwkSetStoreTests.GetJwkAsync_CachesByUrl`・`GetJwkAsync_Concurrent_FailedFetchDoesNotStall` | — |
 | GHSA-w6j9-cwv2-h6wq | `pyjwt` | medium | JWK Set の中の壊れた RSA の JWK 1 本で、鍵の組の全体を読めなくなる | 鍵の組は鍵ごとに扱う。オブジェクトでない要素は飛ばし、壊れた鍵からは検証器を作らない（null）。ほかの鍵は選べて使える | 守る（測る） | `JwkRequirementTests.SelectJwkForVerify_MalformedNeighbor`（#878）・`RemoteJwkSetStoreTests.PickJwksFromCache_MalformedJwkSet` | `OTR-REQ-RFC7517-4.5-1` |
 | GHSA-42vr-xj54-vc7v | `pyjwt` | medium | 署名を確かめる前に読むペイロードの、入れ子のとても深い JSON で、読み手が落ちる | 署名を確かめる前にペイロードを読むのは、組の一覧で確かめる `AccessToken.Verify`（`iss` で組を選ぶ。#855）だけで、読めなければ組を選ばず `InvalidIssuer` にする（鍵も取りに行かない） | 守る（測る） | `AccessTokenTrustedIssuersTests.DeeplyNestedPayload_InvalidIssuer`（#878） | — |
 | GHSA-jwrc-g2q2-pq5p | `pyjwt` | medium | PEM の形かを見る正規表現が、入力の長さの 2 乗の時間をかける（ReDoS） | JOSE の部品は、鍵の形を正規表現で見分けない（鍵の形は、呼ぶ口で決まる）。認証の部品の正規表現は、SAML2 のメタデータの `cacheDuration` を読むもの 1 つで、先頭で固定する（#766 の観点） | 当たらない | — | — |
 
-**2.3 節の集計**：26 件。守る（測る） 11 件（うち、#878 でテストを足して測るようにしたもの 7 件）、当たらない 11 件、当たる 1 件（#888）、当たる（受け入れた） 3 件。
+**2.3 節の集計**：26 件。守る（測る） 12 件（うち、#878 でテストを足して測るようにしたもの 7 件、#888 で直したもの 1 件）、当たらない 11 件、当たる 0 件、当たる（受け入れた） 3 件。
 
 ## 3. .NET の JWT・OIDC の部品
 
