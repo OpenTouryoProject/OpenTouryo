@@ -26,6 +26,7 @@
 //*  2026/11/07  玄人 幸道         新規作成（#668）
 //*  2026/11/10  玄人 幸道         SpRp_ClientCertPfxFilePath が在れば、部品の HttpClient にクライアント証明書を載せる（FAPI2 の MTLS。#668 の追加）
 //*  2026/12/30  玄人 幸道         載せたクライアント証明書を ClientCertificate で引けるようにした（FAPI1 の、証明書に縛ったトークンの確かめ。#859）
+//*  2027/01/01  玄人 幸道         部品が使う HttpClient を、転送を辿らない（AllowAutoRedirect = false）ものにした（#889）
 //**********************************************************************************
 
 using System;
@@ -104,17 +105,19 @@ namespace SpRp_MVC
         /// - **HttpClient は静的プロパティで、プロセス全体に効く**（OAuth2AndOIDCClient.HttpClient の remarks）。
         ///   そのため、**証明書を求める IdP（MTLS を有効にしたスタブ）では、ほかの flow の要求にも証明書が付く**
         ///   （トークンが証明書に縛られても、UserInfo も同じ HttpClient で呼ぶので、そのまま通る）
+        /// - **転送を辿らない**（AllowAutoRedirect = false）。辿ると、要求の本文の資格情報を転送先へ送り直す（OAuth2AndOIDCClient.HttpClient の remarks。#889）
         /// </remarks>
         private static HttpClient CreateHttpClient()
         {
             string pfx = CmnClientParams.ClientCertPfxFilePath;
             if (string.IsNullOrEmpty(pfx))
             {
-                return new HttpClient();
+                return new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
             }
 
             HttpClientHandler handler = new HttpClientHandler
             {
+                AllowAutoRedirect = false,
                 ClientCertificateOptions = ClientCertificateOption.Manual,
             };
             Program.ClientCertificate = X509CertificateLoader.LoadPkcs12FromFile(pfx, CmnClientParams.ClientCertPfxPassword);

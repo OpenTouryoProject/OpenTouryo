@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/15  玄人 幸道         ペイロードが UTF-8 として正しくない JWT・アサーションを断ることのテストを足した（#820）
+//*  2027/01/02  玄人 幸道         JSON の形・引用符・波括弧で包んだ JWT を断ることのテストを足した（#873）
 //**********************************************************************************
 
 using System;
@@ -75,6 +76,60 @@ namespace TestFramework.Authentication
 
             Assert.That(CmnJwtToken.Verify(jwe.Create(tampered), signer, jwe, out payload), Is.False);
             Assert.That(payload, Is.Empty);
+        }
+
+        /// <summary>
+        /// CmnJwtToken.Verify は、正しい JWS・Nested JWT（JWE）を、JSON の形・引用符・波括弧で包んだものを、
+        /// 例外にせず false と空のペイロードで断る（区切りの数が同じでも）。包まなければ通る（対照）。
+        /// 受ける形は区切りの数（3 は JWS、5 は JWE）で見分け、どちらも Compact Serialization の形を確かめて検証し、
+        /// ペイロードは確かめた文字列から読むので、形の違う文字列からクレームを読むことは無い。
+        /// </summary>
+        [Test]
+        [Basis("draft-ietf-oauth-rfc8725bis-10 3.14（読むときに JWT が正しい形であることを確かめる。ほかの文字、特に波括弧と引用符を含むものは JWT でなく、断る）・2.13（形の取り違え）")]
+        [Basis("OTR-THR-RFC8725BIS-2.13-1")]
+        public void CmnJwtToken_Verify_FormatConfusion_Rejected()
+        {
+            JWS signer = new JWS_ES256_Param();
+            JWE jwe = new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng);
+            string jws = signer.Create("{\"sub\":\"user01\"}");
+            string nested = jwe.Create(jws);
+            string payload;
+
+            Assert.That(CmnJwtToken.Verify(jws, signer, null, out payload), Is.True, "対照（JWS）");
+            Assert.That(CmnJwtToken.Verify(nested, signer, jwe, out payload), Is.True, "対照（Nested JWT）");
+
+            string[] p = jws.Split('.');
+            string[][] confusedJws =
+            {
+                new[] { "{\"protected\":\"" + p[0] + "\",\"payload\":\"" + p[1] + "\",\"signature\":\"" + p[2] + "\"}", "Flattened JSON Serialization" },
+                new[] { "{\"a\":\"" + jws + "\"}", "JSON のオブジェクトの値に入れる（区切りの数は同じ）" },
+                new[] { "\"" + jws + "\"", "引用符で包む（区切りの数は同じ）" },
+                new[] { "{" + jws + "}", "波括弧で包む（区切りの数は同じ）" }
+            };
+            string[][] confusedJwe =
+            {
+                new[] { "{\"a\":\"" + nested + "\"}", "JWE を JSON のオブジェクトの値に入れる（区切りの数は同じ）" },
+                new[] { "\"" + nested + "\"", "JWE を引用符で包む（区切りの数は同じ）" },
+                new[] { jwe.Create("\"" + jws + "\""), "JWE の中の JWS を引用符で包む" }
+            };
+
+            foreach (string[] c in confusedJws)
+            {
+                bool result = true;
+                payload = "x";
+                Assert.DoesNotThrow(() => result = CmnJwtToken.Verify(c[0], signer, null, out payload), c[1]);
+                Assert.That(result, Is.False, c[1]);
+                Assert.That(payload, Is.Empty, c[1]);
+            }
+
+            foreach (string[] c in confusedJwe)
+            {
+                bool result = true;
+                payload = "x";
+                Assert.DoesNotThrow(() => result = CmnJwtToken.Verify(c[0], signer, jwe, out payload), c[1]);
+                Assert.That(result, Is.False, c[1]);
+                Assert.That(payload, Is.Empty, c[1]);
+            }
         }
 
         /// <summary>UTF-8 の é（0xC3 0xA9）と、その先頭のバイトを 0xC0 に替えた、UTF-8 として正しくないバイト列</summary>

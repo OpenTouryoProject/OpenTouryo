@@ -40,6 +40,7 @@
 //*  2026/12/15  玄人 幸道         UTF-8 として正しいときだけ読む TryDecodeUtf8 を足し、GetHeaderTyp で使うようにした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う Create(byte[])・Verify(jwtString, out byte[])・Verify(jwtString, typ, out byte[]) を足した（RFC 7515 2。#826）
 //*  2026/12/20  玄人 幸道         インスタンスはスレッドセーフでない前提を、クラスの remarks に書いた（#839。#836・#837 の Create(payload, typ, cty[, jwk]) は #840 で取り下げた）
+//*  2026/12/31  玄人 幸道         IsCompactSerialization で、各部分の最後の文字の使われないビットが 0 であることを確かめるようにした（RFC 4648 3.5。#886）
 //**********************************************************************************
 
 using System;
@@ -103,6 +104,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// **Compact Serialization の形でなければ false**（区切りがちょうど 2 つでない、各部分が base64url の文字だけでない（末尾の = も）など。
         /// RFC 7515 5.2 の手順 1・2・6・7。#814。2026/12/15 までは、4 つ目から後の部分や、= の付いた署名を受け、形によっては例外を投げていた）。
         /// 派生は、IsCompactSerialization で確かめる。
+        /// **部分の最後の文字の使われないビットが 0 でない、非正規な base64url も false**（同じバイト列に別の書き方ができる。RFC 4648 3.5。#886。
+        /// 2026/12/31 までは受けていた。部品が作る JWS は、いつも 0）。JWE.Decrypt も同じ確かめを通る。
         /// </remarks>
         public abstract bool Verify(string jwtString);
 
@@ -305,9 +308,12 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// - 部分の数（区切りの数 + 1）が parts でない
         /// - 部分に、A-Z・a-z・0-9・-・_ 以外の文字がある（=・+・/・空白・改行を含む）
         /// - 部分の長さを 4 で割って 1 余る（base64url として在りえない長さ）
+        /// - 部分の最後の文字の、使われないビットが 0 でない（長さを 4 で割って 2 余れば下 4 ビット、3 余れば下 2 ビット。
+        ///   RFC 4648 3.5：デコーダは、使われないビットが 0 でない符号化を断ってよい。同じバイト列に別の書き方ができ、文字列が一意でなくなる。#886）
         /// - 先頭（ヘッダ）の部分が空（ヘッダは JSON のオブジェクトなので空にならない）
         /// ほかの部分の空（本文が空の JWS など）は、形としては受け、署名の検証などで断る。
-        /// CustomEncode.FromBase64UrlString は寛容に読む（=・空白などを受ける）ので、その前に確かめる。
+        /// CustomEncode.FromBase64UrlString は寛容に読む（=・空白・使われないビットが 0 でないものなどを受ける）ので、その前に確かめる。
+        /// 2026/12/31 までは、使われないビットを見ず、0 でない書き方も受けていた（部品が作る JWS・JWE は、いつも 0）。
         /// </remarks>
         internal static bool IsCompactSerialization(string compact, int parts)
         {
@@ -336,9 +342,33 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                         return false;
                     }
                 }
+
+                // 最後の文字の、使われないビット（RFC 4648 3.5。#886）
+                int rest = segment.Length % 4;
+                if (rest != 0)
+                {
+                    int value = JWS.Base64UrlValue(segment[segment.Length - 1]);
+                    int unused = rest == 2 ? 0x0F : 0x03;
+
+                    if ((value & unused) != 0)
+                    {
+                        return false;
+                    }
+                }
             }
 
             return true;
+        }
+
+        /// <summary>base64url の 1 文字の値（0〜63）</summary>
+        /// <param name="c">A-Z・a-z・0-9・-・_ のどれか（IsCompactSerialization が先に確かめる）</param>
+        /// <returns>値</returns>
+        private static int Base64UrlValue(char c)
+        {
+            if ('A' <= c && c <= 'Z') { return c - 'A'; }
+            if ('a' <= c && c <= 'z') { return c - 'a' + 26; }
+            if ('0' <= c && c <= '9') { return c - '0' + 52; }
+            return c == '-' ? 62 : 63;
         }
 
         /// <summary>

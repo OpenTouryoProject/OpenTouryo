@@ -42,7 +42,8 @@ Namespace WCFService
 
         Sub Main()
             'Console.ReadKey();
-            OAuth2AndOIDCClient.HttpClient = New HttpClient() ' JwkSet取得用
+            ' 転送を辿らない（辿ると、要求の本文の資格情報を転送先へ送り直す。#889）
+            OAuth2AndOIDCClient.HttpClient = New HttpClient(New HttpClientHandler With {.AllowAutoRedirect = False}) ' JwkSet取得用
             Using host As New ServiceHost(GetType(WCFTCPSvcForFx))
                 host.Open()
                 Console.ReadKey()

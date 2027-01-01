@@ -39,11 +39,20 @@
       （Keycloak は client credentials のトークンに client_id を書く。#846・#851）。
 
       **-TrustedIssuers なら、資源サーバの確かめを、設定 OAuth2AndOidcTrustedIssuers（信頼する認可サーバの組の一覧）に替える**（#855）。
-      組は 1 つ（この IdP の iss・jwks_uri と、audiences は SpRp_CLI_Batch だけ）で、環境変数で渡す。
-      **設定が在れば、それだけで確かめることを見るため、OAuth2AndOidcClientIDs に SpRp_RS_Outsider を足す**：
-      属性に乗る口の「一覧に無いクライアント」は、組の audiences に無いので、今までどおり「未認証」になる（OAuth2AndOidcClientIDs で確かめていれば通ってしまう）。
-      直に使う口（引数で受ける版。OAuth2AndOidcClientIDs を読む）の「一覧に無いクライアント」は、足したので通るため、このときは回さない（対象外と出す）。
-      2 つの IdP を同時に受ける形は、この E2E では見ない（単体テスト AccessTokenTrustedIssuersTests が受け持つ）。
+      **組は 2 つ**（#866）：この IdP の組（audiences は SpRp_CLI_Batch だけ）と、**もう一方の IdP の組**（スタブなら Keycloak、Keycloak ならスタブ。
+      audiences は SpRp_CLI_Batch と SpRp_RS_Outsider）。値は環境変数で渡す。**もう一方の IdP は動いていなくてよい**
+      （部品は、トークンの iss で組を 1 つ選び、その組の jwks_uri からだけ鍵を引く。一覧に無い iss・選ばれない組の鍵は取りに行かない）。
+      **組の一覧だけで確かめることを見るため、OAuth2AndOidcClientIDs にも SpRp_RS_Outsider を足す**。
+      直に使う口も、設定が在れば、設定を読む AccessToken.Verify（2 引数）で確かめる（#866）。
+      **トークンの種類の見分け方は IdP ごとに違う**（スタブは BooleanClaim:urn:mpas:client_token、Keycloak は PresenceClaim:client_id）ので、
+      直に使う口には、iss ごとの規則（設定 ResourceTokenKindRules。サンプルだけが読む）を、組ごとに渡す
+      （部品は iss で組を選んで基本の確かめをし、iss ごとの追加の判断は呼び出し側が足す。#866）。
+
+      | ケース（-TrustedIssuers で変わる・足すもの） | 確かめること |
+      |---|---|
+      | 対照：組の取り違え（この IdP の SpRp_RS_Outsider） | もう一方の IdP の組の audiences と OAuth2AndOidcClientIDs には在るが、この IdP の組に無いので、「未認証」・401 InvalidAudience（RFC 7519 4.1.3） |
+      | 正常：typ を求めない組 | この IdP の組だけ require_at_jwt を false にして起動し直し（もう一方の組と OAuth2AndOidcRequireAtJwt は true）、この IdP の ID トークンが通る（UserName が sub・200）。typ を求めるかが、iss で選んだ組の値で決まることの対照（この形を勧めるのではない） |
+      | 対照：一覧に無い IdP | 組をもう一方の IdP だけにして資源サーバを起動し直し、この IdP のアクセス トークンは「未認証」・401 InvalidIssuer |
     ＜前提＞
       | 前提 | 中身 |
       |---|---|
@@ -64,6 +73,9 @@
 .PARAMETER OutputDir
     ログと結果の JSON の置き場所
 
+.PARAMETER TrustedIssuers
+    資源サーバの確かめを、設定 OAuth2AndOidcTrustedIssuers（組を 2 つ。この IdP と、もう一方の IdP）に替える（#855・#866）
+
 .PARAMETER UseBuiltResourceServer
     資源サーバをビルドせず、ビルドしてある出力（bin\Debug\net10.0）を使う（CI のように、ビルドのジョブが作ったものを使うとき）
 
@@ -73,6 +85,9 @@
 .EXAMPLE
     .\RsBearerE2E.ps1 -Idp KCK
 
+.EXAMPLE
+    .\RsBearerE2E.ps1 -Idp KCK -TrustedIssuers
+
 .NOTES
     終了コード : 0 = すべて OK、1 = NG あり、2 = 前提が足りない
 
@@ -81,6 +96,10 @@
      2026/12/20  玄人 幸道         新規作成（#844）
      2026/12/21  玄人 幸道         部品を直に使う口（api/resource/claims）のケースを足した（#846）
      2026/12/29  玄人 幸道         -TrustedIssuers（資源サーバの確かめを、設定 OAuth2AndOidcTrustedIssuers に替える）を足した（#855）
+     2026/12/30  玄人 幸道         -TrustedIssuers の組を 2 つ（この IdP と、もう一方の IdP）にし、組の取り違えと一覧に無い IdP の対照を足した。
+                                   typ を求めない組の対照も足した。直に使う口の「一覧に無いクライアント」も回す。
+                                   資源サーバを起動し直すため、戻す環境変数の消し方を直した（#866）
+     2026/12/30  玄人 幸道         戻す環境変数の消し方を、ほかの E2E（#744）と同じ Remove-Item にそろえた（#869）
 #>
 param(
     [ValidateSet('Stub', 'KCK')]
@@ -110,6 +129,8 @@ Add-Type -AssemblyName System.Net.Http
 
 . (Join-Path $here 'Idp.ps1')
 $idpInfo = Get-E2EIdp $Idp $here
+#   -TrustedIssuers の、もう一方の IdP（動いていなくてよい。#866）
+$otherInfo = Get-E2EIdp $(if ($Idp -eq 'KCK') { 'Stub' } else { 'KCK' }) $here
 
 # **外部のコマンド（dotnet）に渡すパスは、Linux の上では / で区切る**（Spa2E2E.ps1 と同じ。#764）
 function ConvertTo-NativePath([string]$path)
@@ -227,10 +248,29 @@ function Test-DirectRejected([string]$token, [string]$reason, [string]$why)
     return "OK：401 invalid_token、reason $reason（$why）"
 }
 
-# リソース サーバの起動（Spa2E2E.ps1 の Start-ResourceServer と同じ。プロセスを返す）
-function Start-ResourceServer
+# IdP の jwks_uri（スタブは appsettings.json の SpRp_JwkSetUri の値、Keycloak は WebConfig の値）
+function Get-JwksUri($info)
 {
-    $log = Join-Path $OutputDir 'app_ResourceServer.log'
+    if ($info.Kind -eq 'KCK') { return $info.WebConfig['SpRp_JwkSetUri'] }
+    return "$($info.Issuer)/jwkcerts"
+}
+
+# IdP のトークンの種類の見分け方（OAuth2AndOidcTokenKindRule の形。#846・#851）
+function Get-KindRule($info)
+{
+    if ($info.Kind -eq 'KCK') { return 'PresenceClaim:client_id' }
+    return 'BooleanClaim:urn:mpas:client_token'
+}
+
+# リソース サーバの起動（Spa2E2E.ps1 の Start-ResourceServer と同じ。プロセスを返す）
+#   $groups : 設定 OAuth2AndOidcTrustedIssuers に書く組（@{ Info; Audiences; RequireAtJwt }。空なら書かない。#855・#866）。
+#             RequireAtJwt が無ければ require_at_jwt を書かない（OAuth2AndOidcRequireAtJwt を使う）。
+#             組ごとに、トークンの種類の見分け方（設定 ResourceTokenKindRules。直に使う口だけが読む）も書く
+$script:rsStarts = 0
+function Start-ResourceServer($groups)
+{
+    $log = Join-Path $OutputDir ('app_ResourceServer' + $(if ($script:rsStarts) { "_$($script:rsStarts)" } else { '' }) + '.log')
+    $script:rsStarts++
     $hidden = Get-E2EHiddenWindow
     $vars = @{ ASPNETCORE_ENVIRONMENT = 'Development' }
     $pathConfig = Get-E2EPathConfig (Join-Path $rsDir 'appsettings.json') $here
@@ -243,14 +283,24 @@ function Start-ResourceServer
         #   Keycloak は、client credentials のトークンに client_id を書き、利用者のトークンには書かない（#846）
         $vars['appSettings__OAuth2AndOidcTokenKindRule'] = 'PresenceClaim:client_id'
     }
-    if ($TrustedIssuers)
+    $groups = @($groups | Where-Object { $_ })
+    for ($i = 0; $i -lt $groups.Count; $i++)
     {
-        # 設定 OAuth2AndOidcTrustedIssuers の組を 1 つ（#855）。jwks_uri は、この IdP の SpRp_JwkSetUri（スタブは appsettings.json の値）
-        $jwks = if ($Idp -eq 'KCK') { $idpInfo.WebConfig['SpRp_JwkSetUri'] } else { "$($idpInfo.Issuer)/jwkcerts" }
-        $vars['appSettings__OAuth2AndOidcTrustedIssuers__0__issuer'] = $idpInfo.Issuer
-        $vars['appSettings__OAuth2AndOidcTrustedIssuers__0__jwks_uri'] = $jwks
-        $vars['appSettings__OAuth2AndOidcTrustedIssuers__0__audiences__0'] = $batch.Id
-        # OAuth2AndOidcClientIDs（appsettings.json は 0〜8）に、SpRp_RS_Outsider を足す。組だけで確かめていれば、属性に乗る口は断る
+        # 設定 OAuth2AndOidcTrustedIssuers の組（#855）。jwks_uri は、その IdP の SpRp_JwkSetUri
+        $g = $groups[$i]
+        $prefix = "appSettings__OAuth2AndOidcTrustedIssuers__$($i)__"
+        $vars["$($prefix)issuer"] = $g.Info.Issuer
+        $vars["$($prefix)jwks_uri"] = Get-JwksUri $g.Info
+        $a = @($g.Audiences)
+        for ($j = 0; $j -lt $a.Count; $j++) { $vars["$($prefix)audiences__$j"] = $a[$j] }
+        if ($g.RequireAtJwt) { $vars["$($prefix)require_at_jwt"] = $g.RequireAtJwt }
+        # iss ごとの、トークンの種類の見分け方（直に使う口だけが読む。#866）
+        $vars["appSettings__ResourceTokenKindRules__$($i)__issuer"] = $g.Info.Issuer
+        $vars["appSettings__ResourceTokenKindRules__$($i)__rule"] = Get-KindRule $g.Info
+    }
+    if ($groups.Count -gt 0)
+    {
+        # OAuth2AndOidcClientIDs（appsettings.json は 0〜8）に、SpRp_RS_Outsider を足す。組だけで確かめていれば、どちらの口も、この IdP の組に無いものは断る
         $vars['appSettings__OAuth2AndOidcClientIDs__20'] = $outsider.Id
     }
     $saved = @{}
@@ -262,7 +312,13 @@ function Start-ResourceServer
     }
     finally
     {
-        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+        #   **無かった変数は Remove-Item で消す**（PowerShell 7 は SetEnvironmentVariable(<名前>, $null) の $null を空の文字列にして渡し、
+        #   変数が空の値で残る。資源サーバを起こし直すと、前の回の組の要素を空の値で読む。5.1 では消える。#744・#866・#869）
+        foreach ($k in $saved.Keys)
+        {
+            if ($null -eq $saved[$k]) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+        }
     }
 }
 
@@ -333,16 +389,27 @@ if (-not $UseBuiltResourceServer)
     & dotnet build $rsDir -c Debug --nologo -v q *> (Join-Path $OutputDir 'build_ResourceServer.log')
     if ($LASTEXITCODE -ne 0) { Write-Output "  NG  ビルドできません（$(Join-Path $OutputDir 'build_ResourceServer.log')）"; exit 2 }
 }
-$rsProc = Start-ResourceServer
-$up = $false
-for ($i = 0; $i -lt 60; $i++)
+# 資源サーバを起動し、応答するまで待つ（応答しなければ止めて $null）
+function Start-ResourceServerAndWait($groups)
 {
-    if ((Send-Http 'GET' "$rsUrl/api/json/claims" $null '').Status -eq 200) { $up = $true; break }
-    Start-Sleep -Seconds 1
+    $p = Start-ResourceServer $groups
+    for ($i = 0; $i -lt 60; $i++)
+    {
+        if ((Send-Http 'GET' "$rsUrl/api/json/claims" $null '').Status -eq 200) { return $p }
+        Start-Sleep -Seconds 1
+    }
+    Stop-ResourceServer $p
+    return $null
 }
-if (-not $up)
+
+# -TrustedIssuers の組（#855・#866）：この IdP（audiences は SpRp_CLI_Batch だけ）と、もう一方の IdP（SpRp_CLI_Batch と SpRp_RS_Outsider）
+$thisGroup = @{ Info = $idpInfo; Audiences = @($batch.Id) }
+$otherGroup = @{ Info = $otherInfo; Audiences = @($batch.Id, $outsider.Id) }
+$groups = $(if ($TrustedIssuers) { @($thisGroup, $otherGroup) } else { @() })
+
+$rsProc = Start-ResourceServerAndWait $groups
+if (-not $rsProc)
 {
-    Stop-ResourceServer $rsProc
     Write-Output "  NG  起動しない（ログ : $(Join-Path $OutputDir 'app_ResourceServer.log')）"
     exit 2
 }
@@ -420,7 +487,8 @@ try
     try { $outsiderToken = (Request-Token $outsider @{ grant_type = 'client_credentials'; scope = 'profile' }).access_token }
     catch { $outsiderError = $_.Exception.Message }
 
-    Add-Case $(if ($TrustedIssuers) { '対照：一覧に無いクライアント（OAuth2AndOidcClientIDs には在る。組の audiences に無い）' } else { '対照：一覧に無いクライアント' }) {
+    $outsiderCase = $(if ($TrustedIssuers) { '対照：組の取り違え（もう一方の IdP の組の audiences と OAuth2AndOidcClientIDs には在る。この IdP の組に無い）' } else { '対照：一覧に無いクライアント' })
+    Add-Case $outsiderCase {
         if (-not $outsiderToken) { return "client credentials でトークンを取れない（$outsiderError）" }
         $p = Read-JwtPart $outsiderToken 1
         Test-Rejected $outsiderToken "aud が一覧に無い（aud $(@($p.aud) -join '・')）"
@@ -473,17 +541,65 @@ try
         Test-DirectRejected $ropc.id_token 'InvalidTyp' 'typ が at+jwt でない'
     } $direct
 
-    if (-not $TrustedIssuers)
+    # -TrustedIssuers なら、直に使う口も組の一覧で確かめる（#866）ので、OAuth2AndOidcClientIDs に足した SpRp_RS_Outsider も断る
+    Add-Case $outsiderCase {
+        if (-not $outsiderToken) { return "client credentials でトークンを取れない（$outsiderError）" }
+        Test-DirectRejected $outsiderToken 'InvalidAudience' 'aud が一覧に無い'
+    } $direct
+
+    # ---- typ を求めない組（-TrustedIssuers。#866）：この IdP の組だけ require_at_jwt を false にして起動し直す ----
+    #   もう一方の組と、全体の設定 OAuth2AndOidcRequireAtJwt は true のまま。この IdP の ID トークンが通れば、
+    #   typ を求めるかは、iss で選んだ組の値で決まる（上の「ID トークンを送る」は、同じ組が true のときに断る側）
+    if ($TrustedIssuers)
     {
-        Add-Case '対照：一覧に無いクライアント' {
-            if (-not $outsiderToken) { return "client credentials でトークンを取れない（$outsiderError）" }
-            Test-DirectRejected $outsiderToken 'InvalidAudience' 'aud が一覧に無い'
-        } $direct
+        $typCase = '正常：typ を求めない組（この IdP の組は require_at_jwt が false。もう一方の組と OAuth2AndOidcRequireAtJwt は true）'
+        Stop-ResourceServer $rsProc
+        $rsProc = Start-ResourceServerAndWait @(
+            @{ Info = $idpInfo; Audiences = $thisGroup.Audiences; RequireAtJwt = 'false' },
+            @{ Info = $otherInfo; Audiences = $otherGroup.Audiences; RequireAtJwt = 'true' })
+        if (-not $rsProc)
+        {
+            Add-Case $typCase { 'NG：資源サーバを起動し直せない' }
+        }
+        else
+        {
+            Add-Case $typCase {
+                if (-not $ropc -or -not $ropc.id_token) { return "ID トークンを取れない（$ropcError）" }
+                $h = Read-JwtPart $ropc.id_token 0
+                $p = Read-JwtPart $ropc.id_token 1
+                $c = Invoke-Claims $ropc.id_token
+                if ($c.userName -ne $p.sub) { return "通らない（UserName $($c.userName)・sub $($p.sub)・typ $($h.typ)。この IdP の組は typ を求めない）" }
+                return "OK：UserName が sub（typ $($h.typ)。組の require_at_jwt が false なので通る。組ごとに効くことの対照で、この形を勧めるのではない）"
+            }
+            Add-Case $typCase {
+                if (-not $ropc -or -not $ropc.id_token) { return "ID トークンを取れない（$ropcError）" }
+                $r = Invoke-Direct $ropc.id_token
+                if ($r.Status -ne 200) { return "通らない（$($r.Status) $($r.Body)。この IdP の組は typ を求めない）" }
+                return 'OK：200（組の require_at_jwt が false なので通る。組ごとに効くことの対照）'
+            } $direct
+        }
     }
-    else
+
+    # ---- 一覧に無い IdP（-TrustedIssuers。#866）：組をもう一方の IdP だけにして起動し直す ----
+    if ($TrustedIssuers)
     {
-        # 直に使う口は OAuth2AndOidcClientIDs を読み、-TrustedIssuers では SpRp_RS_Outsider を足したので通る（確かめの対象外）
-        Write-Output '  --  （直に）対照：一覧に無いクライアント  -TrustedIssuers では回さない（直に使う口は OAuth2AndOidcClientIDs を読む）'
+        Stop-ResourceServer $rsProc
+        $rsProc = Start-ResourceServerAndWait @($otherGroup)
+        if (-not $rsProc)
+        {
+            Add-Case '対照：一覧に無い IdP（組はもう一方の IdP だけ）' { 'NG：資源サーバを起動し直せない' }
+        }
+        else
+        {
+            Add-Case '対照：一覧に無い IdP（組はもう一方の IdP だけ）' {
+                if (-not $ropc) { return "ROPC でトークンを取れない（$ropcError）" }
+                Test-Rejected $ropc.access_token 'iss が組の一覧に無い'
+            }
+            Add-Case '対照：一覧に無い IdP（組はもう一方の IdP だけ）' {
+                if (-not $ropc) { return "ROPC でトークンを取れない（$ropcError）" }
+                Test-DirectRejected $ropc.access_token 'InvalidIssuer' 'iss が組の一覧に無い'
+            } $direct
+        }
     }
 }
 finally

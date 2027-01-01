@@ -35,6 +35,7 @@
      日時        更新者            内容
      ----------  ----------------  -------------------------------------------------
      2026/12/10  玄人 幸道         新規（Mvc2E2E.ps1 の -KeyRotation から切り出した。Discovery の待ちは curl で見る。#752）
+     2026/12/31  玄人 幸道         元のリソースの場所で、引数の MPAS の場所が空なら環境変数 OT_MPAS_PATH を使う（Linux の CI で C:/ を探して落ちた。#870）
 #>
 
 # JWT のヘッダの kid（読めなければ $null）
@@ -50,9 +51,11 @@ function Get-JwtKid([string]$jwt)
 }
 
 # **元のリソース**：スタブに渡しているもの（STUB_RESOURCE_DIR）。無ければ、Linux の上は MPAS の root/files/resource、Windows は C:/root/files/resource
+#   MPAS の場所は、引数 ＞ 環境変数 OT_MPAS_PATH（StubCompose.ps1 がスタブを起動するときと同じ。CI は OT_MPAS_PATH だけを設定する。#870）
 function Get-StubResourceSource([string]$mpasRoot)
 {
     if ($env:STUB_RESOURCE_DIR) { return $env:STUB_RESOURCE_DIR }
+    if (-not $mpasRoot) { $mpasRoot = $env:OT_MPAS_PATH }
     if ((Test-E2EOnLinux) -and $mpasRoot) { return (Join-Path $mpasRoot 'root/files/resource') }
     return 'C:/root/files/resource'
 }

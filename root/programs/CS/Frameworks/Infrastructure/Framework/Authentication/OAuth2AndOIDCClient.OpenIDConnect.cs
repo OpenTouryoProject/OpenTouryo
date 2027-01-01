@@ -28,6 +28,7 @@
 //*  2026/11/20  玄人 幸道         GetUserInfoAsync・GetJwkSetAsync・GetDiscoveryDocumentAsync・GetRegistrationEndpointAsyncに、使う HttpClient を指定できる版を追加（#719）
 //*  2026/12/17  玄人 幸道         GetJwkSetAsync・GetDiscoveryDocumentAsync・GetRegistrationEndpointAsync が、https でない URL からは取らないことを remarks に書いた（#811）
 //*  2026/12/17  玄人 幸道         GetRegistrationEndpointByIssuerAsync を追加し、issuer を照合しない GetRegistrationEndpointAsync を [Obsolete] にした（OIDC Discovery 4.3。#812）
+//*  2027/01/01  玄人 幸道         GetJwkSetAsync・GetDiscoveryDocumentAsync が、リダイレクトを辿った応答と 2xx でない応答で空文字を返すことを remarks に書いた（#888）
 //**********************************************************************************
 
 using System;
@@ -93,6 +94,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **2026/12/17 から、URL が https（かループバックの http）でなければ、取りに行かずに空文字を返す**
         /// （OIDC Discovery 7.1・3、RFC 8414 2・6.1。#811）。設定 OAuth2AndOidcRequireHttps を false にすると取る。
         /// その設定の値が true / false 以外なら FrameworkException（通信の失敗と違い、設定の誤りは例外で知らせる）。
+        /// **2027/01/01 から、HttpClient がリダイレクトを辿った応答と、成功（2xx）でない応答も、空文字を返す**（#888。URL を移したときは、転送の後の URL を渡す）。
         /// </remarks>
         public static Task<string> GetJwkSetAsync(Uri jwkSetEndpointUri)
         {
@@ -124,6 +126,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// **2026/12/17 から、URL が https（かループバックの http）でなければ、取りに行かずに空文字を返す**
         /// （OIDC Discovery 7.1・3、RFC 8414 2・6.1。#811）。設定 OAuth2AndOidcRequireHttps を false にすると取る。
         /// その設定の値が true / false 以外なら FrameworkException（通信の失敗と違い、設定の誤りは例外で知らせる）。
+        /// **2027/01/01 から、HttpClient がリダイレクトを辿った応答と、成功（2xx）でない応答も、空文字を返す**（#888。URL を移したときは、転送の後の URL を渡す）。
         /// </remarks>
         public static Task<string> GetDiscoveryDocumentAsync(Uri discoveryUri)
         {

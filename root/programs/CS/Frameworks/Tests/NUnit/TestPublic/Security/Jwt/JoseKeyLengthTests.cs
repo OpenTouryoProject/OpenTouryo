@@ -24,6 +24,9 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/15  玄人 幸道         新規作成（#816）
+//*  2026/12/31  玄人 幸道         ROCA（CVE-2017-15361）の弱い RSA 鍵を断るテストを追加（#885）
+//*  2027/01/01  玄人 幸道         空の HMAC 鍵と、公開鍵の JWK を HMAC の鍵にするのを断るテストを追加（#878）
+//*  2027/01/01  玄人 幸道         16384 ビットより長い RSA の JWK から検証器を作らないこと・BOM の付いた公開鍵の JWK を HMAC の鍵にしないことのテストを足した（#878）
 //**********************************************************************************
 
 using System;
@@ -82,9 +85,71 @@ namespace TestPublic.Security.Jwt
             Assert.That(fromJwk(jwk(min)).Verify(ok.Create("{\"sub\":\"nunit\"}")), Is.True, "JWK：ちょうど");
         }
 
+        /// <summary>
+        /// HMAC の鍵が空なら断る（鍵から作る版・JWK の k が空の文字列）。
+        /// 公開鍵の JWK（RSA・EC）・JWK Set を HMAC の鍵として渡しても断る（kty が oct でない）。
+        /// </summary>
+        [TestCase("HS256")]
+        [TestCase("HS384")]
+        [TestCase("HS512")]
+        [Basis("RFC 7518 3.2（ハッシュの出力と同じ長さ以上の鍵を使わなければならない）")]
+        [Basis("RFC 7517 4.1（kty は鍵の型。HMAC の鍵は oct。RFC 7518 6.4）")]
+        [Basis("OTR-REQ-RFC7518-3.2-2")]
+        [Basis("#878（空の HMAC 鍵：GHSA-8m4g-j4wp-wgcg・GHSA-9j54-fg26-wv3r・GHSA-pxh4-856f-4h89・GHSA-c32j-vqhx-rx3x。公開鍵を HMAC の鍵に：GHSA-xgmm-8j9v-c9wx・GHSA-w2cx-738m-mc7w・GHSA-r6x4-923q-g947）")]
+        public void Hmac_EmptyKeyOrPublicKeyJwk_Throws(string alg)
+        {
+            Func<byte[], JWS_HMACSHA> fromKey = k =>
+                alg == "HS256" ? (JWS_HMACSHA)new JWS_HS256(k) : alg == "HS384" ? (JWS_HMACSHA)new JWS_HS384(k) : new JWS_HS512(k);
+            Func<string, JWS_HMACSHA> fromJwk = j =>
+                alg == "HS256" ? (JWS_HMACSHA)new JWS_HS256(j) : alg == "HS384" ? (JWS_HMACSHA)new JWS_HS384(j) : new JWS_HS512(j);
+
+            Assert.Throws<ArgumentException>(() => fromKey(new byte[0]), "鍵：空");
+            Assert.Throws<ArgumentException>(() => fromJwk("{\"kty\":\"oct\",\"k\":\"\"}"), "JWK：k が空");
+
+            using (RSA rsa = RSA.Create(2048))
+            using (ECDsa ec = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            {
+                string rsaJwk = new RsaPublicKeyConverter().ParamToJwk(rsa.ExportParameters(false));
+                string ecJwk = new EccPublicKeyConverter().ParamToJwk(ec.ExportParameters(false));
+
+                Assert.Throws<ArgumentException>(() => fromJwk(rsaJwk), "公開鍵の JWK：RSA");
+                Assert.Throws<ArgumentException>(() => fromJwk(ecJwk), "公開鍵の JWK：EC");
+                Assert.Throws<ArgumentException>(() => fromJwk("{\"keys\":[" + rsaJwk + "]}"), "JWK Set");
+                // BOM で始まる JWK は、JSON として読めず、例外になる（例外の型は JSON の読み手のもの。HMAC の鍵として受けないことだけを見る）
+                Assert.That(() => fromJwk("\uFEFF" + rsaJwk), Throws.Exception, "公開鍵の JWK の前に BOM（GHSA-r6x4-923q-g947）");
+            }
+        }
+
         #endregion
 
         #region RSA
+
+        /// <summary>
+        /// 16384 ビットより長い RSA の法の JWK からは、検証器を作らない（null。.NET の RSA が読み込みで断る）。
+        /// 相手が選ぶ鍵（DPoP の証明のヘッダの jwk など）で、検証に時間をかけさせないため。#878
+        /// </summary>
+        [Test]
+        [Observation("上限は .NET の RSA（Windows の CNG・Linux の OpenSSL）が決める。部品の約束ではない（#878 で、Windows で確かめた）")]
+        [Basis("#878（GHSA-mgcc-cww5-fp2q：大きな RSA の鍵の JWK で、CPU を使わせる）")]
+        public void Rsa_HugeModulusJwk_NotUsable()
+        {
+            byte[] n = new byte[16392 / 8];
+            using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(n);
+            }
+            n[0] |= 0x80;
+            n[n.Length - 1] |= 0x01;
+
+            JObject jwk = new JObject
+            {
+                ["kty"] = "RSA",
+                ["n"] = CustomEncode.ToBase64UrlString(n),
+                ["e"] = "AQAB"
+            };
+
+            Assert.That(JwsFactory.CreateFromJwk("RS256", jwk), Is.Null);
+        }
 
         /// <summary>RSAParameters から作る JWS（RS*・PS*）と JWE（RSA1_5・RSA-OAEP）は、1024 ビットの鍵を断り、2048 ビットなら通る。</summary>
         [Test]
@@ -236,6 +301,78 @@ namespace TestPublic.Security.Jwt
             }
 
             return path;
+        }
+
+        #endregion
+
+        #region ROCA（#885）
+
+        /// <summary>Wycheproof の ROCA の鍵（json_web_key_test の jws_rsa_roca_key）の、秘密鍵の JWK を読む</summary>
+        /// <returns>秘密鍵の JWK</returns>
+        private static JObject ReadRocaPrivateJwk()
+        {
+            string path = Path.Combine(
+                Path.GetDirectoryName(typeof(JoseKeyLengthTests).Assembly.Location), "Security", "Jwt", "Wycheproof", "json_web_key_test.json");
+
+            foreach (JObject group in JObject.Parse(File.ReadAllText(path))["testGroups"])
+            {
+                if ((string)group["comment"] == "jws_rsa_roca_key")
+                {
+                    return (JObject)group["private"]["keys"][0];
+                }
+            }
+
+            throw new InvalidOperationException("jws_rsa_roca_key が見つからない");
+        }
+
+        /// <summary>
+        /// ROCA の弱い RSA 鍵（2049 ビット。長さは足りる）を、見分けて断る：
+        /// IsRocaVulnerable が true、HasAcceptableKeyLength（JWK・RSAParameters）が false、
+        /// 検証器を作る口は null、署名器を作る口は ArgumentException。
+        /// </summary>
+        [Test]
+        [Basis("CVE-2017-15361（ROCA。Infineon の RSALib が作った RSA 鍵は、公開鍵から秘密鍵を求められる）")]
+        [Basis("Wycheproof：json_web_key_test の tcId 7・json_web_crypto_test の tcId 46（rejectsKeyWithRocaVulnerability。invalid）")]
+        [Basis("設計：JwsFactory.IsRocaVulnerable・HasAcceptableKeyLength・RequireAcceptableKeyLength の remarks")]
+        public void Roca_WycheproofKey_Rejected()
+        {
+            JObject priv = JoseKeyLengthTests.ReadRocaPrivateJwk();
+            JObject pub = JwkOperator.ToPublic(priv);
+            byte[] n = CustomEncode.FromBase64UrlString((string)pub["n"]);
+            RSAParameters param = new RsaPrivateKeyConverter().JwkToParam(priv.ToString());
+
+            Assert.That(n.Length * 8, Is.GreaterThanOrEqualTo(JwsFactory.MinRsaKeyBits), "長さは足りる");
+            Assert.That(JwsFactory.IsRocaVulnerable(n), Is.True, "IsRocaVulnerable");
+            Assert.That(JwsFactory.HasAcceptableKeyLength(pub), Is.False, "HasAcceptableKeyLength(JObject)");
+            Assert.That(JwsFactory.HasAcceptableKeyLength(param), Is.False, "HasAcceptableKeyLength(RSAParameters)");
+            Assert.That(JwsFactory.CreateFromJwk("RS256", pub), Is.Null, "CreateFromJwk");
+
+            // この秘密鍵のパラメタは、.NET の RSA（Windows の CSP・CNG）が読めない（CryptographicException。法が 2049 ビットで、ほかの値の長さが合わない）。
+            // 部品の確かめ（RequireAcceptableKeyLength）を通すため、公開鍵のパラメタで作る（読み込みは通り、確かめで断る）
+            RSAParameters pubParam = new RSAParameters() { Modulus = param.Modulus, Exponent = param.Exponent };
+            Assert.Throws<ArgumentException>(() => JwsFactory.CreateFromRsaParameters("RS256", pubParam), "CreateFromRsaParameters");
+            Assert.Throws<ArgumentException>(() => new JWS_RS256_Param(pubParam), "JWS_RS256_Param");
+            Assert.Throws<ArgumentException>(() => new JWS_PS256_Param(pubParam), "JWS_PS256_Param");
+            Assert.Throws<ArgumentException>(() => new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, pubParam), "JWE_RsaOaepAesGcm_Param");
+        }
+
+        /// <summary>正しく作った RSA 鍵（2048・3072 ビット）は、ROCA の鍵と見分けない。null・空も false。</summary>
+        [Test]
+        [Observation("正しく作った鍵が当たる確率がきわめて小さいことは、乱数の鍵で数本を確かめた（証明ではない）")]
+        public void Roca_GeneratedKeys_NotRejected()
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                using (RSA rsa = RSA.Create(i % 2 == 0 ? 2048 : 3072))
+                {
+                    RSAParameters param = rsa.ExportParameters(false);
+                    Assert.That(JwsFactory.IsRocaVulnerable(param.Modulus), Is.False);
+                    Assert.That(JwsFactory.HasAcceptableKeyLength(param), Is.True);
+                }
+            }
+
+            Assert.That(JwsFactory.IsRocaVulnerable(null), Is.False);
+            Assert.That(JwsFactory.IsRocaVulnerable(new byte[0]), Is.False);
         }
 
         #endregion

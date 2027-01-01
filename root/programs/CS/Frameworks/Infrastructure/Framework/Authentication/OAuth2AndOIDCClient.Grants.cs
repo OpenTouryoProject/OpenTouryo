@@ -36,6 +36,7 @@
 //*  2026/12/12  玄人 幸道         認可コード（client_id・client_secret を受ける版）・Client Credentials・ROPC で、client_id が空なら送らずに ArgumentNullException にした（#784）
 //*  2026/12/13  玄人 幸道         アサーションを受ける GetAccessTokenByCodeAsync（2 つ）が authMethod を受けるが private_key_jwt しか使えないので、
 //*                                authMethod を受けない版（2 つ）を足し、古い版を Obsolete（警告）にした（#788）
+//*  2026/12/30  玄人 幸道         GetAccessTokenByCodeCoreAsync の XML コメントに、足りなかった httpClient の param を足した（CS1573。#871）
 //**********************************************************************************
 
 using System;
@@ -402,6 +403,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <param name="code_verifier">code_verifier</param>
         /// <param name="assertion">assertion</param>
         /// <param name="authMethod">OAuth2AndOIDCEnum.AuthMethods</param>
+        /// <param name="httpClient">HttpClient（この呼び出しで送るもの。null なら HttpClient プロパティの共有のもの）</param>
         /// <returns>結果のJSON文字列</returns>
         /// <remarks>
         /// redirect_uri は、受けた値をそのまま送る（RFC 6749 §4.1.3。認可要求と同じ値であること）。

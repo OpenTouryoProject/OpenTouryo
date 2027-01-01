@@ -11,6 +11,8 @@
     <DefineConstants>$(DefineConstants);NETCOREAPP</DefineConstants>
     <OutputPath>..\Build_netcore100\</OutputPath>
     <DocumentationFile>..\Build_netcore100\net10.0\OpenTouryo.Public.xml</DocumentationFile>
+    <!-- XML コメントの書き漏れ（CS1572・CS1573・CS1574・CS1591）は、エラーにする（#871） -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS1572;CS1573;CS1574;CS1591</WarningsAsErrors>
     <DebugType>full</DebugType>
     <DebugSymbols>true</DebugSymbols>
   </PropertyGroup>
@@ -19,6 +21,8 @@
     <DefineConstants>TRACE;NETCOREAPP</DefineConstants>
     <OutputPath>..\Build_netcore100\</OutputPath>
     <DocumentationFile>..\Build_netcore100\net10.0\OpenTouryo.Public.xml</DocumentationFile>
+    <!-- XML コメントの書き漏れ（CS1572・CS1573・CS1574・CS1591）は、エラーにする（#871） -->
+    <WarningsAsErrors>$(WarningsAsErrors);CS1572;CS1573;CS1574;CS1591</WarningsAsErrors>
     <DebugType>portable</DebugType>
     <DebugSymbols>true</DebugSymbols>
   </PropertyGroup>

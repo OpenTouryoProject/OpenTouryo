@@ -30,6 +30,7 @@
 //*  2018/08/16  西野 大介         新規作成
 //*  2018/11/28  西野 大介         kid不一致問題の解消
 //*  2026/12/16  玄人 幸道         ParseJwkSet を足し、keys が重なれば最後の keys だけを使うようにした（以前は連ねて読んでいた。RFC 7517 5。#817）
+//*  2026/12/31  玄人 幸道         検証の鍵を kid と alg で選ぶ GetJwkObject(jwkSetObject, kid, alg)・SelectJwkForVerify を追加（2 本以上が当たれば曖昧として使わない。秘密の値を持つ鍵は候補にしない。RFC 7517 4.5。#884）
 //**********************************************************************************
 
 using System.IO;
@@ -116,6 +117,69 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             }
 
             return null;
+        }
+
+        /// <summary>署名の検証に使う鍵を、kid と alg で選ぶ</summary>
+        /// <param name="jwkSetObject">JwkSet</param>
+        /// <param name="kid">JWS のヘッダの kid</param>
+        /// <param name="alg">JWS のヘッダの alg</param>
+        /// <returns>JWK（選べなければ null）</returns>
+        /// <remarks>
+        /// 自由に利用できる。選び方は SelectJwkForVerify（#884）。
+        /// GetJwkObject(jwkSetObject, kid) は、kid が最初に合った鍵を、種類・使い方を問わずに返す（従来どおり）。
+        /// </remarks>
+        public static JObject GetJwkObject(JwkSet jwkSetObject, string kid, string alg)
+        {
+            return jwkSetObject == null ? null : JwkSet.SelectJwkForVerify(jwkSetObject.keys, kid, alg);
+        }
+
+        /// <summary>署名の検証に使う鍵を、JWK の並びから kid と alg で選ぶ</summary>
+        /// <param name="keys">JWK の並び（JWK Set の keys）</param>
+        /// <param name="kid">JWS のヘッダの kid</param>
+        /// <param name="alg">JWS のヘッダの alg</param>
+        /// <returns>JWK（選べなければ null）</returns>
+        /// <remarks>
+        /// 自由に利用できる（#884）。次のすべてに当たる鍵が**ちょうど 1 本**なら、それを返す。
+        /// - kid が同じ（大文字小文字を区別する。RFC 7517 4.5）
+        /// - 鍵の種類が alg に合う（JwsFactory.IsSameKeyType。EC は crv まで）
+        /// - use・key_ops が署名の検証を表す（JwsFactory.IsUsableForVerify。無ければ受ける）
+        /// - 秘密の値を持たない（JwkOperator.IsPublicOnly。公開された鍵の組に秘密鍵・共通鍵が載っていれば、誰でも署名できるので信じない）
+        /// **2 本以上が当たれば、曖昧として null**（どれで検証したかを決められない）。
+        /// RFC 7517 4.5 は、鍵の組の中では鍵ごとに違う kid を使うべき（SHOULD）とし、kty の違う鍵が同じ kid を持つ例を挙げる。
+        /// kty の違う鍵は alg で絞れるので、選べる。
+        /// kid・alg が空なら null。HMAC（HS*）の alg は、鍵の種類が合わないので選ばない（公開の鍵の組の共通鍵は使わない）。
+        /// </remarks>
+        public static JObject SelectJwkForVerify(IEnumerable<JObject> keys, string kid, string alg)
+        {
+            if (keys == null || string.IsNullOrEmpty(kid) || string.IsNullOrEmpty(alg))
+            {
+                return null;
+            }
+
+            JObject found = null;
+            foreach (JObject key in keys)
+            {
+                JToken token = key == null ? null : key[JwtConst.kid];
+                if (token == null || token.Type != JTokenType.String || (string)token != kid)
+                {
+                    continue;
+                }
+
+                if (!JwsFactory.IsSameKeyType(key, alg) || !JwsFactory.IsUsableForVerify(key) || !JwkOperator.IsPublicOnly(key))
+                {
+                    continue;
+                }
+
+                if (found != null)
+                {
+                    // 曖昧（RFC 7517 4.5）
+                    return null;
+                }
+
+                found = key;
+            }
+
+            return found;
         }
 
         /// <summary>AddJwkToJwkSet</summary>

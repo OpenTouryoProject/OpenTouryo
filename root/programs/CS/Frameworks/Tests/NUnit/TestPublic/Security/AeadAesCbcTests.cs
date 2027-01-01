@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/01  玄人 幸道         新規作成（認証タグの比較。#735）
+//*  2027/01/01  玄人 幸道         AL（AAD のビット数）の計算を足した（#887）
 //**********************************************************************************
 
 using System.Text;
@@ -99,5 +100,61 @@ namespace TestPublic.Security
 
             Assert.That(Decrypt(result), Is.Null);
         }
+
+        #region AL（AAD のビット数。#887）
+
+        /// <summary>AeadAesCbc.ComputeAL（protected static）を呼ぶための派生クラス</summary>
+        private sealed class AlProbe : AeadA128CbcHS256
+        {
+            public AlProbe() : base(Cek, Iv, Aad) { }
+
+            public static byte[] Compute(long aadByteLength)
+            {
+                return AeadAesCbc.ComputeAL(aadByteLength);
+            }
+        }
+
+        /// <summary>RFC 7516 付録 B.3 の例：AAD が 51 オクテットなら、AL は [0, 0, 0, 0, 0, 0, 1, 152]</summary>
+        [Test]
+        [Basis("RFC 7516 付録 B.3（AL の計算の例。AAD が 51 オクテット）")]
+        public void AL_Rfc7516AppendixB3()
+        {
+            byte[] expected = new byte[] { 0, 0, 0, 0, 0, 0, 1, 152 };
+
+            Assert.That(AlProbe.Compute(51), Is.EqualTo(expected));
+
+            // コンストラクタが AAD から計算する値も同じ
+            AeadA128CbcHS256 aead = new AeadA128CbcHS256(Cek, Iv, new byte[51]);
+            Assert.That(aead.AL, Is.EqualTo(expected));
+        }
+
+        /// <summary>
+        /// 256 MiB（2^28 バイト）以上の AAD でも、AL は AAD のビット数の 64 ビットのビッグ エンディアン（#887：int であふれていた）
+        /// </summary>
+        /// <remarks>大きな AAD を作らずに、長さだけを渡して確かめる。</remarks>
+        [TestCase(0L, new byte[] { 0, 0, 0, 0, 0, 0, 0, 0 })]
+        [TestCase((1L << 28) - 1, new byte[] { 0, 0, 0, 0, 0x7F, 0xFF, 0xFF, 0xF8 })]
+        [TestCase(1L << 28, new byte[] { 0, 0, 0, 0, 0x80, 0, 0, 0 })]
+        [TestCase(1L << 29, new byte[] { 0, 0, 0, 1, 0, 0, 0, 0 })]
+        [TestCase(1L << 32, new byte[] { 0, 0, 0, 8, 0, 0, 0, 0 })]
+        [TestCase((1L << 53) + 1, new byte[] { 1, 0, 0, 0, 0, 0, 0, 8 })]
+        [TestCase((1L << 61) - 1, new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xF8 })]
+        [Basis("RFC 7518 5.2.2.1（AL は AAD のビット数を表す 64 ビットの符号なしの整数。ビッグ エンディアン）")]
+        public void AL_LargeAad_64BitBigEndian(long aadByteLength, byte[] expected)
+        {
+            Assert.That(AlProbe.Compute(aadByteLength), Is.EqualTo(expected));
+        }
+
+        /// <summary>負の長さと、ビット数が 64 ビットに収まらない長さ（2^61 バイト以上）は、例外で断る</summary>
+        [TestCase(-1L)]
+        [TestCase(1L << 61)]
+        [TestCase(long.MaxValue)]
+        [Basis("RFC 7518 5.2.2.1（AL は 64 ビットの符号なしの整数。収まらない長さは表せない）")]
+        public void AL_OutOfRange_Throws(long aadByteLength)
+        {
+            Assert.That(() => AlProbe.Compute(aadByteLength), Throws.TypeOf<System.ArgumentOutOfRangeException>());
+        }
+
+        #endregion
     }
 }

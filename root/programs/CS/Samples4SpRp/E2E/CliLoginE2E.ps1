@@ -117,6 +117,7 @@
      2026/12/10  玄人 幸道         ropc の正常で、refresh_token が返れば、更新して UserInfo を呼べることまで見るようにした（#752）
      2026/12/20  玄人 幸道         SpRp_CLI の pkce に、code_challenge の書き換えと、PKCE を付けない認可要求の対照を足した（#845）
      2026/12/11  玄人 幸道         SpRp_CLI の device・pkce の正常で、refresh_token が返れば、client_id だけで更新・取り消しできることまで見るようにした（#768）
+     2026/12/31  玄人 幸道         スタブの device の登録にも refresh_token が返るようになった（MultiPurposeAuthSite#634）ことを、コメントに書いた（#883）
 #>
 [CmdletBinding()]
 param(
@@ -725,7 +726,7 @@ function Test-CliResult($cli, [string]$case, [string]$controlWord, [int]$seconds
         # **SpRp_CLI2 の pkce と、SpRp_CLI の device・pkce は、refresh_token が返れば、続けて更新する**（秘密を持たないクライアント。RFC 6749 6 は認証を求めない）。
         #   refresh_token を返したなら、更新まで通ることを確かめる（SpRp_CLI2・SpRp_CLI だけが「refresh_token あり」を出す）。
         #   SpRp_CLI は、部品（OAuth2AndOIDCClient）の公開クライアントの扱い（client_id だけを送る。#768）で更新し、UserInfo を呼ぶ。
-        #   MPAS は MultiPurposeAuthSite#506 で受けるようになった（いまのスタブの登録（client_mode device）には refresh_token が返らないので、更新まで進まない）
+        #   MPAS は MultiPurposeAuthSite#506 で受けるようになった。スタブの登録（client_mode device）にも、MultiPurposeAuthSite#634 から refresh_token が返り、更新・取り消しまで進む（#883）
         if ($out -match 'refresh_token あり' -and $out -notmatch 'OK   refresh_token で更新(しました|し、新しい access_token で UserInfo を得ました)') { return "$($idpInfo.Name) で refresh_token の更新ができない（$(Get-Tail $cli)）" }
         # **SpRp_CLI は、更新の後に refresh_token を取り消し、取り消したもので更新できないことまで見る**（RFC 7009 2.1・5。#768）
         if ($out -match 'OK   refresh_token で更新し、新しい access_token で UserInfo を得ました' -and $out -notmatch 'OK   refresh_token を取り消し') { return "$($idpInfo.Name) で refresh_token の取り消しができない（$(Get-Tail $cli)）" }

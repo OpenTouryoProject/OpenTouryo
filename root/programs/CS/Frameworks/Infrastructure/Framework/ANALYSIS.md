@@ -196,6 +196,7 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
 
 **要求の一覧**（OAuth 2.0・OIDC・SAML 2.0 などの仕様の MUST と、受け持つテスト）は [`Authentication/ANALYSIS.requirement.md`](Authentication/ANALYSIS.requirement.md)、
 **脅威の一覧**（RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0 と、定数時間の比べ方・乱数）は [`Authentication/ANALYSIS.threat.md`](Authentication/ANALYSIS.threat.md)（#756）。
+どの外の出典（規格・RFC・論文・ツールの文書）を、どの一覧・テスト・CI で当てたかの**プラクティスの一覧**は [`Authentication/ANALYSIS.practice.md`](Authentication/ANALYSIS.practice.md)（#852。JOSE を含む）。
 
 ### 8.1 OAuth2 / OIDC
 
@@ -247,6 +248,15 @@ UOC は `UOC_PreQuery` / `UOC_AfterQuery(sql)` / `UOC_AfterQuery(sql, ex)`。
   **例外にはせず、取れなかったときと同じく空・`null` を返す**（取得の口の従来の約束）。そのため、`http` の取得元を設定した配備では、
   鍵が引けずに署名の検証に失敗する形で表れる。SAML2 のメタデータは、署名者の鍵を渡さない口（`GetAsync`・`Parse`）では署名を確かめないので、TLS が守りである（鍵を受ける口は #801）。
   2026/12/17 までは、`http` からも取っていた
+- **鍵・メタデータの取得は、`HttpClient` がリダイレクトを辿った応答と、成功（2xx）でない応答を、本文を読まずに空にする**（`GetStringAsync`。#888）。
+  辿ったかは、応答の `RequestMessage.RequestUri` が送った URL と違うかで見る（net48・net10.0 の `HttpClientHandler` は、辿った先の URL をここに書き戻す）。同じホストの中の転送も断る。
+  **利用者の `HttpClient` の設定（`AllowAutoRedirect`）は変えない。** jwks_uri・discovery・メタデータの URL を移したときは、設定の URL を転送の後のものに直す。
+  2026/12/31 までは、辿った先の本文も、エラーの本文もそのまま返していた
+- **資格情報・トークンを送る各口（`SendCoreAsync`）は、`HttpClient` がリダイレクトを辿った応答を受けたら、`InvalidOperationException` にする**（#889。判定は上と同じ `IsRedirected`）。
+  辿った先が作った応答（トークンの応答など）を、送り先の応答として使わないため。送るまでの例外（https でない送り先の `ArgumentException` など）は、従来どおり同期で投げる。
+  **ただし、辿った時点で、要求の本文（`client_secret`・認可コード・リフレッシュ トークンなど）は辿った先へ送られている**（net48 は 307、net10.0 は 307・308 で本文を送り直す。`Authorization` ヘッダは外される。#889 で確かめた）。
+  **送る前に防げるのは、`HttpClient` を作る利用者だけなので、`HttpClientHandler` の `AllowAutoRedirect` を `false` にして作る**（`new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })`。`OAuth2AndOIDCClient.HttpClient`・`RemoteJwkSetStore.HttpClient`・各口の引数の `HttpClient` のどれも）。
+  サンプル（C#・VB）と基盤のサービス（WCFService）は、#889 でこの形にした。2026/12/31 までは、辿った応答もそのまま返していた
 - **SAML2 のメタデータの署名を確かめる口（`SAML2Metadata.ParseSigned`・`GetSignedAsync`）を足した**（SAML Metadata 2.0 4.3.3.2。#801）。
   署名者の公開鍵（`RSA`）を、メタデータの外から受ける。**鍵を渡したら署名は必須**（署名を外した書き換えを通さない）。
   根の `EntityDescriptor` の `ID` を指す、根の直下の enveloped の署名だけを受け、変換は enveloped（必須。3.1.1）と Exclusive C14N だけ（3.1.4）。

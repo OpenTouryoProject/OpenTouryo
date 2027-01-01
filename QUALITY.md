@@ -113,15 +113,17 @@
 - [ ] 署名の検証が、**署名の対象と、実際に使う要素の一致**まで見ているか（XML 署名の付け替え）
 - [ ] XML の要素（`Signature` など）を、**名前空間と局所名で探しているか**（名前だけでは、接頭辞の付いた `<dsig:Signature>` を見つけられない。#739）
 - [ ] **相手が選んだ鍵**（DPoP の証明のヘッダの `jwk` など）で検証するとき、**RSA の鍵の長さ（2048 ビット以上）を確かめているか**（`JwsFactory.HasAcceptableKeyLength`。RFC 7518 3.3・3.5。#749）
-- [ ] **署名器・検証器・JWE を、鍵を受け取って作る口を足したなら、その口でも鍵の長さを確かめているか**（`JwsFactory.RequireAcceptableKeyLength`。HMAC はハッシュの出力以上、RSA は 2048 ビット以上。RFC 7518 3.2・3.3・3.5・4.2・4.3。#816）。
+- [ ] **署名器・検証器・JWE を、鍵を受け取って作る口を足したなら、その口でも鍵の長さを確かめているか**（`JwsFactory.RequireAcceptableKeyLength`。HMAC はハッシュの出力以上、RSA は 2048 ビット以上。RFC 7518 3.2・3.3・3.5・4.2・4.3。#816。ROCA（CVE-2017-15361）の弱い RSA 鍵も、長さが足りても断る。`JwsFactory.IsRocaVulnerable`。#885）。
       **XML 署名・HTTP-Redirect の署名（`SignedXml2`・`SAML2Bindings`）も同じ**（作る口は例外、検証する口は false。NIST SP 800-131A Rev. 2 3 節 Table 2。#828）
-- [ ] **JWS・JWE の検証・復号の口を足したなら、ヘッダの `crit` と、Compact Serialization の形を確かめているか**（`JWS.HasUnderstoodCritOrNone`・`JWS.IsCompactSerialization`。理解できない拡張を挙げたもの・区切りの数や base64url の文字が違うものは無効。RFC 7515 4.1.11・5.2・RFC 7516 4.1.13・5.2。#813・#814・#818）。
+- [ ] **JWS・JWE の検証・復号の口を足したなら、ヘッダの `crit` と、Compact Serialization の形を確かめているか**（`JWS.HasUnderstoodCritOrNone`・`JWS.IsCompactSerialization`。理解できない拡張を挙げたもの・区切りの数や base64url の文字が違うもの・最後の文字の使われないビットが 0 でないもの（RFC 4648 3.5。#886）は無効。RFC 7515 4.1.11・5.2・RFC 7516 4.1.13・5.2。#813・#814・#818）。
       JWE は、**戻さない `zip` を断り（`JWE.HasNoZip`。RFC 7516 4.1.3）、復号した CEK の長さを `enc` と比べているか**（違えば乱数の CEK に差し替えて認証タグで失敗させる。その場で断ると長さの誤りを区別できる。RFC 7516 5.2 の手順 9、11.5 節。#818）。
       **鍵の復号が例外を投げたとき（RSA1_5 の詰め物の誤りなど）も、同じく乱数の CEK で進めているか**（RFC 7516 11.5。#819）
+- [ ] **JWK・鍵の組から署名の検証器を作る口を足したなら、`use`・`key_ops` が検証を表す鍵だけを使い（`JwsFactory.IsUsableForVerify`。RFC 7517 4.2・4.3）、鍵の組からは `kid` と `alg` で 1 本に選んでいるか**（`JwkSet.SelectJwkForVerify`。同じ `kid` の鍵が 2 本以上なら曖昧として使わない・秘密の値を持つ鍵を信じない。RFC 7517 4.5。`kid` が最初に合った鍵を使うと、暗号化用の鍵・公開された秘密鍵でも検証する。Wycheproof のベクタで見つかった。#884）
 - [ ] **1 つの鍵を、1 つの alg でだけ使っているか**（同じ秘密鍵で RSA-OAEP と RSA1_5 の両方を受けない。`CmnJwtToken.DecryptionAlg`。JWK の `alg` と照合するなら `JwsFactory.MatchJwkAlg`（既定 `false`。相互運用のため）。RFC 8725 3.1・3.2。#819）
 - [ ] **JWK・JWK Set を作る・読む口を足したなら、JSON として作り（文字列の連結で組み立てない）、重なる名前で前の値を使っていないか**（`JWS_HS*` の `JWK` は一重引用符で JSON でなく、`JwkSet` は重なる `keys` を連ねていた。Newtonsoft.Json の読み手が寛容なので、部品どうしでは気付けない。RFC 7517 4・5。#817）
 - [ ] **JOSE のヘッダ・JWT のクレーム・JWE の平文を、UTF-8 として正しいときだけ読んでいるか**（`JWS.TryDecodeUtf8`・`CmnJwtToken.TryReadPayloadString`。
       `CustomEncode.ByteToString`・`Encoding.UTF8` は、正しくないバイト列を置き換え文字（U+FFFD）にして読み、断らない。RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
+- [ ] **仕様が 64 ビットと定める長さ・ビット数（AES-CBC-HMAC の AL など）を、`int` で計算していないか**（AAD が 2^28 バイト以上で `int` の 8 倍があふれる。RFC 7518 5.2.2.1。`AeadAesCbc.ComputeAL`。#887。#878 で、nimbus-jose-jwt・go-jose の advisory を当てて見つかった）
 - [ ] 既存の暗号文・署名を、変更後も読めるか（互換性）
 
 ### SAML2・OAuth2 / OIDC のクライアント（`Framework.Authentication`）
@@ -164,7 +166,8 @@
 - [ ] **複数の認可サーバのアクセス トークンを受ける口で、`aud`・鍵・`typ` を、トークンの `iss` で選んだ組の値だけで確かめているか**（組の `aud` を合わせた中から探すと、認可サーバ A のクライアントの値を B のトークンが名乗れる。RFC 7519 4.1.3。組を選ぶ `iss` は署名の前の値なので、署名の後にもう一度照合する。一覧に無い `iss` で鍵を取りに行かない。`AccessToken.Verify` の組の一覧の版・設定 `OAuth2AndOidcTrustedIssuers`。#855）
 - [ ] **受けるすべての JWT（ID トークン・アクセス トークン・JARM の応答・要求オブジェクト・クライアントの assertion）で、`exp` と、在れば `nbf` を確かめているか**（RFC 7519 4.1.4・4.1.5）。
       一部の口だけが確かめ、ほかの口が抜けていた（#803。#756 の要求の一覧で見つかった。`iss`・`aud` を受けない `[Obsolete]` の版は、`aud` と同じく対象外）
-- [ ] **資格情報・トークンを送る口を足したなら、送信の共通の場所（`SendCoreAsync`）を通し、送り先の URL が `https`（かループバックの `http`）かを確かめているか**（RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2。`HttpClient` で直に送ると確かめを迂回する。汎用の `SendAsync` は確かめない口である。判定は `UriOperator.IsHttpsOrLoopback` で揃え、口ごとに別の判定を作らない。鍵・メタデータを取る口を足すなら、取得の共通の場所（`GetStringAsync`）を通す（https でなければ取りに行かずに空を返す。#811）。#806）
+- [ ] **資格情報・トークンを送る口を足したなら、送信の共通の場所（`SendCoreAsync`）を通し、送り先の URL が `https`（かループバックの `http`）かを確かめているか**（RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2。`HttpClient` で直に送ると確かめを迂回する。汎用の `SendAsync` は確かめない口である。判定は `UriOperator.IsHttpsOrLoopback` で揃え、口ごとに別の判定を作らない。鍵・メタデータを取る口を足すなら、取得の共通の場所（`GetStringAsync`）を通す（https でなければ取りに行かずに空を返す。#811。`HttpClient` がリダイレクトを辿った応答・2xx でない応答も空にする。送る前の URL を確かめても、辿った先の鍵を使えば確かめを迂回する。#888）。#806）
+- [ ] **`HttpClient` を作るサンプル・文書の例・基盤のサービスを足したなら、`HttpClientHandler` の `AllowAutoRedirect` を `false` にしているか**（既定の `true` では、307・308 の転送で、要求の本文の `client_secret`・認可コードなどを転送先へ送り直す。部品は、辿った応答を送る口では例外に・取得では空にするが、送られた本文は取り戻せない。#889）
 - [ ] トークン要求などで、**受けた資格情報（`client_secret` など）を黙って捨てていないか**。秘密を持つクライアントは、PKCE を併用しても認証する（RFC 6749 3.2.1）。
       MPAS は PKCE だけの引き換えを許すことがあるので、MPAS 同士の E2E では気付けない。単体テストで本文・ヘッダを確かめる（#758）
       **秘密を持つクライアントが認証して送る口が、すべてのグラントの要求に在るか**（デバイス グラントの認可要求・Token 要求にも RFC 6749 3.2.1 の認証が掛かる。RFC 8628 3.1・3.4。#810）
@@ -179,7 +182,7 @@
       **`localhost` どうしは同じサイト**（`SameSite` の「サイト」はポートを含まない）で、HttpClient の E2E は `SameSite` を見ない。
       既定値は場所ごとにばらばらである（net48：`HttpCookie` は指定なし・セッションと Forms 認証は `Lax`。net10.0 のサンプル：Cookie ポリシーで `Strict`）。
       サンプルなら `Samples4SpRp/E2E/BrowserLoginE2E.ps1`（アプリを `127.0.0.1`、IdP（MPAS のスタブか Keycloak）を `localhost` で開く）を回す（#743・#745。#741 は手元のブラウザでしか見つからなかった。
-      CI の `linux-stub`・`linux-kck` は net10.0 を chromium で回すだけ（#764）なので、net48 の戻りの口・Cookie を変えたなら手元で回す）
+      CI は、`linux-stub`・`linux-kck` が net10.0 を、`win-kck`・`win-stub` が net48 を chromium で回す（#764・#870）。firefox は CI で回さないので、戻りの口・Cookie を変えたなら手元で firefox も回す）
 - [ ] 公開 API のパラメタ・既定値を変えていないか
 
 ### Web のセキュリティ（`Framework.Presentation`・`Business.Presentation`）

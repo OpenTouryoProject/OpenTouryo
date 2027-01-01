@@ -38,6 +38,8 @@
 //*  2026/12/16  玄人 幸道         RSA の鍵が 2048 ビットより短ければ、Create が ArgumentException、Verify が false になるテストを足し、
 //*                                ほかのテストの鍵を 2048 ビットにした（net48 の RSA.Create() は 1024 ビット。#828）
 //*  2026/12/16  玄人 幸道         受ける署名の方式（SignatureMethod・DigestMethod）の一覧を渡す Verify のテストを足した（#822）
+//*  2027/01/01  玄人 幸道         似た実装の advisory の型（KeyInfo の鍵・HMAC・DigestValue のコメント・参照が 2 つ・根が 2 つ・変換の数）で、Verify が false になるテストを足した（#879）
+//*  2027/01/02  玄人 幸道         信頼する鍵で署名した、XSLT の変換を持つ文書で、Verify が false になるテストを足した（XML Signature Best Practices の Best Practice 3。#875）
 //**********************************************************************************
 
 using System;
@@ -783,6 +785,319 @@ namespace TestPublic.Security.Xml
                 bool result = true;
                 Assert.That(() => result = new SignedXml2(rsa).Verify(xml, "b"), Throws.Nothing);
                 Assert.That(result, Is.False);
+            }
+        }
+
+        #endregion
+
+        #region 似た実装の advisory の型（#879）
+
+        /// <summary>
+        /// SignedXml2.Create と同じ形（Exclusive C14N・enveloped・b の直下）で、参照・鍵を組み立てて署名する（#879）。
+        /// </summary>
+        /// <param name="xml">署名する XML（b を持つ）</param>
+        /// <param name="configure">参照・KeyInfo を足す</param>
+        /// <param name="compute">署名を計算する</param>
+        /// <returns>署名した XML</returns>
+        private static string SignCustom(string xml,
+            Action<System.Security.Cryptography.Xml.SignedXml> configure,
+            Action<System.Security.Cryptography.Xml.SignedXml> compute)
+        {
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(xml);
+
+            System.Security.Cryptography.Xml.SignedXml signedXml = new System.Security.Cryptography.Xml.SignedXml(doc);
+            signedXml.SignedInfo.CanonicalizationMethod = ExcC14N;
+            configure(signedXml);
+            compute(signedXml);
+            doc.SelectSingleNode("//b").AppendChild(doc.ImportNode(signedXml.GetXml(), true));
+            return doc.OuterXml;
+        }
+
+        /// <summary>enveloped・Exclusive C14N の変換を持つ参照</summary>
+        /// <param name="uri">参照の URI（#id）</param>
+        /// <returns>Reference</returns>
+        private static System.Security.Cryptography.Xml.Reference EnvelopedReference(string uri)
+        {
+            System.Security.Cryptography.Xml.Reference reference = new System.Security.Cryptography.Xml.Reference(uri);
+            reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigEnvelopedSignatureTransform());
+            reference.AddTransform(new System.Security.Cryptography.Xml.XmlDsigExcC14NTransform());
+            return reference;
+        }
+
+        /// <summary>
+        /// **署名の中の鍵（KeyInfo）では確かめない。** 書き換えた文書を攻撃者の鍵で署名し直し、その公開鍵を KeyInfo に入れても、
+        /// Verify は、コンストラクタで受けた鍵で確かめるので false（pysaml2 の GHSA-5p3x-r448-pc62・xml-crypto の GHSA-2xp3-57p7-qf4v）。
+        /// 対照として、.NET の SignedXml.CheckSignature()（鍵を渡さない版）は KeyInfo の鍵で確かめ、true を返すことも見る。
+        /// </summary>
+        [Test]
+        [Basis("#879（GHSA-5p3x-r448-pc62・GHSA-2xp3-57p7-qf4v：署名の中の KeyInfo の鍵で確かめ、誰の署名でも通す）")]
+        public void KeyInfoOfAttacker_False()
+        {
+            using (RSA trusted = RSA.Create(2048))
+            using (RSA attacker = RSA.Create(2048))
+            {
+                string resigned = SignCustom(Xml.Replace(">value<", ">evil<"),
+                    sx =>
+                    {
+                        sx.SigningKey = attacker;
+                        sx.AddReference(EnvelopedReference("#b"));
+                        sx.KeyInfo = new System.Security.Cryptography.Xml.KeyInfo();
+                        sx.KeyInfo.AddClause(new System.Security.Cryptography.Xml.RSAKeyValue(attacker));
+                    },
+                    sx => sx.ComputeSignature());
+
+                Assert.That(new SignedXml2(trusted).Verify(resigned, "b"), Is.False, "受けた鍵で確かめる");
+                Assert.That(new SignedXml2(trusted).Verify(resigned, "b", Sha2), Is.False, "受けた鍵で確かめる（方式を限る版）");
+
+                // 対照：署名そのものは正しい（攻撃者の鍵でなら通る。KeyInfo の鍵で確かめる .NET の版も通す）
+                Assert.That(new SignedXml2(attacker).Verify(resigned, "b"), Is.True, "対照：攻撃者の鍵");
+                XmlDocument doc = new XmlDocument();
+                doc.LoadXml(resigned);
+                System.Security.Cryptography.Xml.SignedXml control = new System.Security.Cryptography.Xml.SignedXml(doc);
+                control.LoadXml((XmlElement)doc.GetElementsByTagName("Signature", "http://www.w3.org/2000/09/xmldsig#")[0]);
+                Assert.That(control.CheckSignature(), Is.True, "対照：KeyInfo の鍵で確かめる .NET の版");
+            }
+        }
+
+        /// <summary>
+        /// **HMAC の署名を、公開鍵を秘密にして作っても通らない**（xml-crypto の GHSA-c27r-x354-4m68。公開鍵だけを知る攻撃者が、
+        /// 検証の鍵を HMAC の秘密として使わせる）。方式を限る版は SignatureMethod で断り、限らない版も、RSA の鍵では HMAC を確かめない。
+        /// </summary>
+        [Test]
+        [Basis("設計：SignedXml2.Verify（signatureMethods を受ける版）の remarks（SignatureMethod が一覧に無ければ false。#822）")]
+        [Basis("#879（GHSA-c27r-x354-4m68：HMAC の署名を、RSA の公開鍵を秘密にして通す）")]
+        [Observation("方式を限らない版が false になるのは、.NET の SignedXml.CheckSignature(AsymmetricAlgorithm) が HMAC の方式を解釈できず、例外を投げるため（SignedXml2 は false にする）")]
+        public void HmacWithPublicKey_False()
+        {
+            using (RSA trusted = RSA.Create(2048))
+            {
+                RSAParameters p = trusted.ExportParameters(false);
+                byte[] secret = new byte[p.Modulus.Length + p.Exponent.Length];
+                Buffer.BlockCopy(p.Modulus, 0, secret, 0, p.Modulus.Length);
+                Buffer.BlockCopy(p.Exponent, 0, secret, p.Modulus.Length, p.Exponent.Length);
+
+                foreach (KeyedHashAlgorithm hmac in new KeyedHashAlgorithm[] { new HMACSHA1(secret), new HMACSHA256(secret) })
+                {
+                    using (hmac)
+                    {
+                        string signed = SignCustom(Xml.Replace(">value<", ">evil<"),
+                            sx => sx.AddReference(EnvelopedReference("#b")),
+                            sx => sx.ComputeSignature(hmac));
+                        Assert.That(signed, Does.Contain("hmac-sha"), "HMAC の方式で署名した");
+
+                        bool result = true;
+                        Assert.That(() => result = new SignedXml2(trusted).Verify(signed, "b"), Throws.Nothing);
+                        Assert.That(result, Is.False, "方式を限らない版");
+                        Assert.That(new SignedXml2(trusted).Verify(signed, "b", Sha2), Is.False, "方式を限る版");
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// **DigestValue の中のコメントで、ダイジェストを読み違えない**（xml-crypto の GHSA-x3m8-899r-f7c3）。
+        /// 書き換えた内容のダイジェストをコメントに入れ、その後ろに元のダイジェストを置くと、SignedInfo の正規化（コメントを除く）は
+        /// 元のままなので署名は合う。ダイジェストをコメントから読む検証は、書き換えを通してしまう。
+        /// </summary>
+        [Test]
+        [Basis("W3C XML Signature 1.1 3.2.1（参照の検証：計算したダイジェストを DigestValue と比べ、違えば検証に失敗する）")]
+        [Basis("#879（GHSA-x3m8-899r-f7c3：DigestValue の中のコメントで、ダイジェストを読み違える）")]
+        public void DigestValueComment_False()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                string signed = sx.Create(Xml, "b").OuterXml;
+                string evil = Xml.Replace(">value<", ">evil<");
+
+                string original = DigestValueOf(signed);
+                string evilDigest = DigestValueOf(sx.Create(evil, "b").OuterXml);
+                Assert.That(evilDigest, Is.Not.EqualTo(original));
+
+                string attack = signed
+                    .Replace(">value<", ">evil<")
+                    .Replace("<DigestValue>" + original + "</DigestValue>",
+                             "<DigestValue><!--" + evilDigest + "-->" + original + "</DigestValue>");
+                Assert.That(attack, Does.Contain("<!--" + evilDigest + "-->"));
+
+                Assert.That(sx.Verify(attack, "b"), Is.False);
+                Assert.That(sx.Verify(attack, "b", Sha2), Is.False);
+            }
+        }
+
+        /// <summary>
+        /// 書き換えていない文書の DigestValue にコメントを入れても、値の全体（コメントを除く）で読むので、検証は通る（DigestValueComment_False の対照）。
+        /// </summary>
+        [Test]
+        [Observation(".NET の SignedXml が DigestValue を InnerText（コメントを除くテキストの全体）で読むことを写した。SignedXml2 に約束は無い")]
+        public void DigestValueComment_Unmodified_True()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                string signed = sx.Create(Xml, "b").OuterXml;
+                string original = DigestValueOf(signed);
+                int half = original.Length / 2;
+
+                string commented = signed.Replace("<DigestValue>" + original + "</DigestValue>",
+                    "<DigestValue>" + original.Substring(0, half) + "<!--x-->" + original.Substring(half) + "</DigestValue>");
+                Assert.That(commented, Does.Contain("<!--x-->"));
+
+                Assert.That(sx.Verify(commented, "b"), Is.True);
+            }
+        }
+
+        /// <summary>署名した XML の DigestValue（1 つ目）</summary>
+        /// <param name="signed">署名した XML</param>
+        /// <returns>DigestValue の文字列</returns>
+        private static string DigestValueOf(string signed)
+        {
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(signed);
+            return doc.GetElementsByTagName("DigestValue", "http://www.w3.org/2000/09/xmldsig#")[0].InnerText;
+        }
+
+        /// <summary>
+        /// **参照が 2 つある署名は、どちらも正しくても false**（xml-crypto の GHSA-9p8x-f768-wp2g：参照が複数あると、署名していない要素を
+        /// 署名したと取り違える。goxmldsig の GHSA-479m-364c-43vc：同じ ID を指す参照の、最後の 1 つを使う）。
+        /// 対照として、.NET の SignedXml.CheckSignature は、この署名を通すことも見る（断るのは部品）。
+        /// </summary>
+        [Test]
+        [Basis("SAML 2.0 Core 5.4.2（署名は、署名する要素の根の ID への同じ文書の参照を 1 つだけ持つ）")]
+        [Basis("設計：SignedXml2.Verify の注記（署名の付け替え対策）（署名が、検証する要素ちょうど 1 つ（#referenceId）を指していること）")]
+        [Basis("#879（GHSA-9p8x-f768-wp2g・GHSA-479m-364c-43vc：参照が複数ある署名で、署名した要素を取り違える）")]
+        public void TwoReferences_False()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                string signed = SignCustom(Xml,
+                    sx =>
+                    {
+                        sx.SigningKey = rsa;
+                        sx.AddReference(EnvelopedReference("#b"));
+                        sx.AddReference(EnvelopedReference("#a"));
+                    },
+                    sx => sx.ComputeSignature());
+
+                Assert.That(new SignedXml2(rsa).Verify(signed, "b"), Is.False);
+                Assert.That(new SignedXml2(rsa).Verify(signed, "b", Sha2), Is.False);
+
+                // 対照：.NET の SignedXml は、2 つの参照とも正しければ通す
+                XmlDocument doc = new XmlDocument();
+                doc.LoadXml(signed);
+                System.Security.Cryptography.Xml.SignedXml control = new System.Security.Cryptography.Xml.SignedXml(doc);
+                control.LoadXml((XmlElement)doc.GetElementsByTagName("Signature", "http://www.w3.org/2000/09/xmldsig#")[0]);
+                Assert.That(control.CheckSignature(rsa), Is.True, "対照：.NET の SignedXml");
+            }
+        }
+
+        /// <summary>
+        /// **根の要素が 2 つある文字列は、読めない XML として false**（passport-saml・node-saml の GHSA-m974-647v-whv7：
+        /// 署名を確かめる根と、値を読む根が分かれる）。署名した文書の前にも後ろにも、別の根を足してみる。
+        /// </summary>
+        [Test]
+        [Basis("XML 1.0 2.1（整形式の文書は、根の要素をちょうど 1 つ持つ。document ::= prolog element Misc*）")]
+        [Basis("設計：SignedXml2.Verify の remarks（読めない XML は false。#770）")]
+        [Basis("#879（GHSA-m974-647v-whv7：根の要素が 2 つある文書で、署名を確かめる根と値を読む根が分かれる）")]
+        public void TwoRoots_False()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                string signed = sx.Create(Xml, "b").OuterXml;
+                string evil = "<xml><a ID=\"x\"><b ID=\"y\"><c>evil</c></b></a></xml>";
+
+                foreach (string twoRoots in new[] { evil + signed, signed + evil })
+                {
+                    bool result = true;
+                    Assert.That(() => result = sx.Verify(twoRoots, "b"), Throws.Nothing);
+                    Assert.That(result, Is.False);
+                }
+            }
+        }
+
+        /// <summary>
+        /// **参照に変換を大量に足した文書も、すぐに false**（passport-saml の GHSA-5379-r78w-42h2：変換の数に上限が無く、
+        /// 署名した要素の変換の処理で資源を使わせる）。変換を足すと SignedInfo が変わるので、署名の鍵を持たない者は、
+        /// 変換を実行させる前に断られる（.NET の SignedXml は、参照のダイジェストより先に SignedInfo の署名を確かめる。変換のオブジェクトを作る（読み込む）のは、その前）。
+        /// </summary>
+        [Test]
+        [Basis("#879（GHSA-5379-r78w-42h2：署名した要素の参照に、上限なしに変換を付けられる）")]
+        [Observation(".NET の SignedXml.CheckSignature が、参照の変換を実行する前に SignedInfo の署名を確かめることを写した（かかる時間の上限は、部品の約束ではない）")]
+        public void ManyTransforms_False()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                SignedXml2 sx = new SignedXml2(rsa);
+                string signed = sx.Create(Xml, "b").OuterXml;
+
+                StringBuilder many = new StringBuilder("<Transforms>");
+                for (int i = 0; i < 5000; i++)
+                {
+                    many.Append("<Transform Algorithm=\"").Append(ExcC14N).Append("\" />");
+                }
+                string attack = signed.Replace("<Transforms>", many.ToString());
+                Assert.That(attack.Length, Is.GreaterThan(signed.Length + 5000 * 40));
+
+                System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                bool result = true;
+                Assert.That(() => result = sx.Verify(attack, "b"), Throws.Nothing);
+                watch.Stop();
+
+                Assert.That(result, Is.False);
+                Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(10)));
+            }
+        }
+
+        #endregion
+
+        #region XML Signature Best Practices（#875）
+
+        /// <summary>
+        /// **XSLT の変換を持つ署名は、信頼する鍵で正しく署名されていても false**（XML Signature Best Practices の Best Practice 3：
+        /// XSLT の変換は、資源を使い果たさせ、拡張で任意のコードを動かしうる）。部品は変換を限らず、.NET の SignedXml の既定の一覧
+        /// （C14N・enveloped・base64 など。XSLT・XPath は無い）に任せている。
+        /// 対照として、同じ鍵で、XSLT を使わずに署名した文書は true であることも見る。
+        /// </summary>
+        [Test]
+        [Basis("XML Signature Best Practices（W3C Note。2013-04-11）の Best Practice 3（XSLT の変換を避ける）")]
+        [Observation("false になるのは、.NET の SignedXml.CheckSignature が、既定の一覧に無い変換（XSLT）を持つ参照を断るため（部品は変換を限らない）。.NET の既定が変わると落ちる")]
+        public void XsltTransform_False()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                XmlDocument stylesheet = new XmlDocument();
+                stylesheet.LoadXml(
+                    "<xsl:stylesheet version=\"1.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\">"
+                    + "<xsl:template match=\"@*|node()\"><xsl:copy><xsl:apply-templates select=\"@*|node()\" /></xsl:copy></xsl:template>"
+                    + "</xsl:stylesheet>");
+
+                string signed = SignCustom(Xml,
+                    sx =>
+                    {
+                        sx.SigningKey = rsa;
+                        System.Security.Cryptography.Xml.Reference reference = EnvelopedReference("#b");
+                        System.Security.Cryptography.Xml.XmlDsigXsltTransform xslt = new System.Security.Cryptography.Xml.XmlDsigXsltTransform();
+                        xslt.LoadInnerXml(stylesheet.ChildNodes);
+                        reference.AddTransform(xslt);
+                        sx.AddReference(reference);
+                    },
+                    sx => sx.ComputeSignature());
+
+                Assert.That(signed, Does.Contain("http://www.w3.org/TR/1999/REC-xslt-19991116"), "XSLT の変換を持つ");
+                Assert.That(new SignedXml2(rsa).Verify(signed, "b"), Is.False, "XSLT の変換");
+                Assert.That(new SignedXml2(rsa).Verify(signed, "b", Sha2), Is.False, "XSLT の変換（方式を限る版）");
+
+                // 対照：同じ鍵で、XSLT を使わずに署名した文書は通る
+                string plain = SignCustom(Xml,
+                    sx =>
+                    {
+                        sx.SigningKey = rsa;
+                        sx.AddReference(EnvelopedReference("#b"));
+                    },
+                    sx => sx.ComputeSignature());
+                Assert.That(new SignedXml2(rsa).Verify(plain, "b"), Is.True, "対照：XSLT を使わない");
             }
         }
 

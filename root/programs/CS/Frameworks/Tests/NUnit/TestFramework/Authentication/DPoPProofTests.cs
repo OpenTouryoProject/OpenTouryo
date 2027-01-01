@@ -36,6 +36,8 @@
 //*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //*  2026/12/15  玄人 幸道         Create が、MAC の署名器・種類の違う公開鍵・組でない公開鍵を断ることのテストを足した（#807）
 //*  2026/12/20  玄人 幸道         Create が、署名器のヘッダを作る間だけ書き換え、元に戻すことのテストを足した（#840。#837 のテストを取り下げ、従来の形に合わせた）
+//*  2026/12/31  玄人 幸道         ROCA の弱い RSA 鍵の jwk を断るテスト（Verify_RejectsRocaKey）を追加（#885）
+//*  2027/01/02  玄人 幸道         JSON の形・引用符・波括弧で包んだ証明を断るテスト（Verify_FormatConfusion_Rejected）を追加（#873）
 //**********************************************************************************
 
 using System;
@@ -355,6 +357,42 @@ namespace TestFramework.Authentication
                 new string[] { "RS256" }, out jkt, out payload, out err), Is.False, "algs に無い");
         }
 
+        /// <summary>
+        /// Verify：正しい証明を、JSON の形・引用符・波括弧で包んだものは断る（区切りの数が同じでも）。
+        /// 署名を確かめる前にペイロードを区切りで読む（JwtReader）が、署名は同じ文字列で、Compact Serialization の形を確かめて検証するので、
+        /// 形を確かめずに読んだペイロードだけで通ることは無い。
+        /// </summary>
+        [Test]
+        [Basis("draft-ietf-oauth-rfc8725bis-10 3.14（読むときに JWT が正しい形であることを確かめる。ほかの文字、特に波括弧と引用符を含むものは JWT でなく、断る）・2.13（形の取り違え）")]
+        [Basis("RFC 9449 4.3 の 2（証明は、形の正しい JWT である）")]
+        [Basis("OTR-THR-RFC8725BIS-2.13-1")]
+        public void Verify_FormatConfusion_Rejected()
+        {
+            Key key = CreateKey("ES256");
+            string ok = DPoPProof.Create(key.Signer, key.Public, "POST", TokenEndpoint);
+            string[] p = ok.Split('.');
+
+            string jkt, err;
+            JObject payload;
+            Assert.That(DPoPProof.Verify(ok, "POST", TokenEndpoint, out jkt, out payload, out err), Is.True, "対照：" + err);
+
+            string[][] confused =
+            {
+                new[] { "{\"protected\":\"" + p[0] + "\",\"payload\":\"" + p[1] + "\",\"signature\":\"" + p[2] + "\"}", "Flattened JSON Serialization" },
+                new[] { "{\"a\":\"" + ok + "\"}", "JSON のオブジェクトの値に入れる（区切りの数は同じ）" },
+                new[] { "\"" + ok + "\"", "引用符で包む（区切りの数は同じ）" },
+                new[] { "{" + ok + "}", "波括弧で包む（区切りの数は同じ）" },
+                new[] { ok + "\"", "後ろに引用符" }
+            };
+
+            foreach (string[] c in confused)
+            {
+                bool result = true;
+                Assert.DoesNotThrow(() => result = DPoPProof.Verify(c[0], "POST", TokenEndpoint, out jkt, out payload, out err), c[1]);
+                Assert.That(result, Is.False, c[1]);
+            }
+        }
+
         /// <summary>Verify：jwk の RSA の鍵が 2048 ビットより短い証明は、署名が正しくても断る（#749）。</summary>
         [TestCase("RS256")]
         [TestCase("RS512")]
@@ -385,6 +423,38 @@ namespace TestFramework.Authentication
             Key okKey = CreateKey(alg, 2048);
             string ok = DPoPProof.Create(okKey.Signer, okKey.Public, "POST", TokenEndpoint);
             Assert.That(DPoPProof.Verify(ok, "POST", TokenEndpoint, out jkt, out payload, out err), Is.True, err);
+        }
+
+        /// <summary>
+        /// Verify：jwk が ROCA（CVE-2017-15361）の弱い RSA 鍵（2049 ビット。長さは足りる）の証明は、署名を確かめる前に断る（#885）。
+        /// 鍵は Project Wycheproof（C2SP/wycheproof。Apache-2.0）の json_web_key_test の jws_rsa_roca_key の公開鍵。
+        /// 秘密鍵では署名できない（.NET の RSA が読めない）ので、署名は別の鍵で作る（鍵で断れば、署名は見ない）。
+        /// </summary>
+        [Test]
+        [Basis("CVE-2017-15361（ROCA の鍵は、公開鍵から秘密鍵を求められる）")]
+        [Basis("設計：JwsFactory.HasAcceptableKeyLength の remarks（ROCA の弱い RSA 鍵も false）")]
+        public void Verify_RejectsRocaKey()
+        {
+            JObject rocaJwk = new JObject
+            {
+                ["kty"] = "RSA",
+                ["e"] = "AQAB",
+                ["n"] = "AanFpofbj7KjD4Lf-N2hVMKR7yewSyXhhbirIMTGpfYEhZ_lnt5UoK98DnKIgArXGTu3MaW_HhFw16HGaTDUHqPrId7fe4r11CqRw09yBFuW79V8sYIwHdzCaWflUI6auImYbVfoN9_nD5n8N8SY9DwXw7mwZM9wREPXoDPgOoIWl6q_MPsp7n0zs3Z5ZaiQWOOzl1S9OhwAfSiiOwz6efnXEaxuTEtPd7BjSx7NaFka8Dx9U7YqXy2RFj1O9PjyaDGuRh7YXsX3iMUSP_wSyHQg_c_qHRtKUsNSGCT7OZg0hzm2KphtjnayKJvC64vAbROBR4Ubg6Bxg9IQVZ-QYyE"
+            };
+
+            string proof;
+            using (RSA other = RSA.Create(2048))
+            {
+                Key carrier = CreateKey("RS256");
+                proof = ShortRsaKeyJws.ReSign(DPoPProof.Create(carrier.Signer, carrier.Public, "POST", TokenEndpoint),
+                    other, "RS256", h => h[JwtConst.jwk] = rocaJwk);
+            }
+
+            string jkt, err;
+            JObject payload;
+            Assert.That(DPoPProof.Verify(proof, "POST", TokenEndpoint, out jkt, out payload, out err), Is.False);
+            Assert.That(err, Does.Contain("ROCA"), "署名ではなく、鍵で断っている");
+            Assert.That(jkt, Is.Empty);
         }
 
         /// <summary>Verify：jwk の RSA の鍵の n が無い・BASE64URL でない証明は、例外にせず断る（#749）。</summary>

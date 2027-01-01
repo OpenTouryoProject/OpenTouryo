@@ -49,6 +49,9 @@
 //*                                （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2。設定 OAuth2AndOidcRequireHttps で外せる。汎用の SendAsync は確かめない。#806）
 //*  2026/12/17  玄人 幸道         鍵・メタデータの取得（GetStringAsync）も、取得元の URL が https（かループバックの http）でなければ、取りに行かずに空文字を返すようにした
 //*                                （OIDC Discovery 7.1・RFC 8414 6.1・SAML Metadata 4。設定 OAuth2AndOidcRequireHttps を共有する。#811）
+//*  2027/01/01  玄人 幸道         鍵・メタデータの取得（GetStringAsync）で、リダイレクトを辿った応答と、成功（2xx）でない応答を、空文字にした（#888）
+//*  2027/01/01  玄人 幸道         各口の送信（SendCoreAsync）で、HttpClient がリダイレクトを辿った応答を受けたら、InvalidOperationException にした。
+//*                                HttpClient プロパティの remarks に、AllowAutoRedirect を false にして作ることを書いた（#889）
 //**********************************************************************************
 
 using System;
@@ -87,6 +90,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
     /// **鍵・メタデータの取得（GetJwkSetAsync・GetDiscoveryDocumentAsync・GetRegistrationEndpointAsync、RemoteJwkSetStore・JwkSetStore・
     /// SAML2Metadata.GetAsync）も、取得元の URL が https でなければ取りに行かず、空（取れなかったとき）を返す**（2026/12/17 から。#811）。
     /// 例外にしないのは、取得の口の従来の約束（失敗しても例外にしない）に合わせたもの。判定と設定は、上と同じ。
+    /// **HttpClient がリダイレクトを辿った応答は、各エンドポイントの口では InvalidOperationException にし（#889）、鍵・メタデータの取得では空にする（#888）**。
+    /// 辿った時点で要求は辿った先へ送られているので、HttpClient は AllowAutoRedirect を false にして作ること（HttpClient プロパティの remarks）。
     /// </remarks>
     public partial class OAuth2AndOIDCClient
     {
@@ -99,6 +104,15 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>
         /// get は #634（H-1）で足した。利用側が、自分の渡した共有の HttpClient
         /// （TLS・プロキシ・クライアント証明書の扱いを揃えたもの）を、他のサーバ間通信にも使えるように。
+        /// **HttpClient は、HttpClientHandler の AllowAutoRedirect を false にして作ること**（#889）。
+        /// 既定（true）の HttpClient は 307・308 の転送を辿り、要求の本文（client_secret・認可コード・リフレッシュ トークンなど）を、
+        /// 辿った先へ送り直す（net48 は 307、net10.0 は 307・308）。部品は、辿った応答を受けたら例外にし（送る口。#889）・空にする（鍵・メタデータの取得。#888）が、
+        /// 送られた本文は取り戻せない。各口の引数で渡す HttpClient（#719）・RemoteJwkSetStore.HttpClient も同じ。
+        /// 辿る HttpClient のままなら、これまで動いていた転送（同じホストの中の 301・302 も）は、送る口では InvalidOperationException になる（#889。送り先の URL を転送の後のものに直す）。
+        /// AllowAutoRedirect = false なら、送る口は、受けた 3xx の応答（多くは空の本文）を、例外にせずに返す。
+        /// <code>
+        /// OAuth2AndOIDCClient.HttpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        /// </code>
         /// </remarks>
         public static HttpClient HttpClient
         {
@@ -158,12 +172,44 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// （RFC 6749 10.3・10.4・10.8、RFC 6750 5.3、RFC 7009 2、RFC 8628 3.1、CIBA Core 7、RFC 7591 3、RFC 9449 2）。
         /// 設定 OAuth2AndOidcRequireHttps が false なら確かめない（OAuth2AndOIDCParams.RequireHttps）。
         /// 鍵・メタデータの取得（GetStringAsync）は、ここを通らず、同じ判定（IsAllowedEndpoint）で、例外にせずに空文字を返す（#811）。
+        /// **HttpClient がリダイレクトを辿った応答（応答の RequestMessage.RequestUri が、送った URL と違う）を受けたら、InvalidOperationException にする**（#889。判定は IsRedirected。#888 と同じ）。
+        /// 辿った先が作った応答（トークンの応答など）を、送り先の応答として使わないため。
+        /// ただし、HttpClient が 307・308 を辿った時点で、要求の本文（client_secret・認可コードなど）は辿った先へ送られている（net48 は 307、net10.0 は 307・308。Authorization ヘッダは外される）。
+        /// **送る前に防げるのは、HttpClient を作る利用者だけ**なので、HttpClient は HttpClientHandler の AllowAutoRedirect を false にして作ること（HttpClient プロパティの remarks）。
+        /// **利用者への影響**：辿る HttpClient（既定）で、これまで動いていた転送（同じホストの中の 301・302 も）は、例外になる。送り先の URL を、転送の後のものに直す。
+        /// AllowAutoRedirect = false の HttpClient が受けた 3xx は、辿っていないので例外にせず、従来どおり、その応答を返す（各口は、その本文（多くは空）を返す）。
+        /// 2026-12-31 までは、辿った応答もそのまま返していた。
         /// </remarks>
         private static Task<HttpResponseMessage> SendCoreAsync(HttpRequestMessage httpRequestMessage, HttpClient httpClient)
         {
             HttpClient client = httpClient ?? OAuth2AndOIDCClient._HttpClient;
-            OAuth2AndOIDCClient.RequireHttps(httpRequestMessage.RequestUri, client);
-            return OAuth2AndOIDCClient.SendRawAsync(httpRequestMessage, client);
+            Uri requestUri = httpRequestMessage.RequestUri;
+            OAuth2AndOIDCClient.RequireHttps(requestUri, client);
+
+            // 送るまでの例外（ArgumentException・NullReferenceException）は、従来どおり同期で投げる。
+            Task<HttpResponseMessage> sending = OAuth2AndOIDCClient.SendRawAsync(httpRequestMessage, client);
+            return OAuth2AndOIDCClient.RejectRedirectedAsync(sending, requestUri, client);
+        }
+
+        /// <summary>HttpClient がリダイレクトを辿った応答なら、InvalidOperationException（#889）</summary>
+        /// <param name="sending">送っている Task</param>
+        /// <param name="requestUri">送った URL</param>
+        /// <param name="client">HttpClient</param>
+        /// <returns>HttpResponseMessage（辿っていない応答）</returns>
+        private static async Task<HttpResponseMessage> RejectRedirectedAsync(Task<HttpResponseMessage> sending, Uri requestUri, HttpClient client)
+        {
+            HttpResponseMessage response = await sending.ConfigureAwait(false);
+
+            if (OAuth2AndOIDCClient.IsRedirected(requestUri, client, response))
+            {
+                response.Dispose();
+                throw new InvalidOperationException(
+                    "The HttpClient followed a redirect from the endpoint URL. "
+                    + "The response of the redirected location is not used because the request carries credentials or tokens. "
+                    + "Create the HttpClient with HttpClientHandler.AllowAutoRedirect = false, and set the endpoint URL to the final location.");
+            }
+
+            return response;
         }
 
         /// <summary>送る（送り先の URL を確かめない）</summary>
@@ -233,8 +279,12 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// 相手の公開情報（JWK Set・Discovery・SAML2 メタデータ）を取りに行く口が共有する。
         /// 以前は GetJwkSetAsync の中身で、名前が JwkSet のまま他の取得にも使われていた。
         /// 取れなくても例外にしない（呼び出し側が、設定の値など別の手段に倒せるように）。
-        /// 状態コードは見ない（エラーの本文もそのまま返す。従来の GetJwkSetAsync と同じ）。
         /// **取得元の URL が https（かループバックの http）でなければ、取りに行かずに空文字を返す**（#811。IsAllowedEndpoint）。
+        /// **HttpClient がリダイレクトを辿った応答（応答の RequestMessage.RequestUri が、送った URL と違う）は、本文を読まずに空文字を返す**（#888）。
+        /// 信頼した jwks_uri などが別の場所へ転送すると、その場所の鍵・メタデータを使うことになるため（同じホストの中の転送も断る）。
+        /// 利用者の HttpClient の設定（AllowAutoRedirect）は変えない。URL を移したときは、設定の URL を転送の後のものに直す。
+        /// 応答の RequestMessage・RequestUri が無い（独自の HttpMessageHandler など）ときは、辿っていないとみなす。
+        /// **成功（2xx）でない応答も、本文を読まずに空文字を返す**（#888。2026-12-31 までは状態コードを見ず、エラーの本文もそのまま返していた）。
         /// ただし、設定 OAuth2AndOidcRequireHttps の値が true / false 以外なら FrameworkException（設定の誤りは、通信の失敗と違い、例外で知らせる）。
         /// </remarks>
         internal static Task<string> GetStringAsync(Uri uri)
@@ -248,7 +298,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>本文（HttpClient が無い・通信に失敗したときは空文字）</returns>
         /// <remarks>
         /// RemoteJwkSetStore.HttpClient（jwks_uri などを取りに行く専用の HttpClient）を使うための口。
-        /// 取れなくても例外にしない・状態コードを見ないことは、上の版と同じ。
+        /// 取れなくても例外にしない・リダイレクトを辿った応答と 2xx でない応答を空文字にすることは、上の版と同じ（#888）。
         /// </remarks>
         internal static async Task<string> GetStringAsync(Uri uri, HttpClient httpClient)
         {
@@ -283,7 +333,21 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 try
                 {
                     httpResponseMessage = await client.SendAsync(httpRequestMessage).ConfigureAwait(false);
-                    return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                    if (OAuth2AndOIDCClient.IsRedirected(uri, client, httpResponseMessage))
+                    {
+                        // リダイレクトを辿った（辿った先の鍵・メタデータを使わない。#888）。
+                        Debug.WriteLine("The response was redirected in OAuth2AndOIDCClient.GetStringAsync method.");
+                    }
+                    else if (!httpResponseMessage.IsSuccessStatusCode)
+                    {
+                        // 成功（2xx）でない（エラーの本文を、鍵・メタデータとして返さない。#888）。
+                        Debug.WriteLine("The response status is not success in OAuth2AndOIDCClient.GetStringAsync method.");
+                    }
+                    else
+                    {
+                        return await httpResponseMessage.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -293,6 +357,43 @@ namespace Touryo.Infrastructure.Framework.Authentication
             }
 
             return ""; // 空
+        }
+
+        /// <summary>HttpClient が、リダイレクトを辿った応答か</summary>
+        /// <param name="requestUri">送った URL（相対なら、HttpClient の BaseAddress と合わせて見る）</param>
+        /// <param name="client">HttpClient</param>
+        /// <param name="response">HttpResponseMessage</param>
+        /// <returns>辿ったなら true</returns>
+        /// <remarks>
+        /// HttpClientHandler は、辿った先の URL を、応答の RequestMessage.RequestUri に書き戻す（net48・net10.0。#888 のテストで確かめた）。
+        /// 比べるのは scheme・ホスト・ポート・パス・クエリ（フラグメントは送らないので比べない）。
+        /// 応答の RequestMessage・RequestUri が無いとき・送った URL が絶対にならないときは、false（辿ったとは言えない）。
+        /// </remarks>
+        private static bool IsRedirected(Uri requestUri, HttpClient client, HttpResponseMessage response)
+        {
+            if (response == null || response.RequestMessage == null || response.RequestMessage.RequestUri == null)
+            {
+                return false;
+            }
+
+            Uri sent = requestUri;
+            if (sent != null && !sent.IsAbsoluteUri)
+            {
+                sent = (client != null && client.BaseAddress != null) ? new Uri(client.BaseAddress, sent) : null;
+            }
+            else if (sent == null && client != null)
+            {
+                sent = client.BaseAddress;
+            }
+
+            Uri received = response.RequestMessage.RequestUri;
+            if (sent == null || !received.IsAbsoluteUri)
+            {
+                return false;
+            }
+
+            return Uri.Compare(sent, received, UriComponents.HttpRequestUrl,
+                UriFormat.UriEscaped, StringComparison.Ordinal) != 0;
         }
 
         #endregion

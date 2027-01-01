@@ -43,6 +43,8 @@
 //*  2026/12/17  玄人 幸道         OAuth2AndOIDCClient が、OAuth2AndOidcRequireHttps で送り先の URL が https かを確かめるテストを足した（#806）
 //*  2026/12/17  玄人 幸道         同じ設定で、鍵の取得（GetJwkSetAsync）も確かめることを足した（#811）
 //*  2026/12/21  玄人 幸道         bool を返す AccessToken.Verify を Obsolete にしたので、警告（CS0618）を抑えた（振る舞いは従来どおり確かめる。#851）
+//*  2026/12/31  玄人 幸道         JWK Set から検証鍵を kid と alg で選ぶテスト（CmnJwtToken_SelectsJwkByKidAndAlg）を追加（#884）
+//*  2027/01/01  玄人 幸道         CmnJwtToken.Verify が、ヘッダの jwk を検証の鍵に使わないことのテストを足した（#878）
 //**********************************************************************************
 
 using System;
@@ -667,6 +669,113 @@ namespace TestFramework.Authentication
                         string payload;
                         Assert.That(CmnJwtToken.Verify(sign(shortKey, "short"), out payload), Is.False, "1024 ビットの JWK");
                         Assert.That(CmnJwtToken.Verify(sign(okKey, "ok"), out payload), Is.True, "2048 ビットの JWK");
+                    });
+                }
+                finally
+                {
+                    System.IO.File.Delete(path);
+                }
+            }
+        }
+
+        /// <summary>
+        /// CmnJwtToken.Verify（検証鍵を選ぶ版）：JWK Set（JwkSetFilePath）からは kid と alg で選ぶ。
+        /// 同じ kid の EC と RSA が並べば、RS256 の JWS は RSA の鍵で検証できる。同じ kid の RSA が 2 本なら、曖昧として JWK を使わない（net10.0 だけ。構成を差し替える）。#884
+        /// </summary>
+        [Test]
+        [Basis("RFC 7517 4.5（kty の違う鍵が同じ kid を持つ例。鍵の組の中では鍵ごとに違う kid を使うべき）")]
+        [Basis("設計：CmnJwtToken.SelectVerificationKey の remarks（JWK は kid と alg で選ぶ。2 本以上なら曖昧として引けない）")]
+        public void CmnJwtToken_SelectsJwkByKidAndAlg()
+        {
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "jwkset_" + Guid.NewGuid().ToString("N") + ".json");
+
+            using (RSA key = RSA.Create(2048))
+            using (RSA other = RSA.Create(2048))
+            using (ECDsa ec = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            {
+                JObject ecJwk = JObject.Parse(new EccPublicKeyConverter().ParamToJwk(ec.ExportParameters(false)));
+                ecJwk[JwtConst.kid] = "k1";
+                JObject rsaJwk = JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(key.ExportParameters(false)));
+                rsaJwk[JwtConst.kid] = "k1";
+                JObject dup1 = (JObject)rsaJwk.DeepClone();
+                dup1[JwtConst.kid] = "k2";
+                JObject dup2 = JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(other.ExportParameters(false)));
+                dup2[JwtConst.kid] = "k2";
+
+                Func<string, string> sign = kid =>
+                {
+                    JWS_RS256_Param signer = new JWS_RS256_Param(key.ExportParameters(true));
+                    signer.JWSHeader.kid = kid;
+                    return signer.Create(new JObject { ["sub"] = "user01" }.ToString(Newtonsoft.Json.Formatting.None));
+                };
+
+                try
+                {
+                    // EC を先に置く（kid が最初に合った鍵を引けば、RS256 の検証は失敗する）
+                    System.IO.File.WriteAllText(path, new JObject { ["keys"] = new JArray(ecJwk, rsaJwk, dup1, dup2) }.ToString());
+
+                    WithConfig(new Dictionary<string, string> { { "JwkSetFilePath", path } }, () =>
+                    {
+                        string payload;
+                        Assert.That(CmnJwtToken.Verify(sign("k1"), out payload), Is.True, "同じ kid の EC と RSA：alg で RSA を選ぶ");
+                        // 同じ kid の RSA が 2 本：曖昧なので JWK を使わず、証明書へ倒れる（kid を引けないときと同じ）。
+                        // この構成には証明書（RsaCerFilePath）が無いので、例外で止まる（従来の、引けないときと同じ振る舞い）
+                        bool rejected;
+                        try
+                        {
+                            rejected = !CmnJwtToken.Verify(sign("k2"), out payload);
+                        }
+                        catch (ArgumentException)
+                        {
+                            rejected = true;
+                        }
+
+                        Assert.That(rejected, Is.True, "同じ kid の RSA が 2 本：曖昧");
+                    });
+                }
+                finally
+                {
+                    System.IO.File.Delete(path);
+                }
+            }
+        }
+
+        /// <summary>
+        /// CmnJwtToken.Verify（検証鍵を選ぶ版）：ヘッダの jwk を検証の鍵に使わない。
+        /// 攻撃者の鍵で署名し、その公開鍵をヘッダの jwk に入れ、kid を JWK Set の鍵に合わせても、JWK Set の鍵で確かめるので false（#878）
+        /// </summary>
+        [Test]
+        [Basis("設計：CmnJwtToken.Verify の remarks（jws を渡さないとき、JWK は JwkSetFilePath か jwks_uri から引く）")]
+        [Basis("#878（GHSA-wvwj-cvrp-7pv5・GHSA-jfxm-w8g2-4rcv：ヘッダの jwk の鍵で検証して、署名を偽れる）")]
+        public void CmnJwtToken_IgnoresHeaderJwk()
+        {
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "jwkset_" + Guid.NewGuid().ToString("N") + ".json");
+
+            using (RSA key = RSA.Create(2048))
+            using (RSA attacker = RSA.Create(2048))
+            {
+                JObject rsaJwk = JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(key.ExportParameters(false)));
+                rsaJwk[JwtConst.kid] = "k1";
+                JObject attackerJwk = JObject.Parse(new RsaPublicKeyConverter().ParamToJwk(attacker.ExportParameters(false)));
+
+                Func<RSA, JObject, string> sign = (k, jwk) =>
+                {
+                    JWS_RS256_Param signer = new JWS_RS256_Param(k.ExportParameters(true));
+                    signer.JWSHeader.kid = "k1";
+                    signer.JWSHeader.jwk = jwk;
+                    return signer.Create(new JObject { ["sub"] = "user01" }.ToString(Newtonsoft.Json.Formatting.None));
+                };
+
+                try
+                {
+                    System.IO.File.WriteAllText(path, new JObject { ["keys"] = new JArray(rsaJwk) }.ToString());
+
+                    WithConfig(new Dictionary<string, string> { { "JwkSetFilePath", path } }, () =>
+                    {
+                        string payload;
+                        Assert.That(CmnJwtToken.Verify(sign(key, null), out payload), Is.True, "対照：JWK Set の鍵で署名");
+                        Assert.That(CmnJwtToken.Verify(sign(attacker, attackerJwk), out payload), Is.False, "攻撃者の鍵で署名し、ヘッダの jwk に入れる");
+                        Assert.That(payload, Is.Empty);
                     });
                 }
                 finally

@@ -29,6 +29,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2019/02/04  西野 大介         新規作成
 //*  2026/11/30  玄人 幸道         認証タグの比較を、定数時間（FixedTimeComparer）にした（#735）
+//*  2027/01/01  玄人 幸道         AL（AAD のビット数）を 64 ビットで計算するようにした（#887）
 //**********************************************************************************
 
 using System;
@@ -140,15 +141,37 @@ namespace Touryo.Infrastructure.Public.Security.Aead
         /// <returns>AL value</returns>
         protected byte[] InitAL()
         {
-            // https://tools.ietf.org/html/rfc7516#appendix-B.3
-            byte[] al = new byte[8];
+            return AeadAesCbc.ComputeAL(this.AAD.Length);
+        }
 
-            int cbAAD = this.AAD.Length * 8;
-            for (int i = 7; i > 0; i--)
+        /// <summary>AAD のバイト数から、AL（AAD のビット数）を計算する</summary>
+        /// <param name="aadByteLength">AAD のバイト数</param>
+        /// <returns>AL value（8 オクテット）</returns>
+        /// <remarks>
+        /// RFC 7518 5.2.2.1：AL は、AAD のビット数を 64 ビットの符号なしの整数（ビッグ エンディアン）で表した 8 オクテット。
+        /// 例は RFC 7516 付録 B.3（AAD が 51 オクテットなら [0, 0, 0, 0, 0, 0, 1, 152]）。
+        /// 2026-12-31 までは int で計算し、AAD が 2^28 バイト（256 MiB）以上だとあふれていた（#887）。
+        /// 256 MiB 未満の AAD では、値は変わらない。
+        /// </remarks>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// aadByteLength が負か、ビット数が 64 ビットに収まらない（2^61 バイト以上）とき。
+        /// </exception>
+        protected static byte[] ComputeAL(long aadByteLength)
+        {
+            // 2^61 バイト以上は、8 倍すると 64 ビットの符号なしの整数に収まらない。
+            if (aadByteLength < 0 || aadByteLength >= (1L << 61))
             {
-                al[i] = (byte)(cbAAD % 256);
-                cbAAD = cbAAD / 256;
-                if (cbAAD == 0) break;
+                throw new ArgumentOutOfRangeException("aadByteLength", aadByteLength,
+                    "The bit length of the AAD must fit in a 64-bit unsigned integer.");
+            }
+
+            ulong cbAAD = (ulong)aadByteLength * 8UL;
+
+            byte[] al = new byte[8];
+            for (int i = 7; i >= 0; i--)
+            {
+                al[i] = (byte)(cbAAD & 0xFF);
+                cbAAD >>= 8;
             }
 
             return al;

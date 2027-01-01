@@ -26,6 +26,7 @@
 //*  2026/10/22  玄人 幸道         新規作成（#634）
 //*  2026/10/22  玄人 幸道         EC・oct の指紋の値を固定した（正規化の JSON の組み立てを変えても、値が変わらないことを見る）
 //*  2026/10/29  玄人 幸道         期待値の根拠（Basis）を付けた（#640）
+//*  2026/12/31  玄人 幸道         ToPublic が key_ops を公開鍵の操作に写すテスト（ToPublic_KeyOps）を追加（#884）
 //**********************************************************************************
 
 using System;
@@ -152,6 +153,35 @@ namespace TestPublic.Security.Jwt
             Assert.That(JwkOperator.IsPublicOnly(JObject.Parse("{\"kty\":\"oct\",\"k\":\"AAEC\"}")), Is.False, "共通鍵は秘密");
             Assert.That(JwkOperator.IsPublicOnly(null), Is.False);
             Assert.Throws<ArgumentNullException>(() => JwkOperator.ToPublic(null));
+        }
+
+        /// <summary>
+        /// ToPublic：key_ops の秘密鍵の操作を、対になる公開鍵の操作に写す。できた公開鍵から検証器を作れる。#884
+        /// </summary>
+        /// <param name="ops">秘密鍵の key_ops</param>
+        /// <param name="expected">公開鍵の key_ops</param>
+        [TestCase("[\"sign\"]", "[\"verify\"]")]
+        [TestCase("[\"sign\",\"verify\"]", "[\"verify\"]")]
+        [TestCase("[\"decrypt\",\"unwrapKey\"]", "[\"encrypt\",\"wrapKey\"]")]
+        [TestCase("[\"deriveKey\",\"x-nunit\"]", "[\"deriveKey\",\"x-nunit\"]")]
+        [Basis("RFC 7517 4.3（sign は署名の作成、verify は検証。encrypt と decrypt、wrapKey と unwrapKey は組）")]
+        [Basis("設計：JwkOperator.ToPublic の remarks（key_ops の秘密鍵の操作は、対になる公開鍵の操作に写す）")]
+        public void ToPublic_KeyOps(string ops, string expected)
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                JObject priv = JObject.Parse(new RsaPrivateKeyConverter().ParamToJwk(rsa.ExportParameters(true)));
+                priv["key_ops"] = JArray.Parse(ops);
+
+                JObject pub = JwkOperator.ToPublic(priv);
+                Assert.That(JToken.DeepEquals(pub["key_ops"], JArray.Parse(expected)), Is.True, pub["key_ops"].ToString());
+                Assert.That(JToken.DeepEquals(priv["key_ops"], JArray.Parse(ops)), Is.True, "引数は変えない");
+
+                if (ops.Contains("sign"))
+                {
+                    Assert.That(JwsFactory.CreateFromJwk("RS256", pub), Is.Not.Null, "写した公開鍵から検証器を作れる");
+                }
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 ﻿//**********************************************************************************
 //* Copyright (C) 2007,2016 Hitachi Solutions,Ltd.
+//*  2026/12/31  玄人 幸道         jws を渡されないときの検証鍵を、kid と alg で選ぶようにした（JwkSet.SelectJwkForVerify。#884）
 //**********************************************************************************
 
 #region Apache License
@@ -363,6 +364,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <returns>検証鍵（選べなければ null）</returns>
         /// <remarks>
         /// **kid で JWK を引けたら、その JWK を alg で使う**（JwsFactory.CreateFromJwk。kty・crv が alg と合わなければ null）。
+        /// **JWK は kid と alg で選ぶ**（JwkSet.SelectJwkForVerify。合う鍵が 2 本以上なら曖昧として引けない。秘密の値を持つ鍵は使わない。#884）。
+        /// 2026/12/31 までは、kid が最初に合った鍵を引いていた。
         /// **RSA の JWK は 2048 ビット以上でなければ null**（JwsFactory.HasAcceptableKeyLength。RFC 7518 3.3・3.5。#754）。
         /// JWK は、OAuth2AndOIDCParams.JwkSetFilePath が無ければ jwks_uri（JwkSetStore）から、在れば自分の JWK Set から引く（従来どおり）。
         /// **引けなければ、証明書を使う**（RS256 は RsaCerFilePath、ES256 は EcdsaCerFilePath。ほかの alg は null）。
@@ -377,17 +380,17 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 if (string.IsNullOrEmpty(OAuth2AndOIDCParams.JwkSetFilePath))
                 {
                     // jku(jwks_uri)使用のカバレッジ（Client側）。jku は使わない（廃止）
-                    jwkObject = JwkSetStore.GetInstance().GetJwkObject(kid);
+                    jwkObject = JwkSetStore.GetInstance().GetJwkObject(kid, alg);
                     if (jwkObject == null)
                     {
-                        jwkObject = JwkSetStore.GetInstance().SetJwkSetObject(kid);
+                        jwkObject = JwkSetStore.GetInstance().SetJwkSetObject(kid, alg);
                     }
                 }
                 else if (ResourceLoader.Exists(OAuth2AndOIDCParams.JwkSetFilePath, false))
                 {
                     // JwkSet使用のカバレッジ（AuthZ側でClient側テストを行うためのカバレージ）
                     JwkSet jwkSet = JwkSet.LoadJwkSet(OAuth2AndOIDCParams.JwkSetFilePath);
-                    jwkObject = JwkSet.GetJwkObject(jwkSet, kid);
+                    jwkObject = JwkSet.GetJwkObject(jwkSet, kid, alg);
                 }
             }
 

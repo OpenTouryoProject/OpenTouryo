@@ -25,6 +25,7 @@
 //*  ----------  ----------------  -------------------------------------------------
 //*  2026/12/29  玄人 幸道         新規作成（#855）
 //*  2026/12/29  玄人 幸道         設定 OAuth2AndOidcTrustedIssuers を読む、設定の版と、JSON の文字列を読む口のテストを足した（#855）
+//*  2027/01/01  玄人 幸道         署名を確かめる前に iss を読むペイロードが、入れ子のとても深い JSON でも、例外にせず InvalidIssuer で断り、鍵を取りに行かないことのテストを足した（#878）
 //**********************************************************************************
 
 using System;
@@ -177,6 +178,27 @@ namespace TestFramework.Authentication
 
                 Assert.That(http.Requests.ConvertAll(x => x.Item1.RequestUri.AbsoluteUri), Is.EqualTo(new[] { JwksA, JwksB }),
                     "それぞれの jwks_uri から 1 回ずつ引いた");
+            }
+        }
+
+        /// <summary>
+        /// 署名を確かめる前に iss を読むペイロードが、入れ子のとても深い JSON（10000 段の配列）でも、例外にせず InvalidIssuer で断る。
+        /// 組を選べないので、鍵も取りに行かない。#878
+        /// </summary>
+        [Test]
+        [Observation("深さの上限は Newtonsoft.Json の既定（JsonReader.MaxDepth。13.0.1 から 64）が決める。部品の約束ではない")]
+        [Basis("#878（GHSA-42vr-xj54-vc7v：署名を確かめる前に読むペイロードの、深い入れ子の JSON で、読み手が落ちる）")]
+        public void DeeplyNestedPayload_InvalidIssuer()
+        {
+            string deep = new string('[', 10000) + new string(']', 10000);
+            string payload = Payload(IssA, AudA).ToString(Formatting.None).TrimEnd('}') + ",\"x\":" + deep + "}";
+
+            using (StubHttp http = this.Server())
+            {
+                AccessTokenVerifyResult r = Verify(this._a.Create(payload));
+                Assert.That(r.IsValid, Is.False);
+                Assert.That(r.Reason, Is.EqualTo(AccessTokenVerifyResult.Reasons.InvalidIssuer));
+                Assert.That(http.Requests, Is.Empty, "鍵を取りに行かない");
             }
         }
 

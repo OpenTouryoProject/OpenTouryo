@@ -18,6 +18,7 @@
 '*  2026/11/05  玄人 幸道         C# 版に合わせて、外部ログインを ROPC から LIR（認可コード ＋ PKCE、ループバック）に替えた（#649）
 '*                                （MPAS のスタブの Device_Client。id_token を検証し、表示名は UserInfo の email）
 '*  2026/11/06  玄人 幸道         コメントの設定キーを、改名後の SpRp_Issuer にした（#666）
+'*  2027/01/01  玄人 幸道         共有の HttpClient を、転送を辿らない（AllowAutoRedirect = false）ものにした（#889）
 '**********************************************************************************
 
 Imports System.Collections.Specialized
@@ -121,7 +122,8 @@ Partial Public Class Login
     ''' **アクセス トークンは、ここでは検証しない。** 受けるのはリソース サーバで、クライアントには中身の約束が無い。
     ''' </remarks>
     Private Async Function ExLoginAsync() As Task(Of Tuple(Of String, String))
-        OAuth2AndOIDCClient.HttpClient = New HttpClient()
+        ' 転送を辿らない（辿ると、要求の本文の資格情報を転送先へ送り直す。#889）
+        OAuth2AndOIDCClient.HttpClient = New HttpClient(New HttpClientHandler With {.AllowAutoRedirect = False})
 
         ' Discovery（**issuer を照合する**。OpenID Connect Discovery 1.0 §4.3）
         Dim json As String = Await OAuth2AndOIDCClient.GetDiscoveryDocumentAsync(New Uri(CmnClientParams.SpRp_DiscoveryUri))
