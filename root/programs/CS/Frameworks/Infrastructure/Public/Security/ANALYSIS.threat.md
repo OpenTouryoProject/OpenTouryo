@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Public.Security の JOSE と、JWT を確かめる部品）
 
-対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`）と、JWT を確かめる `Touryo.Infrastructure.Framework.Authentication` の部品（`CmnJwtToken` など） / 最終更新: 2027-01-02（#756 で作成。#825 で JWE の中の `typ`。#826 でバイト列の口。RFC 8725 と、定数時間の比べ方と乱数の節。#873 で JOSE の各仕様の Security Considerations（3 節））
+対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`）と、JWT を確かめる `Touryo.Infrastructure.Framework.Authentication` の部品（`CmnJwtToken` など） / 最終更新: 2027-01-02（#756 で作成。#825 で JWE の中の `typ`。#826 でバイト列の口。RFC 8725 と、定数時間の比べ方と乱数の節。#873 で JOSE の各仕様の Security Considerations（3 節）と rfc8725bis（4 節））
 
 上位: [`Public/Security/ANALYSIS.md`](ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)（JOSE）・[`Framework/Authentication/ANALYSIS.requirement.md`](../../Framework/Authentication/ANALYSIS.requirement.md)（JWT の検証・OAuth 2.0・OIDC・SAML 2.0）
@@ -151,3 +151,36 @@ Framework.Authentication の箇所（PKCE・`jti`・SAML の ID など）は、[
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | JOSE の Security Considerations | 31 | 12 | 6 | 0 | 0 | 1 | 12 |
+
+---
+
+## 4. JWT の BCP の改訂（draft-ietf-oauth-rfc8725bis）で足された節・変わった節（#873）
+
+原典：draft-ietf-oauth-rfc8725bis-10 JSON Web Token Best Current Practices（2026-08-21。2027-02-22 まで有効な草案）<https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc8725bis/>。
+**RFC 8725 から足された脅威の節（§2.10〜§2.13）と、その対策の節（§3.13〜§3.15）、変わった対策の節（§3.1〜§3.3・§3.10〜§3.12。付録 A）を、1 節と同じ形で当てる。** 変わっていない節は 1 節の行が受け持つ。
+**草案なので、RFC になったら、1 節をこの節と合わせて置き換える**（節の番号が変わりうる。ID は、この版の節の番号で付けた）。
+
+| ID | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|
+| OTR-THR-RFC8725BIS-2.10-1 | PBES2 の反復回数（`p2c`）を大きくして、受け手に計算させる（§2.10） | 反復回数に上限を持ち、その 2 倍より大きい `p2c` を断る（§3.13 の RECOMMENDED） | — | — | 測らない（対応しない機能。部品は PBES2 を持たない） | `OTR-THR-RFC7518-8.8-1` |
+| OTR-THR-RFC8725BIS-2.11-1 | `alg` を大文字小文字を区別せずに読み、`noNE` などで `none` の拒否リストをすり抜ける（§2.11） | `alg` などの重要なパラメタは、拒否リストでなく許可リストで確かめる（§3.1。原典は小文字の should） | 各 `JWS_*` の `Verify`（ヘッダの `alg` を、検証器の 1 つの alg と序数で比べる）・`JwsFactory.IsSupported`（扱う alg の一覧と序数で比べる） | `JwtBcpBisTests.AlgNoneCaseVariants_Rejected`・`JoseCaseSensitiveTests.Jws_LowerCaseAlg_False` | 測る（#643 から、大文字小文字を揃えずに比べる） | `OTR-THR-RFC8725-2.1-1` |
+| OTR-THR-RFC8725BIS-2.12-1 | `zip` の JWE を展開させ、大きな平文で資源を使わせる（展開の爆弾。§2.12） | 展開した後の大きさに上限を持つ（§3.15 の RECOMMENDED） | `JWE.Decrypt`（`JWE.HasNoZip`。`zip` が在れば、復号も展開もせずに `false`） | `JweRequirementTests.Zip_Rejected` | 測る（#818。展開しないので、上限は要らない。SAML の DEFLATE の上限は `Framework/Authentication/ANALYSIS.threat.md`：#863） | `OTR-THR-RFC8725-2.4-1` |
+| OTR-THR-RFC8725BIS-2.13-1 | JSON Serialization で署名を確かめ、クレームは区切りで分けて読む実装に、両方の形に読める入力を渡す（形の取り違え。§2.13） | 読むときに、JWT が正しい形であることを確かめる。ほかの文字、特に波括弧と引用符を含むものは JWT でなく、断る（§3.14 の MUST） | `JWS` の `Verify`（`JWS.IsCompactSerialization`）・`JWE.Decrypt`・`CmnJwtToken.Verify`・`DPoPProof.Verify`（署名を確かめた文字列から、クレームを読む） | `JwtBcpBisTests.FormatConfusion_Jws_Rejected`・`FormatConfusion_Jwe_Rejected`・`JwtThreatTests.CmnJwtToken_Verify_FormatConfusion_Rejected`・`DPoPProofTests.Verify_FormatConfusion_Rejected`（Framework）・`JwsCompactSerializationTests.Jws_Malformed_False`・`JweRequirementTests.Malformed_Rejected` | 測る（部品は JSON Serialization を受けない。`JwtReader` は形を確かめずに読むが、検証の前の判断（鍵を選ぶ）にだけ使う約束：`JwtReader` の remarks） | `OTR-REQ-RFC7515-5.2-1`・`OTR-REQ-RFC7515-5.2-2` |
+| OTR-THR-RFC8725BIS-3.1-1 | 受ける alg の組を、呼ぶ側が決められない（§3.1。変わった節：MUST に揃えた） | 受ける alg の組を、呼ぶ側が明に決められる仕組みを持つ（§3.1 の MUST）。`alg`・`enc` が鍵と合うことを確かめる | alg ごとの検証器（`JWS_RS256` など）・`JwsFactory.CreateFromJwk(alg, jwk)`・`DPoPProof.Verify`（`algs`）・`CmnJwtToken.Verify` | `OTR-THR-RFC8725-2.1-2` のテスト | 測る（`OTR-THR-RFC8725-2.1-2` と同じ） | `OTR-THR-RFC8725-2.1-2` |
+| OTR-THR-RFC8725BIS-3.1-2 | 1 つの鍵を複数の alg で受ける（§3.1。変わった節） | 1 つの鍵は、ちょうど 1 つの alg で使う（§3.1 の MUST） | `JwsFactory.CreateFromJwk`（`MatchJwkAlg`）・`CmnJwtToken.Verify`（`DecryptionAlg`） | `OTR-THR-RFC8725-2.1-3` のテスト | 一部（`OTR-THR-RFC8725-2.1-3` と同じ。#819） | `OTR-THR-RFC8725-2.1-3` |
+| OTR-THR-RFC8725BIS-3.2-1 | ライブラリが、頼まれずに `none` の JWT を作る（§3.2。変わった節：MUST NOT にした） | 呼ぶ側が明に求めなければ、`none` の JWT を作らない（§3.2 の MUST NOT） | — | — | 測らない（対応しない機能。部品は `none` の署名器を持たない。受けないことは `OTR-THR-RFC8725BIS-2.11-1`） | `OTR-THR-RFC8725-2.1-5` |
+| OTR-THR-RFC8725BIS-3.2-2 | 曲線を名前に含まない `EdDSA` の alg で、どの曲線で確かめるかを取り違える（§3.2。変わった節：`EdDSA` を非推奨にし、RFC 9864 の名前を勧める） | 完全に定まった alg の名前（`Ed25519` など）を使う | — | — | 測らない（対応しない機能。部品は EdDSA を持たない。RSA-PKCS1 v1.5 の非推奨は `OTR-THR-RFC8725-3.2-1`） | `OTR-THR-RFC8725-3.2-1` |
+| OTR-THR-RFC8725BIS-3.3-1 | 復号できたことを、署名を確かめたことと取り違える。署名の無い JWT・JWS・JWE・Nested JWT を見分けずに受ける（§3.3。変わった節） | JWT の暗号の処理をすべて確かめ、どれかが通らなければ JWT 全体を断る（§3.3 の MUST）。受け手が、署名の無い JWT・JWS・JWE・Nested JWT を見分けられる（§3.3 の MUST） | `CmnJwtToken.Verify`（区切りの数で JWS と JWE を見分け、`jwe` を渡せば暗号化を求め、JWE の中は JWS だけを受ける。`none` を受けない） | `JwtTokenTests.CmnJwtToken_Verify_PlainJwsWithJwe`・`CmnJwtToken_Verify_Malformed`・`CmnJwtToken_Verify_NestedJwt`・`JwtThreatTests.NestedJwt_InnerSignatureTampered_Rejected`（Framework） | 測る（`JWE.Decrypt` は中を確かめない。中を確かめるのは `CmnJwtToken.Verify` か使う側：`OTR-THR-RFC8725-2.3-1`） | `OTR-THR-RFC8725-2.3-1` |
+| OTR-THR-RFC8725BIS-3.10-1 | 攻撃者が選べる `kid`・`jku`・`x5u` で、サーバに任意の URL を取らせる（SSRF）。名前の解決で内部の宛先を選ばせる（§3.10。変わった節） | `jku`・`x5u` を許した場所だけに限り、名前の解決の結果を確かめる。`kid` を確かめるか無害にする | `JwkSet`（`kid` は JWK Set の中を文字列で比べるだけ）・`RemoteJwkSetStore`（鍵は、発行者の Discovery の `jwks_uri` を https で取る。#811・#812） | — | 測らない（対応しない機能。部品はヘッダの `jku`・`x5u` を辿らない。`OTR-THR-RFC8725-2.9-1` と同じ） | `OTR-THR-RFC8725-2.9-1` |
+| OTR-THR-RFC8725BIS-3.11-1 | `typ` の `application/` の有無で、種類の確かめをすり抜ける（§3.11。変わった節） | メディア タイプの値で確かめる受け手は、`/` を含まない `typ` を、前に `application/` が在るものとして扱う（§3.11 の MUST） | `JWS.Verify(jwtString, typ)`・`JWS.HasTyp`・`JWE.Decrypt(jwtString, typ, …)`（`JWS.NormalizeTyp`） | `JwsTypTests.Verify_AtJwt_Match`・`JweTypTests.Decrypt_Match` | 測る | `OTR-THR-RFC8725-2.8-1` |
+| OTR-THR-RFC8725BIS-3.11-2 | Nested JWT の外側の `typ` だけを見て、中の JWT の種類を確かめない（§3.11。変わった節） | 明の型の `typ` は、中の JWT に在る（§3.11 の MUST）。受け手は中の `typ` を確かめる | `AccessToken.Verify`（JWE なら、復号して署名を確かめた中の JWS の `typ` を見る。#825） | `AccessTokenVerifyResultTests.NestedJwe_TypOfInnerJws`（Framework） | 一部（`at+jwt` を確かめるのは、`requireAtJwt` を true にしたときだけ：`OTR-THR-RFC8725-2.8-1` と同じ） | `OTR-THR-RFC8725-2.8-1` |
+| OTR-THR-RFC8725BIS-3.12-1 | ある種類の JWT を、別の種類の JWT として受けさせる（§3.12。変わった節：明の型の勧めを広げた） | 種類ごとに、互いに排他な確かめの規則にする（§3.12 の MUST） | `OTR-THR-RFC8725-2.8-1` の部品 | `OTR-THR-RFC8725-2.8-1` のテスト | 一部（`OTR-THR-RFC8725-2.8-1` と同じ。#805） | `OTR-THR-RFC8725-2.8-1` |
+
+- 変わった節のうち、§3.6（圧縮）の文言の直しは、対策が同じなので 1 節の `OTR-THR-RFC8725-2.4-1` が受け持つ
+- **不適合は無い。** 形の取り違え（§3.14 の MUST）は、区切りの数を変えずに波括弧・引用符で包んだ入力を、部品のテストで新たに測った（#873）
+
+### 4.1 集計（2027-01-02）
+
+| 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| rfc8725bis の足された節・変わった節 | 13 | 6 | 3 | 0 | 0 | 0 | 4 |
