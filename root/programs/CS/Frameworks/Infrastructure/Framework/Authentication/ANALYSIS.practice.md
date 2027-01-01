@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.practice.md — 品質確保のプラクティスの一覧（認証の部品の確かめ方の一覧）
 
-対象: 認証の部品。`Touryo.Infrastructure.Public.Security`（`Public/Security/`。JOSE の `Jwt` と、XML 署名の `Xml`）と `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC・SAML 2.0）、それと、その確かめ方（テスト・CI・文書） / 最終更新: 2026-12-31（#852 で作成し、出典の拾い漏れを別のモデルでレビューして 10 行を足し、2 行の状態を直した。一部・未の 35 行を #872〜#882 に起票した）
+対象: 認証の部品。`Touryo.Infrastructure.Public.Security`（`Public/Security/`。JOSE の `Jwt` と、XML 署名の `Xml`）と `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC・SAML 2.0）、それと、その確かめ方（テスト・CI・文書） / 最終更新: 2027-01-01（#852 で作成し、出典の拾い漏れを別のモデルでレビューして 10 行を足し、2 行の状態を直した。一部・未の 35 行を #872〜#882 に起票した。#878・#879 で、6 節の 4 行を当てた）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証）・[`Public/Security/ANALYSIS.md`](../../Public/Security/ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)（JWT の検証・OAuth 2.0・OIDC・SAML 2.0）・[`Public/Security/ANALYSIS.requirement.md`](../../Public/Security/ANALYSIS.requirement.md)（JOSE） /
@@ -126,8 +126,8 @@ NIST SP 800-63C-4 Digital Identity Guidelines: Federation and Assertions（Final
 |---|---|---|---|---|---|
 | PRC-CVE-JOSE | JOSE・JWT の実装の advisory を、`Public.Security` の JOSE と `CmnJwtToken` の同じ口に当てる | 同（npm の `jose`・`jsonwebtoken`・`node-jose`・`openid-client`、PyPI の `pyjwt`・`python-jose`・`authlib`・`jwcrypto`、Maven の `com.nimbusds:nimbus-jose-jwt`・`org.bitbucket.b_c:jose4j`、Go の `github.com/golang-jwt/jwt`・`github.com/go-jose/go-jose`・`gopkg.in/square/go-jose.v2`、RubyGems の `jwt`・`json-jwt`、Composer の `firebase/php-jwt`。93 件（2027-01-01。#878 の本文の時点の 85 件から、`pyjwt`・`authlib` が増えた）。`openid-client` は 0 件） | [`ANALYSIS.cve.md`](ANALYSIS.cve.md) の 2 節（93 行。守る 67・当たらない 23・当たる 0・受け入れた 3） | 当てた | #878 |
 | PRC-CVE-DOTNET | .NET の JWT・OIDC の部品の advisory を当てる（部品と同じ .NET で、同じ役） | 同（NuGet の `System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTokens`（同じ 1 件が両方に載る）、`Microsoft.AspNetCore.Authentication.JwtBearer`（1 件）。`Microsoft.IdentityModel.Tokens`・`Microsoft.IdentityModel.Protocols.OpenIdConnect`・`Microsoft.AspNetCore.Authentication.OpenIdConnect`・`IdentityModel`・`Duende.IdentityModel`・`jose-jwt` は 0 件。計 2 件） | [`ANALYSIS.cve.md`](ANALYSIS.cve.md) の 3 節（2 行。守る 2） | 当てた | #878 |
-| PRC-CVE-SAML | SAML の実装の advisory を、`SAML2Client`・`SAML2Bindings`・`SAML2Metadata` の同じ口に当てる（解析の差の型が多い） | 同（NuGet の `Sustainsys.Saml2`、RubyGems の `ruby-saml`、Composer の `robrichards/xmlseclibs`・`onelogin/php-saml`、npm の `@node-saml/node-saml`・`passport-saml`・`samlify`・`xml-crypto`、PyPI の `pysaml2`、Go の `github.com/russellhaering/goxmldsig`・`github.com/crewjam/saml`、NuGet の `Kentor.AuthServices`（`Sustainsys.Saml2` の前の名前。1 件で、`Sustainsys.Saml2` と重なる）。49 件。`ITfoxtec.Identity.Saml2`・`python3-saml` は 0 件） | 汎用認証サイトの `ANALYSIS-IdP.cve.md` の 2 節（汎用認証サイトの口に当てた。部品の口での判定の行は無い） | 一部 | #863・#879 |
-| PRC-CVE-XMLDSIG | .NET の XML 署名（部品の `SignedXml2` が使う `SignedXml`）の advisory の型を、`SignedXml2` の口に当てる | 同（NuGet の `System.Security.Cryptography.Xml`。15 件） | 依存の版は `PRC-SUP-DEPS` の行が上げる。型を `SignedXml2` の口に当てた行は無い | 未 | #879 |
+| PRC-CVE-SAML | SAML の実装の advisory を、`SAML2Client`・`SAML2Bindings`・`SAML2Metadata` の同じ口に当てる（解析の差の型が多い） | 同（NuGet の `Sustainsys.Saml2`、RubyGems の `ruby-saml`、Composer の `robrichards/xmlseclibs`・`onelogin/php-saml`、npm の `@node-saml/node-saml`・`passport-saml`・`samlify`・`xml-crypto`、PyPI の `pysaml2`、Go の `github.com/russellhaering/goxmldsig`・`github.com/crewjam/saml`、NuGet の `Kentor.AuthServices`（`Sustainsys.Saml2` の前の名前。1 件で、`Sustainsys.Saml2` と重なる）。49 件。`ITfoxtec.Identity.Saml2`・`python3-saml` は 0 件） | [`ANALYSIS.cve.md`](ANALYSIS.cve.md) の 4 節（49 行。守る 34・当たらない 14・当たる 0・受け入れた 1。汎用認証サイトの `ANALYSIS-IdP.cve.md` の 2 節とは独立に、部品の口に当てた） | 当てた | #863・#879 |
+| PRC-CVE-XMLDSIG | .NET の XML 署名（部品の `SignedXml2` が使う `SignedXml`）の advisory の型を、`SignedXml2` の口に当てる | 同（NuGet の `System.Security.Cryptography.Xml`。15 件） | [`ANALYSIS.cve.md`](ANALYSIS.cve.md) の 5 節（15 行。守る 14・当たらない 1・当たる 0。守るのは版で、`PRC-SUP-DEPS` の行の `CheckVulnerability.ps1` が測る） | 当てた | #879 |
 
 ## 7. テストの技法
 
@@ -182,11 +182,11 @@ OpenSSF Scorecard <https://github.com/ossf/scorecard>、GitHub の Dependabot・
 | 3. ASVS 5.0.0 | 9 | 0 | 6 | 1 | 2 | 0 |
 | 4. 改訂・XML 署名・暗号と連携の指針 | 9 | 0 | 6 | 1 | 2 | 0 |
 | 5. 既知の攻撃の型 | 5 | 0 | 4 | 1 | 0 | 0 |
-| 6. 似たライブラリの過去の脆弱性 | 4 | 2 | 1 | 1 | 0 | 0 |
+| 6. 似たライブラリの過去の脆弱性 | 4 | 4 | 0 | 0 | 0 | 0 |
 | 7. テストの技法 | 8 | 5 | 0 | 3 | 0 | 0 |
 | 8. 静的な検査と供給網 | 6 | 6 | 0 | 0 | 0 | 0 |
 | 9. 第三者の検査 | 2 | 1 | 0 | 0 | 1 | 0 |
-| 計 | 61 | 25 | 18 | 13 | 5 | 0 |
+| 計 | 61 | 27 | 17 | 12 | 5 | 0 |
 
 - **出典の候補の拾い漏れは、別のモデル（claude-sonnet-5-5）でレビューした**（#852 の完了の条件）。採った候補で 10 行（`PRC-FAPI2-AM`・`PRC-ASVS-V1`・`PRC-WEBAPP-OTHER`・`PRC-RFC9864`・`PRC-XMLDSIG-CORE`・`PRC-NIST131A`・`PRC-NIST132`・`PRC-RES-OAUTH`・`PRC-RES-OIDC`・`PRC-RES-FAPI`）を足し、`PRC-ASVS-OTHER` から V1 を分け、`PRC-TECH-RFCEX` を「一部」に直した。
   OWASP の Cheat Sheet（SAML・JWT）は、版を持たない手引きなので、行にしていない（当てる要件は ASVS と各仕様が持つ）
@@ -194,6 +194,7 @@ OpenSSF Scorecard <https://github.com/ossf/scorecard>、GitHub の Dependabot・
 - 「人が決める」の 2 行（`PRC-ASVS-LEVEL`・`PRC-3RD-REVIEW`）は、2026-12-31 に人に示した。`PRC-3RD-REVIEW` は、同じ日に人が「当てない」と決めた。`PRC-ASVS-LEVEL` は、同じ日に人が方針を決め、要件ごとの仕分けを #877 に回したので「未」にした
 - `PRC-TECH-RFCEX`・`PRC-TECH-VECTORS`・`PRC-TECH-INTEROP` は、#880 で当てた（2026-12-31）
 - `PRC-CVE-JOSE`・`PRC-CVE-DOTNET` は、#878 で当てた（2027-01-01）。当たる 3 件は、公開の #887・#888 で直す（弱点としては扱わない。人の判断）。#887 の 2 件（CBC-HMAC の AL のあふれ）と #888 の 1 件（鍵・メタデータの取得がリダイレクトを辿る）は直した（2027-01-01）。受け入れた 3 件（トークンの大きさの上限が無い）は、直さない（人の判断）
+- `PRC-CVE-SAML`・`PRC-CVE-XMLDSIG` は、#879 で当てた（2027-01-01）。当たる 0 件。受け入れた 1 件（GHSA-rrqh-93c8-j966：POST の応答を、大きさを見ずに Base64 から戻して読む）は、#878 の 3 件と同じ理由で直さない（人の判断）
 
 ## 11. 本書の直し方
 

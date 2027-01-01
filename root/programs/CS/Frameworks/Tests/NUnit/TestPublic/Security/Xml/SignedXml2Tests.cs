@@ -1019,11 +1019,11 @@ namespace TestPublic.Security.Xml
         /// <summary>
         /// **参照に変換を大量に足した文書も、すぐに false**（passport-saml の GHSA-5379-r78w-42h2：変換の数に上限が無く、
         /// 署名した要素の変換の処理で資源を使わせる）。変換を足すと SignedInfo が変わるので、署名の鍵を持たない者は、
-        /// 変換を処理させる前に断られる（.NET の SignedXml は、参照より先に SignedInfo の署名を確かめる）。
+        /// 変換を実行させる前に断られる（.NET の SignedXml は、参照のダイジェストより先に SignedInfo の署名を確かめる。変換のオブジェクトを作る（読み込む）のは、その前）。
         /// </summary>
         [Test]
         [Basis("#879（GHSA-5379-r78w-42h2：署名した要素の参照に、上限なしに変換を付けられる）")]
-        [Observation(".NET の SignedXml.CheckSignature が、参照の変換を処理する前に SignedInfo の署名を確かめることを写した（かかる時間の上限は、部品の約束ではない）")]
+        [Observation(".NET の SignedXml.CheckSignature が、参照の変換を実行する前に SignedInfo の署名を確かめることを写した（かかる時間の上限は、部品の約束ではない）")]
         public void ManyTransforms_False()
         {
             using (RSA rsa = RSA.Create(2048))

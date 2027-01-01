@@ -2,7 +2,7 @@
 
 対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）・XML 署名（`Public/Security/Xml/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC・SAML2） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型と、2.2 節の JWE の型を当てた。#887 で、2.2 節の当たる 2 件（CBC-HMAC の AL のあふれ）を、#888 で、2.3 節の当たる 1 件（鍵の取得がリダイレクトを辿る）を直した。#879 で、4 節の SAML の実装の型と、5 節の .NET の XML 署名の型を当てた）
 
-上位: [`ANALYSIS.practice.md`](ANALYSIS.practice.md)（`PRC-CVE-JOSE`・`PRC-CVE-DOTNET` の行の当て方は、本書を指す） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
+上位: [`ANALYSIS.practice.md`](ANALYSIS.practice.md)（`PRC-CVE-JOSE`・`PRC-CVE-DOTNET`・`PRC-CVE-SAML`・`PRC-CVE-XMLDSIG` の行の当て方は、本書を指す） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)・[`Public/Security/ANALYSIS.requirement.md`](../../Public/Security/ANALYSIS.requirement.md) /
 脅威の一覧: [`ANALYSIS.threat.md`](ANALYSIS.threat.md)・[`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)
 
@@ -226,7 +226,7 @@ PyPI の `pysaml2` 7 件、Go の `github.com/russellhaering/goxmldsig` 6 件・
 | GHSA-x4h9-gwv3-r4m4 | `ruby-saml` | critical | GHSA-c4cc-x928-vjw9 と同じ型（Nokogiri が使う libxml2） | GHSA-5j8p-438x-rgg5 と同じ | 当たらない | — | — |
 | GHSA-g48f-pgwh-wwxx | `onelogin/php-saml` | medium | 署名の付け替え（XML Signature Wrapping） | GHSA-m837-g268-mmv7 と同じ | 守る（測る） | `SAML2AttackTests.Wrapping_*` | `OTR-REQ-SAML-CORE-5.4.2-1`・`OTR-THR-XMLATK-1` |
 | GHSA-m974-647v-whv7 | `passport-saml` | high | 根の要素が 2 つある文字列で、署名を確かめる根と、値を読む根が分かれる | 根の要素が 2 つある文字列は、.NET の `XmlDocument` が整形式でないとして読まない（`SignedXml2.Verify` は false、`SAML2Client` は読めない応答） | 守る（測る） | `SignedXml2Tests.TwoRoots_False`（#879） | — |
-| GHSA-5379-r78w-42h2 | `passport-saml` | medium | 署名した要素の参照に、上限なしに変換（Transform）を付けられる（変換の処理で資源を使わせる。DoS） | .NET の `SignedXml` は、参照の変換を処理する前に SignedInfo の署名を確かめる。変換を足すと SignedInfo が変わるので、鍵を持たない者の文書は、変換を処理する前に断られる。変換は .NET の既定の許可リストに限る（XSLT・XPath の変換は受けない） | 守る（測る） | `SignedXml2Tests.ManyTransforms_False`（#879。変換を 5,000 個足した参照。`[Observation]`） | `OTR-THR-XMLATK-2` |
+| GHSA-5379-r78w-42h2 | `passport-saml` | medium | 署名した要素の参照に、上限なしに変換（Transform）を付けられる（変換の処理で資源を使わせる。DoS） | .NET の `SignedXml` は、参照の変換を実行する（ダイジェストを計算する）前に SignedInfo の署名を確かめる。変換を足すと SignedInfo が変わるので、鍵を持たない者の文書は、変換を実行する前に断られる（変換のオブジェクトを作るのは署名を確かめる前で、かかる時間は変換の数に比例する）。変換は .NET の既定の許可リストに限る（XSLT・XPath の変換は受けない） | 守る（測る） | `SignedXml2Tests.ManyTransforms_False`（#879。変換を 5,000 個足した参照。`[Observation]`） | `OTR-THR-XMLATK-2` |
 | GHSA-924m-4pmx-c67h | `pysaml2` | critical | Python の最適化（`-O`）で `assert` の確かめが消え、どのパスワードも通る | Python 固有（.NET に当たる仕組みが無い。部品の確かめは `Debug.Assert` に頼らない） | 当たらない | — | — |
 | GHSA-qf7v-8hj3-4xw7 | `pysaml2` | high | 署名が enveloped か（署名した要素の中に在るか）を確かめず、署名と署名した要素を別の場所に置ける | 署名は、署名の対象の直下の、XML 署名の名前空間の `Signature` 要素だけを見る。参照は対象の ID を指す（`SignedXml2.Verify`） | 守る（測る） | `SAML2AttackTests.Wrapping_MoveSignedAssertionToExtensions_Rejected`・`Wrapping_MoveSignedAssertionToSignatureObject_Rejected`、`SignedXml2Tests.SignatureWrapping_WrongReference_False` | `OTR-REQ-SAML-CORE-5.4.2-1`・`OTR-THR-XMLATK-1` |
 | GHSA-5p3x-r448-pc62 | `pysaml2` | medium | 文書の中の鍵（`KeyInfo`）を、どれでも受けて署名を確かめる | 署名は、呼び出し側が渡した RSA の鍵で確かめ（`SignedXml.CheckSignature(AsymmetricAlgorithm)`）、`KeyInfo` は使わない | 守る（測る） | `SignedXml2Tests.KeyInfoOfAttacker_False`（#879） | — |
@@ -286,7 +286,8 @@ PyPI の `pysaml2` 7 件、Go の `github.com/russellhaering/goxmldsig` 6 件・
 **検索したパッケージ**：NuGet の `System.Security.Cryptography.Xml` 15 件（検索は 2027-01-01）。
 **部品の口**：`SignedXml2`（`Create`・`Verify`）が、.NET の `SignedXml` を使う。**XML の暗号化（`EncryptedXml`）と、`KeyInfo`（`KeyInfoX509Data` など）を、部品は直には使わない**（コードを grep して確かめた）。
 ただし、**復号の変換（`http://www.w3.org/2002/07/decrypt#XML`）は、.NET の `SignedXml` の既定の変換の許可リストに在る**（2027-01-01 に、`SignedXml` の既定の一覧を読んで確かめた。ほかは正規化・enveloped・base64・licenseTransform で、XPath・XSLT は無い）。
-署名の参照に復号の変換を書かれると、`SignedXml` の中で `EncryptedXml` が動く。**参照の変換は、SignedInfo の署名を確かめた後に処理する**ので、動くのは、信頼する鍵で署名した文書だけである（4.1 節の GHSA-5379-r78w-42h2・`SignedXml2Tests.ManyTransforms_False`）。
+署名の参照に復号の変換を書かれると、`SignedXml` の中で `EncryptedXml` が動く。**参照の変換を実行するのは、SignedInfo の署名を確かめた後**なので、動くのは、信頼する鍵で署名した文書だけである（.NET の `SignedXml.CheckSignature` の順による。変換の読み込みは署名の前）。
+部品のテストは、この順を直には測らない（`SignedXml2Tests.ManyTransforms_False` は、変換を大量に足した文書がすぐに false になることを観測する。`EncryptedXml` が動かないことは測れない）。
 **版**：net10.0 は NuGet の `System.Security.Cryptography.Xml` 9.0.21（`Public.Security_netcore100.csproj`・`Business_netcore100.csproj`）。net48 は .NET Framework の `System.Security.dll` で、部品は版を選べない（Windows Update が直す）。
 依存の版は `CheckVulnerability.ps1` が見る（#610。CI の `build-and-test.yml` でも回す。#681）。2027-01-01 に回して、既知の脆弱性は 0 件だった。
 
