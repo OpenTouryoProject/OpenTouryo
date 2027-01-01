@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.cve.md — 似た製品の過去の脆弱性を、認証の部品の同じ口に当てた結果
 
-対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型と、2.2 節の JWE の型を当てた。#887 で、2.2 節の当たる 2 件（CBC-HMAC の AL のあふれ）を、#888 で、2.3 節の当たる 1 件（鍵の取得がリダイレクトを辿る）を直した）
+対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）・XML 署名（`Public/Security/Xml/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC・SAML2） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型と、2.2 節の JWE の型を当てた。#887 で、2.2 節の当たる 2 件（CBC-HMAC の AL のあふれ）を、#888 で、2.3 節の当たる 1 件（鍵の取得がリダイレクトを辿る）を直した。#879 で、4 節の SAML の実装の型を当てている）
 
 上位: [`ANALYSIS.practice.md`](ANALYSIS.practice.md)（`PRC-CVE-JOSE`・`PRC-CVE-DOTNET` の行の当て方は、本書を指す） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)・[`Public/Security/ANALYSIS.requirement.md`](../../Public/Security/ANALYSIS.requirement.md) /
@@ -50,6 +50,9 @@ NuGet の `System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTo
 | 2.2 | JWE（`zip`・PBES2・RSA1_5・CBC-HMAC・GCM のタグ・ECDH-ES） | 当てた（24 件。当たる 2 件は #887 で直した） |
 | 2.3 | 読み込みの DoS・鍵の取得・OAuth の型 | 当てた（26 件。当たる 1 件は #888 で直した、受け入れた 3 件） |
 | 3 | .NET の JWT・OIDC の部品 | 当てた（2 件） |
+| 4.1 | SAML の実装：署名の検証（付け替え・複数の Assertion・根・参照・解析器の差・正規化・`KeyInfo`・HMAC・`DigestValue` のコメント・XPath の挿し込み・変換の数） | 当てた（32 件。#879） |
+| 4.2 | SAML の実装：そのほかの型（送り直し・`SubjectConfirmation`・`Issuer`・時刻・XXE・展開の爆弾・Binding・暗号化した要素・属性の値・ログアウト） | 当てている（#879） |
+| 5 | .NET の XML 署名（`System.Security.Cryptography.Xml`） | 当てている（#879） |
 
 ## 2. JOSE・JWT の実装
 
@@ -191,3 +194,61 @@ Open棟梁 の JOSE・JWT の部品は、これらの部品を使わない（自
 | GHSA-59j7-ghrg-fj52 | `Microsoft.IdentityModel.JsonWebTokens`・`System.IdentityModel.Tokens.Jwt` | medium | 圧縮した JWE を上限なしに展開し、メモリを使わせる（CVE-2024-21319） | JWE は `zip` が在れば断り、展開しない（`JWE.HasNoZip`。#818） | 守る（測る） | `JweRequirementTests.Zip_Rejected` | `OTR-REQ-RFC7516-4.1.3-1` |
 
 **3 節の集計**：2 件。守る（測る） 1 件、守る（測らない） 1 件。
+
+## 4. SAML の実装
+
+**検索したパッケージ**（49 件。重ねを除いた後。検索は 2027-01-01）：
+NuGet の `Sustainsys.Saml2` 3 件・`Kentor.AuthServices`（`Sustainsys.Saml2` の前の名前）1 件（`Sustainsys.Saml2` と重なる）、RubyGems の `ruby-saml` 10 件、
+Composer の `robrichards/xmlseclibs` 4 件・`onelogin/php-saml` 3 件、npm の `@node-saml/node-saml` 4 件・`passport-saml` 3 件・`samlify` 3 件・`xml-crypto` 4 件（系統の間で重なりがある）、
+PyPI の `pysaml2` 7 件、Go の `github.com/russellhaering/goxmldsig` 6 件・`github.com/crewjam/saml` 4 件。`ITfoxtec.Identity.Saml2`（NuGet）・`python3-saml`（PyPI）は 0 件。
+汎用認証サイトの `ANALYSIS-IdP.cve.md` の 2 節（MultiPurposeAuthSite#597）は、汎用認証サイトの口に当てたもので、本節は部品の口に独立に当てた（テストも部品の NUnit で測る）。
+
+**部品の口**：SP の役の応答の検証（`SAML2Client.VerifyResponseWithReason`・`VerifyResponse`）、IdP の役の要求の検証（`SAML2Client.VerifyRequest`）、
+その下の Binding の検証（`SAML2Bindings.VerifyPost`・`VerifyRedirect`・`DecodeRedirect`）と構造の確かめ（`SAML2Bindings.VerifyByXPath`）、メタデータ（`SAML2Metadata`）、XML 署名（`Public.Security` の `SignedXml2`）。
+**XML は、.NET の `XmlDocument` だけで読む**（DTD を処理しない `XmlLib.LoadXmlWithoutDtd`。#770）。署名の検証（`SignedXml2.Verify`）と、値を読む文書は、同じ文字列を同じ読み方で読み、書き出し直さない。
+**署名は .NET の `SignedXml` で確かめ、正規化も .NET が行う**（libxml2 を使わない）。鍵は呼び出し側が渡した RSA で、文書の中の鍵（`KeyInfo`）は使わない。
+**暗号化した Assertion（`EncryptedAssertion`）・SAML のログアウト（Single Logout）・ECP・Artifact の Binding は、部品に無い**（コードを grep して確かめた）。
+
+### 4.1 署名の検証の型
+
+| advisory | 製品 | 深刻度 | 型 | 部品の同じ口と判定 | 判定 | テスト | 要求・脅威 |
+|---|---|---|---|---|---|---|---|
+| GHSA-m837-g268-mmv7 | `@node-saml/node-saml` | critical | 署名を確かめていない元の文書から Assertion を読む（署名を確かめた部分と、値を読む部分が分かれる） | 署名の対象は、ID が文書の中でただ 1 つの要素で、署名はその直下に在り、参照はその ID だけを指す（`SignedXml2.Verify`）。値は、署名を確かめた Response（無ければ Assertion）の決まった位置から読み、Assertion だけを署名した応答では、署名していない Response の値を照合に使わない（`SAML2Client.VerifyResponseWithReason`。#769） | 守る（測る） | `SAML2AttackTests.Wrapping_EvilAssertionInResponse_Rejected`・`AssertionOnlySigned_EditUnsignedResponse_Rejected` | `OTR-REQ-SAML-CORE-5.4.2-1`・`OTR-THR-XMLATK-1` |
+| GHSA-4mxg-3p6v-xgq3 | `passport-saml` | critical | GHSA-m837-g268-mmv7 と同じ型（先の修正とは別の経路） | GHSA-m837-g268-mmv7 と同じ | 守る（測る） | GHSA-m837-g268-mmv7 と同じ | `OTR-REQ-SAML-CORE-5.4.2-1`・`OTR-THR-XMLATK-1` |
+| GHSA-j2jp-wvqg-wc2g | `github.com/crewjam/saml` | critical | Assertion が複数ある応答で、署名を確かめたものと別の Assertion を使う | 構造の確かめ（`SAML2Bindings.VerifyByXPath`）が、Response の直下の Assertion をちょうど 1 つに限る。値はその位置から読む | 守る（測る） | `SAML2AttackTests.Wrapping_EvilAssertionInResponse_Rejected`・`AssertionOnlySigned_EvilAssertionInExtensions_SignedValues` | `OTR-THR-XMLATK-1` |
+| GHSA-4hq8-gmxx-h6w9 | `github.com/crewjam/saml` | critical | Go の `encoding/xml` が、読んで書き出すと名前空間・指令の形を変える（往復で構造が変わり、署名した文書の一部を偽れる） | XML を書き出し直して読み直すことをしない。署名の検証と値の読み出しを、同じ .NET の `XmlDocument` の読み方で行う | 当たらない | — | — |
+| GHSA-m9hp-7r99-94h5 | `github.com/russellhaering/goxmldsig`（dex） | critical | goxmldsig の署名の検証の越え方（GHSA-q547-gmf8-8jr7）と、`encoding/xml` の往復の不安定さ（GHSA-4hq8-gmxx-h6w9 と同じ） | 越え方の型は GHSA-q547-gmf8-8jr7 で当てる。往復の不安定さは GHSA-4hq8-gmxx-h6w9 と同じ（Go 固有） | 当たらない | — | — |
+| GHSA-rrfw-hg9m-j47h | `github.com/crewjam/saml`（goxmldsig を使う） | critical | 依存の goxmldsig の署名の検証の越え方（GHSA-q547-gmf8-8jr7） | GHSA-q547-gmf8-8jr7 と同じ | 守る（測る） | GHSA-q547-gmf8-8jr7 と同じ | `OTR-THR-XMLATK-1` |
+| GHSA-q547-gmf8-8jr7 | `github.com/russellhaering/goxmldsig` | medium | 作った XML で、署名の検証を越え、書き換えた文書を署名したものとして通す（型の詳細は advisory に無い） | 署名の検証の越え方の型（付け替え・同じ ID の要素・参照の取り違え・ほかの鍵）を、部品の口で測る | 守る（測る） | `SignedXml2Tests.SignatureWrapping_WrongReference_False`・`SignatureWrapping_DuplicateId_False`・`Tampered_OrOtherKey_False`、`SAML2AttackTests.Wrapping_*` | `OTR-REQ-SAML-CORE-5.4.2-1`・`OTR-THR-XMLATK-1` |
+| GHSA-479m-364c-43vc | `github.com/russellhaering/goxmldsig` | high | SignedInfo の参照を回すループで、最後の参照を使う（同じ ID を指す参照が複数あると、確かめた参照と使う参照が分かれる） | 参照がちょうど 1 つの署名だけを受ける（`SignedXml2.Verify`。SAML Core 5.4.2） | 守る（測る） | `SignedXml2Tests.TwoReferences_False`（#879） | `OTR-REQ-SAML-CORE-5.4.2-1` |
+| GHSA-5j8p-438x-rgg5 | `onelogin/php-saml` | critical | 依存の xmlseclibs の正規化（libxml2）の誤り（GHSA-c4cc-x928-vjw9）で、署名の付け替えができる | .NET の `SignedXml` で正規化し、libxml2 を使わない | 当たらない | — | — |
+| GHSA-c4cc-x928-vjw9 | `robrichards/xmlseclibs` | medium | 正規化（libxml2）が、読めない入力で空の文字列を返し、空の文字列のダイジェストで署名が合う（一度作った署名を使い回せる） | GHSA-5j8p-438x-rgg5 と同じ。正規化の例外は、検証の失敗にする（`SignedXml2.Verify`） | 当たらない | — | — |
+| GHSA-x4h9-gwv3-r4m4 | `ruby-saml` | critical | GHSA-c4cc-x928-vjw9 と同じ型（Nokogiri が使う libxml2） | GHSA-5j8p-438x-rgg5 と同じ | 当たらない | — | — |
+| GHSA-g48f-pgwh-wwxx | `onelogin/php-saml` | medium | 署名の付け替え（XML Signature Wrapping） | GHSA-m837-g268-mmv7 と同じ | 守る（測る） | `SAML2AttackTests.Wrapping_*` | `OTR-REQ-SAML-CORE-5.4.2-1`・`OTR-THR-XMLATK-1` |
+| GHSA-m974-647v-whv7 | `passport-saml` | high | 根の要素が 2 つある文字列で、署名を確かめる根と、値を読む根が分かれる | 根の要素が 2 つある文字列は、.NET の `XmlDocument` が整形式でないとして読まない（`SignedXml2.Verify` は false、`SAML2Client` は読めない応答） | 守る（測る） | `SignedXml2Tests.TwoRoots_False`（#879） | — |
+| GHSA-5379-r78w-42h2 | `passport-saml` | medium | 署名した要素の参照に、上限なしに変換（Transform）を付けられる（変換の処理で資源を使わせる。DoS） | .NET の `SignedXml` は、参照の変換を処理する前に SignedInfo の署名を確かめる。変換を足すと SignedInfo が変わるので、鍵を持たない者の文書は、変換を処理する前に断られる。変換は .NET の既定の許可リストに限る（XSLT・XPath の変換は受けない） | 守る（測る） | `SignedXml2Tests.ManyTransforms_False`（#879。変換を 5,000 個足した参照。`[Observation]`） | `OTR-THR-XMLATK-2` |
+| GHSA-924m-4pmx-c67h | `pysaml2` | critical | Python の最適化（`-O`）で `assert` の確かめが消え、どのパスワードも通る | Python 固有（.NET に当たる仕組みが無い。部品の確かめは `Debug.Assert` に頼らない） | 当たらない | — | — |
+| GHSA-qf7v-8hj3-4xw7 | `pysaml2` | high | 署名が enveloped か（署名した要素の中に在るか）を確かめず、署名と署名した要素を別の場所に置ける | 署名は、署名の対象の直下の、XML 署名の名前空間の `Signature` 要素だけを見る。参照は対象の ID を指す（`SignedXml2.Verify`） | 守る（測る） | `SAML2AttackTests.Wrapping_MoveSignedAssertionToExtensions_Rejected`・`Wrapping_MoveSignedAssertionToSignatureObject_Rejected`、`SignedXml2Tests.SignatureWrapping_WrongReference_False` | `OTR-REQ-SAML-CORE-5.4.2-1`・`OTR-THR-XMLATK-1` |
+| GHSA-5p3x-r448-pc62 | `pysaml2` | medium | 文書の中の鍵（`KeyInfo`）を、どれでも受けて署名を確かめる | 署名は、呼び出し側が渡した RSA の鍵で確かめ（`SignedXml.CheckSignature(AsymmetricAlgorithm)`）、`KeyInfo` は使わない | 守る（測る） | `SignedXml2Tests.KeyInfoOfAttacker_False`（#879） | — |
+| GHSA-f4g9-h89h-jgv9 | `pysaml2` | medium | スキーマで確かめず、壊した要素の中の署名で検証が通る（最初に見つけた署名だけを確かめる） | 構造の確かめ（`SAML2Bindings.VerifyByXPath`）が要素の数と位置を確かめ、署名は署名の対象の直下のものだけを見る | 守る（測る） | `SAML2AttackTests.Wrapping_*`・`SAML2AttackTests.VerifyByXPath_ResponseIssuerCount` | `OTR-THR-XMLATK-1` |
+| GHSA-2g98-f9jv-w8c5 | `robrichards/xmlseclibs` | high | 外から来た値を、確かめずに XPath の式に入れる（XPath の挿し込み） | SAML の部品の XPath は定数（`SAML2Const`）。署名の対象は、XPath でなく ID 属性の値を比べて探す（`XmlLib.GetElementsById`）。名前を XPath に使う口（`XmlLib.GetXmlNodeById`・`GetXmlNodeByName`）は、名前として妥当なときだけ使う（`XmlLib.IsSafeNodeName`） | 守る（測る） | `XmlLibTests.GetXmlNodeByName` | — |
+| GHSA-r364-2pj4-pf7f | `ruby-saml` | critical | GHSA-2g98-f9jv-w8c5 と同じ型（XPath の挿し込み） | GHSA-2g98-f9jv-w8c5 と同じ | 守る（測る） | `XmlLibTests.GetXmlNodeByName` | — |
+| GHSA-pqm6-cgwr-x6pf | `robrichards/xmlseclibs` | high | 署名の検証の誤り（型の詳細は advisory に無い） | GHSA-q547-gmf8-8jr7 と同じ | 守る（測る） | GHSA-q547-gmf8-8jr7 と同じ | `OTR-THR-XMLATK-1` |
+| GHSA-4vc4-m8qh-g8jm | `ruby-saml` | critical | 2 つの XML の解析器（REXML・Nokogiri）が、DOCTYPE を違えて読む（解析器の差で、署名の付け替えができる） | XML は .NET の `XmlDocument` だけで読む。DTD を含む XML は、署名が正しくても断る（#770） | 当たらない | `SAML2XmlParsingTests.Doctype_SignedResponse_Rejected`（DTD を含む応答を断る） | `OTR-THR-XMLATK-3` |
+| GHSA-754f-8gm6-c4r2 | `ruby-saml` | critical | 2 つの XML の解析器が、名前空間を違えて読む（解析器の差） | XML は .NET の `XmlDocument` だけで読む | 当たらない | — | — |
+| GHSA-9v8j-x534-2fx3 | `ruby-saml` | critical | GHSA-754f-8gm6-c4r2 の修正の漏れ（解析器の差。名前空間） | GHSA-754f-8gm6-c4r2 と同じ | 当たらない | — | — |
+| GHSA-jw9c-mfg7-9rx2 | `ruby-saml` | critical | XPath の選び方の誤りで、署名した要素の外の値（ダイジェストなど）を読む | 署名の要素は、署名の対象の直下から名前空間と局所名で取り（#739）、参照・ダイジェストは .NET の `SignedXml` がその署名の SignedInfo から読む。署名の要素の中（`Object`）に置いた偽の Assertion は、値として読まない | 守る（測る） | `SAML2AttackTests.Wrapping_EvilAssertionInSignatureObject_SignedValues`・`AssertionOnlySigned_EvilAssertionInSignatureObject_SignedValues`・`DuplicateAssertionId_InSignatureObject_SignedValues` | `OTR-THR-XMLATK-1` |
+| GHSA-36p7-xjw8-h6f2 | `ruby-saml` | high | 1 つの署名が 2 つの要素を参照する（片方は暗号化した Assertion の中） | 参照がちょうど 1 つの署名だけを受ける。暗号化した Assertion は扱わない | 守る（測る） | `SignedXml2Tests.TwoReferences_False`（#879） | `OTR-REQ-SAML-CORE-5.4.2-1` |
+| GHSA-x2fr-v8wf-8wwv | `ruby-saml` | high | DOM の辿り方と正規化の結果の使い方の誤りで、署名を保ったまま値を変える（CVE-2017-11428。値の途中のコメントで、読む値が切れる。CERT/CC VU#475445） | 値を、コメントで切れた一部ではなく、要素の文字の全体で読む（`SAML2Client.VerifyResponseWithReason`） | 守る（測る） | `SAML2XmlParsingTests.CommentInjection_ReadsWholeValue` | `OTR-THR-XMLATK-5` |
+| GHSA-r683-v43c-6xqv | `samlify` | critical | 署名の付け替え（IdP が署名した文書を 1 つ持てば、どの利用者にもなれる） | GHSA-m837-g268-mmv7 と同じ | 守る（測る） | `SAML2AttackTests.Wrapping_*` | `OTR-REQ-SAML-CORE-5.4.2-1`・`OTR-THR-XMLATK-1` |
+| GHSA-2xp3-57p7-qf4v | `xml-crypto` | critical | 署名した者を確かめず、`KeyInfo` の証明書で署名を確かめる（誰でも署名し直せる） | GHSA-5p3x-r448-pc62 と同じ | 守る（測る） | `SignedXml2Tests.KeyInfoOfAttacker_False`（#879） | — |
+| GHSA-x3m8-899r-f7c3 | `xml-crypto` | critical | `DigestValue` の中のコメントで、ダイジェストを読み違える（コメントを除く正規化では SignedInfo が変わらない） | .NET の `SignedXml` は、`DigestValue` を、コメントを除く文字の全体で読み、計算したダイジェストと比べる | 守る（測る） | `SignedXml2Tests.DigestValueComment_False`・`DigestValueComment_Unmodified_True`（#879。対照は `[Observation]`） | — |
+| GHSA-9p8x-f768-wp2g | `xml-crypto` | critical | SignedInfo に参照が複数あると、署名していない要素を署名したと取り違える | GHSA-479m-364c-43vc と同じ（.NET の `SignedXml` は 2 つの参照の署名を通すので、部品が断る） | 守る（測る） | `SignedXml2Tests.TwoReferences_False`（#879） | `OTR-REQ-SAML-CORE-5.4.2-1` |
+| GHSA-c27r-x354-4m68 | `xml-crypto` | high | HMAC の署名を、RSA の公開鍵を秘密にして作り、検証を通す（鍵の取り違え） | 受ける署名の方式を、RSA（rsa-sha256・384・512）に限る（`SAML2Bindings.VerifyPost` の既定。#822）。方式を限らない `SignedXml2.Verify` も、RSA の鍵で HMAC を確かめない（.NET が例外を投げ、false にする） | 守る（測る） | `SignedXml2Tests.HmacWithPublicKey_False`（#879） | `OTR-THR-XMLATK-7` |
+
+**4.1 節の集計**：32 件。守る（測る） 23 件（うち、#879 でテストを足して測るようにしたもの 9 件）、当たらない 9 件、当たる 0 件。
+
+- **#879 で足したテスト**（`SignedXml2Tests`）：署名の中の鍵（`KeyInfo`）で確かめない、公開鍵を秘密にした HMAC の署名を受けない、`DigestValue` の中のコメントで読み違えない、参照が 2 つの署名を受けない、根が 2 つの文字列を読まない、変換を大量に足した参照をすぐに断る。
+  `KeyInfo`・参照が 2 つのテストは、**.NET の `SignedXml` だけなら通してしまう**ことも対照として見る（断るのは部品）
+- 当たらない 9 件は、解析器が 1 つ（.NET の `XmlDocument`）であること・libxml2 を使わないこと・Go と Python に固有のことによる
+- ログアウトの要求の署名（GHSA-9wrw-p9rm-r782）・属性の値への挿し込み（GHSA-34r5-q4jw-r36m）は、4.2 節で当てる
