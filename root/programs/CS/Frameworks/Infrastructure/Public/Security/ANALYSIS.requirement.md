@@ -188,16 +188,17 @@ ID の `<仕様>` は `RFC7516`・`RFC7518`。
 | OTR-REQ-RFC7516-7.1-1 | Compact Serialization は、5 つの部分を `.` で連ねた base64url（末尾の `=` が無い） | `JWE.Create` | `JweRequirementTests.Create_Shape`・`JweX509Tests.EncryptByCer_DecryptByPfx` | 測る |
 | OTR-REQ-RFC7518-5.3-2 | `A256GCM` の CEK は 256 ビット、IV は 96 ビット、認証タグは 128 ビット | `JWE_RsaOaepAesGcm`・`AeadA256Gcm` | `JweRequirementTests.Create_Shape` | 測る |
 | OTR-REQ-RFC7518-5.2.2.1-1 | `A128CBC-HS256` の CEK は 32 オクテット（MAC の鍵と暗号の鍵）、IV は 128 ビットの乱数、認証タグは 16 オクテット（5.2.3） | `JWE_Rsa15A128CbcHS256`・`AeadA128CbcHS256` | `JweRequirementTests.Create_Shape` | 測る |
+| OTR-REQ-RFC7518-5.2.2.1-2 | 認証タグの計算に入れる AL は、AAD のビット数を表す 64 ビットの符号なしの整数（ビッグ エンディアン）の 8 オクテット（例は RFC 7516 付録 B.3） | `AeadAesCbc.ComputeAL`（暗号化と復号の両方が使う） | `AeadAesCbcTests.AL_Rfc7516AppendixB3`・`AL_LargeAad_64BitBigEndian`・`AL_OutOfRange_Throws` | 測る（#887。2026-12-31 までは `int` で計算し、AAD が 2^28 バイト（256 MiB）以上だとあふれた。256 MiB 未満の AAD では、値は変わらない） |
 | OTR-REQ-RFC7516-11.1-1 | CEK と IV は乱数で作る（RFC 7515 10.1）。GCM の IV は、同じ鍵で重ねない（NIST SP 800-38D 8） | `JWE.Create`（`GetPassword.RandomByte`） | `JweRequirementTests.Create_FreshCekAndIv` | 測る（JWE を作るたびに、CEK と IV が変わること） |
 | OTR-REQ-RFC7516-4.1.3-2 | `zip` は保護されたヘッダにだけ置く | — | — | 測らない（部品は圧縮しない） |
 | OTR-REQ-RFC7516-1-2 | 平文は任意のオクテット列である（1 の導入・5.1 の手順 11） | `JWE.Create(byte[])` | `JweRequirementTests.Bytes_RoundTrip`・`StringAndBytes_SamePlaintext`・`Header_Cty` | 測る（#826。2026-12-19 より前は `Create(string)` だけで、平文は文字列を UTF-8 にしたものに限られた） |
 
-### 3.3 集計（2026-12-19）
+### 3.3 集計（2027-01-01）
 
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 復号する役 | 16 | 15 | 0 | 0 | 0 | 0 | 1 |
-| 暗号化する役 | 6 | 5 | 0 | 0 | 0 | 0 | 1 |
+| 暗号化する役 | 7 | 6 | 0 | 0 | 0 | 0 | 1 |
 
 - 不適合は無い（#818 で直した：Compact Serialization の形・`zip`・CEK の長さ）
 - 一部は無い（#820 で直した：壊れた UTF-8 のヘッダ・平文。1 節の `OTR-REQ-RFC7515-5.2-3` も同じ）

@@ -123,6 +123,7 @@
 - [ ] **JWK・JWK Set を作る・読む口を足したなら、JSON として作り（文字列の連結で組み立てない）、重なる名前で前の値を使っていないか**（`JWS_HS*` の `JWK` は一重引用符で JSON でなく、`JwkSet` は重なる `keys` を連ねていた。Newtonsoft.Json の読み手が寛容なので、部品どうしでは気付けない。RFC 7517 4・5。#817）
 - [ ] **JOSE のヘッダ・JWT のクレーム・JWE の平文を、UTF-8 として正しいときだけ読んでいるか**（`JWS.TryDecodeUtf8`・`CmnJwtToken.TryReadPayloadString`。
       `CustomEncode.ByteToString`・`Encoding.UTF8` は、正しくないバイト列を置き換え文字（U+FFFD）にして読み、断らない。RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
+- [ ] **仕様が 64 ビットと定める長さ・ビット数（AES-CBC-HMAC の AL など）を、`int` で計算していないか**（AAD が 2^28 バイト以上で `int` の 8 倍があふれる。RFC 7518 5.2.2.1。`AeadAesCbc.ComputeAL`。#887。#878 で、nimbus-jose-jwt・go-jose の advisory を当てて見つかった）
 - [ ] 既存の暗号文・署名を、変更後も読めるか（互換性）
 
 ### SAML2・OAuth2 / OIDC のクライアント（`Framework.Authentication`）

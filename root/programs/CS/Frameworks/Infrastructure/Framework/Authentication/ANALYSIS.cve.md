@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.cve.md — 似た製品の過去の脆弱性を、認証の部品の同じ口に当てた結果
 
-対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型と、2.2 節の JWE の型を当てた）
+対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型と、2.2 節の JWE の型を当てた。#887 で、2.2 節の当たる 2 件（CBC-HMAC の AL のあふれ）を直した）
 
 上位: [`ANALYSIS.practice.md`](ANALYSIS.practice.md)（`PRC-CVE-JOSE`・`PRC-CVE-DOTNET` の行の当て方は、本書を指す） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)・[`Public/Security/ANALYSIS.requirement.md`](../../Public/Security/ANALYSIS.requirement.md) /
@@ -47,7 +47,7 @@ NuGet の `System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTo
 | 節 | 型 | 状態 |
 |---|---|---|
 | 2.1 | JWS・JWT の検証（alg の取り違え・`none`・空の鍵と短い鍵・`crit`・ヘッダの `jwk`・クレームの照合・書き方） | 当てた（43 件） |
-| 2.2 | JWE（`zip`・PBES2・RSA1_5・CBC-HMAC・GCM のタグ・ECDH-ES） | 当てた（24 件。当たる 2 件は #887） |
+| 2.2 | JWE（`zip`・PBES2・RSA1_5・CBC-HMAC・GCM のタグ・ECDH-ES） | 当てた（24 件。当たる 2 件は #887 で直した） |
 | 2.3 | 読み込みの DoS・鍵の取得・OAuth の型 | 当てた（26 件。当たる 1 件は #888、受け入れた 3 件） |
 | 3 | .NET の JWT・OIDC の部品 | 当てた（2 件） |
 
@@ -121,9 +121,9 @@ Framework の検証の口は、非対称の alg（`JwsFactory.IsSupported`）だ
 | GHSA-78h2-9frx-2jm8 | `github.com/go-jose/go-jose` | high | 鍵の包み（`*KW`）の JWE で、暗号化した鍵の部分が空だと、復号が落ちる | 鍵の包みを扱わない。RSA の鍵の復号は、暗号化した鍵の部分が空でも例外にせず、乱数の CEK で進めて認証タグで断る（#819） | 守る（測る） | `JweRequirementTests.EmptyEncryptedKey_Rejected`（#878） | `OTR-REQ-RFC7516-11.5-1` |
 | GHSA-4w3g-jfj2-cw2q | `github.com/go-jose/go-jose` | medium | CBC-HMAC の復号で、引数の確かめが足りず、空のバッファを読もうとして落ちる | 形を先に確かめ（`JWE.Decrypt` の `JWS.IsCompactSerialization`）、復号の途中の例外は false にまとめる。IV・暗号文・認証タグが空でも、例外にせず断る | 守る（測る） | `JweRequirementTests.EmptyIvCiphertextOrTag_Rejected`（#878）・`Malformed_Rejected` | `OTR-REQ-RFC7516-5.2-1` |
 | GHSA-86r9-39j9-99wp | `github.com/square/go-jose` | critical | ECDH-ES で、相手の公開鍵が受け手の曲線の上にあるかを確かめない（無効な曲線の攻撃で秘密鍵が漏れる） | ECDH-ES を扱わない | 当たらない | — | `OTR-THR-RFC8725-2.5-1` |
-| GHSA-3fx4-7f69-5mmg | `github.com/square/go-jose` | high | 32 ビットの環境で、CBC-HMAC の長さの計算の整数があふれ、認証タグの確かめをすり抜ける | AES-CBC-HMAC の部品（`AeadAesCbc.InitAL`）は、AL（AAD のビット数）を `int` で計算し、AAD が 2^28 バイト（256 MiB）以上だとあふれる（RFC 7518 5.2.2.1 は 64 ビット）。偽るには、AAD の長さが 2^29 バイトの倍数だけ違う 2 つのメッセージが要り、ずらした分を ASCII の AAD と、選べない IV・暗号文に一致させる必要があるので、現実には成り立たないと見て、弱点としては扱わない（施主の判断） | 当たる | — | #887 |
+| GHSA-3fx4-7f69-5mmg | `github.com/square/go-jose` | high | 32 ビットの環境で、CBC-HMAC の長さの計算の整数があふれ、認証タグの確かめをすり抜ける | AES-CBC-HMAC の部品（`AeadAesCbc.ComputeAL`）は、AL（AAD のビット数）を 64 ビットの符号なしの整数で計算し、8 オクテットすべてをビッグ エンディアンで書く（RFC 7518 5.2.2.1）。ビット数が 64 ビットに収まらない長さ（2^61 バイト以上）は例外で断る。#887 で直した（2026-12-31 までは `int` で計算し、AAD が 2^28 バイト（256 MiB）以上だとあふれた。偽るには、AAD の長さが 2^29 バイトの倍数だけ違い、ずらした分を ASCII の AAD と選べない IV・暗号文に一致させる必要があり、現実には成り立たないと見て、弱点としては扱わなかった。施主の判断） | 守る（測る） | `AeadAesCbcTests.AL_Rfc7516AppendixB3`・`AL_LargeAad_64BitBigEndian`・`AL_OutOfRange_Throws` | `OTR-REQ-RFC7518-5.2.2.1-2`（#887） |
 | GHSA-jfmq-4g4m-99rh | `com.nimbusds:nimbus-jose-jwt` | low | CBC-HMAC で、HMAC の誤りを見つけた後も処理を進め、詰め物の誤りが外から見える（詰め物の誤りで暗号文を解かれる） | 認証タグを定数時間で先に確かめ、合わなければ復号しない（`AeadAesCbc.Decrypt`。#735）。詰め物を崩した暗号文も、認証タグで断る | 守る（測らない） | 認証タグを先に確かめる順序は、テストで測れない（コードを読んで確かめた。結果が同じことは `JweRequirementTests.CbcHmac_PaddingBroken_Rejected`（#878）が測る） | `OTR-REQ-RFC7516-5.2-16`・`OTR-THR-CT-3` |
-| GHSA-2qp9-wg27-9pcv | `com.nimbusds:nimbus-jose-jwt` | high | バイトからビットに直すときに、あふれを確かめず、AAD と暗号文の境目をずらして、同じ HMAC で別の平文を作る | AES-CBC-HMAC の部品（`AeadAesCbc.InitAL`）は、AL（AAD のビット数）を `int` で計算し、AAD が 2^28 バイト（256 MiB）以上だとあふれる（RFC 7518 5.2.2.1 は 64 ビット）。偽るには、AAD の長さが 2^29 バイトの倍数だけ違う 2 つのメッセージが要り、ずらした分を ASCII の AAD と、選べない IV・暗号文に一致させる必要があるので、現実には成り立たないと見て、弱点としては扱わない（施主の判断） | 当たる | — | #887 |
+| GHSA-2qp9-wg27-9pcv | `com.nimbusds:nimbus-jose-jwt` | high | バイトからビットに直すときに、あふれを確かめず、AAD と暗号文の境目をずらして、同じ HMAC で別の平文を作る | AES-CBC-HMAC の部品（`AeadAesCbc.ComputeAL`）は、AL（AAD のビット数）を 64 ビットの符号なしの整数で計算し、8 オクテットすべてをビッグ エンディアンで書く（RFC 7518 5.2.2.1）。ビット数が 64 ビットに収まらない長さ（2^61 バイト以上）は例外で断る。#887 で直した（2026-12-31 までは `int` で計算し、AAD が 2^28 バイト（256 MiB）以上だとあふれた。偽るには、AAD の長さが 2^29 バイトの倍数だけ違い、ずらした分を ASCII の AAD と選べない IV・暗号文に一致させる必要があり、現実には成り立たないと見て、弱点としては扱わなかった。施主の判断） | 守る（測る） | `AeadAesCbcTests.AL_Rfc7516AppendixB3`・`AL_LargeAad_64BitBigEndian`・`AL_OutOfRange_Throws` | `OTR-REQ-RFC7518-5.2.2.1-2`（#887） |
 | GHSA-jgvc-jfgh-rjvv | `org.bitbucket.b_c:jose4j` | medium | RSA1_5 の鍵の復号の誤りが外から見え、選んだ暗号文の攻撃で、同じ鍵の RSA1_5・RSA-OAEP の暗号文を解かれる | 鍵の復号の誤り（RSA1_5 の詰め物の誤りなど）は、その場で断らず、乱数の CEK で進めて認証タグで断る（RFC 7516 11.5。#819）。Framework は、設定の秘密鍵を 1 つの alg（`CmnJwtToken.DecryptionAlg`。既定 RSA-OAEP）でだけ使う（#819） | 守る（測る） | `JweRequirementTests.DecryptKeyError_ProceedsWithRandomCek`・`EncryptedKeyErrors_SameResult` | `OTR-REQ-RFC7516-11.5-1`・`OTR-THR-RFC8725-3.2-1`・`OTR-THR-RFC8725-2.1-3` |
 | GHSA-7g24-qg88-p43q | `org.bitbucket.b_c:jose4j` | high | PBES2 の反復の回数（`p2c`）を、1000 以下の少ない値にできる | PBES2 を扱わない | 当たらない | — | — |
 | GHSA-6qvw-249j-h44c | `org.bitbucket.b_c:jose4j` | medium | PBES2 の `p2c` を大きくして、復号に CPU を使わせる | PBES2 を扱わない | 当たらない | — | — |
@@ -141,7 +141,7 @@ Framework の検証の口は、非対称の alg（`JwsFactory.IsSupported`）だ
 | GHSA-mj4x-wcxf-hm8x | `json-jwt` | medium | AES-GCM の JWE で、認証タグを正しく確かめず、タグを偽れる | GCM の認証タグは 128 ビットで確かめる（BouncyCastle の `GcmBlockCipher` に 128 ビットを渡す。`AeadAesGcm`）。タグを変えたもの・12 オクテットに切ったものも断る | 守る（測る） | `JweRequirementTests.Tampered_Rejected` | `OTR-REQ-RFC7516-5.2-16` |
 | GHSA-cff7-6h4q-q5pj | `json-jwt` | high | JWE の文字列を分けるときに、部分の数を確かめない | 区切りがちょうど 4 つ（5 つの部分）でなければ断る（`JWS.IsCompactSerialization`。#818） | 守る（測る） | `JweRequirementTests.Malformed_Rejected` | `OTR-REQ-RFC7516-5.2-1` |
 
-**2.2 節の集計**：24 件。守る（測る） 13 件（うち、#878 でテストを足して測るようにしたもの 3 件）、守る（測らない） 2 件、当たらない 7 件、当たる 2 件（#887）。
+**2.2 節の集計**：24 件。守る（測る） 15 件（うち、#878 でテストを足して測るようにしたもの 3 件、#887 で直したもの 2 件）、守る（測らない） 2 件、当たらない 7 件、当たる 0 件。
 
 ### 2.3 読み込みの DoS・鍵の取得・OAuth の型
 
