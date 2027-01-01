@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.cve.md — 似た製品の過去の脆弱性を、認証の部品の同じ口に当てた結果
 
-対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）・XML 署名（`Public/Security/Xml/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC・SAML2） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型と、2.2 節の JWE の型を当てた。#887 で、2.2 節の当たる 2 件（CBC-HMAC の AL のあふれ）を、#888 で、2.3 節の当たる 1 件（鍵の取得がリダイレクトを辿る）を直した。#879 で、4 節の SAML の実装の型を当てている）
+対象: 認証の部品。`Touryo.Infrastructure.Public.Security` の JOSE（`Public/Security/Jwt/`）・XML 署名（`Public/Security/Xml/`）と、`Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC・SAML2） / 最終更新: 2027-01-01（#878 で作成。2.1 節の JWS・JWT の検証の型と、2.2 節の JWE の型を当てた。#887 で、2.2 節の当たる 2 件（CBC-HMAC の AL のあふれ）を、#888 で、2.3 節の当たる 1 件（鍵の取得がリダイレクトを辿る）を直した。#879 で、4 節の SAML の実装の型と、5 節の .NET の XML 署名の型を当てた）
 
 上位: [`ANALYSIS.practice.md`](ANALYSIS.practice.md)（`PRC-CVE-JOSE`・`PRC-CVE-DOTNET` の行の当て方は、本書を指す） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)・[`Public/Security/ANALYSIS.requirement.md`](../../Public/Security/ANALYSIS.requirement.md) /
@@ -52,7 +52,7 @@ NuGet の `System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTo
 | 3 | .NET の JWT・OIDC の部品 | 当てた（2 件） |
 | 4.1 | SAML の実装：署名の検証（付け替え・複数の Assertion・根・参照・解析器の差・正規化・`KeyInfo`・HMAC・`DigestValue` のコメント・XPath の挿し込み・変換の数） | 当てた（32 件。#879） |
 | 4.2 | SAML の実装：そのほかの型（送り直し・`SubjectConfirmation`・`Issuer`・時刻・XXE・展開の爆弾・Binding・暗号化した要素・属性の値・ログアウト） | 当てた（17 件。受け入れた 1 件。#879） |
-| 5 | .NET の XML 署名（`System.Security.Cryptography.Xml`） | 当てている（#879） |
+| 5 | .NET の XML 署名（`System.Security.Cryptography.Xml`） | 当てた（15 件。#879） |
 
 ## 2. JOSE・JWT の実装
 
@@ -280,3 +280,35 @@ PyPI の `pysaml2` 7 件、Go の `github.com/russellhaering/goxmldsig` 6 件・
 - **#879 で足したテスト**：`SAML2MetadataTests.Attributes_XmlInjection_NotParsed`（属性の値に `</saml:AttributeValue></saml:Attribute><saml:Attribute …>` を混ぜても、属性の数は変わらず、値の全体が 1 つの値として読み戻る）
 - 受け入れた 1 件（GHSA-rrqh-93c8-j966）は、#878 の 2.3 節の 3 件と同じ性質（使う資源が入力の大きさに比例するだけ）
 - **4 節（4.1・4.2）の集計**：49 件。守る（測る） 34 件、当たらない 14 件、当たる 0 件、当たる（受け入れた） 1 件
+
+## 5. .NET の XML 署名（`System.Security.Cryptography.Xml`）
+
+**検索したパッケージ**：NuGet の `System.Security.Cryptography.Xml` 15 件（検索は 2027-01-01）。
+**部品の口**：`SignedXml2`（`Create`・`Verify`）が、.NET の `SignedXml` を使う。**XML の暗号化（`EncryptedXml`）と、`KeyInfo`（`KeyInfoX509Data` など）を、部品は直には使わない**（コードを grep して確かめた）。
+ただし、**復号の変換（`http://www.w3.org/2002/07/decrypt#XML`）は、.NET の `SignedXml` の既定の変換の許可リストに在る**（2027-01-01 に、`SignedXml` の既定の一覧を読んで確かめた。ほかは正規化・enveloped・base64・licenseTransform で、XPath・XSLT は無い）。
+署名の参照に復号の変換を書かれると、`SignedXml` の中で `EncryptedXml` が動く。**参照の変換は、SignedInfo の署名を確かめた後に処理する**ので、動くのは、信頼する鍵で署名した文書だけである（4.1 節の GHSA-5379-r78w-42h2・`SignedXml2Tests.ManyTransforms_False`）。
+**版**：net10.0 は NuGet の `System.Security.Cryptography.Xml` 9.0.21（`Public.Security_netcore100.csproj`・`Business_netcore100.csproj`）。net48 は .NET Framework の `System.Security.dll` で、部品は版を選べない（Windows Update が直す）。
+依存の版は `CheckVulnerability.ps1` が見る（#610。CI の `build-and-test.yml` でも回す。#681）。2027-01-01 に回して、既知の脆弱性は 0 件だった。
+
+| advisory | 製品 | 深刻度 | 型 | 部品の同じ口と判定 | 判定 | テスト | 要求・脅威 |
+|---|---|---|---|---|---|---|---|
+| GHSA-35hc-x2cw-2j4v | `System.Security.Cryptography.Xml` | high | XML の文書の処理の誤りで、DoS（CVE-2018-0765。型の詳細は advisory に無い。4.4.2 で直った） | `SignedXml2` が `SignedXml` を使う。net10.0 の版（9.0.21）は、直った版より新しい | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+| GHSA-rr3c-f55v-qhv5 | `System.Security.Cryptography.Xml` | high | GHSA-35hc-x2cw-2j4v とは別の、XML の文書の処理の DoS（CVE-2018-0764。4.4.2 で直った） | GHSA-35hc-x2cw-2j4v と同じ | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+| GHSA-w3x6-4m5h-cxqf | `System.Security.Cryptography.Xml` | high | `EncryptedXml` の、制御されない資源の消費（DoS。CVE-2026-26171） | 部品は `EncryptedXml` を直には使わない。復号の変換で `SignedXml` の中から動くのは、信頼する鍵で SignedInfo を確かめた後（本節の冒頭）。net10.0 の版（9.0.21）は、直った版 9.0.15 より新しい | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+| GHSA-6588-8gv4-xfgh | `System.Security.Cryptography.Xml` | high | `EncryptedXml` のバッファのあふれ（DoS。CVE-2026-32203） | GHSA-w3x6-4m5h-cxqf と同じ | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+| GHSA-37gx-xxp4-5rgx | `System.Security.Cryptography.Xml` | high | `EncryptedXml` の終わらないループ（DoS。CVE-2026-33116） | GHSA-w3x6-4m5h-cxqf と同じ | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+| GHSA-cvvh-rhrc-wg4q | `System.Security.Cryptography.Xml` | high | XML の解析の中の、XML の暗号化の扱いで、資源を使い果たさせる（DoS。CVE-2026-47302） | GHSA-w3x6-4m5h-cxqf と同じ（直った版は 9.0.18） | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+| GHSA-g8r8-53c2-pm3f | `System.Security.Cryptography.Xml` | high | `EncryptedXml` の保護を越えて、暗号化したデータを読む（CVE-2026-47304） | GHSA-cvvh-rhrc-wg4q と同じ | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+| GHSA-8q5v-6pqq-x66h | `System.Security.Cryptography.Xml` | high | 作った暗号化した XML で、資源を使い果たさせる（`EncryptedXml`。DoS。CVE-2026-50525） | GHSA-cvvh-rhrc-wg4q と同じ | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+| GHSA-mmjf-rqrv-855v | `System.Security.Cryptography.Xml` | high | 確かめの足りない暗号化した XML で、DoS（`EncryptedXml`。CVE-2026-50527） | GHSA-cvvh-rhrc-wg4q と同じ | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+| GHSA-23rf-6693-g89p | `System.Security.Cryptography.Xml` | high | 作った暗号化した XML で、資源を使い果たさせる（`EncryptedXml`。DoS。CVE-2026-50648） | GHSA-cvvh-rhrc-wg4q と同じ | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+| GHSA-vrv5-2jg9-4mmr | `System.Security.Cryptography.Xml` | high | `KeyInfoX509Data` が、証明書の代わりに、攻撃者が決めた連鎖の情報を含む形を受ける（証明書・トークンの偽造。CVE-2026-96222。8.0 の系列だけ） | `KeyInfo` を使わず、署名は呼び出し側が渡した RSA の鍵で確かめる（4.1 節の GHSA-5p3x-r448-pc62） | 当たらない | `SignedXml2Tests.KeyInfoOfAttacker_False`（#879） | — |
+| GHSA-r955-8q5j-3h83 | `System.Security.Cryptography.Xml` | high | XML 署名の処理で、入れ子の深さ・操作の数・実体・暗号化したデータの候補・正規化の属性と名前空間の数に上限が無い（DoS。CVE-2026-96958。9.0.21 で直った） | `SignedXml2.Verify` が `SignedXml` を使う。net10.0 の版は、直った版の 9.0.21。DTD（実体）は、部品が `SignedXml` に渡す前に断る（#770） | 守る（測る） | `CheckVulnerability.ps1`（版）・`SignedXml2Tests.Doctype_SignedXml_False`・`Bomb_False` | `OTR-THR-XMLATK-3` |
+| GHSA-c399-9853-6jmj | `System.Security.Cryptography.Xml` | high | GHSA-r955-8q5j-3h83 と同じ修正で直った、別の DoS（CVE-2026-96959） | GHSA-r955-8q5j-3h83 と同じ | 守る（測る） | GHSA-r955-8q5j-3h83 と同じ | `OTR-THR-XMLATK-3` |
+| GHSA-7hqp-7c5m-4vq6 | `System.Security.Cryptography.Xml` | high | GHSA-r955-8q5j-3h83 と同じ修正で直った、別の DoS（CVE-2026-96960） | GHSA-r955-8q5j-3h83 と同じ | 守る（測る） | GHSA-r955-8q5j-3h83 と同じ | `OTR-THR-XMLATK-3` |
+| GHSA-vh55-786g-wjwj | `System.Security.Cryptography.Xml` | medium | 情報の漏えい（CVE-2022-34716。型の詳細は advisory に無い。6.0.8 で直った） | `SignedXml2` が `SignedXml` を使う。net10.0 の版（9.0.21）は、直った版より新しい | 守る（測る） | `CheckVulnerability.ps1`（版） | — |
+
+**5 節の集計**：15 件。守る（測る） 14 件（版。`CheckVulnerability.ps1` が測る。うち 8 件は `EncryptedXml` の型）、当たらない 1 件（`KeyInfo` を使わない）、当たる 0 件。
+
+- **net48 の `System.Security.dll`（.NET Framework）は、部品の版では直せない。** advisory の多くは NuGet の版の範囲だけを挙げ、.NET Framework を挙げていない（GHSA-35hc-x2cw-2j4v・GHSA-rr3c-f55v-qhv5 は .NET Framework も挙げる。直すのは .NET Framework の更新）。部品が DTD を断ること（#770）・参照を 1 つに限ること・方式を限ること（#822）は、どちらの版でも同じ
+- **`EncryptedXml` を使う口（暗号化した Assertion を受けるなど）を足すなら、本節の 8 件を当て直す**（今は、信頼する鍵で署名した文書の復号の変換からしか動かない）
