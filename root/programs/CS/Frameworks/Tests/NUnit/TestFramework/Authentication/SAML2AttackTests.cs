@@ -895,11 +895,13 @@ namespace TestFramework.Authentication
         /// 根の Response（攻撃者の）には、攻撃者の Assertion を直下に置く。
         /// - 根に署名が無い：直下の Assertion（攻撃者の）の署名を確かめるが、署名が無いので断る
         /// - 元の Response の署名を、根の直下へ移す：署名の参照（元の Response の ID）が根の ID と違うので断る
+        /// - 元の Response の署名を根の直下へ移し、元の Response（署名を外したもの）を、その署名の ds:Object に入れる
+        ///   （図 9 の Guanxi・JOSSO の形）：署名の参照が根の ID と違うので断る
         /// </summary>
         [Test]
         [TestCase(SignMode.Response)]
         [TestCase(SignMode.Both)]
-        [Basis("#875（On Breaking SAML 5.2 の図 9：署名した Response を、攻撃者の根の要素の中に入れる）")]
+        [Basis("On Breaking SAML（USENIX Security 2012）5.2 の図 9（Type 2：署名した Response を、攻撃者の根の要素の中・その署名の ds:Object に入れる）")]
         public void Wrapping_SignedResponseInsideEvilResponse_Rejected(SignMode mode)
         {
             XmlDocument inner = EvilRootWithSignedResponse(mode);
@@ -913,6 +915,20 @@ namespace TestFramework.Authentication
             moved = Load(moved.OuterXml);
             Assert.That(ResponseSignature(moved), Is.Not.Null, "根の直下に、元の Response の署名が在る");
             AssertRejected(moved, mode + "：元の Response の署名を、根の直下へ移す");
+
+            XmlDocument signed = SignedResponse(mode);
+            XmlElement signedSignature = ResponseSignature(signed);
+            signed.DocumentElement.RemoveChild(signedSignature);
+            string evilResponseId;
+            XmlDocument inObject = SAML2Bindings.CreateResponse(SAML2BindingsTests.Issuer, SAML2BindingsTests.Recipient,
+                SAML2BindingsTests.InResponseTo, SAML2Enum.StatusCode.Success, out evilResponseId);
+            XmlElement evilSignature = (XmlElement)inObject.ImportNode(signedSignature, true);
+            AppendObject(evilSignature).AppendChild(inObject.ImportNode(signed.DocumentElement, true));
+            inObject.DocumentElement.InsertAfter(evilSignature, inObject.SelectSingleNode(SAML2Const.XPathIssuerInResponse, Ns(inObject)));
+            inObject.DocumentElement.AppendChild(EvilAssertion(inObject));
+            inObject = Load(inObject.OuterXml);
+            Assert.That(ResponseSignature(inObject), Is.Not.Null, "根の直下に、元の Response の署名が在る");
+            AssertRejected(inObject, mode + "：元の Response を、根の直下へ移した署名の ds:Object へ");
         }
 
         /// <summary>攻撃者の Response（直下に攻撃者の Assertion）の中に、署名した元の Response を入れる</summary>
@@ -936,7 +952,7 @@ namespace TestFramework.Authentication
         /// - 署名を攻撃者の Assertion へ移し、署名した Assertion もその中へ入れる：署名の参照が直下の Assertion の ID と違うので断る
         /// </summary>
         [Test]
-        [Basis("#875（On Breaking SAML 4.3 の図 7：攻撃者の Assertion・元の Assertion・署名を、階層を変えて並べ替える）")]
+        [Basis("On Breaking SAML（USENIX Security 2012）4.3 の図 7（攻撃者の Assertion・元の Assertion・署名を、階層を変えて並べ替える）")]
         public void Wrapping_NestedAssertions_Rejected()
         {
             XmlDocument outer = SignedResponse(SignMode.Assertion);
@@ -967,7 +983,7 @@ namespace TestFramework.Authentication
         /// - 攻撃者の Response（直下に攻撃者の Assertion）の Extensions に、署名したメタデータを入れる：直下の Assertion に署名が無いので断る
         /// </summary>
         [Test]
-        [Basis("#875（On Breaking SAML 5.4：IdP が署名したメタデータを使い、応答を作る）")]
+        [Basis("On Breaking SAML（USENIX Security 2012）5.4（OneLogin：IdP が署名したメタデータを使い、応答を作る）")]
         public void SignedMetadataAsResponse_Rejected()
         {
             XmlDocument metadata = SAML2Bindings.CreateMetadata(SAML2BindingsTests.Issuer, IdpCertBase64(),
@@ -1009,9 +1025,11 @@ namespace TestFramework.Authentication
         ///   正しい署名も false にする。#875 で、SignedXml だけを使って確かめた。.NET は true）。どちらでも、写しの署名で通すことはない
         /// - 署名した Assertion を、同じ ID の攻撃者の Assertion に替え、元の署名を StatusDetail へ移す：直下に署名が無いので断る
         /// - 同じく替え、署名した元の Assertion を StatusDetail へ移す：同じ ID が 2 つになるので断る
+        /// - 記事の形：同じ ID の攻撃者の Assertion の直下に IdP の元の署名を置き、StatusDetail に、攻撃者の Assertion の中身に合う
+        ///   ダイジェストを持つ署名を置く：部品（.NET の SignedXml）は、確かめた SignedInfo のダイジェストで比べるので断る
         /// </summary>
         [Test]
-        [Basis("#875（GitHub Security Lab「Sign in as anyone: Bypassing SAML SSO authentication with parser differentials」（2025-03-12）：StatusDetail の中の、もう 1 つの署名）")]
+        [Basis("GitHub Security Lab「Sign in as anyone: Bypassing SAML SSO authentication with parser differentials」（2025-03-12。CVE-2025-25291・CVE-2025-25292：StatusDetail の中の、もう 1 つの署名のダイジェストで比べる）")]
         [Observation("写しを置いた応答を、net48 が断り net10.0 が通すのは、.NET Framework と .NET の SignedXml の違い（enveloped の変換が外す署名の数え方）を写した。部品は扱いを揃えていない")]
         public void SignatureInStatusDetail_NotUsed()
         {
@@ -1039,6 +1057,32 @@ namespace TestFramework.Authentication
             signed.ParentNode.ReplaceChild(EvilAssertion(movedAssertion, signed.GetAttribute(SAML2Const.AttrID)), signed);
             StatusDetail(movedAssertion).AppendChild(signed);
             AssertRejected(Load(movedAssertion.OuterXml), "攻撃者の Assertion に替え、署名した元の Assertion を StatusDetail へ");
+
+            // 記事の形：直下には、同じ ID の攻撃者の Assertion と、その直下に IdP の元の署名（SignedInfo・SignatureValue は正しい）。
+            //   StatusDetail には、攻撃者の Assertion の中身に合うダイジェストを持つ、もう 1 つの署名（攻撃者の鍵）。
+            //   確かめる SignedInfo とは別の署名のダイジェストで中身を比べる実装なら通る
+            XmlDocument differential = SignedResponse(SignMode.Assertion);
+            signed = SignedAssertion(differential);
+            string assertionId = signed.GetAttribute(SAML2Const.AttrID);
+            XmlElement idpSignature = AssertionSignature(differential);
+            XmlElement evilAssertion = EvilAssertion(differential, assertionId);
+
+            XmlDocument evilOnly = new XmlDocument();
+            evilOnly.AppendChild(evilOnly.ImportNode(evilAssertion, true));
+            XmlElement attackerSignature;
+            using (RSA attacker = RSA.Create(2048))
+            {
+                XmlDocument attackerSigned = new SignedXml2(attacker).Create(evilOnly, assertionId);
+                Assert.That(new SignedXml2(attacker).Verify(attackerSigned.OuterXml, assertionId), Is.True,
+                    "対照：もう 1 つの署名のダイジェストは、攻撃者の Assertion の中身に合う");
+                attackerSignature = attackerSigned.DocumentElement["Signature", SignedXml.XmlDsigNamespaceUrl];
+            }
+
+            signed.RemoveChild(idpSignature);
+            evilAssertion.AppendChild(idpSignature);
+            signed.ParentNode.ReplaceChild(evilAssertion, signed);
+            StatusDetail(differential).AppendChild(differential.ImportNode(attackerSignature, true));
+            AssertRejected(Load(differential.OuterXml), "攻撃者の Assertion に元の署名、StatusDetail に攻撃者の中身のダイジェストを持つ署名");
         }
 
         /// <summary>Response の Status に StatusDetail を足して返す（SAML 2.0 Core 3.2.2.1：StatusCode・StatusMessage の後）</summary>

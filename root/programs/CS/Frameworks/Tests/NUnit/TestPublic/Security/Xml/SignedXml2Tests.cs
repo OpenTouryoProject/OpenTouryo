@@ -1061,7 +1061,7 @@ namespace TestPublic.Security.Xml
         /// 対照として、同じ鍵で、XSLT を使わずに署名した文書は true であることも見る。
         /// </summary>
         [Test]
-        [Basis("#875（XML Signature Best Practices（W3C Note。2013-04-11）の Best Practice 3：XSLT の変換を避ける）")]
+        [Basis("XML Signature Best Practices（W3C Note。2013-04-11）の Best Practice 3（XSLT の変換を避ける）")]
         [Observation("false になるのは、.NET の SignedXml.CheckSignature が、既定の一覧に無い変換（XSLT）を持つ参照を断るため（部品は変換を限らない）。.NET の既定が変わると落ちる")]
         public void XsltTransform_False()
         {

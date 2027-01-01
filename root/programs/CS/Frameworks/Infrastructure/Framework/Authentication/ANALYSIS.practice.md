@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.practice.md — 品質確保のプラクティスの一覧（認証の部品の確かめ方の一覧）
 
-対象: 認証の部品。`Touryo.Infrastructure.Public.Security`（`Public/Security/`。JOSE の `Jwt` と、XML 署名の `Xml`）と `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC・SAML 2.0）、それと、その確かめ方（テスト・CI・文書） / 最終更新: 2027-01-01（#852 で作成し、出典の拾い漏れを別のモデルでレビューして 10 行を足し、2 行の状態を直した。一部・未の 35 行を #872〜#882 に起票した。#878・#879 で、6 節の 4 行を当てた）
+対象: 認証の部品。`Touryo.Infrastructure.Public.Security`（`Public/Security/`。JOSE の `Jwt` と、XML 署名の `Xml`）と `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC・SAML 2.0）、それと、その確かめ方（テスト・CI・文書） / 最終更新: 2027-01-02（#852 で作成し、出典の拾い漏れを別のモデルでレビューして 10 行を足し、2 行の状態を直した。一部・未の 35 行を #872〜#882 に起票した。#878・#879 で、6 節の 4 行を当てた。#875 で、4 節・5 節の 4 行を当てた）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証）・[`Public/Security/ANALYSIS.md`](../../Public/Security/ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)（JWT の検証・OAuth 2.0・OIDC・SAML 2.0）・[`Public/Security/ANALYSIS.requirement.md`](../../Public/Security/ANALYSIS.requirement.md)（JOSE） /
@@ -97,10 +97,10 @@ NIST SP 800-63C-4 Digital Identity Guidelines: Federation and Assertions（Final
 |---|---|---|---|---|---|
 | PRC-RFC8725BIS | JWT BCP の改訂の草案で足された攻撃・対策に照らす | draft-ietf-oauth-rfc8725bis-10 §2.10〜§2.13・§3.13〜§3.15（RFC 8725 に無い節） | §2.12・§3.15（JWE の展開の爆弾）は、JWE の `zip` を断る（`JWE.HasNoZip`。#818）。§2.13・§3.14（JWT の形の取り違え）は、`typ` の確かめ（`JWS.HasTyp`・`requireAtJwt`。#805・#825）と Compact Serialization の確かめ（`JWS.IsCompactSerialization`。#814）が当たる。§2.10・§3.13（ハッシュの反復の回数）は、部品が PBES2 の alg を持たないので当たらない。§2.11（alg の検証のコードを防御的に書く）は `CmnJwtToken.DecryptionAlg` など（#819）。節ごとの行は無い | 一部（脅威の一覧に、足された節の行が無い。RFC として出たら、`PRC-RFC8725` の行と脅威の一覧の 1 節を置き換える） | #873 |
 | PRC-OAUTH21 | OAuth 2.1 の草案で、MUST に変わったものと廃止したもの（Implicit・ROPC）に、クライアントの部品を照らす | draft-ietf-oauth-v2-1-18 | — | 未（RFC として出たら版を直す） | #872 |
-| PRC-XMLDSIG-BP | XML 署名の実装の落とし穴（危ない処理は署名を確かめた後・変換の制限・外部の参照・署名した要素だけを使う・DTD）に照らす | XML Signature Best Practices（Best Practice 1〜27） | 脅威の一覧の 4.2 節（`OTR-THR-XMLATK-*`。署名の付け替え・変換・XML 爆弾・XXE。#753・#770） | 一部（Best Practice ごとの行が無い） | #875 |
+| PRC-XMLDSIG-BP | XML 署名の実装の落とし穴（危ない処理は署名を確かめた後・変換の制限・外部の参照・署名した要素だけを使う・DTD）に照らす | XML Signature Best Practices（Best Practice 1〜27） | 脅威の一覧の 4.2.2 節（`OTR-THR-XMLDSIG-BP-1`〜`27`。#875）と 4.2 節（`OTR-THR-XMLATK-*`。#753・#770） | 当てた（脅威の一覧の 4.2.2 節。27 行。#875） | #875 |
 | PRC-NIST63C | 連携のアサーションの保護と、RP の側の処理（アサーションの挿し込みの防止・署名・暗号化・宛先の制限・bearer と holder-of-key・鍵の入れ替え）に照らす | NIST SP 800-63C-4 §3.6（鍵の管理）・§3.11.1（Protection From Assertion Injection Attacks）・§3.13（Assertion Protection）・§3.14（Bearer Assertions）・§3.15（Holder-of-Key Assertions）・§6（Threats and Security Considerations） | 個々の MUST は要求の一覧の 1 節（SAML）・2 節（ID トークン）が持つ。指針の節ごとの行は無い | 一部 | #874 |
 | PRC-RFC9864 | JOSE の alg の拡張と改訂（完全に指定した alg・EdDSA の曲線・本文を符号化しない JWS）に照らす | RFC 9864 Fully-Specified Algorithms for JOSE and COSE（2025-10。RFC 7518・RFC 8037 を更新した）<https://www.rfc-editor.org/rfc/rfc9864>、RFC 8037（EdDSA）、RFC 7797（`b64`） | — | 当てない（部品は EdDSA・`Ed25519`・`Ed448` の alg を持たない（2026-12-31 に `Public/Security`・`Framework/Authentication` を grep して確かめた）。`b64` を挙げた `crit` は、理解できない拡張として断る（#813）。alg を足すなら当てる） | — |
-| PRC-XMLDSIG-CORE | XML 署名の仕様の Security Considerations に照らす | XML Signature Syntax and Processing Version 1.1（W3C Recommendation。2013-04-11）<https://www.w3.org/TR/xmldsig-core1/> §8 | 脅威の一覧の 4.2 節（`OTR-THR-XMLATK-1`・`2`・`7`・`8`。`SignedXml2`） | 一部（節ごとの行が無い） | #875 |
+| PRC-XMLDSIG-CORE | XML 署名の仕様の Security Considerations に照らす | XML Signature Syntax and Processing Version 1.1（W3C Recommendation。2013-04-11）<https://www.w3.org/TR/xmldsig-core1/> §8 | 脅威の一覧の 4.2.1 節（`OTR-THR-XMLDSIG-8.1-1`〜`8.4-1`。#875）と 4.2 節（`OTR-THR-XMLATK-1`・`2`・`7`・`8`。`SignedXml2`） | 当てた（脅威の一覧の 4.2.1 節。7 行。#875） | #875 |
 | PRC-NIST131A | 暗号のアルゴリズムと鍵の長さの許容（移行の表）に照らす | NIST SP 800-131A Rev. 2 Transitioning the Use of Cryptographic Algorithms and Key Lengths（2019-03）<https://csrc.nist.gov/pubs/sp/800/131/a/r2/final>（Rev. 3 は 2026-12-31 の時点で初期公開草案） | 鍵の長さ（`JwsFactory.RequireAcceptableKeyLength`・`SignedXml2`。#816・#828）、XML 署名の方式の許可リスト（#822） | 一部（表の項目ごとの行が無い。Rev. 3 が出たら版を直す） | #877 |
 | PRC-NIST132 | パスワードから鍵を導出する部品（PBKDF2）のソルト・反復の回数に照らす | NIST SP 800-132 Recommendation for Password-Based Key Derivation: Part 1: Storage Applications（2010-12）<https://csrc.nist.gov/pubs/sp/800/132/final> §5.1・§5.2 | `SymmetricCryptography`（#821）、`QUALITY.md` 4 節の「署名・暗号」の観点 | 一部（認証の部品の外の `Public.Security` の部品。節の項目ごとの行が無い） | #877 |
 | PRC-RFC10017 | ブラウザで動くアプリ（SPA）の要件に照らす | RFC 10017 OAuth 2.0 for Browser-Based Applications | — | 当てない（部品はブラウザで動かない。SPA の側は `Samples4SpRp` のサンプルで、汎用認証サイトの一覧の 6 節が認可サーバの側を当てる。ブラウザで動く部品を足すなら当てる） | — |
@@ -111,8 +111,8 @@ NIST SP 800-63C-4 Digital Identity Guidelines: Federation and Assertions（Final
 
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
-| PRC-RES-XSW | SAML の署名の付け替え（XML Signature Wrapping）の型ごとに、SP・IdP の役で断るかを測る | Somorovsky・Mayer・Schwenk・Kampmann・Jensen "On Breaking SAML: Be Whoever You Want to Be"（USENIX Security 2012）<https://www.usenix.org/conference/usenixsecurity12/technical-sessions/presentation/somorovsky> | 脅威の一覧の `OTR-THR-XMLATK-1`（`SAML2AttackTests`。#753・#769）、E2E は `Samples4SpRp` の `ExternalLoginE2E.ps1 -Tamper`（CI の `linux-stub`・`linux-kck`。#870） | 一部（論文の攻撃の型ごとの行が無い） | #875 |
-| PRC-RES-SAMLPARSE | SAML の解析の差（署名を確かめる XML の読み手と、値を取り出す読み手が別）で、任意の利用者としてサインインする型 | GitHub Security Lab "Sign in as anyone: Bypassing SAML SSO authentication with parser differentials"（2025-03-12。ruby-saml の CVE-2025-25291・CVE-2025-25292）<https://github.blog/security/sign-in-as-anyone-bypassing-saml-sso-authentication-with-parser-differentials/> | `OTR-THR-XMLATK-3`〜`5`（DTD を処理しない読み手・コメントで切れた値。#770） | 一部（部品が同じ XML の読み手で署名と値を扱うかを、型として確かめた行が無い） | #875 |
+| PRC-RES-XSW | SAML の署名の付け替え（XML Signature Wrapping）の型ごとに、SP・IdP の役で断るかを測る | Somorovsky・Mayer・Schwenk・Kampmann・Jensen "On Breaking SAML: Be Whoever You Want to Be"（USENIX Security 2012）<https://www.usenix.org/conference/usenixsecurity12/technical-sessions/presentation/somorovsky> | 脅威の一覧の 4.2.3 節（`OTR-THR-XSW-*`。#875）と `OTR-THR-XMLATK-1`（`SAML2AttackTests`。#753・#769）、E2E は `Samples4SpRp` の `ExternalLoginE2E.ps1 -Tamper`（CI の `linux-stub`・`linux-kck`。#870） | 当てた（脅威の一覧の 4.2.3 節。10 行。#875） | #875 |
+| PRC-RES-SAMLPARSE | SAML の解析の差（署名を確かめる XML の読み手と、値を取り出す読み手が別）で、任意の利用者としてサインインする型 | GitHub Security Lab "Sign in as anyone: Bypassing SAML SSO authentication with parser differentials"（2025-03-12。ruby-saml の CVE-2025-25291・CVE-2025-25292）<https://github.blog/security/sign-in-as-anyone-bypassing-saml-sso-authentication-with-parser-differentials/> | 脅威の一覧の 4.2.4 節（`OTR-THR-SAMLPARSE-1`・`2`。#875）と `OTR-THR-XMLATK-3`〜`5`（DTD を処理しない読み手・コメントで切れた値。#770） | 当てた（脅威の一覧の 4.2.4 節。2 行。#875） | #875 |
 | PRC-RES-OAUTH | OAuth 2.0 の形式的な分析で見つかった攻撃（ミックスアップ・307 のリダイレクト・state の漏えいなど）に、クライアントの部品を照らす | Fett・Küsters・Schmitz "A Comprehensive Formal Security Analysis of OAuth 2.0"（ACM CCS 2016）<https://arxiv.org/abs/1601.01229> | RFC 9700 に取り込まれた分は `PRC-RFC9700-4`（脅威の一覧の 1 節） | 一部（論文の攻撃ごとの行が無い） | #874 |
 | PRC-RES-OIDC | OIDC の形式的な分析で見つかった攻撃と、示された指針 | Fett・Küsters・Schmitz "The Web SSO Standard OpenID Connect: In-Depth Formal Security Analysis and Security Guidelines"（IEEE CSF 2017）<https://arxiv.org/abs/1704.08539> | OIDC Core §16 の行（`PRC-OIDC-16`）と重なる分 | 一部（同上） | #874 |
 | PRC-RES-FAPI | FAPI（1.0・2.0・Message Signing・FAPI-CIBA）の形式的な分析の前提と結果に照らす | OpenID Foundation "Formal Security Analysis of the OpenID Financial-grade API"・"Formal Security Analysis of the OpenID Financial-grade API 2.0"・"Formal Security Analysis of FAPI 2.0 Message Signing, DCR, DCM and FAPI-CIBA" <https://openid.net/developers/security-analysis/> | — | 未（`PRC-FAPI2-AM` と一緒に当てる） | #874 |
@@ -173,20 +173,20 @@ OpenSSF Scorecard <https://github.com/ossf/scorecard>、GitHub の Dependabot・
 
 ---
 
-## 10. 集計（2027-01-01）
+## 10. 集計（2027-01-02）
 
 | 節 | 行 | 当てた | 一部 | 未 | 当てない | 人が決める |
 |---|---:|---:|---:|---:|---:|---:|
 | 1. 仕様の MUST | 9 | 6 | 0 | 3 | 0 | 0 |
 | 2. 脅威モデル | 9 | 5 | 1 | 3 | 0 | 0 |
 | 3. ASVS 5.0.0 | 9 | 0 | 6 | 1 | 2 | 0 |
-| 4. 改訂・XML 署名・暗号と連携の指針 | 9 | 0 | 6 | 1 | 2 | 0 |
-| 5. 既知の攻撃の型 | 5 | 0 | 4 | 1 | 0 | 0 |
+| 4. 改訂・XML 署名・暗号と連携の指針 | 9 | 2 | 4 | 1 | 2 | 0 |
+| 5. 既知の攻撃の型 | 5 | 2 | 2 | 1 | 0 | 0 |
 | 6. 似たライブラリの過去の脆弱性 | 4 | 4 | 0 | 0 | 0 | 0 |
 | 7. テストの技法 | 8 | 5 | 0 | 3 | 0 | 0 |
 | 8. 静的な検査と供給網 | 6 | 6 | 0 | 0 | 0 | 0 |
 | 9. 第三者の検査 | 2 | 1 | 0 | 0 | 1 | 0 |
-| 計 | 61 | 27 | 17 | 12 | 5 | 0 |
+| 計 | 61 | 31 | 13 | 12 | 5 | 0 |
 
 - **出典の候補の拾い漏れは、別のモデル（claude-sonnet-5-5）でレビューした**（#852 の完了の条件）。採った候補で 10 行（`PRC-FAPI2-AM`・`PRC-ASVS-V1`・`PRC-WEBAPP-OTHER`・`PRC-RFC9864`・`PRC-XMLDSIG-CORE`・`PRC-NIST131A`・`PRC-NIST132`・`PRC-RES-OAUTH`・`PRC-RES-OIDC`・`PRC-RES-FAPI`）を足し、`PRC-ASVS-OTHER` から V1 を分け、`PRC-TECH-RFCEX` を「一部」に直した。
   OWASP の Cheat Sheet（SAML・JWT）は、版を持たない手引きなので、行にしていない（当てる要件は ASVS と各仕様が持つ）
@@ -195,6 +195,7 @@ OpenSSF Scorecard <https://github.com/ossf/scorecard>、GitHub の Dependabot・
 - `PRC-TECH-RFCEX`・`PRC-TECH-VECTORS`・`PRC-TECH-INTEROP` は、#880 で当てた（2026-12-31）
 - `PRC-CVE-JOSE`・`PRC-CVE-DOTNET` は、#878 で当てた（2027-01-01）。当たる 3 件は、公開の #887・#888 で直す（弱点としては扱わない。人の判断）。#887 の 2 件（CBC-HMAC の AL のあふれ）と #888 の 1 件（鍵・メタデータの取得がリダイレクトを辿る）は直した（2027-01-01）。受け入れた 3 件（トークンの大きさの上限が無い）は、直さない（人の判断）
 - `PRC-CVE-SAML`・`PRC-CVE-XMLDSIG` は、#879 で当てた（2027-01-01）。当たる 0 件。受け入れた 1 件（GHSA-rrqh-93c8-j966：POST の応答を、大きさを見ずに Base64 から戻して読む）は、#878 の 3 件と同じ理由で直さない（人の判断）
+- `PRC-XMLDSIG-CORE`・`PRC-XMLDSIG-BP`・`PRC-RES-XSW`・`PRC-RES-SAMLPARSE` は、#875 で当てた（2027-01-02。脅威の一覧の 4.2.1〜4.2.4 節。46 行）。直していない弱点は無い。.NET Framework の `SignedXml` が、署名した要素より前に別の署名が在ると正しい署名も断ることは、断る側に倒れるので観測として残した
 
 ## 11. 本書の直し方
 

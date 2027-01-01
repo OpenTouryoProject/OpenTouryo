@@ -202,7 +202,7 @@
 | OTR-THR-XMLDSIG-BP-4 | SP・IdP | XSLT の拡張で、任意のコードを動かす | XSLT の拡張を受けない | — | — | 測らない（当たらない。XSLT の変換を受けない：`OTR-THR-XMLDSIG-BP-3`） | `OTR-THR-XMLDSIG-BP-3` |
 | OTR-THR-XMLDSIG-BP-5 | SP・IdP | XPath の変換で、資源を使い果たさせる・中身を署名から外す | XPath の変換を受けない・限る | .NET の `SignedXml`（既定の変換の一覧に XPath が無い）・`SAML2Metadata.ParseSigned`（変換は enveloped と Exclusive C14N だけ） | `SAML2RequirementTests.Sp_SignatureWithExcludingTransform_Rejected`・`SAML2MetadataTests.ParseSigned_XPathTransformExcludingContent` | 測る（#801） | `OTR-THR-XMLATK-2` |
 | OTR-THR-XMLDSIG-BP-6 | SP・IdP | 流して読む XPath の軸（descendant など）で、資源を使い果たさせる | 流して読むときに、その軸を避ける | — | — | 測らない（当たらない。流して読まず、XPath の変換を受けない） | `OTR-THR-XMLDSIG-BP-5` |
-| OTR-THR-XMLDSIG-BP-7 | SP・IdP | `KeyInfo` の `RetrievalMethod` で、繰り返し・危ない変換をさせる | `RetrievalMethod` を使わない・限る | `SignedXml2.Verify`（`KeyInfo` から鍵を取らない。`CheckSignature` に鍵を渡す） | `SignedXml2Tests.KeyInfoOfAttacker_False` | 測らない（当たらない。`KeyInfo` を読まない。`RetrievalMethod` を置いたテストは無い） | `OTR-THR-XMLDSIG-BP-2` |
+| OTR-THR-XMLDSIG-BP-7 | SP・IdP | `KeyInfo` の `RetrievalMethod` で、繰り返し・危ない変換をさせる | `RetrievalMethod` を使わない・限る | `SignedXml2.Verify`（`KeyInfo` から鍵を取らない。`CheckSignature` に鍵を渡す） | `SignedXml2Tests.KeyInfoOfAttacker_False` | 測らない（当たらない。`KeyInfo` を読まない。テストの列は、当たらない根拠（`KeyInfo` の鍵を使わないこと）を測るもの。`RetrievalMethod` を置いたテストは無い） | `OTR-THR-XMLDSIG-BP-2` |
 | OTR-THR-XMLDSIG-BP-8 | SP・IdP | 外部の参照（URI）で、手元のファイルを読ませる・外へ取りに行かせる | 外部の参照を限る | `SignedXml2.Verify`（参照は `#referenceId` ちょうど 1 つ）・`XmlLib.LoadXmlWithoutDtd`（外部の実体を解決しない） | `SignedXml2Tests.SignatureWrapping_WrongReference_False`・`Xxe_NotFetched` | 測る（#770） | `OTR-THR-XMLATK-4` |
 | OTR-THR-XMLDSIG-BP-9 | SP・IdP | 参照に変換を限りなく並べ、資源を使い果たさせる | 変換の数に上限を持つ | .NET の `SignedXml`（変換は SignedInfo の署名を確かめた後に実行する） | `SignedXml2Tests.ManyTransforms_False` | 測る（観測。#879。部品は数を限らない） | `OTR-THR-XMLDSIG-8.3-1` |
 | OTR-THR-XMLDSIG-BP-10 | SP・IdP | 何に署名されたかを、アプリが知れない | 署名された中身を、アプリに知らせる | `SignedXml2.Verify`（確かめる対象を、呼び出し側が ID で指定する） | `SignedXml2Tests.SignatureWrapping_WrongReference_False`・`TwoReferences_False` | 測る（#753・#879） | `OTR-THR-XMLATK-1` |
@@ -221,7 +221,7 @@
 | OTR-THR-XMLDSIG-BP-23 | SP・IdP | 解析しない外部の実体の参照を送り、受ける側に取りに行かせる | 外部の実体の参照を送らない | `XmlLib.LoadXmlWithoutDtd`（DTD を含む文書は断る）・作る XML は DTD を持たない | `SignedXml2Tests.Doctype_SignedXml_False`・`Xxe_NotFetched` | 測る（#770） | `OTR-THR-XMLATK-4` |
 | OTR-THR-XMLDSIG-BP-24 | — | 受ける側のスキーマの検証（既定の値の補い）に頼って署名する | 既定の値を明示して書く | — | — | 測らない（当たらない。部品はスキーマで検証せず、補われる値に頼らない） | — |
 | OTR-THR-XMLDSIG-BP-25 | SP・IdP | 署名を確かめる前のスキーマの検証で、文書を変えて署名を壊す | 署名を確かめる前に、文書を変える検証をしない | — | — | 測らない（当たらない。部品はスキーマで検証しない） | — |
-| OTR-THR-XMLDSIG-BP-26 | SP・IdP | HMAC の出力の長さ（切り詰め）で、偽造させる | 切り詰めを、ハッシュの長さの半分にする | `SignedXml2`（HMAC で署名を作らず、受けない） | `SignedXml2Tests.HmacWithPublicKey_False` | 測らない（当たらない。HMAC を使わない） | `OTR-THR-XMLDSIG-8.2-1` |
+| OTR-THR-XMLDSIG-BP-26 | SP・IdP | HMAC の出力の長さ（切り詰め）で、偽造させる | 切り詰めを、ハッシュの長さの半分にする | `SignedXml2`（HMAC で署名を作らず、受けない） | `SignedXml2Tests.HmacWithPublicKey_False` | 測らない（当たらない。HMAC を使わない。テストの列は、当たらない根拠（HMAC の署名を受けないこと）を測るもの） | `OTR-THR-XMLDSIG-8.2-1` |
 | OTR-THR-XMLDSIG-BP-27 | — | 暗号化と署名に同じ鍵を使い、署名を偽造させる | 別の鍵を使う | — | — | 測らない（当たらない。部品は XML を暗号化しない：`ANALYSIS.cve.md` 4.2 節） | — |
 
 #### 4.2.3 On Breaking SAML の署名の付け替えの型（#875）
@@ -237,7 +237,7 @@
 | OTR-THR-XSW-4.3-2 | SP | 3 つを入れ子にする（4.3 の図 7 の 2：Assertion の中に、別の Assertion） | 同上 | 同上 | `SAML2AttackTests.Wrapping_NestedAssertions_Rejected` | 測る（#875） | `OTR-THR-XMLATK-1` |
 | OTR-THR-XSW-4.3-3 | SP | 2 段に並べ、署名を攻撃者の Assertion へ移す（4.3 の図 7 の 3） | 署名が、確かめる要素の直下に在り、その要素を指すことを確かめる | `SignedXml2.Verify`（署名は対象の直下、参照は `#referenceId`） | `SAML2AttackTests.Wrapping_NestedAssertions_Rejected`・`Wrapping_MoveSignedAssertionToExtensions_Rejected` | 測る（#753・#875） | `OTR-THR-XMLATK-1` |
 | OTR-THR-XSW-5.2-1 | SP | Assertion だけを署名した応答（Type 1）で、攻撃者の Assertion を前に置く・署名した Assertion を署名の `ds:Object` へ移す（5.2 の図 8） | 同上 | `SignedXml2.Verify`・`SAML2Client`（直下の Assertion がちょうど 1 つ） | `SAML2AttackTests.Wrapping_MoveSignedAssertionToSignatureObject_Rejected`・`AssertionOnlySigned_EvilAssertionInSignatureObject_SignedValues`・`AssertionOnlySigned_EvilAssertionInExtensions_SignedValues` | 測る（#753・#769） | `OTR-THR-XMLATK-1` |
-| OTR-THR-XSW-5.2-2 | SP | Response を署名した応答（Type 2）を、攻撃者の Response の中に入れる（5.2 の図 9） | 根の要素の署名を、根の ID で確かめる | `SAML2Client.VerifyPostSignature`（根の直下の署名を、根の ID で確かめる）・`SignedXml2.Verify` | `SAML2AttackTests.Wrapping_SignedResponseInsideEvilResponse_Rejected` | 測る（#875） | `OTR-THR-XMLATK-1` |
+| OTR-THR-XSW-5.2-2 | SP | Response を署名した応答（Type 2）を、攻撃者の Response の中に入れる・攻撃者の Response の直下へ移した署名の `ds:Object` に入れる（5.2 の図 9。WSO2・Guanxi・JOSSO） | 根の要素の署名を、根の ID で確かめる | `SAML2Client.VerifyPostSignature`（根の直下の署名を、根の ID で確かめる）・`SignedXml2.Verify` | `SAML2AttackTests.Wrapping_SignedResponseInsideEvilResponse_Rejected` | 測る（#875） | `OTR-THR-XMLATK-1` |
 | OTR-THR-XSW-5.2-3 | SP | 両方を署名した応答（Type 3）で、外側の署名を壊す・外す（5.2） | Response に署名が在れば、それを確かめ、失敗したら Assertion の署名に逃げない | `SAML2Client.VerifyPostSignature` | `SAML2AttackTests.BothSigned_BrokenResponseSignature_Rejected`・`BothSigned_StripResponseSignature_SignedValues` | 測る（#769） | — |
 | OTR-THR-XSW-5.3-1 | SP | 同じ ID の要素を 2 つ置き、署名の検証と処理で別の要素を見させる（5.3 OpenSAML） | ID の要素が文書の中でただ 1 つであることを確かめる | `SignedXml2.Verify`（`XmlLib.GetElementsById` がちょうど 1 つ） | `SAML2AttackTests.DuplicateId_OtherNamespace_Rejected`・`AssertionOnlySigned_DuplicateAssertionId_Rejected`・`SignedXml2Tests.SignatureWrapping_DuplicateId_False` | 測る（#753・#769） | `OTR-THR-XMLATK-1` |
 | OTR-THR-XSW-5.4-1 | SP | IdP が署名した別の文書（メタデータ）で、応答を作る（5.4 OneLogin） | 署名された中身が、期待する要素（Response・Assertion）かを確かめる | `SAML2Client`（署名を確かめるのは、Response か、その直下の Assertion だけ） | `SAML2AttackTests.SignedMetadataAsResponse_Rejected` | 測る（#875） | `OTR-THR-XMLDSIG-BP-12` |
@@ -246,21 +246,25 @@
 #### 4.2.4 署名と値の読み手の差（#875）
 
 原典：GitHub Security Lab "Sign in as anyone: Bypassing SAML SSO authentication with parser differentials"（2025-03-12）<https://github.blog/security/sign-in-as-anyone-bypassing-saml-sso-authentication-with-parser-differentials/>（ruby-saml の CVE-2025-25291・CVE-2025-25292）。
-ruby-saml は、署名を 2 つの XML の読み手（REXML と Nokogiri）で読み、片方にだけ見える署名で確かめていた。記事は、読み手を 1 つにすることと、ダイジェストを計算した中身・ダイジェスト・署名を直につなぐことを勧める。
+ruby-saml は、署名を 2 つの XML の読み手（REXML と Nokogiri）で読み、確かめた SignedInfo とは別の、片方にだけ見える署名のダイジェストで中身を比べていた。記事は、根本の原因を、ダイジェストを計算した中身・ダイジェスト・署名のつながりが無いことに置き、確かめた SignedInfo から取ったダイジェストで比べていれば、読み手が 2 つでも防げたとする（読み手を 1 つにすることは、次の版で予定されていた）。
 
 | ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
 |---|---|---|---|---|---|---|---|
 | OTR-THR-SAMLPARSE-1 | SP・IdP | 署名を確かめる読み手と、値を取り出す読み手が別で、同じ文書が違って見える | 同じ読み手・同じ設定で読む | `SAML2Client.VerifyResponseWithReason`・`VerifyRequest`（値は `XmlLib.LoadXmlWithoutDtd(decodeSaml, false)` で読んだ文書から）・`SignedXml2.Verify`（同じ文字列を、同じ関数・同じ設定（DTD を処理しない・空白を保たない）で読む。どちらも .NET の `XmlDocument`） | `SAML2AttackTests.SignatureInStatusDetail_NotUsed`・`SAML2XmlParsingTests.CommentInjection_ReadsWholeValue` | 測る（#875。コードで、読み手が 1 つであることを確かめた） | `OTR-THR-XMLATK-5` |
-| OTR-THR-SAMLPARSE-2 | SP・IdP | 確かめた署名（SignedInfo）と、ダイジェストの比べ方がつながらず、別の SignedInfo・別のダイジェストで確かめさせる | 確かめた SignedInfo のダイジェストを、その参照の中身と比べる | .NET の `SignedXml.CheckSignature`（確かめた SignedInfo の参照のダイジェストと比べる）・`SignedXml2.Verify`（署名は対象の直下の 1 つだけ） | `SAML2AttackTests.SignatureInStatusDetail_NotUsed`・`SignedXml2Tests.DigestValueComment_False` | 測る（#875・#879） | `OTR-THR-SAMLPARSE-1` |
+| OTR-THR-SAMLPARSE-2 | SP・IdP | 確かめた署名（SignedInfo）と、ダイジェストの比べ方がつながらず、別の SignedInfo・別のダイジェストで確かめさせる | 確かめた SignedInfo のダイジェストを、その参照の中身と比べる | .NET の `SignedXml.CheckSignature`（確かめた SignedInfo の参照のダイジェストと比べる）・`SignedXml2.Verify`（署名は対象の直下の 1 つだけ） | `SAML2AttackTests.SignatureInStatusDetail_NotUsed`（記事の形：直下に IdP の元の署名、StatusDetail に攻撃者の中身のダイジェストを持つ署名）・`SignedXml2Tests.DigestValueComment_False`（ダイジェストの読み違えの別の型） | 測る（#875・#879） | `OTR-THR-SAMLPARSE-1` |
 
 - `SAML2AttackTests.SignatureInStatusDetail_NotUsed` で、**StatusDetail に別の署名の写しを置いた、正しく署名した応答を、net48 は断り、net10.0 は通す**ことが分かった。.NET Framework の `SignedXml` は、署名した要素より前に別の `ds:Signature` が在ると、正しい署名も false にする（`SignedXml` だけを使って確かめた。.NET は true）。どちらでも写しの署名で通すことは無く、断る側に倒れるので、直さずに観測として残す
 
-### 4.3 集計（2026-12-16。2026-12-31 に、#863 で足した 9 を数えた（#852））
+### 4.3 集計（2026-12-16。2026-12-31 に、#863 で足した 9 を数えた（#852）。2027-01-02 に、#875 で足した 4.2.1〜4.2.4 を数えた）
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 原典の節（4.1） | 14 | 3 | 1 | 0 | 0 | 0 | 10 |
 | 公開された攻撃の型（4.2） | 9 | 9 | 0 | 0 | 0 | 0 | 0 |
+| XML Signature 1.1 の 8 節（4.2.1） | 7 | 3 | 1 | 0 | 0 | 0 | 3 |
+| XML Signature Best Practices（4.2.2） | 27 | 13 | 1 | 0 | 0 | 0 | 13 |
+| On Breaking SAML の型（4.2.3） | 10 | 10 | 0 | 0 | 0 | 0 | 0 |
+| 署名と値の読み手の差（4.2.4） | 2 | 2 | 0 | 0 | 0 | 0 | 0 |
 
 - 複数の `AudienceRestriction` は、仕様より厳しく 1 つに限っている（#693）
 
