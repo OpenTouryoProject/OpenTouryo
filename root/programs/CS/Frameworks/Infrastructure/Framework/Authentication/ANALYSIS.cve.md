@@ -51,7 +51,7 @@ NuGet の `System.IdentityModel.Tokens.Jwt`・`Microsoft.IdentityModel.JsonWebTo
 | 2.3 | 読み込みの DoS・鍵の取得・OAuth の型 | 当てた（26 件。当たる 1 件は #888 で直した、受け入れた 3 件） |
 | 3 | .NET の JWT・OIDC の部品 | 当てた（2 件） |
 | 4.1 | SAML の実装：署名の検証（付け替え・複数の Assertion・根・参照・解析器の差・正規化・`KeyInfo`・HMAC・`DigestValue` のコメント・XPath の挿し込み・変換の数） | 当てた（32 件。#879） |
-| 4.2 | SAML の実装：そのほかの型（送り直し・`SubjectConfirmation`・`Issuer`・時刻・XXE・展開の爆弾・Binding・暗号化した要素・属性の値・ログアウト） | 当てている（#879） |
+| 4.2 | SAML の実装：そのほかの型（送り直し・`SubjectConfirmation`・`Issuer`・時刻・XXE・展開の爆弾・Binding・暗号化した要素・属性の値・ログアウト） | 当てた（17 件。受け入れた 1 件。#879） |
 | 5 | .NET の XML 署名（`System.Security.Cryptography.Xml`） | 当てている（#879） |
 
 ## 2. JOSE・JWT の実装
@@ -251,4 +251,32 @@ PyPI の `pysaml2` 7 件、Go の `github.com/russellhaering/goxmldsig` 6 件・
 - **#879 で足したテスト**（`SignedXml2Tests`）：署名の中の鍵（`KeyInfo`）で確かめない、公開鍵を秘密にした HMAC の署名を受けない、`DigestValue` の中のコメントで読み違えない、参照が 2 つの署名を受けない、根が 2 つの文字列を読まない、変換を大量に足した参照をすぐに断る。
   `KeyInfo`・参照が 2 つのテストは、**.NET の `SignedXml` だけなら通してしまう**ことも対照として見る（断るのは部品）
 - 当たらない 9 件は、解析器が 1 つ（.NET の `XmlDocument`）であること・libxml2 を使わないこと・Go と Python に固有のことによる
-- ログアウトの要求の署名（GHSA-9wrw-p9rm-r782）・属性の値への挿し込み（GHSA-34r5-q4jw-r36m）は、4.2 節で当てる
+- ログアウトの要求の署名（GHSA-9wrw-p9rm-r782）・属性の値への挿し込み（GHSA-34r5-q4jw-r36m）は、4.2 節で当てた
+
+### 4.2 そのほかの SAML の型
+
+| advisory | 製品 | 深刻度 | 型 | 部品の同じ口と判定 | 判定 | テスト | 要求・脅威 |
+|---|---|---|---|---|---|---|---|
+| GHSA-vx8m-6fhw-pccw | `@node-saml/node-saml` | medium | POST の LogoutRequest の時刻（`NotOnOrAfter`）を今の時刻と比べず、期限の過ぎた要求を何度も受ける | SAML のログアウトの口が無い。応答の時刻（`NotBefore`・`NotOnOrAfter`）は確かめる（`SAML2Client.VerifyResponseWithReason`） | 当たらない | — | — |
+| GHSA-5mqj-xc49-246p | `github.com/crewjam/saml` | high | 縮めたメッセージ（DEFLATE）を、上限なしに展開する（展開の爆弾。DoS） | HTTP-Redirect のメッセージは、展開した後の大きさに上限（既定 256 KB）を持って展開し、超えたら読めないものとして断る（`SAML2Bindings.DecodeRedirect`。#863） | 守る（測る） | `SAML2BindingsTests.Redirect_Decode_InflatedSizeLimit`・`SAML2ClientTests.Redirect_InflatedOverLimit_Unreadable` | `OTR-THR-XMLATK-9` |
+| GHSA-92rq-c8cf-prrq | `ruby-saml` | high | 縮めた応答の大きさを、展開の前にだけ確かめる（展開の爆弾。DoS） | GHSA-5mqj-xc49-246p と同じ（上限は展開した後の大きさで見る） | 守る（測る） | GHSA-5mqj-xc49-246p と同じ | `OTR-THR-XMLATK-9` |
+| GHSA-rrqh-93c8-j966 | `ruby-saml` | medium | 大きさの上限を確かめる前に、大きな応答を Base64 として確かめる（DoS） | POST の応答（`SAML2Bindings.DecodePost`）は、大きさを見ずに Base64 から戻して読む（部品に大きさの上限は無い）。使う時間とメモリは入力の大きさに比例するだけで、入力の大きさは要求の大きさの上限（net10.0 の Kestrel・`FormOptions`、net48 の `maxRequestLength`）が抑える。#878 の GHSA-c6gw-w398-hv78 などと同じ理由で、直さないことにした（人の判断。#879） | 当たる（受け入れた） | — | — |
+| GHSA-267v-3v32-g6q5 | `github.com/crewjam/saml` | high | IdP が、SP のメタデータの ACS の `Location` を Binding に合う形か確かめずに、応答を送る HTML に書く（XSS） | 部品は、応答を送る HTML（POST の自動送信のフォーム）を作らず、SP のメタデータの ACS を読まない。IdP の役の ACS の URL は要求の値で、登録値との照合は呼び出し側（`SAML2Client.VerifyRequest` の remarks） | 当たらない | — | — |
+| GHSA-prjq-f4q3-fvfr | `github.com/russellhaering/gosaml2` | high | 読めない Assertion で、nil の参照から落ちる（DoS） | 応答の検証は、読めない応答を例外にせず、理由（`Unreadable`）で返す（`SAML2Client.VerifyResponseWithReason` の remarks） | 守る（測る） | `SAML2ClientTests.NotOnOrAfter_Unreadable`・`InvalidUtf8_Unreadable`・`SAML2XmlParsingTests.BrokenSignatureValue_Rejected` | — |
+| GHSA-mqqv-chpx-vq25 | `github.com/russellhaering/goxmldsig` | high | 壊れた XML 署名で、nil の参照から落ちる（DoS） | 署名の要素の中身が壊れている・解釈できないときも、`SignedXml2.Verify` は例外を投げずに false を返す | 守る（測る） | `SignedXml2Tests.BrokenSignatureElement_False`・`Malformed_False` | — |
+| GHSA-fv2h-753j-9g39 | `Sustainsys.Saml2`・`Kentor.AuthServices` | high | IdP の `Issuer` を十分に確かめず、ある IdP の応答を別の IdP の応答として受ける（別の IdP の要求の状態を使わせる） | 応答と Assertion の `Issuer` を、呼び出し側が渡した IdP の Issuer と完全に一致で比べ、その IdP の鍵で署名を確かめる。`InResponseTo` は、呼び出し側が渡した、その IdP に送った要求の ID と比べる | 守る（測る） | `SAML2ClientTests.Issuer_Conflicted`・`InResponseTo_Conflicted`・`SAML2RequirementTests.Sp_Issuer_ExactMatch`・`SAML2AttackTests.ResponseIssuerOmitted_OtherIssuer_IssuerMismatch` | `OTR-REQ-SAML-CORE-1.3.1-1`・`OTR-REQ-SAML-CORE-3.2.2-2` |
+| GHSA-9wrw-p9rm-r782 | `onelogin/php-saml` | low | LogoutRequest・LogoutResponse の署名の検証の誤り（`openssl_verify` の -1）を、成功とみなす | SAML のログアウトの口は無い。署名の検証は真偽値で返し、検証の中の誤り（例外・読めない署名）は、どの口も検証の失敗にする（`SignedXml2.Verify`・`SAML2Bindings.VerifyRedirect`） | 守る（測る） | `SignedXml2Tests.BrokenSignatureElement_False`・`SAML2RequirementTests.IdP_RedirectRequest_MissingOrBrokenSignature_False`・`Sp_RedirectResponse_MissingOrBrokenSignature_Rejected` | — |
+| GHSA-m269-wj6g-c459 | `pysaml2` | critical | XML の外部実体（XXE） | DTD を処理せずに読み、外部の資源を取りに行かない（`XmlLib.LoadXmlWithoutDtd`。#770） | 守る（測る） | `SAML2XmlParsingTests.Xxe_Url_NotFetched`・`Xxe_LocalFile_NotRead`・`Xxe_Metadata_Null` | `OTR-THR-XMLATK-4` |
+| GHSA-c2vx-49jm-h3f6 | `pysaml2` | high | XML の外部実体（XXE）で、手元のファイルを読ませる | GHSA-m269-wj6g-c459 と同じ | 守る（測る） | GHSA-m269-wj6g-c459 と同じ | `OTR-THR-XMLATK-4` |
+| GHSA-cq94-qf6q-mf2h | `pysaml2` | medium | IdP が、暗号化の IV を使い回す | 暗号化した Assertion を作らない | 当たらない | — | — |
+| GHSA-4v26-v6cg-g6f9 | `robrichards/xmlseclibs` | high | 暗号化した XML の要素（AES-GCM）の認証タグの長さを確かめない | 暗号化した XML の要素を受けない（JWE の AES-GCM は 2.2 節） | 当たらない | — | — |
+| GHSA-8jjf-w7j6-323c | `samlify` | high | 署名の付け替え（署名を保ったまま、別の利用者名で使い回す） | 4.1 節の GHSA-m837-g268-mmv7 と同じ | 守る（測る） | `SAML2AttackTests.Wrapping_*` | `OTR-REQ-SAML-CORE-5.4.2-1`・`OTR-THR-XMLATK-1` |
+| GHSA-34r5-q4jw-r36m | `samlify` | high | 雛形の置換で、属性の値（`AttributeValue`）の中に XML を挿し込み、IdP に署名させて属性を足す（権限の昇格） | 属性の値は、DOM の文字として入れる（`SAML2Attributes.AppendStatement`）。NameID などほかの値も DOM の API で入れる（#700・#787） | 守る（測る） | `SAML2MetadataTests.Attributes_XmlInjection_NotParsed`（#879）・`IdPSideTests.Response_ValuesEscaped` | `OTR-THR-XMLATK-6` |
+| GHSA-g6j2-ch25-5mmv | `Sustainsys.Saml2` | high | 応答の送り直し（トークンの再生）を見分けない | 部品は状態を持たず、使った Assertion・要求の ID を控えない（使い切りにするのは呼び出し側。`InResponseTo` は、渡された要求の ID と比べる） | 当たらない | — | `OTR-REQ-SAML-PROF-4.1.4.5-2` |
+| GHSA-9475-xg6m-j7pw | `Sustainsys.Saml2` | medium | `SubjectConfirmation` の `Method` を確かめず、bearer でない（holder-of-key などの）Assertion を bearer として受ける | 照合する `SubjectConfirmationData` の親が bearer でなければ断る（`NotBearer`。#798） | 守る（測る） | `SAML2ClientTests.NotBearer_Rejected`・`Bearer_WithOtherConfirmationWithoutData_Valid` | `OTR-REQ-SAML-PROF-4.1.4.3-5` |
+
+**4.2 節の集計**：17 件。守る（測る） 11 件（うち、#879 でテストを足して測るようにしたもの 1 件）、当たらない 5 件、当たる 0 件、当たる（受け入れた） 1 件。
+
+- **#879 で足したテスト**：`SAML2MetadataTests.Attributes_XmlInjection_NotParsed`（属性の値に `</saml:AttributeValue></saml:Attribute><saml:Attribute …>` を混ぜても、属性の数は変わらず、値の全体が 1 つの値として読み戻る）
+- 受け入れた 1 件（GHSA-rrqh-93c8-j966）は、#878 の 2.3 節の 3 件と同じ性質（使う資源が入力の大きさに比例するだけ）
+- **4 節（4.1・4.2）の集計**：49 件。守る（測る） 34 件、当たらない 14 件、当たる 0 件、当たる（受け入れた） 1 件

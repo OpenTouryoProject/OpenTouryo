@@ -29,6 +29,7 @@
 //*  2026/11/20  玄人 幸道         GetAsync（HttpClient 引数）の、キャッシュが URL ごとに共有されることのテストを追加（#719 のレビュー）
 //*  2026/12/17  玄人 幸道         メタデータの署名を確かめる ParseSigned・GetSignedAsync のテストを追加（#801）
 //*  2026/12/17  玄人 幸道         validUntil・cacheDuration に従って保持し、validUntil の過ぎたメタデータを読まないことのテストを追加（#802）
+//*  2027/01/01  玄人 幸道         属性の値に XML の記号を混ぜても、属性が足されないことのテストを足した（#879）
 //**********************************************************************************
 
 using System;
@@ -833,6 +834,30 @@ namespace TestFramework.Authentication
             Assert.That(SAML2Attributes.AppendStatement(assertion, "", "", false), Is.False);
             Assert.That(assertion.GetElementsByTagName("AttributeStatement", SAML2Const.UrnAssertion).Count, Is.EqualTo(0));
             Assert.Throws<ArgumentNullException>(() => SAML2Attributes.AppendStatement(null, "a", "b", true));
+        }
+
+        /// <summary>
+        /// **属性の値に XML の記号を混ぜても、新しい属性は足されない**（samlify の GHSA-34r5-q4jw-r36m：雛形の置換で、属性の値の中に
+        /// &lt;saml:Attribute&gt; を挿し込み、IdP に署名させて、権限の属性を足す）。値は DOM の文字として入り、読み戻すと全体が 1 つの値になる。
+        /// </summary>
+        [Test]
+        [Basis("設計：SAML2Attributes の AppendStatement の remarks（値は DOM で入れる）")]
+        [Basis("#879（GHSA-34r5-q4jw-r36m：属性の値への XML の挿し込みで、署名した Assertion に属性を足す）")]
+        public void Attributes_XmlInjection_NotParsed()
+        {
+            string injected = "user01</saml:AttributeValue></saml:Attribute>"
+                + "<saml:Attribute Name=\"role\"><saml:AttributeValue>admin</saml:AttributeValue></saml:Attribute>"
+                + "<saml:Attribute Name=\"x\"><saml:AttributeValue>y";
+
+            XmlDocument baseline = CreateResponseWithAttributes("a@example.com", "user01", true);
+            XmlDocument res = CreateResponseWithAttributes("a@example.com", injected, true);
+
+            Assert.That(res.GetElementsByTagName("Attribute", SAML2Const.UrnAssertion).Count,
+                Is.EqualTo(baseline.GetElementsByTagName("Attribute", SAML2Const.UrnAssertion).Count), "属性の数は変わらない");
+
+            Dictionary<string, string> attrs = SAML2Attributes.Read(res, SAML2Bindings.CreateNamespaceManager(res));
+            Assert.That(attrs.ContainsKey("role"), Is.False);
+            Assert.That(SAML2Attributes.GetUserName(attrs), Is.EqualTo(injected), "値の全体が 1 つの値");
         }
 
         #endregion
