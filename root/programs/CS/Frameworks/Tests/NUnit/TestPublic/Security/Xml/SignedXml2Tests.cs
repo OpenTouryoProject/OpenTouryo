@@ -39,6 +39,7 @@
 //*                                ほかのテストの鍵を 2048 ビットにした（net48 の RSA.Create() は 1024 ビット。#828）
 //*  2026/12/16  玄人 幸道         受ける署名の方式（SignatureMethod・DigestMethod）の一覧を渡す Verify のテストを足した（#822）
 //*  2027/01/01  玄人 幸道         似た実装の advisory の型（KeyInfo の鍵・HMAC・DigestValue のコメント・参照が 2 つ・根が 2 つ・変換の数）で、Verify が false になるテストを足した（#879）
+//*  2027/01/02  玄人 幸道         信頼する鍵で署名した、XSLT の変換を持つ文書で、Verify が false になるテストを足した（XML Signature Best Practices の Best Practice 3。#875）
 //**********************************************************************************
 
 using System;
@@ -1046,6 +1047,57 @@ namespace TestPublic.Security.Xml
 
                 Assert.That(result, Is.False);
                 Assert.That(watch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(10)));
+            }
+        }
+
+        #endregion
+
+        #region XML Signature Best Practices（#875）
+
+        /// <summary>
+        /// **XSLT の変換を持つ署名は、信頼する鍵で正しく署名されていても false**（XML Signature Best Practices の Best Practice 3：
+        /// XSLT の変換は、資源を使い果たさせ、拡張で任意のコードを動かしうる）。部品は変換を限らず、.NET の SignedXml の既定の一覧
+        /// （C14N・enveloped・base64 など。XSLT・XPath は無い）に任せている。
+        /// 対照として、同じ鍵で、XSLT を使わずに署名した文書は true であることも見る。
+        /// </summary>
+        [Test]
+        [Basis("#875（XML Signature Best Practices（W3C Note。2013-04-11）の Best Practice 3：XSLT の変換を避ける）")]
+        [Observation("false になるのは、.NET の SignedXml.CheckSignature が、既定の一覧に無い変換（XSLT）を持つ参照を断るため（部品は変換を限らない）。.NET の既定が変わると落ちる")]
+        public void XsltTransform_False()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                XmlDocument stylesheet = new XmlDocument();
+                stylesheet.LoadXml(
+                    "<xsl:stylesheet version=\"1.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\">"
+                    + "<xsl:template match=\"@*|node()\"><xsl:copy><xsl:apply-templates select=\"@*|node()\" /></xsl:copy></xsl:template>"
+                    + "</xsl:stylesheet>");
+
+                string signed = SignCustom(Xml,
+                    sx =>
+                    {
+                        sx.SigningKey = rsa;
+                        System.Security.Cryptography.Xml.Reference reference = EnvelopedReference("#b");
+                        System.Security.Cryptography.Xml.XmlDsigXsltTransform xslt = new System.Security.Cryptography.Xml.XmlDsigXsltTransform();
+                        xslt.LoadInnerXml(stylesheet.ChildNodes);
+                        reference.AddTransform(xslt);
+                        sx.AddReference(reference);
+                    },
+                    sx => sx.ComputeSignature());
+
+                Assert.That(signed, Does.Contain("http://www.w3.org/TR/1999/REC-xslt-19991116"), "XSLT の変換を持つ");
+                Assert.That(new SignedXml2(rsa).Verify(signed, "b"), Is.False, "XSLT の変換");
+                Assert.That(new SignedXml2(rsa).Verify(signed, "b", Sha2), Is.False, "XSLT の変換（方式を限る版）");
+
+                // 対照：同じ鍵で、XSLT を使わずに署名した文書は通る
+                string plain = SignCustom(Xml,
+                    sx =>
+                    {
+                        sx.SigningKey = rsa;
+                        sx.AddReference(EnvelopedReference("#b"));
+                    },
+                    sx => sx.ComputeSignature());
+                Assert.That(new SignedXml2(rsa).Verify(plain, "b"), Is.True, "対照：XSLT を使わない");
             }
         }
 
