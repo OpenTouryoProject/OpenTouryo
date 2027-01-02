@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.practice.md — 品質確保のプラクティスの一覧（認証の部品の確かめ方の一覧）
 
-対象: 認証の部品。`Touryo.Infrastructure.Public.Security`（`Public/Security/`。JOSE の `Jwt` と、XML 署名の `Xml`）と `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC・SAML 2.0）、それと、その確かめ方（テスト・CI・文書） / 最終更新: 2027-01-02（#852 で作成し、出典の拾い漏れを別のモデルでレビューして 10 行を足し、2 行の状態を直した。一部・未の 35 行を #872〜#882 に起票した。#878・#879 で、6 節の 4 行を当てた。#875 で、4 節・5 節の 4 行を当てた。#873 で、2 節・4 節の 2 行を当てた）
+対象: 認証の部品。`Touryo.Infrastructure.Public.Security`（`Public/Security/`。JOSE の `Jwt` と、XML 署名の `Xml`）と `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`。JWT の検証・OAuth 2.0・OIDC・SAML 2.0）、それと、その確かめ方（テスト・CI・文書） / 最終更新: 2027-01-02（#852 で作成し、出典の拾い漏れを別のモデルでレビューして 10 行を足し、2 行の状態を直した。一部・未の 35 行を #872〜#882 に起票した。#878・#879 で、6 節の 4 行を当てた。#875 で、4 節・5 節の 4 行を当てた。#873 で、2 節・4 節の 2 行を当てた。#872 で、1 節・4 節の 4 行を当てた）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証）・[`Public/Security/ANALYSIS.md`](../../Public/Security/ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)（JWT の検証・OAuth 2.0・OIDC・SAML 2.0）・[`Public/Security/ANALYSIS.requirement.md`](../../Public/Security/ANALYSIS.requirement.md)（JOSE） /
@@ -46,9 +46,9 @@ Conformance Requirements for the OASIS SAML V2.0（`saml-conformance-2.0-os`。O
 | PRC-SPEC-GRANT | DPoP・CIBA・デバイス グラントの MUST を抜き出し、測る | RFC 9449、CIBA Core 1.0、RFC 8628 | 同 4 節（66 行。同上） | 当てた | #756 |
 | PRC-SPEC-META | 動的登録・メタデータ・鍵の取得の MUST を抜き出し、測る | RFC 7591・RFC 7592・RFC 8414、OpenID Connect Discovery 1.0 | 同 5 節（19 行。同上） | 当てた | #756 |
 | PRC-SPEC-SAML | SAML 2.0 の Web Browser SSO（HTTP-Redirect・HTTP-POST）の MUST を、SP・IdP の役ごとに抜き出し、測る | SAML 2.0 Core・Bindings・Profiles・Metadata（Errata 05 の文面） | 同 1 節（60 行。同上）、署名の組の表（1.7 節） | 当てた | #756 |
-| PRC-SPEC-MUST-OTHER | 部品が実装しているが、要求の一覧に節の無い仕様の MUST を抜き出す | RFC 8705（`AccessToken` が `cnf` の `x5t#S256` を照合する） | —（個々の Issue の回帰テストで測る） | 未 | #872 |
-| PRC-SPEC-FAPI2 | FAPI 2.0 のクライアント・リソース サーバの要件と、暗号と鍵の要件に照らす | FAPI 2.0 Security Profile §5.3.3（Requirements for clients）・§5.3.4（Requirements for resource servers）・§5.4（Cryptography and secrets） | —（DPoP・PAR・PKCE・`iss` の個々の MUST は 3・4 節の行が持つ。FAPI 2.0 の要件としての行は無い） | 未 | #872 |
-| PRC-SAML-CONF | SAML の適合の要件（実装の型ごとの機能の表・識別子・暗号化した要素・署名と暗号の alg）に照らす | saml-conformance-2.0-os §3（Conformance Matrix。3.2 Feature Matrix ほか）・§4（XML Digital Signature and Encryption Conformance） | —（SAML には外部の適合のテストが無い。要求の一覧の 1 節は Core・Bindings・Profiles の MUST から書いた） | 未 | #872 |
+| PRC-SPEC-MUST-OTHER | 部品が実装しているが、要求の一覧に節の無い仕様の MUST を抜き出す | RFC 8705（`AccessToken` が `cnf` の `x5t#S256` を読んで返す） | 要求の一覧の 7 節（11 行。測る 1・一部 1・測らない 9。不適合は無い。接続・証明書の照合・縛りの強制は、使う側と認可サーバの役） | 当てた | #872 |
+| PRC-SPEC-FAPI2 | FAPI 2.0 のクライアント・リソース サーバの要件と、暗号と鍵の要件に照らす | FAPI 2.0 Security Profile §5.3.3（Requirements for clients）・§5.3.4（Requirements for resource servers）・§5.4（Cryptography and secrets） | 要求の一覧の 8 節（5.2.1・5.3.3・5.3.4・5.4 の 35 行。測る 10・一部 8・測らない 17。不適合は無い。方式を選ぶ要件は使う側とし、部品の口の行（3〜7 節と JOSE の一覧）を指す） | 当てた | #872 |
+| PRC-SAML-CONF | SAML の適合の要件（実装の型ごとの機能の表・識別子・暗号化した要素・署名と暗号の alg）に照らす | saml-conformance-2.0-os §3（Conformance Matrix。3.2 Feature Matrix ほか）・§4（XML Digital Signature and Encryption Conformance） | 要求の一覧の 10 節（17 行。測る 3・一部 3・測らない 11。不適合は無い。部品は適合の要件のどの型にも当たらない。SHA-1 を既定で受けないのは 2005 年の版と違い、理由を書いた：#822） | 当てた | #872 |
 
 ## 2. 脅威モデル（脅威の一覧）
 
@@ -96,7 +96,7 @@ NIST SP 800-63C-4 Digital Identity Guidelines: Federation and Assertions（Final
 | ID | プラクティス | 出典 | 当て方 | 状態 | 起票 |
 |---|---|---|---|---|---|
 | PRC-RFC8725BIS | JWT BCP の改訂の草案で足された攻撃・対策に照らす | draft-ietf-oauth-rfc8725bis-10 §2.10〜§2.13・§3.13〜§3.15（RFC 8725 に無い節） | [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md) の 4 節（`OTR-THR-RFC8725BIS-*`。13 行。足された節 §2.10〜§2.13（対策の §3.13〜§3.15）と、付録 A の変わった節 §3.1〜§3.3・§3.10〜§3.12。要確認・無い・不適合は 0）。形の取り違え（§3.14）と `alg` の大文字小文字（§2.11）は、#873 で足したテストで測る | 当てた（草案の -10 に当てた。RFC として出たら、`PRC-RFC8725` の行と脅威の一覧の 1 節・4 節を置き換える） | #873 |
-| PRC-OAUTH21 | OAuth 2.1 の草案で、MUST に変わったものと廃止したもの（Implicit・ROPC）に、クライアントの部品を照らす | draft-ietf-oauth-v2-1-18 | — | 未（RFC として出たら版を直す） | #872 |
+| PRC-OAUTH21 | OAuth 2.1 の草案で、MUST に変わったものと廃止したもの（Implicit・ROPC）に、クライアントの部品を照らす | draft-ietf-oauth-v2-1-18（2026-12-11） | 要求の一覧の 9 節（21 行。測る 4・一部 3・測らない 14。不適合は無い。ROPC の口は 4.0 で外す：#892） | 当てた（RFC として出たら版を直す） | #872 |
 | PRC-XMLDSIG-BP | XML 署名の実装の落とし穴（危ない処理は署名を確かめた後・変換の制限・外部の参照・署名した要素だけを使う・DTD）に照らす | XML Signature Best Practices（Best Practice 1〜27） | 脅威の一覧の 4.2.2 節（`OTR-THR-XMLDSIG-BP-1`〜`27`。#875）と 4.2 節（`OTR-THR-XMLATK-*`。#753・#770） | 当てた（脅威の一覧の 4.2.2 節。27 行。#875） | #875 |
 | PRC-NIST63C | 連携のアサーションの保護と、RP の側の処理（アサーションの挿し込みの防止・署名・暗号化・宛先の制限・bearer と holder-of-key・鍵の入れ替え）に照らす | NIST SP 800-63C-4 §3.6（鍵の管理）・§3.11.1（Protection From Assertion Injection Attacks）・§3.13（Assertion Protection）・§3.14（Bearer Assertions）・§3.15（Holder-of-Key Assertions）・§6（Threats and Security Considerations） | 個々の MUST は要求の一覧の 1 節（SAML）・2 節（ID トークン）が持つ。指針の節ごとの行は無い | 一部 | #874 |
 | PRC-RFC9864 | JOSE の alg の拡張と改訂（完全に指定した alg・EdDSA の曲線・本文を符号化しない JWS）に照らす | RFC 9864 Fully-Specified Algorithms for JOSE and COSE（2025-10。RFC 7518・RFC 8037 を更新した）<https://www.rfc-editor.org/rfc/rfc9864>、RFC 8037（EdDSA）、RFC 7797（`b64`） | — | 当てない（部品は EdDSA・`Ed25519`・`Ed448` の alg を持たない（2026-12-31 に `Public/Security`・`Framework/Authentication` を grep して確かめた）。`b64` を挙げた `crit` は、理解できない拡張として断る（#813）。alg を足すなら当てる） | — |
@@ -177,16 +177,16 @@ OpenSSF Scorecard <https://github.com/ossf/scorecard>、GitHub の Dependabot・
 
 | 節 | 行 | 当てた | 一部 | 未 | 当てない | 人が決める |
 |---|---:|---:|---:|---:|---:|---:|
-| 1. 仕様の MUST | 9 | 6 | 0 | 3 | 0 | 0 |
+| 1. 仕様の MUST | 9 | 9 | 0 | 0 | 0 | 0 |
 | 2. 脅威モデル | 9 | 6 | 0 | 3 | 0 | 0 |
 | 3. ASVS 5.0.0 | 9 | 0 | 6 | 1 | 2 | 0 |
-| 4. 改訂・XML 署名・暗号と連携の指針 | 9 | 3 | 3 | 1 | 2 | 0 |
+| 4. 改訂・XML 署名・暗号と連携の指針 | 9 | 4 | 3 | 0 | 2 | 0 |
 | 5. 既知の攻撃の型 | 5 | 2 | 2 | 1 | 0 | 0 |
 | 6. 似たライブラリの過去の脆弱性 | 4 | 4 | 0 | 0 | 0 | 0 |
 | 7. テストの技法 | 8 | 5 | 0 | 3 | 0 | 0 |
 | 8. 静的な検査と供給網 | 6 | 6 | 0 | 0 | 0 | 0 |
 | 9. 第三者の検査 | 2 | 1 | 0 | 0 | 1 | 0 |
-| 計 | 61 | 33 | 11 | 12 | 5 | 0 |
+| 計 | 61 | 37 | 11 | 8 | 5 | 0 |
 
 - **出典の候補の拾い漏れは、別のモデル（claude-sonnet-5-5）でレビューした**（#852 の完了の条件）。採った候補で 10 行（`PRC-FAPI2-AM`・`PRC-ASVS-V1`・`PRC-WEBAPP-OTHER`・`PRC-RFC9864`・`PRC-XMLDSIG-CORE`・`PRC-NIST131A`・`PRC-NIST132`・`PRC-RES-OAUTH`・`PRC-RES-OIDC`・`PRC-RES-FAPI`）を足し、`PRC-ASVS-OTHER` から V1 を分け、`PRC-TECH-RFCEX` を「一部」に直した。
   OWASP の Cheat Sheet（SAML・JWT）は、版を持たない手引きなので、行にしていない（当てる要件は ASVS と各仕様が持つ）
@@ -197,6 +197,7 @@ OpenSSF Scorecard <https://github.com/ossf/scorecard>、GitHub の Dependabot・
 - `PRC-CVE-SAML`・`PRC-CVE-XMLDSIG` は、#879 で当てた（2027-01-01）。当たる 0 件。受け入れた 1 件（GHSA-rrqh-93c8-j966：POST の応答を、大きさを見ずに Base64 から戻して読む）は、#878 の 3 件と同じ理由で直さない（人の判断）
 - `PRC-XMLDSIG-CORE`・`PRC-XMLDSIG-BP`・`PRC-RES-XSW`・`PRC-RES-SAMLPARSE` は、#875 で当てた（2027-01-02。脅威の一覧の 4.2.1〜4.2.4 節。46 行）。直していない弱点は無い。.NET Framework の `SignedXml` が、署名した要素より前に別の署名が在ると正しい署名も断ることは、断る側に倒れるので観測として残した
 - `PRC-JOSE-SEC`・`PRC-RFC8725BIS` は、#873 で当てた（2027-01-02。JOSE の部品の脅威の一覧の 3 節・4 節。44 行）。不適合の 1 行（RFC 7515 10.12 の MUST：JSON の文法に合わない入力を、Newtonsoft.Json が受ける）は、公開の #890 で直した（ヘッダは署名・認証タグで守られるので、弱点としては扱わなかった。人の判断。2027-01-02。JWT のクレーム（RFC 7519 7.2 の手順 10）も、人の判断で同じ Issue で直した）
+- `PRC-SPEC-MUST-OTHER`・`PRC-SPEC-FAPI2`・`PRC-SAML-CONF`・`PRC-OAUTH21` は、#872 で当てた（2027-01-02。要求の一覧の 7〜10 節。84 行）。不適合は無い。パスワードのグラント（ROPC）の口は、RFC 9700 2.4 と OAuth 2.1 が使わないとするので、4.0 で外す（#892。人の判断）
 
 ## 11. 本書の直し方
 

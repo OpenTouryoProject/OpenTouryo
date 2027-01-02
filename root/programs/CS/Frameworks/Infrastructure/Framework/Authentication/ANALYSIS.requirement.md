@@ -712,7 +712,7 @@ FAPI の `shall` は MUST と同じに扱う。
 
 | ID | 要求 | 部品 | テスト | 判定 |
 |---|---|---|---|---|
-| OTR-REQ-FAPI2-SP-5.3.3.1-1 | 送信者に縛ったアクセス トークンを、MTLS（RFC 8705）か DPoP（RFC 9449）で扱える | `OAuth2AndOIDCClient` の DPoP の版、`tls_client_auth` の版 | `DPoPProofTests.SendWithDPoP_NonceRetry` | 測る（DPoP は 4.1 節の行。MTLS の接続は使う側の `HttpClient`：7.1 節） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-1 | 送信者に縛ったアクセス トークンを、MTLS（RFC 8705）か DPoP（RFC 9449）で扱える | `OAuth2AndOIDCClient` の DPoP の版、`tls_client_auth` の版 | `DPoPProofTests.SendWithDPoP_NonceRetry` | 一部（DPoP は測る：4.1 節の行。MTLS の縛ったトークンを送る接続は、使う側の `HttpClient`：`OTR-REQ-RFC8705-3-1`。資源サーバの側の `OTR-REQ-FAPI2-SP-5.3.4-5` と揃えた） |
 | OTR-REQ-FAPI2-SP-5.3.3.1-2 | クライアント認証を、MTLS（RFC 8705 2）か `private_key_jwt` で行える | `SetClientAuthentication` | `OAuth2AndOIDCClientRequestsTests.Code_Pkce_TlsClientAuth`・`Code_PrivateKeyJwtWithPkce` | 測る（`OTR-REQ-RFC8705-2-2`。`private_key_jwt` は本文に `client_assertion_type` と `client_assertion`） |
 | OTR-REQ-FAPI2-SP-5.3.3.1-3 | アクセス トークンを、HTTP のヘッダ（RFC 6750 2.1 か DPoP 7.1）で送る | `GetUserInfoAsync`・`SendWithDPoPAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo`・`DPoPProofTests.SendWithDPoP_NonceRetry` | 測る（`OTR-REQ-RFC6750-2-1`・`OTR-REQ-RFC9449-7-1`。部品はトークンを本文・クエリに入れない） |
 | OTR-REQ-FAPI2-SP-5.3.3.1-4 | オープン リダイレクタを出さない | — | — | 測らない（**使う側**の画面。`QUALITY.md` 4 節の「Web のセキュリティ」の観点） |
@@ -764,7 +764,7 @@ FAPI の `shall` は MUST と同じに扱う。
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | すべての口 | 4 | 0 | 1 | 0 | 0 | 0 | 3 |
-| クライアントの役：全般 | 12 | 4 | 4 | 0 | 0 | 0 | 4 |
+| クライアントの役：全般 | 12 | 3 | 5 | 0 | 0 | 0 | 4 |
 | クライアントの役：認可コード フロー | 6 | 1 | 0 | 0 | 0 | 0 | 5 |
 | 資源サーバの役 | 5 | 2 | 1 | 0 | 0 | 0 | 2 |
 | 暗号と鍵 | 8 | 4 | 1 | 0 | 0 | 0 | 3 |
@@ -790,7 +790,7 @@ RFC 6749・RFC 6750・RFC 7636・RFC 9207 から変わらない MUST は、3 節
 |---|---|---|---|---|
 | OTR-REQ-OAUTH21-9-1 | Implicit のグラント（`response_type=token`）を使わない（1.8・9・10.1。RFC 9700 2.1.2 も同じ） | — | — | 測らない（部品は認可要求の URL を作らないので、Implicit の要求を作らない。`OAuth2AndOIDCConst.ImplicitResponseType` などの定数はメタデータの値として残る） |
 | OTR-REQ-OAUTH21-9-2 | パスワードのグラント（ROPC）を使わない（1.8・9。RFC 9700 2.4 の MUST NOT も同じ） | `OAuth2AndOIDCClient.ResourceOwnerPasswordCredentialsGrantAsync` | — | 測らない（**使う側**が選ぶ。部品は RFC 6749 4.3 の口を持つ。4.0 で外す：#892） |
-| OTR-REQ-OAUTH21-4.1.1-1 | PKCE の `plain` を使わない。`code_verifier` を認可要求で見せない方式を使う | `OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod` | `IdPSideTests.VerifyPkce` | 測る（部品は `S256` だけを作る：`OTR-REQ-RFC7636-4.2-1`） |
+| OTR-REQ-OAUTH21-4.1.1-1 | PKCE の `plain` を使わない。`code_verifier` を認可要求で見せない方式を使う | `OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod` | `IdPSideTests.VerifyPkce` | 測る（部品が作るのは `S256` の `code_challenge` だけで、`plain` を作る口を持たない：`OTR-REQ-RFC7636-4.2-1`。テストは、`PKCE_S256_CodeChallengeMethod` の値を RFC 7636 付録 B の例と比べる） |
 | OTR-REQ-OAUTH21-5.1-1 | アクセス トークンを URI のクエリで送らない。1 つの要求で、2 つ以上の方法で送らない | `GetUserInfoAsync`・`SendWithDPoPAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 測る（`OTR-REQ-RFC6750-2-1`・`OTR-THR-RFC9700-4.3-1`。部品はトークンを `Authorization` ヘッダにだけ載せる） |
 | OTR-REQ-OAUTH21-5.1-2 | 資源サーバは、URI のクエリのアクセス トークンを無視する | — | — | 測らない（部品はクエリからトークンを読む口を持たない。`OTR-REQ-FAPI2-SP-5.3.4-2` と同じ） |
 
@@ -809,6 +809,9 @@ RFC 6749・RFC 6750・RFC 7636・RFC 9207 から変わらない MUST は、3 節
 | OTR-REQ-OAUTH21-2.3.4-1 | mix-up を防ぐ。要求ごとに送った issuer を覚え、認可応答がその issuer から来たかを確かめ（RFC 9207）、違えば止める。トークン要求も同じ issuer に送る（7.15） | — | — | 測らない（**使う側**。部品は認可応答を受けない：`OTR-REQ-RFC9207-2.4-1`・`OTR-REQ-FAPI2-SP-5.3.3.2-5`） |
 | OTR-REQ-OAUTH21-2.3.3-1 | CSRF を防ぐ。PKCE を使えない認可サーバなら、利用者のエージェントに結び付けた 1 回限りの `state` を使う | — | — | 測らない（**使う側**：`OTR-REQ-RFC6749-10.12-1`） |
 | OTR-REQ-OAUTH21-1.5-1 | OAuth の URL に `http` を使わない。`https` では、TLS の証明書を確かめる | 各要求・取得の口 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 一部（部品から送る・取る口は `https` だけ（ループバックの `http` は通す。#806・#811）。証明書の確かめは .NET の既定：`OTR-REQ-FAPI2-SP-5.2.1-5`） |
+| OTR-REQ-OAUTH21-1.4-1 | アクセス トークンの値は、token68 の文法（HTTP 11.2）に従う（10 節。Bearer と DPoP で使えるように） | `AuthenticationHeader.GetAccessToken` | `AuthenticationHeaderTests.GetAccessToken_False` | 一部（値を作るのは認可サーバ。受ける部品は、空白を含む値・空の値を断るが、token68 の文字の範囲までは確かめない） |
+| OTR-REQ-OAUTH21-4.3-1 | 公開クライアントのリフレッシュ トークンは、送信者に縛るか、1 回限りにする（10 節・4.3） | `TokenRequestWithDPoPAsync`（`grant_type` を問わない） | — | 測らない（認可サーバの MUST。クライアントは、DPoP で縛るなら DPoP の版で更新を送れる。1 回限りなら、返った新しい値に差し替える：`OTR-REQ-OAUTH21-4.3.2-1`） |
+| OTR-REQ-OAUTH21-2.4.1-1 | 認可サーバは、要求の本文のクライアントの資格情報（`client_id`・`client_secret`）を受ける（10 節） | `SetClientAuthentication`（`client_secret_post`） | — | 測らない（認可サーバの MUST。部品のクライアントは、`client_secret_post` で本文に入れて送れる） |
 | OTR-REQ-OAUTH21-5.1.1-1 | 資源サーバは、`Authorization` ヘッダの Bearer を扱う | `AuthenticationHeader.GetAccessToken` | `AuthenticationHeaderTests.GetAccessToken` | 測る（`OTR-REQ-FAPI2-SP-5.3.4-1`） |
 
 ### 9.3 認可サーバを助ける関数（参考）
@@ -822,7 +825,7 @@ RFC 6749・RFC 6750・RFC 7636・RFC 9207 から変わらない MUST は、3 節
 | 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 廃止したもの | 5 | 2 | 0 | 0 | 0 | 0 | 3 |
-| MUST に変わったもの | 12 | 2 | 1 | 0 | 0 | 0 | 9 |
+| MUST に変わったもの | 15 | 2 | 2 | 0 | 0 | 0 | 11 |
 | 認可サーバを助ける関数 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
 
 - 不適合は無い。**OAuth 2.1 は、RFC 6749 の口を絞る改訂**で、部品は RFC 6749 の口（PKCE を使わない認可コード・ROPC）を残している。どれを使うかは使う側が選ぶ
@@ -838,6 +841,7 @@ ID の `<仕様>` は `SAML-CONF`。#872 で足した（元の行は `ANALYSIS.p
 **部品の立ち位置**：適合の要件は、**実装の型（operational mode。IdP・IdP Lite・SP・SP Lite・ECP など）ごとに、持つべき機能の組**を決める（3 節の表）。
 部品は、Web Browser SSO の HTTP-Redirect と HTTP-POST の Binding だけを持つ（1 節の「部品が持つもの」）。**SP Lite・IdP Lite でも求められる Artifact・SOAP・ECP・Single Logout を持たないので、部品はどの型にも当たらない。**
 型として適合させるのは、部品を使って IdP・SP を組む側（汎用認証サイト・利用者のアプリ）である。そのため、部品が持たない機能の行は「測らない（部品が持たない機能）」にする。
+**範囲の外**：3.2 の Table 3（IdP・SP を広げた型：Identity Provider proxy・Name identifier mapping）と Table 4（SAML の機関と要求者：属性・認可の照会、SOAP・URI の Binding）は、行にしない。部品は proxy・照会・SOAP を持たない（1 節の「持たないもの」）。
 **4 節（署名と暗号の alg）は、2005 年の版で SHA-1 を必須にしている。** 部品の既定は SHA-256 以上（#822）で、違いと理由を行に書く。
 
 ### 10.1 機能の表（3.2 の Table 2。IdP・SP の列）
