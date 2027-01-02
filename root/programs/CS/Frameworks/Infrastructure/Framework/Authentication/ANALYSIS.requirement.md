@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節。#888・#889 で、HttpClient が辿ったリダイレクトの行を足した）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節。#888・#889 で、HttpClient が辿ったリダイレクトの行を足した。#872 で、節の無かった仕様の節（7 節 RFC 8705）を足した）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -632,3 +632,57 @@ ID の `<仕様>` は `RFC7591`・`RFC7592`・`RFC8414`・`OIDCDISC`。
 | Redirect の署名の対象は 3 つのパラメタだけ。空の RelayState は除く | #649 | `OTR-REQ-SAML-BIND-3.4.4.1-2`・`-3.4.4.1-3`・`-3.4.4.1-4`・`-3.4.4.1-5` | |
 | SAML の XML は UTF-8 で符号化・復号する | #736 | `OTR-REQ-SAML-BIND-3.4.4-1`・`-3.5.4-1` | |
 | HTTP-Redirect のメッセージは、展開した後の大きさに上限（既定 256 KB）を持って展開し、超えたら読めないものとして断る | #863 | `OTR-THR-XMLATK-9` | 仕様の要求ではなく、部品の対策（Bindings 3.4.4 は DEFLATE の手順を定めるだけで、大きさを定めない） |
+
+---
+
+## 7. RFC 8705（mTLS のクライアント認証と、証明書に縛ったアクセス トークン）
+
+原典：IETF の RFC 8705（OAuth 2.0 Mutual-TLS Client Authentication and Certificate-Bound Access Tokens。2020-02）<https://www.rfc-editor.org/rfc/rfc8705>。
+ID の `<仕様>` は `RFC8705`。#872 で足した（元の行は `ANALYSIS.practice.md` の `PRC-SPEC-MUST-OTHER`）。
+
+**部品が持つもの**：`tls_client_auth` のクライアント認証の送り方（`OAuth2AndOIDCClient.SetClientAuthentication`。本文に `client_id` だけを入れる）と、アクセス トークンの `cnf` の `x5t#S256` を読んで返すこと（`AccessToken.Verify` の結果の `AccessTokenVerifyResult.CnfX5tS256`）。
+**部品が持たないもの**：
+- **TLS の接続そのもの**：クライアント証明書は、使う側が `HttpClient`（証明書を載せた `HttpClientHandler`）に載せる（`SetClientAuthentication` の remarks）
+- **資源サーバの照合**：TLS の層からクライアント証明書を取り、`CnfX5tS256` と比べ、合わなければ断るのは、資源サーバ（使う側）である。部品は、証明書の指紋を計算する関数を持たない
+- **認可サーバの役**：証明書とクライアントの縛りの強制、`cnf` の書き込み、メタデータの公開（汎用認証サイト）
+- **メタデータの読み取り**：`mtls_endpoint_aliases` と `tls_client_certificate_bound_access_tokens` を読まない（送り先の URL は呼び出し側が渡す。`GetDiscoveryDocumentAsync` はメタデータを文字列で返す）
+- **`self_signed_tls_client_auth`**（2.2）：方式の列挙（`OAuth2AndOIDCEnum.AuthMethods`）に無い。本文に `client_id` を入れる送り方は `tls_client_auth` と同じで、違うのは認可サーバの照合だけである
+
+汎用認証サイト（MPAS）の一覧に、RFC 8705 の節は無い。FAPI 2.0 の縛り方として、`REQ-FAPI2-SP-5.3.2.1-5`（縛り方は MTLS か DPoP）が持つ。
+
+### 7.1 クライアントの役（`OAuth2AndOIDCClient` の `tls_client_auth` の版）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC8705-2-1 | トークンの口などへの要求の TLS の接続は、X.509 の証明書による相互 TLS の認証で張る（張り直す） | `HttpClient`（使う側） | — | 測らない（**使う側**。証明書を載せた `HttpClient` を、`HttpClient` プロパティか引数で渡す。`SetClientAuthentication` の remarks） |
+| OTR-REQ-RFC8705-2-2 | 相互 TLS で認証する要求は、`client_id` を含む（RFC 6749 2.2） | `SetClientAuthentication` | `OAuth2AndOIDCClientRequestsTests.Code_Pkce_TlsClientAuth`・`Code_Pkce_MissingCredential`・`DPoPProofTests.TokenRequestWithDPoP_MissingCredential` | 測る（本文に `client_id` だけを入れ、`client_secret`・`Authorization` は送らない。空の `client_id` は、送る前に `ArgumentNullException`。#676・#758） |
+| OTR-REQ-RFC8705-2.1.2-1 | `tls_client_auth` のクライアントは、登録のメタデータで、証明書の主体を表すパラメタ（`tls_client_auth_subject_dn`・`_san_dns`・`_san_uri`・`_san_ip`・`_san_email`）を、ちょうど 1 つ使う | `RegisterClientAsync` | — | 測らない（**使う側**。部品は受けたメタデータの JSON をそのまま送る。5.1 の `OTR-REQ-RFC7591-2-1` と同じ） |
+| OTR-REQ-RFC8705-3-1 | 証明書に縛ったアクセス トークンで、保護された資源に送る要求は、トークンの口と同じ証明書の相互 TLS で送る | `HttpClient`（使う側） | — | 測らない（**使う側**。資源への要求（`GetUserInfoAsync` など）も、証明書を載せた `HttpClient` で送る） |
+| OTR-REQ-RFC8705-5-1 | 相互 TLS のクライアントは、メタデータに `mtls_endpoint_aliases` があれば、その中の別名の URL を使う | — | — | 測らない（**使う側**。部品はメタデータから送り先を選ばず、呼び出し側が渡した URL に送る） |
+
+### 7.2 資源サーバの役（`AccessToken.Verify`）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC8705-3-2 | 保護された資源は、相互 TLS に使ったクライアント証明書を、TLS の実装の層から得る | — | — | 測らない（**使う側**。ASP.NET Core の `HttpContext.Connection.ClientCertificate` など、配備の TLS の設定による） |
+| OTR-REQ-RFC8705-3-3 | その証明書が、アクセス トークンに結び付いた証明書と合うかを確かめる | `AccessToken.Verify`（`CnfX5tS256` を返す） | `AccessTokenVerifyResultTests.Valid_ReturnsVerifiedContents`（RFC 8705 3.1 の例の値を返す）・`Valid_AudArray_AndMissingOptionalClaims`（`cnf` の無いトークンで null） | 一部（部品は `cnf` の `x5t#S256` を読んで返すまで。証明書の SHA-256 の指紋を計算して比べるのは**使う側**。`CnfX5tS256` の XML コメント。#825） |
+| OTR-REQ-RFC8705-3-4 | 合わなければ、資源へのアクセスを断る（RFC 6750 の 401・`invalid_token`） | — | — | 測らない（**使う側**。3-3 の照合と同じく、資源サーバが断る。応答のヘッダは `AuthenticationHeader.CreateChallengeParameter` で作れる） |
+
+### 7.3 認可サーバの役（部品は持たない）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-RFC8705-2-3 | 認可サーバは、クライアントと証明書の縛りを、2.1（PKI）か 2.2（自己署名）のとおりに強制する | — | — | 測らない（部品は認可サーバの役を持たない。MPAS の役） |
+| OTR-REQ-RFC8705-3.1-1 | `cnf` の `x5t#S256` の値は、base64url で、末尾の `=` を除く | — | — | 測らない（部品は `cnf` を書かない。読む側の `AccessToken.Verify` は、文字列のまま返す） |
+| OTR-REQ-RFC8705-3.1-2 | `x5t#S256` の値に、改行・空白ほかの文字を入れない | — | — | 測らない（3.1-1 と同じ） |
+
+### 7.4 集計（2027-01-02）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| クライアントの役 | 5 | 1 | 0 | 0 | 0 | 0 | 4 |
+| 資源サーバの役 | 3 | 0 | 1 | 0 | 0 | 0 | 2 |
+| 認可サーバの役 | 3 | 0 | 0 | 0 | 0 | 0 | 3 |
+
+- 不適合は無い。**部品が RFC 8705 で受け持つのは、本文の `client_id` と、`cnf` を読むことだけ**で、接続・照合・縛りの強制は使う側と認可サーバの役である
+- `x5t#S256` を照合の前に計算する関数（証明書の DER の SHA-256 を base64url で）を部品に足すかは、この Issue では扱わない（足すなら、資源サーバの側の部品としてエンハンスにする）
