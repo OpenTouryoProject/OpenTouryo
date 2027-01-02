@@ -254,6 +254,36 @@ namespace TestPublic.Security.Jwt
 
         #endregion
 
+        #region JwtReader
+
+        /// <summary>JwtReader は、ヘッダ・ペイロードが JSON の文法に合わなければ null（例外にしない）。正しい JSON なら読む（対照）。</summary>
+        /// <param name="json">ヘッダ・ペイロードに入れる JSON の文字列</param>
+        /// <param name="readable">読めるなら true</param>
+        [TestCase("{\"alg\":\"ES256\",\"kid\":\"k1\"}", true)]
+        [TestCase("{'alg':'ES256','kid':'k1'}", false)]
+        [TestCase("{alg:\"ES256\",kid:\"k1\"}", false)]
+        [TestCase("{\"alg\":\"ES256\",\"kid\":\"k1\",}", false)]
+        [TestCase("{\"alg\":\"ES256\",\"kid\":\"k1\"/*c*/}", false)]
+        [Basis("RFC 7515 10.12（JSON の文法に合わない入力は、丸ごと断らなければならない）")]
+        [Basis("RFC 7519 7.2 の 10（クレームは、完全に有効な JSON のオブジェクトである）")]
+        [Basis("OTR-THR-RFC7515-10.12-2")]
+        public void JwtReader_NotJsonGrammar_Null(string json, bool readable)
+        {
+            string segment = CustomEncode.ToBase64UrlString(CustomEncode.StringToByte(json, CustomEncode.UTF_8));
+            string valid = CustomEncode.ToBase64UrlString(CustomEncode.StringToByte("{\"alg\":\"ES256\"}", CustomEncode.UTF_8));
+            string sig = CustomEncode.ToBase64UrlString(new byte[64]);
+
+            string headerCase = segment + "." + valid + "." + sig;
+            Assert.That(JwtReader.TryReadHeader(headerCase) != null, Is.EqualTo(readable), "ヘッダ");
+            Assert.That(JwtReader.TryReadAlg(headerCase) != null, Is.EqualTo(readable), "alg");
+            Assert.That(JwtReader.TryReadKid(headerCase) != null, Is.EqualTo(readable), "kid");
+
+            string payloadCase = valid + "." + segment + "." + sig;
+            Assert.That(JwtReader.TryReadPayload(payloadCase) != null, Is.EqualTo(readable), "ペイロード");
+        }
+
+        #endregion
+
         #region JWS.HasTyp
 
         /// <summary>ヘッダが JSON の文法に合わなければ、HasTyp は false（例外にしない）。</summary>

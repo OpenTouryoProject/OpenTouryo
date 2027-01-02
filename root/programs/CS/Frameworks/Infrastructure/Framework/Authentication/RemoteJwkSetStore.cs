@@ -39,6 +39,7 @@
 //*  2026/12/31  玄人 幸道         署名の検証の鍵を kid と alg で選ぶ GetJwkAsync(jwkSetUrl, kid, alg, httpClient) を追加（JwkSet.SelectJwkForVerify。#884）
 //*  2027/01/01  玄人 幸道         取得が、リダイレクトを辿った応答と 2xx でない応答の鍵を使わなくなったことを、IsUsableKeySource の remarks に書いた（#888）
 //*  2027/01/01  玄人 幸道         HttpClient プロパティの remarks に、AllowAutoRedirect を false にして作ることを書いた（#889）
+//*  2027/01/02  玄人 幸道         取った JWK Set が JSON の文法に合わなければ読まないようにした（StrictJson。RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -409,7 +410,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
                         return;
                     }
 
-                    JObject jwkSet = await RemoteJwkSetStore.GetJsonAsync(jwksUri, client).ConfigureAwait(false);
+                    JObject jwkSet = await RemoteJwkSetStore.GetJsonAsync(jwksUri, client, true).ConfigureAwait(false);
                     RemoteJwkSetStore.Store(discoveryUrl, client, jwkSet, expectedIssuer);
                 }).ConfigureAwait(false);
 
@@ -1033,7 +1034,7 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <remarks>失敗しても取りに行った時刻は記録する（失敗した相手を叩き続けないため）。</remarks>
         private static async Task<JObject> FetchJwkSetAsync(string jwkSetUrl, HttpClient httpClient)
         {
-            JObject jwkSet = await RemoteJwkSetStore.GetJsonAsync(jwkSetUrl, httpClient).ConfigureAwait(false);
+            JObject jwkSet = await RemoteJwkSetStore.GetJsonAsync(jwkSetUrl, httpClient, true).ConfigureAwait(false);
             RemoteJwkSetStore.Store(jwkSetUrl, httpClient, jwkSet);
             return jwkSet;
         }
@@ -1096,9 +1097,15 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>URL を GET して、JSON のオブジェクトとして読む</summary>
         /// <param name="url">string</param>
         /// <param name="httpClient">HttpClient（取りに行くもの。null なら、共有の OAuth2AndOIDCClient.HttpClient。TLS・プロキシの扱いが揃う）</param>
+        /// <param name="isJwkSet">JWK Set を取るなら true（JSON の文法（RFC 8259）に合わなければ null。discovery は false）</param>
         /// <returns>JObject（読めなければ null）</returns>
-        /// <remarks>HttpClient は、呼び出し側で Resolve（引数 → HttpClient プロパティ）済みのものを受け取る（#707・#718）。</remarks>
-        private static async Task<JObject> GetJsonAsync(string url, HttpClient httpClient)
+        /// <remarks>
+        /// HttpClient は、呼び出し側で Resolve（引数 → HttpClient プロパティ）済みのものを受け取る（#707・#718）。
+        /// **JWK Set は、JSON の文法に合わなければ読まない**（一重引用符・引用符の無い名前・末尾のカンマ・コメント。
+        /// Newtonsoft.Json は受けるので、StrictJson で確かめる。RFC 7515 10.12・RFC 7517 5。#890）。
+        /// discovery（OIDC Discovery・RFC 8414 のメタデータ）は JOSE の外なので、今のとおり Newtonsoft.Json の読み方で読む。
+        /// </remarks>
+        private static async Task<JObject> GetJsonAsync(string url, HttpClient httpClient, bool isJwkSet = false)
         {
             try
             {
@@ -1107,6 +1114,13 @@ namespace Touryo.Infrastructure.Framework.Authentication
                 if (string.IsNullOrEmpty(json))
                 {
                     Debug.WriteLine("RemoteJwkSetStore: empty response.");
+                    return null;
+                }
+
+                // JWK Set は、JSON の文法に合わなければ読まない（RFC 7515 10.12。#890）
+                if (isJwkSet && !StrictJson.IsValid(json))
+                {
+                    Debug.WriteLine("RemoteJwkSetStore: the JWK Set does not conform to the JSON grammar.");
                     return null;
                 }
 

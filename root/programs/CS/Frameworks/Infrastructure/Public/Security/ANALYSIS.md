@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.md — 暗号・署名・JWT（Infrastructure/Public/Security）
 
-対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2026-12-19
+対象: `root/programs/CS/Frameworks/Infrastructure/Public/Security` / 最終更新: 2027-01-02
 
 上位: [`Public/ANALYSIS.md`](../ANALYSIS.md) / [`Infrastructure/ANALYSIS.md`](../../ANALYSIS.md) / 全体: [`Frameworks/ANALYSIS.md`](../../../ANALYSIS.md)
 
@@ -160,6 +160,11 @@ JWE（抽象。JWEHeader / Create / Create(byte[]) / Decrypt / Decrypt(jwt, typ,
 - **JOSE のヘッダ・JWT のクレーム・JWE の平文は、UTF-8 として正しくなければ断る**（置き換え文字（U+FFFD）にして読まない。RFC 7515 5.2 の手順 3・RFC 7516 5.2 の手順 3・RFC 8725 3.7。#820）。
   JWS の `Verify`・`Verify(jwt, typ)` と `JWE.Decrypt` は `false`、`JwtReader` は `null`（`JWS.TryDecodeUtf8`）。Framework の `CmnJwtToken.Verify`・`JwtAssertion` も `false`（`CmnJwtToken.TryReadPayloadString`）。
   `CustomEncode.ByteToString` は変えていない（パスワードのハッシュなど、ほかの用途にも使う）。**2026/12/15 までは、正しくないバイト列を置き換え文字にして読み、通していた**。正しい実装の JWS・JWE・JWT は変わらない
+- **JOSE のヘッダ・JWK・JWK Set・JWT のクレームは、JSON の文法（RFC 8259）に合わなければ断る**（RFC 7515 10.12・RFC 7516 11・RFC 7519 7.2 の手順 10。#890）。
+  Newtonsoft.Json は、一重引用符・引用符の無い名前・末尾のカンマ・コメントを受け、断る設定を持たないので、渡す前に `StrictJson` で元の文字列を確かめる（net48・net10.0 で同じ確かめ。再帰を使わない）。
+  JWS の `Verify`・`Verify(jwt, typ)` は、壊れた JSON と同じく例外（`JsonReaderException`）で断り、`JWE.Decrypt` は `false`、`JWS.HasTyp` は `false`、`JwtReader` は `null`、JWK・JWK Set の口（`JWS_HS*` の JWK、RSA・EC の変換器の `JwkToParam(string)`、`JwkSet.ParseJwkSet`）は `JsonReaderException`（`ParseJwkSet`・`LoadJwkSet` を使う Framework の `JwkSetStore` も、合わない JWK Set の鍵を使わなくなる）。
+  Framework の `CmnJwtToken.Verify`・`JwtAssertion`・`DPoPProof.Verify` は、クレームが合わなければ `false`。`RemoteJwkSetStore` は、取った JWK Set が合わなければ読まない（discovery は JOSE の外なので、今のとおり）。重なる名前は、今のとおり最後の値を使う（RFC 7515 10.12 が許す）。
+  **2027/01/02 までは、これらの寛容な形を受けていた**（ヘッダ・クレームは署名・認証タグで守られるので、弱点としては扱わなかった）。正しい JSON を作る実装の JWS・JWE・JWK は変わらない
 - **JWS の検証（`JWS_RSA`・`JWS_ECDSA`・`JWS_HMACSHA` の `Verify`）と JWE の復号（`JWE.Decrypt`）は、ヘッダに `crit` が在れば `false`**（RFC 7515 4.1.11・RFC 7516 4.1.13。#813）。
   部品が理解する拡張は無い（`JWS.HasUnderstoodCritOrNone` の一覧は空）。`b64`（RFC 7797）などを実装するなら、処理と一緒に一覧へ足す。
   **2026/12/15 までは、`crit` を見ずに通していた**。`crit` の無い JWS・JWE は変わらない

@@ -64,7 +64,7 @@ STRIDE（Microsoft Threat Modeling Tool）<https://learn.microsoft.com/en-us/azu
 | PRC-OIDC-16 | OIDC の攻撃ごとに、対策と測るテストを持つ | OpenID Connect Core 1.0 §16 | 同 2 節（22 行。同上） | 当てた | #756 |
 | PRC-RFC9449-11 | DPoP の攻撃ごとに、対策と測るテストを持つ | RFC 9449 §11 | 同 3 節（11 行。同上） | 当てた | #756 |
 | PRC-SAMLSEC | SAML の脅威（Assertion とプロトコル・HTTP-Redirect と HTTP-POST の Binding）ごとに、対策と測るテストを持つ | saml-sec-consider-2.0-os | 同 4.1 節（14 行。同上。Artifact・SOAP・PAOS の Binding は、部品が持たないので行が無い）。XML への攻撃の型は 4.2 節（9 行） | 当てた | #756 |
-| PRC-JOSE-SEC | JOSE の各仕様の Security Considerations の節ごとに、対策と測るテストを持つ | RFC 7515 §10（10.1〜10.13）・RFC 7516 §11（11.1〜11.5）・RFC 7517 §9（9.1〜9.4）・RFC 7518 §8（8.1〜8.14）・RFC 7519 §11（11.1・11.2） | [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md) の 3 節（`OTR-THR-RFC7515-*`・`OTR-THR-RFC7516-*`・`OTR-THR-RFC7517-*`・`OTR-THR-RFC7518-*`・`OTR-THR-RFC7519-*`。31 行。要確認・無い は 0。ほかの節を指すだけの節は、指す先の行が持つ）。鍵の乱数と比べ方の時間は同 2 節、alg の検証は同 1 節の行と判定を揃えた | 当てた（不適合の 1 行（RFC 7515 10.12：JSON の文法に合わない入力を受ける）は #890 で直す） | #873・#890 |
+| PRC-JOSE-SEC | JOSE の各仕様の Security Considerations の節ごとに、対策と測るテストを持つ | RFC 7515 §10（10.1〜10.13）・RFC 7516 §11（11.1〜11.5）・RFC 7517 §9（9.1〜9.4）・RFC 7518 §8（8.1〜8.14）・RFC 7519 §11（11.1・11.2） | [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md) の 3 節（`OTR-THR-RFC7515-*`・`OTR-THR-RFC7516-*`・`OTR-THR-RFC7517-*`・`OTR-THR-RFC7518-*`・`OTR-THR-RFC7519-*`。31 行。要確認・無い は 0。ほかの節を指すだけの節は、指す先の行が持つ）。鍵の乱数と比べ方の時間は同 2 節、alg の検証は同 1 節の行と判定を揃えた | 当てた（不適合だった 1 行（RFC 7515 10.12：JSON の文法に合わない入力を受ける）は #890 で直した） | #873・#890 |
 | PRC-FAPI2-AM | FAPI 2.0 の攻撃者モデルの攻撃者ごとに、部品の役（クライアント・リソース サーバ）で守れているかを持つ | FAPI 2.0 Attacker Model（Final。2025-02-22）<https://openid.net/specs/fapi-attacker-model-2_0-final.html> | —（`PRC-SPEC-FAPI2` と同じく、FAPI 2.0 としての行は無い） | 未 | #874 |
 | PRC-RFC6819 | OAuth 2.0 の脅威（RFC 6819 §4）と対策（§5）のうち、部品の役に当たるものに照らす | RFC 6819 §4・§5 | —（RFC 9700 が更新した分は脅威の一覧の 1 節で当てた。RFC 6819 の脅威ごとの行は無い） | 未 | #874 |
 | PRC-TM-STRIDE | 手法で脅威を引き出す：部品の入口（受ける JWT・JWE・SAML の応答と要求・メタデータ・JWK Set）ごとに、外の出典の一覧で拾えない脅威を探す | STRIDE | —（脅威の一覧は、仕様が挙げる脅威から書き、手法で引き出していない） | 未 | #876 |
@@ -196,7 +196,7 @@ OpenSSF Scorecard <https://github.com/ossf/scorecard>、GitHub の Dependabot・
 - `PRC-CVE-JOSE`・`PRC-CVE-DOTNET` は、#878 で当てた（2027-01-01）。当たる 3 件は、公開の #887・#888 で直す（弱点としては扱わない。人の判断）。#887 の 2 件（CBC-HMAC の AL のあふれ）と #888 の 1 件（鍵・メタデータの取得がリダイレクトを辿る）は直した（2027-01-01）。受け入れた 3 件（トークンの大きさの上限が無い）は、直さない（人の判断）
 - `PRC-CVE-SAML`・`PRC-CVE-XMLDSIG` は、#879 で当てた（2027-01-01）。当たる 0 件。受け入れた 1 件（GHSA-rrqh-93c8-j966：POST の応答を、大きさを見ずに Base64 から戻して読む）は、#878 の 3 件と同じ理由で直さない（人の判断）
 - `PRC-XMLDSIG-CORE`・`PRC-XMLDSIG-BP`・`PRC-RES-XSW`・`PRC-RES-SAMLPARSE` は、#875 で当てた（2027-01-02。脅威の一覧の 4.2.1〜4.2.4 節。46 行）。直していない弱点は無い。.NET Framework の `SignedXml` が、署名した要素より前に別の署名が在ると正しい署名も断ることは、断る側に倒れるので観測として残した
-- `PRC-JOSE-SEC`・`PRC-RFC8725BIS` は、#873 で当てた（2027-01-02。JOSE の部品の脅威の一覧の 3 節・4 節。44 行）。不適合の 1 行（RFC 7515 10.12 の MUST：JSON の文法に合わない入力を、Newtonsoft.Json が受ける）は、公開の #890 で直す（ヘッダは署名・認証タグで守られるので、弱点としては扱わない。人の判断）
+- `PRC-JOSE-SEC`・`PRC-RFC8725BIS` は、#873 で当てた（2027-01-02。JOSE の部品の脅威の一覧の 3 節・4 節。44 行）。不適合の 1 行（RFC 7515 10.12 の MUST：JSON の文法に合わない入力を、Newtonsoft.Json が受ける）は、公開の #890 で直した（ヘッダは署名・認証タグで守られるので、弱点としては扱わなかった。人の判断。2027-01-02。JWT のクレーム（RFC 7519 7.2 の手順 10）も、人の判断で同じ Issue で直した）
 
 ## 11. 本書の直し方
 

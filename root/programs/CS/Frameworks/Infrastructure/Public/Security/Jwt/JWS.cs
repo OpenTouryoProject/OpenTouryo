@@ -41,7 +41,7 @@
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う Create(byte[])・Verify(jwtString, out byte[])・Verify(jwtString, typ, out byte[]) を足した（RFC 7515 2。#826）
 //*  2026/12/20  玄人 幸道         インスタンスはスレッドセーフでない前提を、クラスの remarks に書いた（#839。#836・#837 の Create(payload, typ, cty[, jwk]) は #840 で取り下げた）
 //*  2026/12/31  玄人 幸道         IsCompactSerialization で、各部分の最後の文字の使われないビットが 0 であることを確かめるようにした（RFC 4648 3.5。#886）
-//*  2027/01/02  玄人 幸道         GetHeaderTyp・HasUnderstoodCritOrNone で、ヘッダが JSON の文法に合わなければ断るようにした（StrictJson。RFC 7515 10.12。#890）
+//*  2027/01/02  玄人 幸道         GetHeaderTyp・HasUnderstoodCritOrNone で、ヘッダが JSON の文法に合わなければ断るようにした（StrictJson。RFC 7515 10.12。#890）。Verify(jwt, typ) の remarks に、そのときの例外を書いた
 //**********************************************************************************
 
 using System;
@@ -130,6 +130,9 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// RFC 9068 のリソース サーバは、access_token を JwtConst.AT_JWT で検証する。
         /// **ヘッダに crit が在れば false**（Verify(jwtString) と同じ。RFC 7515 4.1.11。#813）。
         /// **Compact Serialization の形でなければ、typ を読む前に false**（Verify(jwtString) と同じ。RFC 7515 5.2。#814）。
+        /// **ヘッダが JSON として読めない・JSON の文法（RFC 8259）に合わない（一重引用符・引用符の無い名前・末尾のカンマ・コメント）なら、
+        /// JsonReaderException**（Verify(jwtString) と同じ。壊れた JSON と同じ扱い。文法に合わない形は、2027/01/02 までは読めた。RFC 7515 10.12。#890）。
+        /// 例外にせず false を返すのは HasTyp。
         /// </remarks>
         public bool Verify(string jwtString, string typ)
         {

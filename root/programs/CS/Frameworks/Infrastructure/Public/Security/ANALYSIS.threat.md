@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Public.Security の JOSE と、JWT を確かめる部品）
 
-対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`）と、JWT を確かめる `Touryo.Infrastructure.Framework.Authentication` の部品（`CmnJwtToken` など） / 最終更新: 2027-01-02（#756 で作成。#825 で JWE の中の `typ`。#826 でバイト列の口。RFC 8725 と、定数時間の比べ方と乱数の節。#873 で JOSE の各仕様の Security Considerations（3 節）と rfc8725bis（4 節））
+対象: `Touryo.Infrastructure.Public.Security.Jwt`（`Public/Security/Jwt/`）と、JWT を確かめる `Touryo.Infrastructure.Framework.Authentication` の部品（`CmnJwtToken` など） / 最終更新: 2027-01-02（#756 で作成。#825 で JWE の中の `typ`。#826 でバイト列の口。RFC 8725 と、定数時間の比べ方と乱数の節。#873 で JOSE の各仕様の Security Considerations（3 節）と rfc8725bis（4 節）。#890 で、JSON の文法に合わない入力を断るようにし、不適合の行を測るにした）
 
 上位: [`Public/Security/ANALYSIS.md`](ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md)（JOSE）・[`Framework/Authentication/ANALYSIS.requirement.md`](../../Framework/Authentication/ANALYSIS.requirement.md)（JWT の検証・OAuth 2.0・OIDC・SAML 2.0）
@@ -122,7 +122,7 @@ Framework.Authentication の箇所（PKCE・`jti`・SAML の ID など）は、[
 | OTR-THR-RFC7515-10.10-1 | 署名した中身を送り直す（10.10。原典は範囲の外とする） | 完全性で守った中身に一意の識別子を入れ、受け手が確かめる | — | — | 測らない（使う側。`jti` を覚えるのは使う側） | — |
 | OTR-THR-RFC7515-10.11-1 | SHA-1 の証明書の指紋（`x5t`）の衝突で、別の証明書を選ばせる（10.11） | `x5t#S256` を使う | — | — | 測らない（当たらない。部品は `x5t` で証明書を選ばない。`AccessToken.Verify` の `cnf` は `x5t#S256` を読む） | — |
 | OTR-THR-RFC7515-10.12-1 | 名前の重なるヘッダで、読み手ごとに違う値を使わせる（10.12） | 重なる名前を断るか、字句の上で最後の値だけを使う（MUST。10.12 が引く 4 節） | `JWS` の `Verify`・`JWE.Decrypt`（Newtonsoft.Json は最後の値を使う） | `JwsRequirementTests.DuplicateHeader_DoesNotUseFirst`・`JweRequirementTests.DuplicateHeader_DoesNotUseFirst` | 測る | `OTR-REQ-RFC7515-4-1`・`OTR-REQ-RFC7516-4-1` |
-| OTR-THR-RFC7515-10.12-2 | JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）を、読み手ごとに違って読ませる（10.12） | RFC 7159 の JSON の文法に合わない入力は、丸ごと断る（MUST） | `JWS` の `Verify`・`JWE.Decrypt`・JWK の読み込み（Newtonsoft.Json の `JObject.Parse`・`JsonConvert.DeserializeObject`） | — | 不適合（#890。Newtonsoft.Json は、どれも受ける。#873 で確かめた。ヘッダは署名・認証タグで守られ、鍵を持たない者はヘッダを作れない） | `OTR-REQ-RFC7515-5.2-3` |
+| OTR-THR-RFC7515-10.12-2 | JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）を、読み手ごとに違って読ませる（10.12） | RFC 7159 の JSON の文法に合わない入力は、丸ごと断る（MUST） | `JWS` の `Verify`・`JWE.Decrypt`・`JWS.HasTyp`・JWK と JWK Set の読み込み・`JwtReader`・`RemoteJwkSetStore` が取る JWK Set（Newtonsoft.Json に渡す前に `StrictJson` で確かめる） | `StrictJsonTests.IsValid_NotRfc8259Grammar_False`・`Jwk_Hmac_LenientRejected`・`Jwk_Rsa_LenientRejected`・`Jwk_Ec_LenientRejected`・`JwkSet_LenientRejected`・`HasTyp_LenientHeader_False`・`JwtReader_NotJsonGrammar_Null`・`JwsRequirementTests.HeaderNotJsonGrammar_Rejected`・`JweRequirementTests.HeaderNotJsonGrammar_Rejected`・`RemoteJwkSetStoreTests.WarmUpAsync_JwkSetNotJsonGrammar_NotUsed` | 測る（#890。Newtonsoft.Json は、どれも受け、断る設定を持たないので、元の文字列を RFC 8259 の文法で確かめる。#873 で不適合とした。ヘッダは署名・認証タグで守られるので、弱点としては扱わなかった。JWT のクレームも同じ：`OTR-REQ-RFC7519-7.2-1`） | `OTR-REQ-RFC7515-5.2-3`・`OTR-REQ-RFC7516-5.2-3`・`OTR-REQ-RFC7519-7.2-1` |
 | OTR-THR-RFC7515-10.12-3 | 有効な JSON の後ろに余分な文字を続け、読み手ごとに違って読ませる（10.12） | 余分な文字が続く入力を無効とする（MUST） | `JWS` の `Verify` | `JwsRequirementTests.HeaderNotJsonObject_Rejected` | 測る | `OTR-REQ-RFC7515-5.2-3` |
 | OTR-THR-RFC7515-10.13-1 | エスケープ・BMP の外の文字で、名前の比べ方を実装ごとに違わせる（10.13） | エスケープを解いた後、そのままの文字で比べる。BMP の外の文字を保って正しく比べる（SHOULD）か、断る（MUST） | `JWS` の `Verify`（.NET の文字列は UTF-16 で、BMP の外の文字を保つ。比べ方は序数） | `JwsRequirementTests.EscapedAlg_ComparedAfterUnescape` | 一部（エスケープは測る。BMP の外の文字を含む名前は測らない） | `OTR-REQ-RFC7515-10.13-1` |
 | OTR-THR-RFC7516-11.1-1 | CEK・IV を使い回す・予測できる値で作る（RFC 7516 11.1） | 暗号化のたびに、乱数で作る | `JWE.Create` | `JweRequirementTests.Create_FreshCekAndIv` | 測る（`OTR-THR-RND-2` と同じ） | `OTR-THR-RND-2`・`OTR-REQ-RFC7516-11.1-1` |
@@ -144,13 +144,13 @@ Framework.Authentication の箇所（PKCE・`jti`・SAML の ID など）は、[
 | OTR-THR-RFC7519-11.2-1 | 暗号化してから署名し、署名を外されて署名者が分からなくなる（11.2） | 署名してから暗号化する | — | — | 測らない（使う側。作る順は使う側が決める。受けた入れ子の両方を確かめることは `OTR-THR-RFC8725-2.3-1`） | `OTR-THR-RFC8725-2.3-1` |
 
 - 行にしない節：RFC 7515 10.4（RFC 7518 8.1 を指す）、RFC 7517 9.4（RFC 7515 10.1）、RFC 7518 8.9（10.1）・8.10（10.5）・8.11（RFC 7516 11.3）・8.12（11.4）・8.13（10.9・11.5）・8.14（RFC 7517 9.3）。RFC 7516 11.2 は RFC 7515 10.2 の行で受け持つ
-- **`OTR-THR-RFC7515-10.12-2` は不適合**：RFC 7515 5.2 の手順 3 の要求の行（`OTR-REQ-RFC7515-5.2-3`）も、同じ理由で「不適合」にした。直すのは #890
+- **`OTR-THR-RFC7515-10.12-2` は、#873 で不適合とし、#890 で直して測るにした**：RFC 7515 5.2 の手順 3 の要求の行（`OTR-REQ-RFC7515-5.2-3`）も同じ。JWE のヘッダ（`OTR-REQ-RFC7516-5.2-3`）は、#873 では測るとしていたが、同じ穴があった（#890 で直した）
 
 ### 3.1 集計（2027-01-02）
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| JOSE の Security Considerations | 31 | 12 | 6 | 0 | 0 | 1 | 12 |
+| JOSE の Security Considerations | 31 | 13 | 6 | 0 | 0 | 0 | 12 |
 
 ---
 

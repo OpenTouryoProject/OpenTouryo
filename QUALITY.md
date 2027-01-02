@@ -121,6 +121,8 @@
 - [ ] **JWK・鍵の組から署名の検証器を作る口を足したなら、`use`・`key_ops` が検証を表す鍵だけを使い（`JwsFactory.IsUsableForVerify`。RFC 7517 4.2・4.3）、鍵の組からは `kid` と `alg` で 1 本に選んでいるか**（`JwkSet.SelectJwkForVerify`。同じ `kid` の鍵が 2 本以上なら曖昧として使わない・秘密の値を持つ鍵を信じない。RFC 7517 4.5。`kid` が最初に合った鍵を使うと、暗号化用の鍵・公開された秘密鍵でも検証する。Wycheproof のベクタで見つかった。#884）
 - [ ] **1 つの鍵を、1 つの alg でだけ使っているか**（同じ秘密鍵で RSA-OAEP と RSA1_5 の両方を受けない。`CmnJwtToken.DecryptionAlg`。JWK の `alg` と照合するなら `JwsFactory.MatchJwkAlg`（既定 `false`。相互運用のため）。RFC 8725 3.1・3.2。#819）
 - [ ] **JWK・JWK Set を作る・読む口を足したなら、JSON として作り（文字列の連結で組み立てない）、重なる名前で前の値を使っていないか**（`JWS_HS*` の `JWK` は一重引用符で JSON でなく、`JwkSet` は重なる `keys` を連ねていた。Newtonsoft.Json の読み手が寛容なので、部品どうしでは気付けない。RFC 7517 4・5。#817）
+- [ ] **JOSE のヘッダ・JWK・JWK Set・JWT のクレームを読む口を足したなら、Newtonsoft.Json に渡す前に、JSON の文法（RFC 8259）で確かめているか**（`StrictJson.IsValid`・`ThrowIfInvalid`。
+      Newtonsoft.Json は、一重引用符・引用符の無い名前・末尾のカンマ・コメントを受け、断る設定を持たない。RFC 7515 10.12・RFC 7519 7.2 の手順 10。#890。#873 で、JOSE の Security Considerations を当てて見つかった）
 - [ ] **JOSE のヘッダ・JWT のクレーム・JWE の平文を、UTF-8 として正しいときだけ読んでいるか**（`JWS.TryDecodeUtf8`・`CmnJwtToken.TryReadPayloadString`。
       `CustomEncode.ByteToString`・`Encoding.UTF8` は、正しくないバイト列を置き換え文字（U+FFFD）にして読み、断らない。RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 - [ ] **仕様が 64 ビットと定める長さ・ビット数（AES-CBC-HMAC の AL など）を、`int` で計算していないか**（AAD が 2^28 バイト以上で `int` の 8 倍があふれる。RFC 7518 5.2.2.1。`AeadAesCbc.ComputeAL`。#887。#878 で、nimbus-jose-jwt・go-jose の advisory を当てて見つかった）

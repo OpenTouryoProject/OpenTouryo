@@ -36,6 +36,7 @@
 //*  2026/12/17  玄人 幸道         http（ループバックでない）の JWK Set・discovery からは取らないことのテストを足した（#811）
 //*  2026/12/17  玄人 幸道         #715 の、別の Issuer の呼び出しのテストを、同じ discovery の URL を作る Issuer に替えた。[Obsolete] にした GetRegistrationEndpointAsync の警告を抑えた（#812）
 //*  2026/12/31  玄人 幸道         署名の検証の鍵を kid と alg で選ぶ GetJwkAsync(jwkSetUrl, kid, alg, httpClient) のテストを追加（#884）
+//*  2027/01/02  玄人 幸道         取った JWK Set が JSON の文法に合わなければ読まないことのテスト（WarmUpAsync_JwkSetNotJsonGrammar_NotUsed）を足した（#890）
 //**********************************************************************************
 
 using System;
@@ -507,6 +508,45 @@ namespace TestFramework.Authentication
             Assert.That(RemoteJwkSetStore.PickJwksFromCache(JwksUri, "", 5).Count, Is.EqualTo(2), "オブジェクトでない要素は飛ばす");
             Assert.That(RemoteJwkSetStore.PickJwksFromCache(JwksUri, "", 1).Count, Is.EqualTo(1), "上限の本数まで");
             Assert.That((string)RemoteJwkSetStore.PickJwksFromCache(JwksUri, "second", 5)[0]["kid"], Is.EqualTo("second"));
+        }
+
+        /// <summary>
+        /// 取った JWK Set が JSON の文法に合わなければ（Newtonsoft.Json が受ける寛容な形でも）、読まず、鍵を返さない。正しい JSON なら読む（対照）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7515 10.12（JSON の文法に合わない入力は、丸ごと断らなければならない）")]
+        [Basis("RFC 7517 5（JWK Set は JSON のオブジェクト）")]
+        [Basis("OTR-THR-RFC7515-10.12-2")]
+        public void WarmUpAsync_JwkSetNotJsonGrammar_NotUsed()
+        {
+            string kid = (string)this._jwk["kid"];
+            string valid = new JObject(new JProperty("keys", new JArray(this._jwk))).ToString(Newtonsoft.Json.Formatting.None);
+
+            RemoteJwkSetStore.Clear();
+            using (StubHttp http = new StubHttp((req, b) => StubHttp.Json(HttpStatusCode.OK, valid)))
+            {
+                Assert.That(RemoteJwkSetStore.WarmUpAsync(JwksUri).Result, Is.True, "対照");
+                Assert.That(RemoteJwkSetStore.GetJwkAsync(JwksUri, kid).Result, Is.Not.Null, "対照");
+            }
+
+            string[][] lenient =
+            {
+                new[] { valid.Replace("\"keys\"", "'keys'"), "一重引用符" },
+                new[] { valid.Replace("\"keys\"", "keys"), "引用符の無い名前" },
+                new[] { valid.Substring(0, valid.Length - 1) + ",}", "末尾のカンマ" },
+                new[] { valid.Substring(0, valid.Length - 1) + "/*c*/}", "コメント" }
+            };
+            foreach (string[] c in lenient)
+            {
+                RemoteJwkSetStore.Clear();
+                using (StubHttp http = new StubHttp((req, b) => StubHttp.Json(HttpStatusCode.OK, c[0])))
+                {
+                    Assert.That(RemoteJwkSetStore.WarmUpAsync(JwksUri).Result, Is.False, c[1]);
+                    Assert.That(RemoteJwkSetStore.PickJwksFromCache(JwksUri, "", 5), Is.Empty, c[1]);
+                }
+            }
+
+            RemoteJwkSetStore.Clear();
         }
 
         /// <summary>RemoteJwkSetStore.HttpClient 用の、要求を数えて JWK Set・discovery に答える HttpMessageHandler</summary>

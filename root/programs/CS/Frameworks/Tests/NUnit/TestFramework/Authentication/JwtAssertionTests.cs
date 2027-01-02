@@ -37,7 +37,7 @@
 //*  2026/12/07  玄人 幸道         2048 ビットより短い RSA の鍵を断ることのテストを足し、Rsa_ExpAsNumericDate の鍵を 2048 ビットにした（#754）
 //*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //*  2026/12/15  玄人 幸道         ヘッダに crit の在るアサーションを断ることのテストを足した（#813）
-//*  2027/01/02  玄人 幸道         JSON の文法に合わないクレーム・JWK を断ることのテスト（Rsa_NotJsonGrammar_Rejected）を足した（#890）
+//*  2027/01/02  玄人 幸道         JSON の文法に合わないクレーム・JWK を断ることのテスト（Rsa_NotJsonGrammar_Rejected・Ecdsa_NotJsonGrammar_Rejected）を足した（#890）
 //**********************************************************************************
 
 using System;
@@ -266,6 +266,16 @@ namespace TestFramework.Authentication
                     () => JwtAssertion.Verify(jwt, out iss, out aud, out scopes, out jobj, publicJwk.Substring(0, publicJwk.Length - 1) + ",}"), "Verify：末尾のカンマの JWK");
                 Assert.Throws<Newtonsoft.Json.JsonReaderException>(
                     () => JwtAssertion.Verify(jwt, Iss, new[] { Aud }, out sub, out scopes, out jobj, publicJwk.Replace("\"kty\"", "kty")), "Verify（iss・aud の版）：引用符の無い名前の JWK");
+
+                // 検証鍵（JWS）を受ける版は、クレームを CmnJwtToken.ReadPayloadObject で読む（RequestObject も同じ関数を通る）
+                JWS verifier = new JWS_RS256_Param(rsa.ExportParameters(false));
+                Assert.That(JwtAssertion.Verify(jwt, Iss, new[] { Aud }, out sub, out scopes, out jobj, verifier), Is.True, "対照（JWS を受ける版）");
+                string created = CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(jwt.Split('.')[1]), CustomEncode.UTF_8);
+                Assert.That(JwtAssertion.Verify(signer.Create(created), Iss, new[] { Aud }, out sub, out scopes, out jobj, verifier), Is.True, "対照（同じクレームを署名し直したもの）");
+                Assert.That(JwtAssertion.Verify(signer.Create(created.Substring(0, created.Length - 1) + ",}"), Iss, new[] { Aud }, out sub, out scopes, out jobj, verifier),
+                    Is.False, "JWS を受ける版：末尾のカンマのクレーム");
+                Assert.That(JwtAssertion.Verify(signer.Create(created.Replace("\"iss\"", "'iss'")), Iss, new[] { Aud }, out sub, out scopes, out jobj, verifier),
+                    Is.False, "JWS を受ける版：一重引用符のクレーム");
             }
         }
 
@@ -303,6 +313,34 @@ namespace TestFramework.Authentication
 
             string iss, aud, scopes; JObject jobj;
             Assert.That(JwtAssertion.Verify("a.b.c", out iss, out aud, out scopes, out jobj, "{\"kty\":\"oct\"}"), Is.False);
+        }
+
+        /// <summary>
+        /// ECDSA（ES256）：JSON の文法に合わないクレーム（Newtonsoft.Json が受ける寛容な形）のアサーションは、署名が正しくても通らない。
+        /// 同じクレームを正しい JSON のまま署名し直したものは通る（対照）。
+        /// </summary>
+        [Test]
+        [Platform("Win")]
+        [Basis("RFC 7519 7.2 の 10（クレームは、完全に有効な JSON のオブジェクトである）")]
+        [Basis("RFC 7515 10.12（JSON の文法に合わない入力は、丸ごと断らなければならない）")]
+        [Basis("OTR-REQ-RFC7519-7.2-1")]
+        public void Ecdsa_NotJsonGrammar_Rejected()
+        {
+            ECParameters priv, pub;
+            using (ECDsa ec = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            {
+                priv = ec.ExportParameters(true);
+                pub = ec.ExportParameters(false);
+            }
+
+            JWS_ES256_Param signer = new JWS_ES256_Param(priv, true);
+            string jwt = JwtAssertion.CreateByECDsa(Iss, Aud, TimeSpan.FromMinutes(5), Scopes, priv);
+            string claims = CustomEncode.ByteToString(CustomEncode.FromBase64UrlString(jwt.Split('.')[1]), CustomEncode.UTF_8);
+
+            string iss, aud, scopes; JObject jobj;
+            Assert.That(JwtAssertion.VerifyByECDsa(signer.Create(claims), out iss, out aud, out scopes, out jobj, pub), Is.True, "対照");
+            Assert.That(JwtAssertion.VerifyByECDsa(signer.Create(claims.Replace("\"iss\"", "'iss'")), out iss, out aud, out scopes, out jobj, pub), Is.False, "一重引用符");
+            Assert.That(JwtAssertion.VerifyByECDsa(signer.Create(claims.Substring(0, claims.Length - 1) + ",}"), out iss, out aud, out scopes, out jobj, pub), Is.False, "末尾のカンマ");
         }
 
         /// <summary>ECDSA（ES256）：ECParameters・JWK・証明書（*.pfx）で作って、公開鍵で検証できる。</summary>
