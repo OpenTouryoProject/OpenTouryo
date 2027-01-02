@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節。#888・#889 で、HttpClient が辿ったリダイレクトの行を足した。#872 で、節の無かった仕様の節（7 節 RFC 8705）を足した）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節。#888・#889 で、HttpClient が辿ったリダイレクトの行を足した。#872 で、節の無かった仕様の節（7 節 RFC 8705・8 節 FAPI 2.0 Security Profile）を足した）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -686,3 +686,88 @@ ID の `<仕様>` は `RFC8705`。#872 で足した（元の行は `ANALYSIS.pra
 
 - 不適合は無い。**部品が RFC 8705 で受け持つのは、本文の `client_id` と、`cnf` を読むことだけ**で、接続・照合・縛りの強制は使う側と認可サーバの役である
 - `x5t#S256` を照合の前に計算する関数（証明書の DER の SHA-256 を base64url で）を部品に足すかは、この Issue では扱わない（足すなら、資源サーバの側の部品としてエンハンスにする）
+
+---
+
+## 8. FAPI 2.0 Security Profile（クライアント・資源サーバの役と、暗号と鍵）
+
+原典：OpenID Foundation の FAPI 2.0 Security Profile（Final。2025-02-22）<https://openid.net/specs/fapi-security-profile-2_0-final.html>。
+ID は汎用認証サイト（MPAS）の一覧と同じ形にし、`OTR-REQ-FAPI2-SP-<節>-<番号>`（番号は原典の番号付きの列挙の番号）とする。#872 で足した（元の行は `ANALYSIS.practice.md` の `PRC-SPEC-FAPI2`）。
+FAPI の `shall` は MUST と同じに扱う。
+
+**範囲**：5.2.1（すべての口）・5.3.3（クライアント）・5.3.4（資源サーバ）・5.4（暗号と鍵）。**認可サーバの要件（5.3.2）と 5.2.2・5.2.3 は、MPAS の一覧が持つ**（`REQ-FAPI2-SP-5.3.2.1-*`・`-5.3.2.2-*`・`-5.2.2-1`・`-5.2.3-*`）。
+**部品の立ち位置**：FAPI 2.0 は、**どの方式を選ぶか**（認可コードと PAR と PKCE、縛り方、クライアント認証、alg）を決める profile である。部品は、選ぶための口（方式の版）と、その口の仕様の確かめを持つ。
+**方式を選んで組むのは使う側**なので、選ぶ要件の行は「測らない（使う側）」にし、部品の口の行（3〜7 節）を括弧に書く。
+
+### 8.1 すべての口（5.2.1。クライアント・資源サーバの役）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-FAPI2-SP-5.2.1-1 | TLS で守った口だけを出し、ほかのサーバへも TLS でつなぐ | 各要求・取得の口 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 一部（部品から送る・取る口は、`https` でなければ送らない（ループバックの `http` は通す。#806・#811）。出す口は**使う側**の配備） |
+| OTR-REQ-FAPI2-SP-5.2.1-2 | TLS 1.2 以上でつなぐ | — | — | 測らない（配備と .NET の設定で決まる。MPAS の `REQ-FAPI2-SP-5.2.1-2` と同じ） |
+| OTR-REQ-FAPI2-SP-5.2.1-3 | BCP 195 の TLS の勧めに従う | — | — | 測らない（5.2.1-2 と同じ） |
+| OTR-REQ-FAPI2-SP-5.2.1-5 | TLS のサーバ証明書を、RFC 9525 のとおりに確かめる | `HttpClient`（.NET） | — | 測らない（.NET の既定が確かめる。確かめない `HttpClient` を渡すのは使う側。5.1 の `OTR-REQ-RFC7591-5-1` と同じ） |
+
+### 8.2 クライアントの役：全般（5.3.3.1）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-FAPI2-SP-5.3.3.1-1 | 送信者に縛ったアクセス トークンを、MTLS（RFC 8705）か DPoP（RFC 9449）で扱える | `OAuth2AndOIDCClient` の DPoP の版、`tls_client_auth` の版 | `DPoPProofTests.SendWithDPoP_NonceRetry` | 測る（DPoP は 4.1 節の行。MTLS の接続は使う側の `HttpClient`：7.1 節） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-2 | クライアント認証を、MTLS（RFC 8705 2）か `private_key_jwt` で行える | `SetClientAuthentication` | `OAuth2AndOIDCClientRequestsTests.Code_Pkce_TlsClientAuth`・`Code_PrivateKeyJwtWithPkce` | 測る（`OTR-REQ-RFC8705-2-2`。`private_key_jwt` は本文に `client_assertion_type` と `client_assertion`） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-3 | アクセス トークンを、HTTP のヘッダ（RFC 6750 2.1 か DPoP 7.1）で送る | `GetUserInfoAsync`・`SendWithDPoPAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo`・`DPoPProofTests.SendWithDPoP_NonceRetry` | 測る（`OTR-REQ-RFC6750-2-1`・`OTR-REQ-RFC9449-7-1`。部品はトークンを本文・クエリに入れない） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-4 | オープン リダイレクタを出さない | — | — | 測らない（**使う側**の画面。`QUALITY.md` 4 節の「Web のセキュリティ」の観点） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-5 | `private_key_jwt` なら、クライアントの assertion の `aud` に認可サーバの issuer を、配列でなく文字列で入れる | `JwtAssertion.Create*` | — | 一部（部品は `aud` を文字列で書く（配列にしない）。値に issuer を渡すのは**使う側**：`OTR-REQ-RFC10070-4-2`） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-6 | リフレッシュ トークンと、その回転（rotation）を扱える | `RefreshTokenAsync` | `OAuth2AndOIDCClientRequestsTests.RefreshToken` | 一部（部品は引き換えの要求を送り、応答を返す。返った新しいリフレッシュ トークンを保持して次に使うのは**使う側**） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-7 | MTLS を使うなら、メタデータの `mtls_endpoint_aliases` を扱える | — | — | 測らない（**使う側**。`OTR-REQ-RFC8705-5-1` と同じ） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-8 | DPoP を使うなら、サーバが与える nonce（RFC 9449 8）を扱える | `SendWithDPoPAsync`・`TokenRequestWithDPoPAsync` | `DPoPProofTests.SendWithDPoP_NonceRetry`・`DPoPAndGrantsRequirementTests.DPoP_NonceFromSuccessResponse` | 測る（`OTR-REQ-RFC9449-8.2-1`） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-9 | 認可サーバのメタデータは、メタデータの文書（OIDC Discovery・RFC 8414）から取ったものだけを使う | `RemoteJwkSetStore`（`jwks_uri`）・`GetRegistrationEndpointByIssuerAsync` | `RemoteJwkSetStoreTests.GetJwkByDiscoveryAsync_ChecksIssuer` | 一部（部品がメタデータから値を使うのは、`jwks_uri` と `registration_endpoint` だけ。ほかの口の URL は**使う側**が渡す） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-10 | メタデータを取る元の issuer の URL は、信頼できる出所から、安全な経路で得る | — | — | 測らない（**使う側**の設定。部品は渡された Issuer を使う） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-11 | その issuer の URL と、取ったメタデータの `issuer` が一致することを確かめる | `RemoteJwkSetStore`・`GetRegistrationEndpointByIssuerAsync` | `RemoteJwkSetStoreTests.GetJwkByDiscoveryAsync_ChecksIssuer`・`MetadataAndRegistrationRequirementTests.RegistrationEndpointByIssuer_ChecksIssuer` | 一部（`OTR-REQ-OIDCDISC-4.3-1`・`-4.3-2` は測る。`GetDiscoveryDocumentAsync` で取った本文の照合は**使う側**：`OTR-REQ-OIDCDISC-4.3-3`） |
+| OTR-REQ-FAPI2-SP-5.3.3.1-12 | 認可の手続きは、利用者の同意があるときだけ始め、始める操作を CSRF から守る | — | — | 測らない（**使う側**の画面） |
+
+### 8.3 クライアントの役：認可コード フロー（5.3.3.2）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-FAPI2-SP-5.3.3.2-1 | 認可コードのグラントを使う | — | — | 測らない（**使う側**がグラントを選ぶ。部品の認可コードの版は 3.1 節の行） |
+| OTR-REQ-FAPI2-SP-5.3.3.2-2 | PAR（RFC 9126）を使う | — | — | 測らない（**使う側**が選ぶ。部品の PAR の版は `OTR-REQ-RFC9126-2.1-1`） |
+| OTR-REQ-FAPI2-SP-5.3.3.2-3 | PKCE を、`S256` の方式で使う | `OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod` | `IdPSideTests.VerifyPkce` | 測る（`OTR-REQ-RFC7636-4.2-1`。部品は `S256` だけを作る。PKCE を付けるかは使う側） |
+| OTR-REQ-FAPI2-SP-5.3.3.2-4 | 認可要求ごとに PKCE のチャレンジを作り、クライアントとユーザ エージェントに結び付ける | — | — | 測らない（**使う側**が `code_verifier` を作って保持する：`OTR-REQ-RFC7636-4.1-1`） |
+| OTR-REQ-FAPI2-SP-5.3.3.2-5 | mix-up を防ぐため、RFC 9207 の `iss` を確かめる | — | — | 測らない（**使う側**。部品は認可応答を受けない：`OTR-REQ-RFC9207-2.4-1`。JARM の応答の `iss` は `ResponseObject.Verify` が確かめる） |
+| OTR-REQ-FAPI2-SP-5.3.3.2-6 | 認可の口には、要求のパラメタとして `client_id` と `request_uri` だけを送る | — | — | 測らない（**使う側**。部品は認可の口への URL を作らない） |
+
+### 8.4 資源サーバの役（5.3.4）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-FAPI2-SP-5.3.4-1 | アクセス トークンを、HTTP のヘッダ（RFC 6750 2.1 か DPoP 7.1）で受ける | `AuthenticationHeader.GetAccessToken` | `AuthenticationHeaderTests.GetAccessToken`・`GetAccessToken_False` | 測る（`Authorization` の値からスキーム（`Bearer`・`DPoP`）とトークンを読む） |
+| OTR-REQ-FAPI2-SP-5.3.4-2 | クエリのパラメタ（RFC 6750 2.3）のアクセス トークンを受けない | — | — | 測らない（部品はクエリからトークンを読む口を持たない。受けるかは**使う側**の口） |
+| OTR-REQ-FAPI2-SP-5.3.4-3 | アクセス トークンの有効性・完全性・期限・失効を確かめる | `AccessToken.Verify` | `AccessTokenVerifyResultTests.Valid_ReturnsVerifiedContents`・`Reason_Revoked` | 測る（署名・`exp` は 2.6 節の行。失効は `isRevoked` を渡したときに問う。失効の台帳は使う側） |
+| OTR-REQ-FAPI2-SP-5.3.4-4 | 要求されたアクセスに権限が足りるかを確かめ、足りなければ RFC 6750 3.1 のエラーを返す | `AccessToken.Verify`（`Scopes` を返す）・`AuthenticationHeader.CreateChallengeParameter` | — | 測らない（**使う側**。権限の判断は資源サーバ。部品は `Scopes` を返し、チャレンジを作れる：`OTR-REQ-RFC6750-3-1`） |
+| OTR-REQ-FAPI2-SP-5.3.4-5 | 送信者に縛ったトークンを、MTLS か DPoP で扱い、確かめる | `DPoPProof.VerifyForResource`・`AccessTokenVerifyResult.CnfX5tS256` | `DPoPProofTests.VerifyForResource` | 一部（DPoP は測る：`OTR-REQ-RFC9449-7.1-3`。MTLS は `cnf` を返すまでで、証明書との照合は使う側：`OTR-REQ-RFC8705-3-3`） |
+
+### 8.5 暗号と鍵（5.4）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-FAPI2-SP-5.4.1-1.1 | JWT を作る・受けるときに、RFC 8725 に従う | JOSE の部品 | — | 測らない（包括の要求。個々は JOSE の脅威の一覧（`Public/Security/ANALYSIS.threat.md`）の 1 節・4 節の行） |
+| OTR-REQ-FAPI2-SP-5.4.1-1.2 | 署名の alg は PS256・ES256・EdDSA（Ed25519）を使う | `JWS_PS256*`・`JWS_ES256*` | `JwtTokenTests.CmnJwtToken_Verify_AlgMismatch` | 一部（部品は PS256・ES256 を持ち（EdDSA は持たない）、受ける alg を呼ぶ側が決められる：`OTR-THR-RFC8725-2.1-2`。RS256 などを使わないように組むのは**使う側**。鍵を渡さない `CmnJwtToken.Verify` は RS256・ES256 だけ） |
+| OTR-REQ-FAPI2-SP-5.4.1-1.3 | `none` の alg を使わず、受けない | 各 `JWS_*` の `Verify`・`CmnJwtToken.Verify` | `JwsRequirementTests.AlgNoneOrMissing_Rejected`・`JwtBcpBisTests.AlgNoneCaseVariants_Rejected` | 測る（`OTR-THR-RFC7518-8.5-1`・`OTR-THR-RFC8725BIS-2.11-1`。部品は `none` の署名器を持たない） |
+| OTR-REQ-FAPI2-SP-5.4.1-2 | RSA の鍵は 2048 ビット以上 | `JwsFactory.HasAcceptableKeyLength`・`RequireAcceptableKeyLength` | `JwtAssertionTests.Rsa_RejectsShortKey` | 測る（#749・#816。作る口は例外、相手の鍵で確かめる口は false） |
+| OTR-REQ-FAPI2-SP-5.4.1-3 | 楕円曲線の鍵は 224 ビット以上 | `EccKeyConverter`・`JwsFactory.IsSameKeyType` | `JwsFactoryTests.IsSameKeyType_RejectsAlgorithmConfusion` | 測る（部品が扱う曲線は P-256・P-384・P-521 だけで、alg と `crv` の対応も確かめる） |
+| OTR-REQ-FAPI2-SP-5.4.1-4 | 利用者が扱わない資格情報（トークン・認可コードなど）は、128 ビット以上のエントロピーで作る | — | — | 測らない（作るのは認可サーバの役。MPAS の `REQ-FAPI2-SP-5.4.1-4`。部品が作る ID（SAML のメッセージ）は 160 ビット：`OTR-REQ-SAML-CORE-1.3.4-1`） |
+| OTR-REQ-FAPI2-SP-5.4.2-1 | `jwks_uri` は TLS だけで配る | — | — | 測らない（配る側は認可サーバ・クライアントの配備。取る側は `https` だけ：`OTR-REQ-OIDCDISC-7.1-1`） |
+| OTR-REQ-FAPI2-SP-5.4.3-1 | 同じ `kid` の鍵があるとき、検証の鍵は `kty`・`use`・`alg` なども見て選ぶ | `JwkSet.SelectJwkForVerify`・`JwsFactory.IsUsableForVerify` | `JwkRequirementTests.SelectJwkForVerify_ByAlg`・`SelectJwkForVerify_AmbiguousOrNotUsable` | 測る（#884。`use`・`key_ops`・`alg` で絞り、残りが 2 本以上なら曖昧として使わない。原典の 3 の SHOULD（順に試す）はしない） |
+
+### 8.6 集計（2027-01-02）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| すべての口 | 4 | 0 | 1 | 0 | 0 | 0 | 3 |
+| クライアントの役：全般 | 12 | 4 | 4 | 0 | 0 | 0 | 4 |
+| クライアントの役：認可コード フロー | 6 | 1 | 0 | 0 | 0 | 0 | 5 |
+| 資源サーバの役 | 5 | 2 | 1 | 0 | 0 | 0 | 2 |
+| 暗号と鍵 | 8 | 4 | 1 | 0 | 0 | 0 | 3 |
+
+- 不適合は無い。FAPI 2.0 の個々の仕組み（DPoP・PAR・PKCE・`iss`・鍵の長さ・鍵の選び方）は、3〜7 節と JOSE の一覧の行が測っている
+- **FAPI 2.0 に合わせて組むのは使う側**である（グラント・PAR・縛り方・alg の選び方）。部品に「FAPI の profile」を持たせて、選ぶ要件を部品で強制するかは、この Issue では扱わない
