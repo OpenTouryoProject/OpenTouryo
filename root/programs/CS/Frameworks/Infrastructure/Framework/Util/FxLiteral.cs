@@ -61,6 +61,7 @@
 //*  2026/12/12  玄人 幸道         CONNGROUPNAMEのremarksに、HttpClientのプールの経緯を追記（#783）
 //*  2026/12/12  玄人 幸道         CONNGROUPNAMEのremarksに、net48で接続がハンドラ毎に分かれる
 //*                                仕組みと、#790で確かめたことを追記
+//*  2027/01/02  玄人 幸道         証明書の失効を確かめるかのキー（CHECKCERTIFICATEREVOCATION）を追加（#864）
 //**********************************************************************************
 
 namespace Touryo.Infrastructure.Framework.Util
@@ -556,6 +557,14 @@ namespace Touryo.Infrastructure.Framework.Util
 
         /// <summary>HTTP圧縮の有効・無効</summary>
         public const string TRANSMISSION_HTTP_PROP_ENABLEDE_COMPRESSION = "COMPRESSION";
+
+        /// <summary>相手のサーバの証明書の失効を確かめるか（Default：false）</summary>
+        /// <remarks>
+        /// true なら、CRL・OCSP で失効を確かめる（HttpClientHandler.CheckCertificateRevocationList。#864）。
+        /// 確かめると、CRL・OCSP に届かない配備（閉じたネットワーク）や、失効の情報を持たない証明書の相手に繋がらない。
+        /// 通信制御は、基本的には構内向けなので、既定は確かめない（今までの振る舞い）。
+        /// </remarks>
+        public const string TRANSMISSION_HTTP_PROP_CHECK_CERTIFICATE_REVOCATION = "CHECKCERTIFICATEREVOCATION";
 
         /// <summary>要求と共に送信されるユーザ エージェント ヘッダの値</summary>
         public const string TRANSMISSION_HTTP_PROP_USER_AGENT = "USERAGENT";

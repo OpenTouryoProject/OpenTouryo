@@ -104,6 +104,7 @@ CallController.Invoke(serviceName, parameterValue)
     #790 で、同じ宛先に、別のインスタンス・別のサービス・別の資格情報（Basic・擬似の NTLM）・別のクライアント証明書で続けて呼び、
     認証の違う要求が同じ接続に乗らないことを確かめた（リポジトリの外の使い捨てのコンソールで。テストには残していない）
 - `props`（定義ファイルのプロパティ）から、タイムアウト・プロキシ（`ProxyUrl` / `NetworkCredentialToProxy`）・Cookie などを反映する
+- **相手の証明書の失効は、既定では確かめない**（.NET の既定のまま。#864）。通信制御は基本的には構内向けで、確かめると CRL・OCSP に届かない配備（閉じたネットワーク）や、失効の情報を持たない証明書の相手に繋がらないため。確かめるなら、定義ファイルの `Prop` に `CheckCertificateRevocation=true;` を書き、**サービスごとに選ぶ**（ハンドラの `CheckCertificateRevocationList`。キーが無い・空なら確かめない。`true`・`false` 以外は書式の誤りの `FrameworkException`）。確かめると、失効した証明書の相手には `AuthenticationException` で繋がらない（net48・net10.0 とも、`revoked.badssl.com` に繋いで手で確かめた）。.NET のアナライザの CA5399 は、この理由を書いて抑えている（#862）
 - **応答の扱い**（#791）：呼び出し先の `FxController` は、業務の例外でも 200 を返し、例外を本文の `Return`（`WSErrorInfo`）で返す。
   そのため、2xx 以外は呼び出し先の外の失敗（認証の 401、IIS・プロキシのエラー ページなど）で、状態コードの分かる `FrameworkException`（`TransmissionHttpStatusError`）にする。
   2xx でも本文が期待する形（JSON の `Return`・`ContextObject`・`ReturnValueObject` が Base64）でなければ、`FrameworkException`（`TransmissionResponseFormatError`）にする。

@@ -30,6 +30,7 @@
 //*                                追加（#783）。HttpClientのプールと証明書の積み増し。
 //*  2026/12/12  玄人 幸道         2xx以外の応答と、期待する形でない本文の応答で、
 //*                                FrameworkExceptionになるケースを追加（#791）。
+//*  2027/01/02  玄人 幸道         相手の証明書の失効を確かめるかが、ハンドラに届くケースを追加（#864）。
 //**********************************************************************************
 
 using System;
@@ -37,6 +38,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Net.Http;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -307,6 +309,12 @@ namespace TestTransmission
                 Program.CaseReuse("使い回し（クライアント証明書）", "testCert", false, false, null, Program.ClientCertSubject);
                 Program.CaseReuse("使い回し（全オプション）", "testAll", true, true, "OpenTouryoTestAgent/1.0", null);
 
+                // 相手の証明書の失効の確認（#864）
+                //          表題                                  サービス名       期待（null は書式の誤り）
+                Program.CaseRevocation("失効の確認（キーが無い）", "testTls", false);
+                Program.CaseRevocation("失効の確認（true）", "testRevoc", true);
+                Program.CaseRevocation("失効の確認（書式の誤り）", "testRevocBad", null);
+
                 // 2xx 以外の応答・期待する形でない本文の応答（#791）
                 //          表題                         応答                                                    期待するメッセージ ID          メッセージに含む
                 Program.CaseError("応答 401（本文なし）", Program.Response("401 Unauthorized", ""), "TransmissionHttpStatusError", "401");
@@ -551,6 +559,82 @@ namespace TestTransmission
 
                 #endregion
             }
+        }
+
+        /// <summary>相手の証明書の失効を確かめるかが、ハンドラに届くことを確かめる（#864）</summary>
+        /// <param name="title">表題</param>
+        /// <param name="serviceName">サービス名（TMProtocolDefinition.xml の Transmission。TLS）</param>
+        /// <param name="expected">ハンドラの CheckCertificateRevocationList の期待値（null なら書式の誤りの例外を期待する）</param>
+        /// <remarks>
+        /// ＜何を見るか＞
+        ///   定義ファイルの Prop の CheckCertificateRevocation が、ハンドラの
+        ///   CheckCertificateRevocationList に届くこと（キーが無ければ、今までどおり false）と、
+        ///   true・false 以外の値が、書式の誤りの FrameworkException になること。
+        ///
+        /// ＜失効そのものは見ない＞
+        ///   このテストは、自己署名の証明書を ServicePointManager のコールバックで受け入れるので、
+        ///   確かめても繋がる（自己署名の証明書はルートで、失効を確かめない）。
+        ///   失効した証明書の相手に繋がらないことは、外のサーバ（revoked.badssl.com）に繋いで
+        ///   手で確かめた（#864。外の網に依るので、テストには入れない）。
+        /// </remarks>
+        private static void CaseRevocation(string title, string serviceName, bool? expected)
+        {
+            Program.RequireAuth = false;
+            Program.RequireProxyAuth = false;
+
+            Console.WriteLine();
+            Console.WriteLine("=== {0}（{1}）===", title, serviceName);
+
+            lock (Program.OriginRec) { Program.OriginRec.Clear(); }
+            lock (Program.ProxyRec) { Program.ProxyRec.Clear(); }
+
+            CallController cc = new CallController(new TestContext());
+            string returned = null;
+
+            try
+            {
+                TestParam param = new TestParam();
+                param.Text = "こんにちは";
+
+                TestReturn ret = (TestReturn)cc.Invoke(serviceName, param);
+                returned = (ret == null) ? null : ret.Text;
+
+                if (!expected.HasValue)
+                {
+                    Console.WriteLine("  [NG] 例外にならなかった");
+                    Program.NG++;
+                    return;
+                }
+            }
+            catch (FrameworkException fxEx)
+            {
+                if (expected.HasValue)
+                {
+                    Console.WriteLine("  [NG] 例外 : {0} : {1}", fxEx.messageID, fxEx.Message);
+                    Program.NG++;
+                }
+                else
+                {
+                    Console.WriteLine("  メッセージ : {0}", fxEx.Message);
+                    Program.Check("メッセージ ID", "ErrorInWritingOfFxSwitch2", fxEx.messageID);
+                    Program.Check("メッセージにキーと値", true,
+                        fxEx.Message.IndexOf("CHECKCERTIFICATEREVOCATION=yes", StringComparison.Ordinal) >= 0);
+                }
+                return;
+            }
+            catch (Exception ex)
+            {
+                Exception e = ex;
+                while (e.InnerException != null) { e = e.InnerException; }
+                Console.WriteLine("  [NG] 例外 : {0} : {1}", e.GetType().Name, e.Message);
+                Program.NG++;
+                return;
+            }
+
+            Program.Check("戻り値", "サーバからの戻り値", returned);
+
+            HttpClientHandler handler = Program.PooledValue(cc, "_handlerCD", serviceName) as HttpClientHandler;
+            Program.Check("失効の確認", expected.Value, (handler == null) ? (object)null : handler.CheckCertificateRevocationList);
         }
 
         /// <summary>オリジンが返す応答を、決めた状態と本文で作る（#791）</summary>

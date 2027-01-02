@@ -90,6 +90,8 @@
 //*                                （#791）。NullReferenceException等になっていた。
 //*  2026/12/13  玄人 幸道         CreateX509Certificate の summary（CreateCredentials の写し）を直した（#788）
 //*  2026/12/29  玄人 幸道         セキュリティの規則のアナライザ（AnalysisModeSecurity=All）の警告を、理由を書いて抑えた（#862）
+//*  2027/01/02  玄人 幸道         ASP.NET WebAPIで、相手の証明書の失効を確かめるかを、定義ファイルのPropの
+//*                                CheckCertificateRevocationで選べるようにした（#864。既定は確かめない）
 //**********************************************************************************
 
 using System;
@@ -648,7 +650,7 @@ namespace Touryo.Infrastructure.Framework.Transmission
         /// どちらも、本文はメッセージに入れない（エラー ページにはサーバの内部の情報が入ることがあり、
         /// 例外のメッセージはログに出るため）。#791 の前は、NullReferenceException などになっていた。
         /// </remarks>
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5399:HttpClient is created without enabling CheckCertificateRevocationList", Justification = "外へ出す要求で、相手の証明書の失効を確かめていない（.NET の既定のまま）。確かめると、CRL・OCSP に届かない配備で接続が失敗するので、振る舞いを変えるなら別に扱う。#862")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5399:HttpClient is created without enabling CheckCertificateRevocationList", Justification = "既定は、相手の証明書の失効を確かめない（.NET の既定のまま）。通信制御は基本的には構内向けで、確かめると CRL・OCSP に届かない配備で接続が失敗するため。確かめるなら、定義ファイルの Prop の CheckCertificateRevocation=true でサービスごとに選ぶ。#862・#864")]
         private byte[] ASPNETWebAPI(
             string serviceName, string url, int timeout, Dictionary<string, string> props,
             byte[] contextObject, byte[] parameterValueObject, out byte[] returnValueObject)
@@ -748,6 +750,18 @@ namespace Touryo.Infrastructure.Framework.Transmission
                                     + "=" + props[FxLiteral.TRANSMISSION_HTTP_PROP_ENABLEDE_COMPRESSION]));
                         }
                     }
+                }
+
+                #endregion
+
+                #region 相手のサーバの証明書の失効の確認（Default：false。#864）
+
+                // 定義ファイルのサービスごとの Prop で選ぶ。キーが無い・空なら、今までどおり確かめない。
+                // 通信制御は、基本的には構内向けなので、既定は確かめない。
+                // 確かめると、CRL・OCSP に届かない配備や、失効の情報を持たない証明書の相手に繋がらない。
+                if (this.IsTrueInProps(props, FxLiteral.TRANSMISSION_HTTP_PROP_CHECK_CERTIFICATE_REVOCATION))
+                {
+                    handler.CheckCertificateRevocationList = true;
                 }
 
                 #endregion
@@ -1097,6 +1111,38 @@ namespace Touryo.Infrastructure.Framework.Transmission
             }
 
             return nwcWAS;
+        }
+
+        /// <summary>定義ファイルの Prop の真偽値が true か（#864）</summary>
+        /// <param name="props">Dictionary(string, string)</param>
+        /// <param name="key">キー（FxLiteral.TRANSMISSION_HTTP_PROP_*）</param>
+        /// <returns>true なら true。キーが無い・空・false なら false</returns>
+        /// <remarks>
+        /// 読み方は COMPRESSION と同じ。true・false 以外（書式不正）は FrameworkException。
+        /// </remarks>
+        /// <exception cref="FrameworkException">値が true・false 以外</exception>
+        private bool IsTrueInProps(Dictionary<string, string> props, string key)
+        {
+            if (!props.ContainsKey(key) || string.IsNullOrEmpty(props[key]))
+            {
+                // XML定義：キーが無い、null or 空文字列
+                return false;
+            }
+
+            bool value;
+            if (Boolean.TryParse(props[key], out value))
+            {
+                // 書式正常
+                return value;
+            }
+            else
+            {
+                // パラメータ・エラー（書式不正）
+                throw new FrameworkException(
+                    FrameworkExceptionMessage.ERROR_IN_WRITING_OF_FX_SWITCH2[0],
+                    String.Format(FrameworkExceptionMessage.ERROR_IN_WRITING_OF_FX_SWITCH2[1],
+                        key + "=" + props[key]));
+            }
         }
 
         /// <summary>CreateX509Certificate（クライアント証明書を作る）</summary>

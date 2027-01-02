@@ -19,6 +19,9 @@
   <Prop id="prop_proxy"  value="ProxyUrl=http://127.0.0.1:51091;"/>
   <Prop id="prop_pxauth" value="ProxyUrl=http://127.0.0.1:51091;PUserName=pxuser;PPassword=pxpass;"/>
   <Prop id="prop_cert"   value="CertFile=TestClient.pfx;CertPassword=pfxpass;"/>
+  <!-- 相手の証明書の失効の確認（#864） -->
+  <Prop id="prop_revoc"    value="CheckCertificateRevocation=true;"/>
+  <Prop id="prop_revocbad" value="CheckCertificateRevocation=yes;"/>
   <Prop id="prop_all"    value="UserAgent=OpenTouryoTestAgent/1.0;Compression=true;UserName=fxuser;Password=fxpass;ProxyUrl=http://127.0.0.1:51091;PUserName=pxuser;PPassword=pxpass;"/>
 
   <Transmission id="testPlain"    protocol="5" url="http://127.0.0.1:51090/api/" timeout="30" prop_ref="prop_plain" />
@@ -30,6 +33,10 @@
   <!-- TLS。宛先が 127.0.0.1 なのは、プロキシを経由しないため（迂回の問題が起きない） -->
   <Transmission id="testCert"     protocol="5" url="https://127.0.0.1:51092/api/" timeout="30" prop_ref="prop_cert" />
   <Transmission id="testAll"      protocol="5" url="http://fx-origin.test:51090/api/" timeout="30" prop_ref="prop_all" />
+  <!-- 相手の証明書の失効の確認（#864）。TLS で、キーが無い形は testTls -->
+  <Transmission id="testTls"      protocol="5" url="https://127.0.0.1:51092/api/" timeout="30" prop_ref="prop_plain" />
+  <Transmission id="testRevoc"    protocol="5" url="https://127.0.0.1:51092/api/" timeout="30" prop_ref="prop_revoc" />
+  <Transmission id="testRevocBad" protocol="5" url="https://127.0.0.1:51092/api/" timeout="30" prop_ref="prop_revocbad" />
   <!-- WCF TCP/IP（protocol="4"）。ホストはテストが自前で立てる（#561） -->
   <Transmission id="testWcfTcp"   protocol="4" url="net.tcp://127.0.0.1:51093/TestTransmission/WCFTCPSvcForFx/" timeout="30" prop_ref="prop_plain" />
 </TMD>

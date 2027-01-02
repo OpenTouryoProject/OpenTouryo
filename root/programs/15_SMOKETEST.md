@@ -263,7 +263,7 @@ Web アプリと違い**対象は EXE** なので、本文側の Web ホスト�
 NG : 0 件
 ```
 
-#### 見ているオプション（9 つ）
+#### 見ているオプション（10 個）
 
 | オプション | 見ていること |
 |---|---|
@@ -273,6 +273,7 @@ NG : 0 件
 | `UserAgent` | オリジンに届いた `User-Agent` の値 |
 | `Compression` | `Accept-Encoding` に gzip が付き、**gzip の応答を復号できている** |
 | `CertFile` / `CertPassword` | **TLS の握手でサーバが受け取ったクライアント証明書**のサブジェクト |
+| `CheckCertificateRevocation` | ハンドラの `CheckCertificateRevocationList` に届くこと（キーが無ければ `false`。`true`・`false` 以外は書式の誤りの `FrameworkException`）。**失効そのものは見ない**（自己署名の証明書はルートで、失効を確かめない）。#864 |
 
 **オプションはクライアント側の設定なので、サーバが受け取った内容を記録して
 突き合わせないと、効いたかどうかを判定できない。** このため、値を返すだけの
