@@ -30,6 +30,7 @@
 //*  2026/12/19  玄人 幸道         平文をバイト列のまま暗号化・復号する口（Create(byte[])・Decrypt(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
 //*  2026/12/31  玄人 幸道         base64url の非正規な書き方（使われないビットが 0 でない）を断るテスト（NonCanonicalBase64Url_Rejected）を追加（#886）
 //*  2027/01/01  玄人 幸道         CBC-HMAC の暗号文を変えて詰め物を崩したもの・暗号化した鍵・IV・暗号文・認証タグの部分が空のものを断るテストを足した（#878）
+//*  2027/01/02  玄人 幸道         ヘッダが JSON の文法に合わない JWE を断るテスト（HeaderNotJsonGrammar_Rejected）を足した（RFC 7516 11・RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -315,6 +316,25 @@ namespace TestPublic.Security.Jwt
         [Basis("RFC 7516 5.2 の手順 3（ヘッダは、完全に有効な JSON のオブジェクトであることを確かめる）")]
         [Basis("OTR-REQ-RFC7516-5.2-3")]
         public void HeaderNotJsonObject_Rejected(string headerJson)
+        {
+            string jwe = MakeA256Gcm(headerJson, new byte[] { 0x7b, 0x7d });
+            string payload;
+            Assert.That(new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng, A1Key()).Decrypt(jwe, out payload), Is.False);
+            Assert.That(payload, Is.Empty);
+        }
+
+        /// <summary>ヘッダが JSON の文法に合わなければ（Newtonsoft.Json が受ける寛容な形でも）、断る。</summary>
+        /// <param name="headerJson">ヘッダ（JSON の文字列そのまま）</param>
+        [TestCase("{'alg':'RSA-OAEP','enc':'A256GCM'}", Description = "一重引用符")]
+        [TestCase("{alg:\"RSA-OAEP\",enc:\"A256GCM\"}", Description = "引用符の無い名前")]
+        [TestCase("{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\",}", Description = "末尾のカンマ")]
+        [TestCase("{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\"/*c*/}", Description = "コメント")]
+        [TestCase("\uFEFF{\"alg\":\"RSA-OAEP\",\"enc\":\"A256GCM\"}", Description = "BOM")]
+        [Basis("RFC 7516 11（RFC 7515 10.12 を引く：JSON の文法に合わない入力は、丸ごと断らなければならない）")]
+        [Basis("RFC 7516 5.2 の手順 3（ヘッダは、完全に有効な JSON のオブジェクトであることを確かめる）")]
+        [Basis("OTR-REQ-RFC7516-5.2-3")]
+        [Basis("OTR-THR-RFC7515-10.12-2")]
+        public void HeaderNotJsonGrammar_Rejected(string headerJson)
         {
             string jwe = MakeA256Gcm(headerJson, new byte[] { 0x7b, 0x7d });
             string payload;

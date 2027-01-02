@@ -26,6 +26,7 @@
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う口（Create(byte[])・Verify(…, out byte[])）と、ヘッダの cty のテストを足した（#826）
 //*  2026/12/31  玄人 幸道         RFC 7520 の 4.4（HS256）と 6（入れ子の中の JWS。PS256）の例を足した（#880）
+//*  2027/01/02  玄人 幸道         ヘッダが JSON の文法に合わない JWS を断るテスト（HeaderNotJsonGrammar_Rejected）を足した（RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -295,6 +296,31 @@ namespace TestPublic.Security.Jwt
             foreach (string alg in new[] { "HS256", "RS256", "ES256" })
             {
                 Tuple<Func<string, string, string>, JWS> sv = SignerAndVerifier(alg);
+                string jws = sv.Item1(headerJson.Replace("HS256", alg), "{\"sub\":\"nunit\"}");
+                Assert.That(IsRejected(() => sv.Item2.Verify(jws)), Is.True, alg);
+            }
+        }
+
+        /// <summary>
+        /// ヘッダが JSON の文法に合わなければ（Newtonsoft.Json が受ける寛容な形でも）、通らない。同じヘッダを正しい JSON にすれば通る。
+        /// </summary>
+        /// <param name="headerJson">ヘッダ（JSON の文字列そのまま。HS256 は alg に置き換える）</param>
+        [TestCase("{'alg':'HS256'}", Description = "一重引用符")]
+        [TestCase("{alg:\"HS256\"}", Description = "引用符の無い名前")]
+        [TestCase("{\"alg\":\"HS256\",}", Description = "末尾のカンマ")]
+        [TestCase("{\"alg\":\"HS256\"/*c*/}", Description = "コメント")]
+        [TestCase("\uFEFF{\"alg\":\"HS256\"}", Description = "BOM")]
+        [Basis("RFC 7515 10.12（JSON の文法に合わない入力は、丸ごと断らなければならない）")]
+        [Basis("RFC 7515 5.2 の手順 3（ヘッダは、完全に有効な JSON のオブジェクトであることを確かめる）")]
+        [Basis("OTR-REQ-RFC7515-5.2-3")]
+        [Basis("OTR-THR-RFC7515-10.12-2")]
+        public void HeaderNotJsonGrammar_Rejected(string headerJson)
+        {
+            foreach (string alg in new[] { "HS256", "RS256", "ES256" })
+            {
+                Tuple<Func<string, string, string>, JWS> sv = SignerAndVerifier(alg);
+                Assert.That(sv.Item2.Verify(sv.Item1("{\"alg\":\"" + alg + "\"}", "{\"sub\":\"nunit\"}")), Is.True, alg + "：正しい JSON のヘッダ");
+
                 string jws = sv.Item1(headerJson.Replace("HS256", alg), "{\"sub\":\"nunit\"}");
                 Assert.That(IsRejected(() => sv.Item2.Verify(jws)), Is.True, alg);
             }

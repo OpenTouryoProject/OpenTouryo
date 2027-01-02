@@ -44,6 +44,7 @@
 //*  2026/12/16  玄人 幸道         鍵から作る JWK を JSON にした（以前は一重引用符で JSON でなかった）。JWK から作るとき、use・alg を任意にし、
 //*                                分からないメンバを値の型を問わず無視するようにした（RFC 7517 4・4.2・4.4。#817）
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で渡す Create(byte[]) を足し、Create(string) はそれを呼ぶようにした（RFC 7515 2。#826）
+//*  2027/01/02  玄人 幸道         Verify・Init で、ヘッダ・JWK が JSON の文法に合わなければ断るようにした（StrictJson。RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -108,6 +109,7 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 分からないメンバは、値の型を問わず無視する（RFC 7517 4）。
         /// 2026/12/16（#817）より前は、use・alg も必須で、文字列でない値のメンバ（key_ops の配列など）があると JsonReaderException だった。
         /// JSON として読めない文字列は、以前と同じく JsonReaderException。
+        /// **JSON の文法（RFC 8259）に合わない文字列（一重引用符・引用符の無い名前・末尾のカンマ・コメント）も JsonReaderException**（以前は読めた。RFC 7515 10.12。#890）。
         /// </remarks>
         public void Init(string jwkString)
         {
@@ -115,6 +117,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
             this.JWSHeader = new JWS_Header() { alg = this.JwtConstHSnnn };
 
             // JSON のオブジェクトとして読む（分からないメンバは、値の型を問わず無視する。RFC 7517 4。#817）
+            // JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）は断る（RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(jwkString);
             JObject jwk = JToken.Parse(jwkString) as JObject;
 
             if (jwk != null)
@@ -235,6 +239,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 return false;
             }
 
+            // JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）は断る（RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(headerJson);
             JWS_Header headerObject = (JWS_Header)JsonConvert.DeserializeObject(headerJson, typeof(JWS_Header));
 
             // crit に挙がった拡張を処理できなければ断る（RFC 7515 4.1.11。#813）

@@ -40,6 +40,7 @@
 //*  2026/12/19  玄人 幸道         平文をバイト列のまま暗号化・復号する Create(byte[])・Decrypt(jwtString, out byte[])・Decrypt(jwtString, typ, out byte[]) を足した。
 //*                                確かめの本体を、バイト列を返す DecryptCore に切り出した（文字列の口の振る舞いは変えない。RFC 7516 1・5.1 の手順 11。#826）
 //*  2026/12/20  玄人 幸道         インスタンスはスレッドセーフでない前提を、クラスの remarks に書いた（#839。#836 の Create(payload, typ, cty) は #840 で取り下げた）
+//*  2027/01/02  玄人 幸道         Decrypt・HasNoZip で、ヘッダが JSON の文法に合わなければ断るようにした（StrictJson。RFC 7516 11・RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -233,6 +234,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                     return false;
                 }
 
+                // JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）は断る（RFC 7515 10.12。#890）
+                StrictJson.ThrowIfInvalid(headerJson);
                 JWE_Header headerObject = (JWE_Header)JsonConvert.DeserializeObject(headerJson, typeof(JWE_Header));
 
                 // crit に挙がった拡張を処理できなければ断る（RFC 7516 4.1.13。#813）
@@ -412,6 +415,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// </remarks>
         internal static bool HasNoZip(string headerJson)
         {
+            // JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）は断る（RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(headerJson);
             return JObject.Parse(headerJson).Property("zip") == null;
         }
 

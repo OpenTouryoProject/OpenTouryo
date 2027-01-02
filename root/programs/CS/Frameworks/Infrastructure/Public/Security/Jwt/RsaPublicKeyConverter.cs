@@ -35,6 +35,7 @@
 //*  2019/06/25  西野 大介         インスタンス・メソッド化（RS256, 384, 512対応）
 //*  2026/10/03  玄人 幸道         PS（RSASSA-PSS）のコンストラクタを追加（#596）
 //*  2026/10/30  玄人 幸道         JwkToParam で、kty の大文字小文字を区別するようにした（RFC 7517 4.1。#643）
+//*  2027/01/02  玄人 幸道         JwkToParam(string) で、JWK が JSON の文法に合わなければ JsonReaderException にした（StrictJson。RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -427,6 +428,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <returns>RSAParameters（公開鍵）</returns>
         public RSAParameters JwkToParam(string jwkString)
         {
+            // JSON の文法に合わない JWK は断る（RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(jwkString);
             return this.JwkToParam(
                 JsonConvert.DeserializeObject<JObject>(jwkString));
         }

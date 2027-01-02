@@ -39,6 +39,7 @@
 //*  2026/12/15  玄人 幸道         Verify で、Compact Serialization の形でなければ false にした（RFC 7515 5.2 の手順 1・2・6・7。#814）
 //*  2026/12/15  玄人 幸道         Verify で、ヘッダが UTF-8 として正しくなければ false にした（RFC 7515 5.2 の手順 3・RFC 8725 3.7。#820）
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で渡す Create(byte[]) を足し、Create(string) はそれを呼ぶようにした（RFC 7515 2。#826）
+//*  2027/01/02  玄人 幸道         Verify で、ヘッダが JSON の文法に合わなければ断るようにした（StrictJson。RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -150,6 +151,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 return false;
             }
 
+            // JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）は断る（RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(headerJson);
             JWS_Header headerObject = (JWS_Header)JsonConvert.DeserializeObject(headerJson, typeof(JWS_Header));
 
             // crit に挙がった拡張を処理できなければ断る（RFC 7515 4.1.11。#813）

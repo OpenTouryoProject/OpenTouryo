@@ -41,6 +41,7 @@
 //*  2026/12/19  玄人 幸道         ペイロードをバイト列で扱う Create(byte[])・Verify(jwtString, out byte[])・Verify(jwtString, typ, out byte[]) を足した（RFC 7515 2。#826）
 //*  2026/12/20  玄人 幸道         インスタンスはスレッドセーフでない前提を、クラスの remarks に書いた（#839。#836・#837 の Create(payload, typ, cty[, jwk]) は #840 で取り下げた）
 //*  2026/12/31  玄人 幸道         IsCompactSerialization で、各部分の最後の文字の使われないビットが 0 であることを確かめるようにした（RFC 4648 3.5。#886）
+//*  2027/01/02  玄人 幸道         GetHeaderTyp・HasUnderstoodCritOrNone で、ヘッダが JSON の文法に合わなければ断るようにした（StrictJson。RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -254,6 +255,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
                 return null;
             }
 
+            // JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）は断る（RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(headerJson);
             JObject headerObject = JObject.Parse(headerJson);
 
             JToken typ = headerObject["typ"];
@@ -400,6 +403,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// </remarks>
         internal static bool HasUnderstoodCritOrNone(string headerJson)
         {
+            // JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）は断る（RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(headerJson);
             JObject header = JObject.Parse(headerJson);
             JProperty crit = header.Property("crit");
 

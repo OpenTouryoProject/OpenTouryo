@@ -27,6 +27,7 @@
 //*  2026/10/22  玄人 幸道         指紋の JSON のキー名の直書きを JwtConst に寄せた
 //*  2026/12/16  玄人 幸道         ToStringMembers を足し、GetString を internal にした（分からないメンバを値の型を問わず無視して読む。RFC 7517 4。#817）
 //*  2026/12/31  玄人 幸道         ToPublic が、key_ops の秘密鍵の操作（sign・decrypt・unwrapKey）を、対になる公開鍵の操作（verify・encrypt・wrapKey）に写すようにした（RFC 7517 4.3。#884）
+//*  2027/01/02  玄人 幸道         ToStringMembers で、JWK が JSON の文法に合わなければ JsonReaderException にした（StrictJson。RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -268,12 +269,15 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// JsonConvert.DeserializeObject&lt;Dictionary&lt;string, string&gt;&gt; で読むと、値が配列・オブジェクトのメンバ（key_ops など）で JsonReaderException になる。
         /// 名前が重なれば、最後の値を使う（JObject の既定。RFC 7517 4）。
         /// JSON のオブジェクトでなければ ArgumentException、JSON として読めなければ JsonReaderException。
+        /// JSON の文法（RFC 8259）に合わない文字列（一重引用符・引用符の無い名前・末尾のカンマ・コメント）も JsonReaderException（以前は読めた。RFC 7515 10.12。#890）。
         /// **値が文字列でない必須のメンバ（数・配列の crv・x など）も、無いメンバと同じく落とす。**
         /// 使う側（変換器の Dictionary を受ける口）は、無いメンバとして断る（KeyNotFoundException など）。
         /// 以前（Dictionary&lt;string, string&gt; で読んでいたとき）は、値が配列・オブジェクトなら JsonReaderException、数なら文字列にして読んでいた（#817）。
         /// </remarks>
         internal static Dictionary<string, string> ToStringMembers(string jwkString)
         {
+            // JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）は断る（RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(jwkString);
             JObject jwk = JToken.Parse(jwkString) as JObject;
             if (jwk == null)
             {

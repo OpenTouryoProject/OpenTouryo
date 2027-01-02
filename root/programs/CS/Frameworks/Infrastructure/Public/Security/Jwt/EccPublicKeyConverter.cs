@@ -36,6 +36,7 @@
 //*                                ※ 楕円曲線の決定にcrvを使用するため、jose-jwt非互換。
 //*  2026/08/21  玄人 幸道         CA1416対応（JwkToCngにSupportedOSPlatformを付与）（#575）
 //*  2026/12/16  玄人 幸道         JwkToCng(string) で、分からないメンバを値の型を問わず無視するようにした（RFC 7517 4。#817）
+//*  2027/01/02  玄人 幸道         JwkToParam(string) で、JWK が JSON の文法に合わなければ JsonReaderException にした（StrictJson。RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -341,6 +342,8 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// <returns>ECParameters（公開鍵）</returns>
         public ECParameters JwkToParam(string jwkString)
         {
+            // JSON の文法に合わない JWK は断る（RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(jwkString);
             return this.JwkToParam(
                 JsonConvert.DeserializeObject<JObject>(jwkString));
         }

@@ -121,6 +121,7 @@
     <Compile Include="Jwt\JwkOperator.cs" />
     <Compile Include="Jwt\JwsFactory.cs" />
     <Compile Include="Jwt\JwtReader.cs" />
+    <Compile Include="Jwt\StrictJson.cs" />
     <Compile Include="Jwt\JWE.cs" />
     <Compile Include="Jwt\JWE_Header.cs" />
     <Compile Include="Jwt\JWE_Rsa15A128CbcHS256.cs" />

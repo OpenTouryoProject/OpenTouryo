@@ -31,6 +31,7 @@
 //*  2018/11/28  西野 大介         kid不一致問題の解消
 //*  2026/12/16  玄人 幸道         ParseJwkSet を足し、keys が重なれば最後の keys だけを使うようにした（以前は連ねて読んでいた。RFC 7517 5。#817）
 //*  2026/12/31  玄人 幸道         検証の鍵を kid と alg で選ぶ GetJwkObject(jwkSetObject, kid, alg)・SelectJwkForVerify を追加（2 本以上が当たれば曖昧として使わない。秘密の値を持つ鍵は候補にしない。RFC 7517 4.5。#884）
+//*  2027/01/02  玄人 幸道         ParseJwkSet で、JWK Set が JSON の文法に合わなければ JsonReaderException にした（StrictJson。RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System.IO;
@@ -70,9 +71,12 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 2026/12/16（#817）より前は、JsonConvert.DeserializeObject が初期値の keys のリストに足していき、
         /// **重なる keys の JWK を連ねて読んでいた**（前の keys の JWK も GetJwkObject で引けた）。
         /// 各 JWK の中で重なる名前は、JObject が最後の値を使う（RFC 7517 4）。
+        /// **JSON の文法（RFC 8259）に合わない文字列（一重引用符・引用符の無い名前・末尾のカンマ・コメント）は JsonReaderException**（以前は読めた。RFC 7515 10.12。#890）。
         /// </remarks>
         public static JwkSet ParseJwkSet(string jwkSetString)
         {
+            // JSON の文法に合わない入力（一重引用符・引用符の無い名前・末尾のカンマ・コメント）は断る（RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(jwkSetString);
             return JsonConvert.DeserializeObject<JwkSet>(
                 jwkSetString,
                 new JsonSerializerSettings()
