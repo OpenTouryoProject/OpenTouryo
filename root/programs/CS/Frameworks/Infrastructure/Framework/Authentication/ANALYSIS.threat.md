@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Framework.Authentication の OAuth 2.0・OIDC・SAML 2.0）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 でリソース サーバの側のトークンの種類（#851 で設定から選ぶ形）。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式、#863 で Redirect の展開の上限。#854 でクレームの組み立て（`ToClaims`）。#875 で XML 署名の仕様と Best Practices・署名の付け替えの型・読み手の差（4.2.1〜4.2.4）。#874 で RFC 6819 §4（6 節）・FAPI 2.0 の攻撃者モデル（7 節））
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 でリソース サーバの側のトークンの種類（#851 で設定から選ぶ形）。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式、#863 で Redirect の展開の上限。#854 でクレームの組み立て（`ToClaims`）。#875 で XML 署名の仕様と Best Practices・署名の付け替えの型・読み手の差（4.2.1〜4.2.4）。#874 で RFC 6819 §4（6 節）・FAPI 2.0 の攻撃者モデル（7 節）・形式的な分析（8 節））
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md) / 対になる脅威の一覧: [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)（JOSE と JWT の確かめ。RFC 8725）
@@ -393,3 +393,64 @@ MPAS の行は OP（認可サーバ）の役で、本書の行は、部品が受
 
 - 不適合は無い。**一部が多いのは、FAPI 2.0 が方式を選ぶ profile だから**である。対策の口（DPoP・PAR・S256 の PKCE・クライアント認証・ID トークンとメタデータの照合）は部品が持ち、要求の一覧の 8 節が測る。その口で FAPI 2.0 に合わせて組むのは使う側である
 - 形式的な分析（原典の §9。Hosseyni・Küsters・Würtele 2022）の前提と結果は、8 節で扱う
+
+---
+
+## 8. 形式的な分析
+
+#874 で足した（元の行は `ANALYSIS.practice.md` の `PRC-RES-OAUTH`・`PRC-RES-OIDC`・`PRC-RES-FAPI`）。原典は次の 5 つである。
+
+| 略 | 原典 |
+|---|---|
+| OAuth 2.0 の分析 | Fett・Küsters・Schmitz「A Comprehensive Formal Security Analysis of OAuth 2.0」（ACM CCS 2016。全文の版 <https://arxiv.org/abs/1601.01229>） |
+| OIDC の分析 | Fett・Küsters・Schmitz「The Web SSO Standard OpenID Connect: In-Depth Formal Security Analysis and Security Guidelines」（IEEE CSF 2017。<https://arxiv.org/abs/1704.08539>） |
+| FAPI 1.0 の分析 | Fett・Hosseyni・Küsters「An Extensive Formal Security Analysis of the OpenID Financial-grade API」（IEEE S&P 2019。<https://arxiv.org/abs/1901.11520>） |
+| FAPI 2.0 の分析（2022） | Hosseyni・Küsters・Würtele「Formal Security Analysis of the OpenID Financial-grade API 2.0」（技術報告 WP 1(b)。2022-10。OpenID Foundation の <https://openid.net/developers/security-analysis/>） |
+| FAPI 2.0 の分析（2023） | 同じ著者の、FAPI 2.0 Message Signing・DCR・DCM・FAPI-CIBA の分析（2023-10。同じページ） |
+
+**見つかった攻撃と、証明が頼る前提（守る側がすべきこと）を、RFC 9700（1 節）・OIDC Core 16（2 節）・FAPI 2.0 の攻撃者モデル（7 節）の行と突き合わせた。** 重なるものは 8.1 の表で指すだけにし、残りだけを 8.2 の行にした。
+ID は `OTR-THR-FA-<分析>-<節>-1`。汎用認証サイト（MPAS）の脅威の一覧に、形式的な分析の節は無い。
+**どの分析も、時刻を持たない**（期限は確かめない）ので、期限の行は 1〜3 節による。
+
+### 8.1 重なる攻撃（ほかの節の行を指す）
+
+| 分析 | 攻撃・前提 | 指す行 |
+|---|---|---|
+| OAuth 2.0 の分析 3.1・OIDC の分析 III-A5 | 307 のリダイレクトで、資格情報をクライアントへ送り直させる | `OTR-THR-RFC9700-4.12-1`・`OTR-THR-OIDC-16.22-1` |
+| OAuth 2.0 の分析 3.2・OIDC の分析 III-A1 | IdP のミックスアップ（認可応答に `iss` を入れて照らす） | `OTR-THR-RFC9700-4.4-1`・`-4.4-2`・`OTR-THR-FAPI2AM-7.3-1` |
+| OAuth 2.0 の分析 3.3・OIDC の分析 III-A3・III-A9 | `Referer`・第三者の資源から、`state`・`code` が漏れる | `OTR-THR-RFC9700-4.2-1` |
+| OAuth 2.0 の分析 5.1.2・OIDC の分析 III-A2 | `state` をログインごとに作り、セッションに結び付ける（CSRF） | `OTR-THR-RFC9700-4.7-1` |
+| OAuth 2.0 の分析 5.1.2 | オープン リダイレクタを置かない | `OTR-THR-RFC9700-4.11-1` |
+| OAuth 2.0 の分析 5.1.2・OIDC の分析 III-A10 | すべての口を `https` にする・パスワードは `https` でだけ送る | `OTR-THR-OIDC-16.17-1`・`OTR-THR-RFC6819-4.3.1-1` |
+
+- FAPI 2.0 の分析（2022）III-C は、クライアントが、バックチャネルで受けた ID トークンの署名を確かめない形で証明した（OIDC Core 3.1.3.7 が許す）。脅威ではないので行にしない（署名の確かめは `OTR-REQ-OIDC-CORE-3.1.3.7-6`）
+- FAPI 2.0 の分析（2023）の、DCM の鍵の入れ替え（V-B）と Message Signing の鍵の配り方（V-C）は、分析の置いた仮定で、攻撃ではないので行にしない
+
+### 8.2 攻撃・前提ごとの行
+
+| ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| OTR-THR-FA-OAUTH2016-3.4-1 | クライアント | 素朴な意図の追跡：選んだ IdP をリダイレクト URI で運ぶクライアントが、攻撃者の `code`・トークンを受ける（OAuth 2.0 の分析 3.4。OIDC の分析 III-A4 も同じ） | 選んだ IdP をセッションに置く（明示の意図の追跡） | — | — | 測らない（**使う側**。部品は認可要求を作らず、選んだ認可サーバを覚えるのは画面） | `OTR-THR-RFC9700-4.4-1` |
+| OTR-THR-FA-OAUTH2016-5.1.2-1 | クライアント・RS | イントロスペクションの応答の `client_id` を確かめず、別のクライアントのトークンを受ける（OAuth 2.0 の分析 5.1.2 の証明の前提） | 返った `client_id` が自分であることを確かめる | `IntrospectTokenAsync` | — | 測らない（**使う側**。部品は応答の JSON を返すだけで、中身を確かめない） | — |
+| OTR-THR-FA-OIDC2017-III-A7-1 | クライアント | ログインを始める口への CSRF。第三者がログインを始める口（OIDC Core 4）は、CSRF の守りを意図して外す口になる（OIDC の分析 III-A7。FAPI 2.0 の分析（2022）III-A の `/startLogin` も同じ） | 始める口を Origin などで守る。第三者がログインを始める口は置かないか、利用者に確かめる | — | — | 測らない（**使う側**。部品はログインを始める口を持たない） | `OTR-THR-FAPI2AM-7.2-1` |
+| OTR-THR-FA-OIDC2017-III-A8-1 | AS・クライアント | SSRF：`request_uri` で認可サーバに、discovery でクライアントに、攻撃者の選んだ URL を取らせる（OIDC の分析 III-A8。認可サーバの側が、この分析で初めて示された） | サーバの側から取る要求を絞る・限る | `RemoteJwkSetStore`・`GetRegistrationEndpointByIssuerAsync`（取得の共通の場所 `GetStringAsync`） | `RemoteJwkSetStoreTests.GetJwkByDiscoveryAsync_ChecksIssuer` | 測らない（`request_uri` を取るのは認可サーバの役。部品は、使う側が渡した Issuer からだけ discovery の URL を作り（#812）、`https` でだけ取る（#811）。どの Issuer を信じるかは使う側） | `OTR-REQ-OIDCDISC-4.3-1` |
+| OTR-THR-FA-OIDC2017-III-A6-1 | クライアント・AS | 注入（XSS・SQL インジェクション・パラメタの注入と汚染）（OIDC の分析 III-A6 の前提） | 入力を確かめ、エスケープする。OIDC の口を別のドメインに置く | — | — | 測らない（**使う側**の画面と配備） | — |
+| OTR-THR-FA-OIDC2017-III-A11-1 | クライアント | セッションの乗っ取り・固定（Cookie に `Secure`・`HttpOnly` が無い、ログインの後に ID を替えない）（OIDC の分析 III-A11。FAPI 2.0 の分析（2022）III-A は `__Host-` の接頭辞と `Secure`） | `Secure`・`HttpOnly`・`__Host-` の Cookie、ログインの後に新しいセッション ID | — | — | 測らない（**使う側**。部品はセッションを持たない） | — |
+| OTR-THR-FA-FAPI1-2019-IV-A-1 | クライアント | カッコウのトークン：攻撃者の認可サーバが、釣った正しいトークンをクライアントに返し、クライアントが正しい資源サーバで使う（FAPI 1.0 の分析 IV-A。FAPI 2.0 の分析（2022）III-A は、これを直した形で証明した） | アクセス トークンは、出した認可サーバが受け持つ資源にだけ使う。認可サーバごとに別の DPoP の鍵・mTLS の証明書（FAPI 2.0 Security Profile 6.3） | — | — | 測らない（**使う側**。どの資源サーバにトークンを送るかと、認可サーバごとに DPoP の鍵を分けるかは使う側。資源サーバの側の `iss` の確かめ（#855）は、正しい認可サーバのトークンなので効かない） | `OTR-THR-RFC9700-4.9-1` |
+| OTR-THR-FA-FAPI1-2019-IV-B-1 | クライアント | アクセス トークンの注入と ID トークンの再送：Hybrid で、攻撃者のトークン エンドポイントが、釣ったアクセス トークンと正しい ID トークンを返す（FAPI 1.0 の分析 IV-B） | トークン エンドポイントから受ける ID トークンに、アクセス トークンのハッシュ（`at_hash`）を持たせて確かめる | `IdToken.Verify`（`HashClaimType requiredHashes`） | `JwtTokenTests.IdToken_Verify_RequiredHashes`・`IdToken_Verify_HashByAlg` | 一部（`OTR-THR-OIDC-16.11-1` と同じ。`at_hash` は `OTR-REQ-OIDC-CORE-3.2.2.10-1` の「一部」（#734）。FAPI 2.0 は Hybrid を使わない） | `OTR-THR-OIDC-16.11-1` |
+| OTR-THR-FA-FAPI1-2019-IV-C-1 | AS | PKCE の選んだチャレンジ：登録していない悪いアプリが、公開クライアントの `client_id` で、自分の知るチャレンジを送る（FAPI 1.0 の分析 IV-C） | 公開クライアントの認可要求も署名した JWT にする | — | — | 測らない（認可サーバの役と、公開クライアントを使う側。FAPI 2.0 は秘密を持つクライアントだけ） | `OTR-THR-RFC9700-4.5-2` |
+| OTR-THR-FA-FAPI1-2019-IV-D-1 | クライアント | 認可要求の漏れと CSRF：漏れた `state` とチャレンジで、攻撃者が自分の `code` を利用者のセッションに入れる（FAPI 1.0 の分析 IV-D。FAPI 2.0 の分析（2022）III-C も同じ） | 原典は、流れを大きく変えずに直す方法は無いとする。FAPI 2.0 は、セッションの完全性を、認可要求が漏れない流れに限った | — | — | 測らない（原典が、直せないとする） | `OTR-THR-FAPI2AM-5.4-1`・`-7.5-1` |
+| OTR-THR-FA-FAPI2-2022-III-A-1 | RS | 資源サーバへの要求（DPoP の証明を含む）を読んで、再び送る（FAPI 2.0 の分析（2022）III-A。証明では、資源サーバが出す nonce を使った） | 資源サーバが nonce を出す・`jti` を 1 回だけ受ける | `SendWithDPoPAsync`（nonce に従う）・`DPoPProof.VerifyForResource` | `DPoPProofTests.SendWithDPoP_NonceRetry` | 一部（クライアントが `DPoP-Nonce` に従うことは測る：`OTR-REQ-RFC9449-4.2-6`。nonce を出すこと・`jti` の台帳は使う側：`OTR-THR-RFC9449-11.1-2`・`-11.3-1`） | `OTR-THR-FAPI2AM-7.7-1` |
+| OTR-THR-FA-FAPI2-2022-III-B-1 | クライアント | ブラウザの入れ替え：認可応答を読む攻撃者（前の版の A3b）が、利用者の資源に入る（FAPI 2.0 の分析（2022）III-B・VI） | 原典と FAPI WG は、実装できる対策が無いとして、攻撃者 A3b を外した（FAPI 2.0 Security Profile 6.5） | — | — | 測らない（原典が、防げないとして範囲から外した） | `OTR-THR-FAPI2AM-7.5-1` |
+| OTR-THR-FA-FAPI2-2023-V-A-1 | クライアント | 動的な登録で、認可サーバが、クライアントの送った鍵と違う鍵で登録する（FAPI 2.0 の分析（2023）V-A の前提。RFC 7591 は値を変えることを許す） | 登録の応答の鍵が、送った鍵と同じかを確かめる | `RegisterClientAsync` | — | 測らない（**使う側**。部品は応答の JSON を返すだけ） | — |
+| OTR-THR-FA-FAPI2-2023-V-D-3-1 | クライアント | CIBA の端末をまたぐ同意の釣り：攻撃者が利用者の ID で流れを始め、利用者が同意する。悪いクライアントは、別の流れの `binding_message` を見せられる（FAPI 2.0 の分析（2023）V-D の 3） | `binding_message` を出して両方の端末に見せる。利用者と端末が近いことを確かめる（原典は効き目を分析していない） | `RequestObject.CreateCiba`（`binding_message` を受ける） | — | 測らない（**使う側**。`binding_message` を作って見せるのは使う側） | — |
+| OTR-THR-FA-FAPI2-2023-V-D-2-1 | クライアント | CIBA で、利用者が攻撃者の ID で流れを始める（FAPI 2.0 の分析（2023）V-D の 2。セッションの完全性が成り立たない） | 原典は、プロトコルでは認可サーバもクライアントも見分けられないとする | — | — | 測らない（原典が、見分けられないとする） | — |
+
+### 8.3 集計（2027-01-02）
+
+| 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 形式的な分析（8.2） | 15 | 0 | 2 | 0 | 0 | 0 | 13 |
+
+- 不適合は無い。**分析が見つけた攻撃の多くは、RFC 9700・OIDC Core 16 に取り込まれた**（8.1）。残りは、画面・セッション・認可サーバの役と、原典が直せないとしたものである
+- 部品が測るのは、`at_hash`（FAPI 1.0 の分析 IV-B）と、DPoP の nonce に従うこと（FAPI 2.0 の分析（2022）III-A）の一部だけである
