@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Framework.Authentication の OAuth 2.0・OIDC・SAML 2.0）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 でリソース サーバの側のトークンの種類（#851 で設定から選ぶ形）。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式、#863 で Redirect の展開の上限。#854 でクレームの組み立て（`ToClaims`）。#875 で XML 署名の仕様と Best Practices・署名の付け替えの型・読み手の差（4.2.1〜4.2.4）。#874 で RFC 6819 §4（6 節））
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 でリソース サーバの側のトークンの種類（#851 で設定から選ぶ形）。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式、#863 で Redirect の展開の上限。#854 でクレームの組み立て（`ToClaims`）。#875 で XML 署名の仕様と Best Practices・署名の付け替えの型・読み手の差（4.2.1〜4.2.4）。#874 で RFC 6819 §4（6 節）・FAPI 2.0 の攻撃者モデル（7 節））
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md) / 対になる脅威の一覧: [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)（JOSE と JWT の確かめ。RFC 8725）
@@ -361,3 +361,35 @@ ID は `OTR-THR-RFC6819-<節>-1`（脅威の節は 1 つの脅威を持つ）。
 
 - 不適合は無い。**測らないの多くは、認可サーバの役（保管・推測への備え・同意の画面）と、使う側（秘密の保管・画面・`state`）である**。部品が受け持つのは、資格情報とトークンを `https` でだけ、ヘッダで送ること、秘密を持つクライアントの認証、資源サーバの側の署名・`aud`・DPoP の確かめである
 - Implicit の 6 行（4.4.2）は、部品が Implicit を持たないので測らない。ROPC の 6 行（4.4.3）のうち、送る途中のパスワードは `https` で測り、ほかは使う側と認可サーバ（ROPC の口は 4.0 で外す：#892）
+
+---
+
+## 7. FAPI 2.0 Attacker Model
+
+原典：OpenID Foundation の FAPI 2.0 Attacker Model（Final。2025-02-22）<https://openid.net/specs/fapi-attacker-model-2_0-final.html>。
+#874 で足した（元の行は `ANALYSIS.practice.md` の `PRC-FAPI2-AM`）。
+**原典は具体の脅威を挙げず、守る目標（§5）と攻撃者（§7）を決める。** 汎用認証サイト（MPAS）の脅威の一覧の 4 節と同じく、目標ごと・攻撃者ごとに 1 行とし、ID も揃えた（`OTR-THR-FAPI2AM-<節>-1`。MPAS の行は `THR-FAPI2AM-…`）。
+MPAS の行は OP（認可サーバ）の役で、本書の行は、部品が受け持つクライアント・資源サーバの役である。§8.3（nonce と秘密の鍵は推測できないという前提）も、部品が乱数を作るので行にした。
+**原典が範囲の外とするもの**（§6・§8）：TLS が破られること、鍵の配布（JWKS）の失敗、利用者の端末とブラウザが侵されること、利用者の認証とセッションの管理、実装の誤り。行にしない。
+
+| ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| OTR-THR-FAPI2AM-5.2-1 | クライアント・RS | 攻撃者が、自分のもの以外の資源に入るアクセス トークンを得て使う（§5.2 の認可の目標） | 送信者に縛ったトークン・PAR・S256 の PKCE・強いクライアント認証（FAPI 2.0 Security Profile §5.3.3・§5.3.4） | `DPoPProof`・`SendWithDPoPAsync`・`PushAuthorizationRequestAsync`・`PKCE_S256_CodeChallengeMethod`・`SetClientAuthentication`・`AccessToken.Verify`・`DPoPProof.VerifyForResource` | `DPoPProofTests.SendWithDPoP_NonceRetry`・`VerifyForResource`・`OAuth2AndOIDCClientRequestsTests.PushAuthorizationRequest`・`Code_PrivateKeyJwtWithPkce`・`IdPSideTests.VerifyPkce` | 一部（対策の口は部品が持ち、要求の一覧の 8 節の行が測る。どれを使って組むかは使う側：`OTR-REQ-FAPI2-SP-5.3.3.1-1`・`-5.3.4-5` の「一部」と同じ） | `THR-FAPI2AM-5.2-1`・`OTR-THR-RFC9700-4.9-1` |
+| OTR-THR-FAPI2AM-5.3-1 | クライアント | 攻撃者が、ほかの利用者としてクライアントにサインインする（§5.3 の認証の目標） | ID トークンの署名・`iss`・`aud`・`nonce` を確かめる（OIDC Core 1.0 3.1.3.7）。認可応答の `iss` を確かめる（RFC 9207） | `IdToken.Verify` | `JwtTokenTests.IdToken_Verify` | 一部（署名・`iss`・`aud`・`exp` は測る：`OTR-REQ-OIDC-CORE-3.1.3.7-2`・`-3`・`-6`・`-9`。`nonce` の照合と認可応答の `iss` は使う側：`-3.1.3.7-11`・`OTR-REQ-RFC9207-2.4-1`） | `THR-FAPI2AM-5.3-1`・`OTR-THR-OIDC-16.3-1` |
+| OTR-THR-FAPI2AM-5.4-1 | クライアント | 攻撃者が、利用者を攻撃者の ID でサインインさせる・攻撃者の資源を使わせる（§5.4 のセッションの完全性。CSRF・セッションの入れ替え） | PKCE で認可コードをクライアントのセッションに縛る。`state`・`nonce` を取引ごとにする | `PKCE_S256_CodeChallengeMethod`・`GetAccessTokenByCodeWithPkceAsync` | `IdPSideTests.VerifyPkce`・`OAuth2AndOIDCClientRequestsTests.Code_Pkce` | 一部（`OTR-THR-RFC9700-4.5-1` と同じ。`code_challenge` の計算と `code_verifier` を送ることは測る。値を作ってセッションに結び付けるのは使う側） | `THR-FAPI2AM-5.4-1`・`OTR-THR-RFC9700-4.5-1`・`-4.7-1` |
+| OTR-THR-FAPI2AM-7.2-1 | クライアント | A1 Web の攻撃者：ふつうの利用者として流れに加わり、利用者にリンクを踏ませ、利用者のブラウザから要求を送らせる（§7.2） | CSRF の防ぎ・オープン リダイレクタを置かない・クリックジャッキングの防ぎ | — | — | 測らない（**使う側**の画面：`OTR-THR-RFC9700-4.7-1`・`-4.11-1`・`-4.16-1`） | `THR-FAPI2AM-7.2-1` |
+| OTR-THR-FAPI2AM-7.3-1 | クライアント | A1a 認可サーバとして加わる攻撃者：正しい AS の応答を使い回し、利用者を正しい AS へ送る（ミックスアップ。§7.3） | 認可応答の `iss` を照らす（RFC 9207）。メタデータの `issuer` を照らす | `RemoteJwkSetStore`・`GetRegistrationEndpointByIssuerAsync` | `RemoteJwkSetStoreTests.GetJwkByDiscoveryAsync_ChecksIssuer` | 一部（メタデータの `issuer` の照合は測る：`OTR-REQ-OIDCDISC-4.3-1`。認可応答の `iss` は使う側：`OTR-THR-RFC9700-4.4-1`） | `THR-FAPI2AM-7.3-1`・`OTR-THR-RFC9700-4.4-1` |
+| OTR-THR-FAPI2AM-7.4-1 | クライアント・RS | A2 ネットワークの攻撃者：通信を読み、止め、書き換える（§7.4） | TLS で守る（原典の注） | 各要求・取得の口（`HttpClient`） | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 一部（部品から送る・取る口は `https` だけ（#806・#811）。TLS とサーバの証明書の確かめは .NET と配備：`OTR-THR-OIDC-16.17-1`） | `THR-FAPI2AM-7.4-1`・`OTR-THR-OIDC-16.17-1` |
+| OTR-THR-FAPI2AM-7.5-1 | クライアント | A3a 認可要求を読む攻撃者：フロント チャネルの認可要求（履歴・アプリの URL の登録・XSS）を読む（§7.5） | PAR で中身をバックチャネルに置く。`code_challenge` が漏れても、`code_verifier` が無ければ引き換えられない | `PushAuthorizationRequestAsync`・`PKCE_S256_CodeChallengeMethod` | `OAuth2AndOIDCClientRequestsTests.PushAuthorizationRequest`・`IdPSideTests.VerifyPkce` | 一部（PAR の要求と S256 は部品が持つ：`OTR-REQ-RFC9126-2.1-1`・`OTR-REQ-RFC7636-4.2-1`。PAR を使い、認可の口に `client_id` と `request_uri` だけを送るのは使う側：`OTR-REQ-FAPI2-SP-5.3.3.2-6`） | `THR-FAPI2AM-7.5-1`・`OTR-THR-OIDC-16.1-1` |
+| OTR-THR-FAPI2AM-7.6-1 | クライアント | A4 トークン エンドポイントの攻撃者：クライアントに偽のトークン エンドポイントを使わせる（§7.6） | トークン エンドポイントの URL を、信頼できるメタデータから取る | — | — | 測らない（原典が、FAPI 2.0 では対象にならないと書く（説明のための攻撃者）。送り先の URL は使う側が渡す：`OTR-REQ-FAPI2-SP-5.3.3.1-9`） | `THR-FAPI2AM-7.6-1` |
+| OTR-THR-FAPI2AM-7.7-1 | RS | A5 資源の要求を読む攻撃者：資源サーバが処理した後の要求（アクセス トークン）を読む（§7.7） | 送信者に縛ったトークンにし、読んだトークンだけでは使えなくする | `DPoPProof.VerifyForResource`・`AccessTokenVerifyResult.CnfX5tS256` | `DPoPProofTests.VerifyForResource` | 一部（DPoP で縛ったトークンの確かめは測る：`OTR-REQ-RFC9449-7.1-3`。MTLS は `cnf` を返すまで：`OTR-REQ-RFC8705-3-3`。縛るかは使う側） | `THR-FAPI2AM-7.7-1` |
+| OTR-THR-FAPI2AM-8.3-1 | クライアント・AS・RS | 攻撃者が、nonce・秘密の鍵を推測する（§8.3 の前提：推測できないこと。弱い乱数は弱点になる） | 暗号論的な乱数で作る | `CmnJwtToken.CreateJtiClaim`・`SAML2Bindings.NewId` | `DPoPAndGrantsRequirementTests.DPoP_JtiIsUnique`・`SAML2BindingsTests.CreateMessages_Id_Random160Bits` | 一部（部品が作る `jti`・SAML の ID は測る：`OTR-THR-RND-5`・`-6`。`state`・`nonce`・`code_verifier` は使う側が作る：`OTR-THR-RND-7`） | `OTR-THR-RND-5`・`-6`・`-7` |
+
+### 7.1 集計（2027-01-02）
+
+| 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| FAPI 2.0 Attacker Model | 10 | 0 | 8 | 0 | 0 | 0 | 2 |
+
+- 不適合は無い。**一部が多いのは、FAPI 2.0 が方式を選ぶ profile だから**である。対策の口（DPoP・PAR・S256 の PKCE・クライアント認証・ID トークンとメタデータの照合）は部品が持ち、要求の一覧の 8 節が測る。その口で FAPI 2.0 に合わせて組むのは使う側である
+- 形式的な分析（原典の §9。Hosseyni・Küsters・Würtele 2022）の前提と結果は、8 節で扱う
