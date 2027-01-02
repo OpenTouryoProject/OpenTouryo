@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節。#888・#889 で、HttpClient が辿ったリダイレクトの行を足した。#872 で、節の無かった仕様の節（7 節 RFC 8705・8 節 FAPI 2.0 Security Profile・9 節 OAuth 2.1）を足した）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節。#888・#889 で、HttpClient が辿ったリダイレクトの行を足した。#872 で、節の無かった仕様の節（7 節 RFC 8705・8 節 FAPI 2.0 Security Profile・9 節 OAuth 2.1・10 節 SAML の適合の要件）を足した）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -827,3 +827,59 @@ RFC 6749・RFC 6750・RFC 7636・RFC 9207 から変わらない MUST は、3 節
 
 - 不適合は無い。**OAuth 2.1 は、RFC 6749 の口を絞る改訂**で、部品は RFC 6749 の口（PKCE を使わない認可コード・ROPC）を残している。どれを使うかは使う側が選ぶ
 - ROPC の口は、RFC 9700 2.4 でも使わないとされているので、4.0 で外す（#892）。PKCE を使わない認可コードの版と、`RequirePkceS256` の既定は、OAuth 2.1 が RFC になってから扱いを決める
+
+---
+
+## 10. SAML 2.0 の適合の要件（Conformance Requirements）
+
+原典：OASIS の Conformance Requirements for the OASIS Security Assertion Markup Language (SAML) V2.0（saml-conformance-2.0-os。2005-03-15）<https://docs.oasis-open.org/security/saml/v2.0/saml-conformance-2.0-os.pdf>。
+ID の `<仕様>` は `SAML-CONF`。#872 で足した（元の行は `ANALYSIS.practice.md` の `PRC-SAML-CONF`）。
+
+**部品の立ち位置**：適合の要件は、**実装の型（operational mode。IdP・IdP Lite・SP・SP Lite・ECP など）ごとに、持つべき機能の組**を決める（3 節の表）。
+部品は、Web Browser SSO の HTTP-Redirect と HTTP-POST の Binding だけを持つ（1 節の「部品が持つもの」）。**SP Lite・IdP Lite でも求められる Artifact・SOAP・ECP・Single Logout を持たないので、部品はどの型にも当たらない。**
+型として適合させるのは、部品を使って IdP・SP を組む側（汎用認証サイト・利用者のアプリ）である。そのため、部品が持たない機能の行は「測らない（部品が持たない機能）」にする。
+**4 節（署名と暗号の alg）は、2005 年の版で SHA-1 を必須にしている。** 部品の既定は SHA-256 以上（#822）で、違いと理由を行に書く。
+
+### 10.1 機能の表（3.2 の Table 2。IdP・SP の列）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-SAML-CONF-3.2-1 | Web SSO の `<AuthnRequest>` を HTTP-Redirect で扱う（IdP・IdP Lite・SP・SP Lite の MUST） | `SAML2Client.CreateRedirectRequest`・`SAML2Bindings.VerifyRedirect` | 1.2・1.3 節の行のテスト | 測る（1.2・1.3 節の行が測る。POST の要求（`CreatePostRequest2`）も持つ） |
+| OTR-REQ-SAML-CONF-3.2-2 | Web SSO の `<Response>` を HTTP-POST で扱う（同上） | `SAML2Client.VerifyResponseWithReason`・`CreatePostResponse` | 1.1・1.4 節の行のテスト | 測る（1.1・1.4 節の行が測る） |
+| OTR-REQ-SAML-CONF-3.2-3 | Web SSO の `<Response>` を HTTP-Artifact で扱い、Artifact Resolution を SOAP で扱う（同上） | — | — | 測らない（部品が持たない機能。1 節の「持たないもの」） |
+| OTR-REQ-SAML-CONF-3.2-4 | Enhanced Client/Proxy SSO（PAOS）を扱う（同上と ECP の MUST） | — | — | 測らない（部品が持たない機能） |
+| OTR-REQ-SAML-CONF-3.2-5 | Name Identifier の管理を、HTTP-Redirect と SOAP で扱う（IdP・SP の MUST。SP の SOAP は OPTIONAL。Lite は MUST NOT） | — | — | 測らない（部品が持たない機能） |
+| OTR-REQ-SAML-CONF-3.2-6 | Single Logout を、IdP 発・SP 発とも HTTP-Redirect で扱う（IdP・IdP Lite・SP・SP Lite の MUST。SOAP は IdP・SP の MUST） | — | — | 測らない（部品が持たない機能。MPAS の移行の範囲で保留している） |
+| OTR-REQ-SAML-CONF-3.2-7 | Identity Provider Discovery（Cookie）を扱う（IdP・IdP Lite の MUST。SP は OPTIONAL） | — | — | 測らない（部品が持たない機能） |
+
+### 10.2 識別子・暗号化した要素・SOAP の守り方（3.3〜3.5）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-SAML-CONF-3.3-1 | Core 8.2 の属性の名前の形式と、8.3 の Name ID の形式の定数を、すべて作れる・読める | `SAML2Bindings.CreateAssertion`（`SAML2Enum.NameIDFormat`）・`SAML2Attributes`・応答の検証 | — | 一部（**作る側の Name ID は、列挙の 4 つ（`unspecified`・`emailAddress`・`persistent`・`transient`）だけ**で、`X509SubjectName`・`WindowsDomainQualifiedName`・`kerberos`・`entity` は作れない。属性の `NameFormat` は呼び出し側が文字列で渡す。読む側は形式を問わずに値を返す） |
+| OTR-REQ-SAML-CONF-3.3-2 | `persistent`（Core 8.3.7）と `transient`（8.3.8）の、作る側の処理の規則を満たす | — | — | 測らない（**使う側**。値を作るのは呼び出し側（IdP）で、部品は受けた値を書く） |
+| OTR-REQ-SAML-CONF-3.4-1 | `EncryptedID`・`EncryptedAssertion`・`EncryptedAttribute` を、暗号化しない要素と同じ場面で扱える | — | — | 測らない（部品が持たない機能。1 節の「持たないもの」） |
+| OTR-REQ-SAML-CONF-3.5-1 | SOAP・URI の Binding で、認証の型（認証なし・Basic・TLS のサーバ認証・相互認証）を持つ | — | — | 測らない（部品は SOAP・URI の Binding を持たない） |
+
+### 10.3 署名と暗号の alg（4 節・5 節）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-SAML-CONF-4.1-1 | ダイジェストの SHA-1 と、署名の RSAwithSHA1（`rsa-sha1`）を実装する | `SAML2Bindings.VerifyRedirect`・`VerifyPost`・`SAML2Client` の検証（`sigAlgs`） | `SAML2BindingsTests.Post_Sha1Signature_DefaultRejected`・`Redirect_SigAlgByHash`・`SAML2ClientTests.VerifyResponse_Post_Sha1Signature` | 一部（**実装はあるが、既定では受けない**。`sigAlgs` に `SAML2Const.RSAwithSHA1` を渡したときだけ受ける（ダイジェストも同じ方式のハッシュだけ）。作る側は SHA-256 以上を既定にする。SHA-1 は衝突が実証され、NIST SP 800-131A Rev. 2 は署名の生成に使わないとする。#822・#604・#643） |
+| OTR-REQ-SAML-CONF-4.1-2 | MAC の HMAC-SHA1 を実装する | — | — | 測らない（部品は MAC の XML 署名を作らない・受けない。SAML の署名の鍵は公開鍵で、相手と秘密を共有しない） |
+| OTR-REQ-SAML-CONF-4.1-3 | 正規化の Canonical XML（コメントを除く。包含的な C14N）を実装する | `SignedXml2`（.NET の `SignedXml`） | — | 一部（**作る署名は Exclusive C14N**（SAML Core 5.4.3 の勧め。#763）。受ける署名の正規化は .NET の `SignedXml` が読む。部品のテストは Exclusive C14N の署名だけ。メタデータの署名（`SAML2Metadata.ParseSigned`）は Exclusive C14N だけを受ける：#801） |
+| OTR-REQ-SAML-CONF-4.1-4 | 変換の Enveloped Signature を実装する | `SignedXml2.Create` | `SignedXml2Tests.CreateAndVerify` | 測る（作る署名の参照の変換は、enveloped と Exclusive C14N。受ける側の変換は .NET の `SignedXml` が限る：`OTR-REQ-SAML-CORE-5.4.4-1`） |
+| OTR-REQ-SAML-CONF-4.2-1 | 暗号化の TRIPLE DES・AES-128・AES-256 と、鍵の運びの RSA-v1.5・RSA-OAEP を実装する | — | — | 測らない（部品は XML の暗号化を持たない。3.4-1 と同じ） |
+| OTR-REQ-SAML-CONF-5-1 | SSL 3.0・TLS 1.0 では、サーバは X.509 v3 の証明書で認証し、クライアントは証明書で相手を確かめる。`TLS_RSA_WITH_3DES_EDE_CBC_SHA` を実装する | — | — | 測らない（配備と .NET の TLS による。SSL 3.0・TLS 1.0 と 3DES は、今は使わないとされている：RFC 8996・RFC 7568・BCP 195） |
+
+### 10.4 集計（2027-01-02）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 機能の表 | 7 | 2 | 0 | 0 | 0 | 0 | 5 |
+| 識別子・暗号化した要素・SOAP | 4 | 0 | 1 | 0 | 0 | 0 | 3 |
+| 署名と暗号の alg | 6 | 1 | 2 | 0 | 0 | 0 | 3 |
+
+- 不適合は無い。**部品は適合の要件のどの型にも当たらない**（Web SSO の HTTP-Redirect・HTTP-POST だけを持つ）。型として適合させるのは、部品を使って IdP・SP を組む側である
+- **SHA-1 を既定で受けないのは、2005 年の適合の要件と違う**。実装はあり、相手が SHA-1 しか使えないときは `sigAlgs` で受けられる。既定を戻すことはしない（#822）
+- Name ID の形式の列挙に 4 つを足すか（`X509SubjectName` など）は、この Issue では扱わない（足すなら、IdP の側の部品のエンハンスにする）
