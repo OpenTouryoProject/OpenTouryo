@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Framework.Authentication の OAuth 2.0・OIDC・SAML 2.0）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 でリソース サーバの側のトークンの種類（#851 で設定から選ぶ形）。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式、#863 で Redirect の展開の上限。#854 でクレームの組み立て（`ToClaims`）。#875 で XML 署名の仕様と Best Practices・署名の付け替えの型・読み手の差（4.2.1〜4.2.4）。#874 で RFC 6819 §4（6 節）・FAPI 2.0 の攻撃者モデル（7 節）・形式的な分析（8 節））
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 でリソース サーバの側のトークンの種類（#851 で設定から選ぶ形）。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式、#863 で Redirect の展開の上限。#854 でクレームの組み立て（`ToClaims`）。#875 で XML 署名の仕様と Best Practices・署名の付け替えの型・読み手の差（4.2.1〜4.2.4）。#874 で RFC 6819 §4（6 節）・FAPI 2.0 の攻撃者モデル（7 節）・形式的な分析（8 節）・NIST SP 800-63C-4（9 節））
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md) / 対になる脅威の一覧: [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)（JOSE と JWT の確かめ。RFC 8725）
@@ -454,3 +454,54 @@ ID は `OTR-THR-FA-<分析>-<節>-1`。汎用認証サイト（MPAS）の脅威�
 
 - 不適合は無い。**分析が見つけた攻撃の多くは、RFC 9700・OIDC Core 16 に取り込まれた**（8.1）。残りは、画面・セッション・認可サーバの役と、原典が直せないとしたものである
 - 部品が測るのは、`at_hash`（FAPI 1.0 の分析 IV-B）と、DPoP の nonce に従うこと（FAPI 2.0 の分析（2022）III-A）の一部だけである
+
+---
+
+## 9. NIST SP 800-63C-4（Federation and Assertions）
+
+原典：NIST SP 800-63C-4 Digital Identity Guidelines: Federation and Assertions（最終版。HTML の版（2025-08-26 の版） <https://pages.nist.gov/800-63-4/sp800-63c.html>）。
+#874 で足した（元の行は `ANALYSIS.practice.md` の `PRC-NIST63C`）。
+**部品は RP（クライアント・SP）の役と、IdP を助ける関数を持つ。** §3 の指針の節（9.1）と、§6 の脅威の表（表 3。対策は表 4。9.2）に 1 行ずつを当てた。
+ID は `OTR-THR-NIST63C-<節>-<番号>`。§6 は参考（informative）で、小節に番号が無いので、表 3 の行の順を番号にした。
+**表 4 と §3.15 の相互参照は、前の版の節の番号（3.12.x など）のままである**（原典の誤り）。本書は、いまの見出しの番号で書いた。
+汎用認証サイト（MPAS）の脅威の一覧に、NIST SP 800-63C の節は無い。FAL の段階（FAL1〜3）を選ぶのは使う側で、本書は段階ごとに分けない。
+
+### 9.1 指針の節ごとの行
+
+| ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| OTR-THR-NIST63C-3.6-1 | RP・IdP | 識別子（ドメイン名・URI）にワイルドカードを使い、別の相手を同じ相手と取り違える（§3.6 の SHALL NOT） | 識別子は完全に一致させる | `IdToken.Verify`（`iss`・`aud`）・`AccessToken.Verify`・`SAML2Client.VerifyResponseWithReason`（Issuer・Audience・Destination） | `JwtTokenTests.IdToken_Verify`・`AccessTokenVerifyResultTests.Reason_InvalidAudience` | 一部（部品は、受けた `iss`・`aud`・Issuer・Audience を、渡された値と完全に一致で比べる：`OTR-REQ-OIDC-CORE-3.1.3.7-2`・`-3`。相手の識別子を取り決めて渡すのは使う側） | `OTR-THR-OIDC-16.15-1` |
+| OTR-THR-NIST63C-3.6-2 | RP・IdP | 対称の鍵を、複数の相手で共有する（§3.6 の SHALL：相手の組ごとに別の鍵） | 対称の鍵は、相手の組ごとに別にする | — | — | 測らない（**使う側**。`client_secret` などの鍵を決めて渡すのは使う側） | `OTR-THR-OIDC-16.19-1` |
+| OTR-THR-NIST63C-3.6.1-1 | RP | 鍵の入れ替え（取り直し）を、守られた経路で行わない・取り直しに失敗して検証できなくなる（§3.6.1） | 鍵の入れ替えを、認証した守られた経路で、取り決めた手順で行う | `RemoteJwkSetStore`（`https` でだけ取る。取り直しの下限・失敗したら前の鍵を使う）・`SAML2Metadata.GetAsync`（`validUntil`・`cacheDuration`） | `RemoteJwkSetStoreTests.FailedRefetch_KeepsPreviousJwkSet`・`HttpClientArgument_SamePair_RespectsMinRefetchInterval` | 一部（JWK Set とメタデータの取り直しは部品が持つ：`OTR-REQ-SAML-META-4.3.1-1`。取り直す相手の URL と信頼の根拠を決めるのは使う側） | `OTR-THR-RFC6819-4.2.1-1` |
+| OTR-THR-NIST63C-3.6.2-1 | RP・IdP | 署名・復号の鍵を、守らずに置く（§3.6.2：FIPS 140 に従う保管・取り出せない保管） | 鍵を、FIPS 140 に従って守って置く | — | — | 測らない（**使う側**。部品は、渡された鍵・証明書のファイルを使うだけ） | — |
+| OTR-THR-NIST63C-3.6.3-1 | RP | ソフトウェアの証明（attestation）を確かめずに受ける（§3.6.3） | 受けた証明を確かめる | — | — | 測らない（部品は attestation を持たない） | — |
+| OTR-THR-NIST63C-3.11.1-1 | RP | アサーションの挿し込み：RP が求めていないアサーション・別の取引のアサーションを、フロント チャネルで受けさせる（§3.11.1。FAL2 以上で必須） | 要求と応答を結び付ける（`nonce`・`InResponseTo`）。バックチャネルで受ける | `SAML2Client.VerifyResponseWithReason`（`InResponseTo`）・`IdToken.Verify`（`nonce` を `out` で返す）・`GetAccessTokenByCodeAsync`（ID トークンをバックチャネルで受ける） | `SAML2ClientTests.InResponseTo_Conflicted`・`JwtTokenTests.IdToken_Verify` | 一部（SAML の `InResponseTo` は測る：`OTR-REQ-SAML-PROF-4.1.4.3-3`。OIDC の `nonce` の照合と、どの流れを使うかは使う側：`OTR-REQ-OIDC-CORE-3.1.3.7-11`） | `OTR-THR-OIDC-16.11-1`・`OTR-THR-XMLDSIG-BP-16` |
+| OTR-THR-NIST63C-3.13.1-1 | IdP | アサーションの識別子が、RP が見分けられるほど一意でない（§3.13.1） | 推測できない一意の識別子を付ける | `SAML2Bindings.CreateAssertion`（`NewId`：暗号論的な乱数 160 ビット）・`CmnJwtToken.CreateJtiClaim` | `SAML2BindingsTests.CreateMessages_Id_Random160Bits`・`DPoPAndGrantsRequirementTests.DPoP_JtiIsUnique` | 測る（`OTR-THR-RND-5`・`-6`。ID トークンを作るのは認可サーバ） | `OTR-THR-RND-6` |
+| OTR-THR-NIST63C-3.13.2-1 | RP | 署名を確かめずに、アサーションを受ける（§3.13.2：IdP は全体に署名し、RP は発行者の鍵で確かめる） | 発行者の鍵で、アサーションの全体の署名を確かめる | `IdToken.Verify`・`SAML2Client.VerifyResponseWithReason`・`SignedXml2.Verify` | `JwtTokenTests.IdToken_Verify`・`JwtThreatTests.NestedJwt_InnerSignatureTampered_Rejected` | 測る（`OTR-THR-OIDC-16.3-1`・`OTR-THR-SAMLSEC-6.4.3-1`・`OTR-THR-XMLATK-1`。どの鍵が発行者の鍵かは使う側） | `OTR-THR-OIDC-16.3-1` |
+| OTR-THR-NIST63C-3.13.3-1 | RP | 信頼できない相手が見る経路で、アサーションを暗号化せずに渡す（§3.13.3） | RP の鍵でアサーションを暗号化する | `CmnJwtToken.Verify`（`jwe` を受ける版） | `JwtTokenTests.CmnJwtToken_Verify_NestedJwt` | 一部（暗号化した ID トークンの復号は測る：`OTR-REQ-OIDC-CORE-3.1.3.7-1`。SAML の `EncryptedAssertion` は持たない：`OTR-REQ-SAML-CONF-3.4-1`。暗号化を取り決めるのは使う側） | `OTR-THR-OIDC-16.5-1` |
+| OTR-THR-NIST63C-3.13.4-1 | RP | 宛先を限らない・ほかの RP 宛てのアサーションを受ける（§3.13.4：RP は宛先に自分が在ることを確かめる） | 宛先（`aud`・Audience）に自分の識別子が在ることを確かめる。FAL2 以上は宛先を 1 つにする | `IdToken.Verify`（`aud`）・`SAML2Client.VerifyResponseWithReason`（`AudienceMismatch`） | `JwtTokenTests.IdToken_Verify`・`IdPSideTests.Response_MultipleAudiences` | 測る（ID トークンは `aud` のすべてが自分：`OTR-REQ-OIDC-CORE-3.1.3.7-3`（#804）。SAML は `OTR-REQ-SAML-CORE-2.5.1.4-1`） | `OTR-THR-SAMLSEC-7.1.1.3-1` |
+| OTR-THR-NIST63C-3.14-1 | RP | bearer のアサーション（またはその参照）を手に入れた者が、利用者になりすます（§3.14。規定の文は無く、説明の節） | バックチャネルで受ける・宛先と期限を確かめる | `SAML2Client.VerifyResponseWithReason`（bearer の `SubjectConfirmation`・`Recipient`・`NotOnOrAfter`）・`GetAccessTokenByCodeAsync` | `SAML2ClientTests.NotBearer_Rejected`・`InResponseTo_Conflicted` | 一部（`OTR-THR-SAMLSEC-7.1.1.3-1` と同じ。bearer であることの照合は #798） | `OTR-THR-SAMLSEC-7.1.1.3-1` |
+| OTR-THR-NIST63C-3.15-1 | RP | holder-of-key のアサーションで、示された認証器を利用者が持つことを確かめない（§3.15） | RP は、示された認証器を利用者が持つことを確かめる。認証器はフィッシングに強いもの | — | — | 測らない（部品は holder-of-key のアサーションを持たない。SAML は bearer だけを照合する：#798） | — |
+
+### 9.2 §6 の脅威（表 3・表 4）
+
+| ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| OTR-THR-NIST63C-6-1 | RP | アサーションの偽造・改ざん（§6 の表 3：Assertion Manufacture or Modification） | IdP が署名し、RP が確かめる。IdP を認証した守られた経路で受ける。推測できない識別子 | `IdToken.Verify`・`SAML2Client.VerifyResponseWithReason`・`SignedXml2.Verify` | `JwtTokenTests.IdToken_Verify`・`JwtThreatTests.NestedJwt_InnerSignatureTampered_Rejected` | 測る（9 節の `OTR-THR-NIST63C-3.13.2-1` と同じ） | `OTR-THR-OIDC-16.3-1` |
+| OTR-THR-NIST63C-6-2 | RP | アサーションが第三者に見える（表 3：Assertion Disclosure） | RP を認証した守られた経路で渡す・RP 宛てに暗号化する | 各要求・取得の口（`https` だけ）・`CmnJwtToken.Verify`（`jwe`） | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`JwtTokenTests.CmnJwtToken_Verify_NestedJwt` | 一部（`OTR-THR-NIST63C-3.13.3-1` と同じ。フロント チャネルの経路は配備） | `OTR-THR-OIDC-16.5-1` |
+| OTR-THR-NIST63C-6-3 | RP | IdP が、アサーションに署名したことを否認する（表 3：Assertion Repudiation by the IdP） | 否認できない鍵で署名し、RP が確かめる | `IdToken.Verify`・`ResponseObject.Verify`・`SignedXml2.Verify` | `JwtTokenTests.IdToken_Verify`・`ResponseObject_Verify` | 測る（`OTR-THR-OIDC-16.6-1` と同じ。受けたアサーションを残すのは使う側） | `OTR-THR-OIDC-16.6-1` |
+| OTR-THR-NIST63C-6-4 | RP | 利用者が、取引に加わったことを否認する（表 3：Assertion Repudiation by the Subscriber） | holder-of-key のアサーション・結び付けた認証器 | — | — | 測らない（`OTR-THR-NIST63C-3.15-1` と同じ。部品は holder-of-key を持たない） | — |
+| OTR-THR-NIST63C-6-5 | RP | アサーションを、意図しない文脈（別の RP）で使う（表 3：Assertion Redirect） | 署名した中身に RP の識別子を入れ、RP が確かめる | `IdToken.Verify`（`aud`）・`SAML2Client.VerifyResponseWithReason`（Audience・`Recipient`・`Destination`） | `JwtTokenTests.IdToken_Verify`・`IdPSideTests.Response_MultipleAudiences` | 測る（`OTR-THR-NIST63C-3.13.4-1` と同じ。SAML の送り直しは `OTR-THR-SAMLSEC-6.4.2-1`） | `OTR-THR-SAMLSEC-6.4.2-1` |
+| OTR-THR-NIST63C-6-6 | RP | 同じ RP で、アサーションを 2 回以上使う（表 3：Assertion Reuse） | 発行の時刻と短い有効期間を RP が確かめる。使ったアサーションを、期間の中で覚える | `CmnJwtToken.VerifyExpClaim`・`SAML2Client.VerifyResponseWithReason`（`NotYetValid`・`Expired`） | `JwtTokenTests.CmnJwtToken_VerifyExpNbfClaim` | 一部（期限は測る：`OTR-THR-OIDC-16.9-1`・`OTR-THR-SAMLSEC-6.4.1-2`。使ったものを覚えるのは使う側：`OTR-THR-SAMLSEC-6.4.4-1`・`OTR-THR-XMLDSIG-BP-17`） | `OTR-THR-OIDC-16.9-1` |
+| OTR-THR-NIST63C-6-7 | RP | ほかの利用者宛てのアサーションに差し替える（表 3：Assertion Substitution） | RP が結び付けた `nonce`・要求の参照。要求と同じ認証した経路（バックチャネル）で受ける | `SAML2Client.VerifyResponseWithReason`（`InResponseTo`）・`IdToken.Verify`（`nonce`・`c_hash`） | `JwtTokenTests.IdToken_Verify_RequiredHashes` | 一部（`OTR-THR-NIST63C-3.11.1-1` と同じ） | `OTR-THR-OIDC-16.11-1` |
+| OTR-THR-NIST63C-6-8 | RP | 取り消された・古い属性を、RP が使う（表 3：Revoked or Stale Attributes） | 有効期間の中の新しいアサーション。属性の束の有効性を、アサーションとは別に確かめる | — | — | 測らない（**使う側**。属性をいつまで使うかは使う側。アサーションの期限は 6-6 の行） | — |
+
+### 9.3 集計（2027-01-02）
+
+| 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 指針の節（9.1） | 12 | 3 | 5 | 0 | 0 | 0 | 4 |
+| §6 の脅威（9.2） | 8 | 3 | 3 | 0 | 0 | 0 | 2 |
+
+- 不適合は無い。部品が測るのは、アサーションの署名・宛先・識別子の乱数・期限と、SAML の `InResponseTo` である
+- 測らないのは、鍵の保管（§3.6.2）・attestation（§3.6.3）・holder-of-key（§3.15）と、属性の鮮度・使ったアサーションの台帳（使う側）である
