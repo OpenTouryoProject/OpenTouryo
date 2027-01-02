@@ -327,13 +327,13 @@ ID は `OTR-THR-RFC6819-<節>-1`（脅威の節は 1 つの脅威を持つ）。
 | OTR-THR-RFC6819-4.4.1.9-1 | 利用者 | 認可の画面のクリックジャッキング（4.4.1.9） | `X-Frame-Options`（5.2.2.6） | — | — | 測らない（**使う側**の画面） | `OTR-THR-RFC9700-4.16-1` |
 | OTR-THR-RFC6819-4.4.1.10-1 | AS | 利用者になりすまして、認可を与える（4.4.1.10） | 操作を求める・利用者に知らせる（原典に 5 節の参照は無い） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
 | OTR-THR-RFC6819-4.4.1.11-1 | AS | 資源を使い尽くす DoS（4.4.1.11） | 利用者ごとの発行数を限る・コードのエントロピー（原典に 5 節の参照は無い） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
-| OTR-THR-RFC6819-4.4.1.12-1 | AS | 作った認可コードを大量に送る DoS（4.4.1.12） | クライアントが `state` を確かめてから送る・無効な要求の多いクライアントを絞る（原典に 5 節の参照は無い） | — | — | 測らない（認可サーバの役と、**使う側**の `state` の照合） | — |
+| OTR-THR-RFC6819-4.4.1.12-1 | AS | 作った認可コードを大量に送る DoS（4.4.1.12） | クライアントが CSRF の防ぎと `state` を確かめてから送る・無効なコードの多い利用者を止める・認可サーバが誤りを返し、無効な要求の多いクライアントを絞る（原典に 5 節の参照は無い） | — | — | 測らない（認可サーバの役と、**使う側**の `state` の照合） | — |
 | OTR-THR-RFC6819-4.4.1.13-1 | クライアント | コードの差し替え（OAuth をログインに使う）（4.4.1.13） | 引き換えのたびに `client_id` を送り、そのクライアントのコードかを確かめる。ログインには OpenID・SAML を使う（原典に 5 節の参照は無い） | 各トークン要求・`IdToken.Verify` | `OAuth2AndOIDCClientRequestsTests.Code_Pkce`・`JwtTokenTests.IdToken_Verify` | 一部（部品は引き換えで `client_id` を送るか認証する。ID トークンの `aud` を確かめる：`OTR-REQ-OIDC-CORE-3.1.3.7-3`。確かめるのは認可サーバ） | `OTR-THR-OIDC-16.11-1` |
 | OTR-THR-RFC6819-4.4.2.1-1 | クライアント | Implicit：アクセス トークンが、送る途中・エンドポイントで漏れる（4.4.2.1） | 認可サーバからクライアントへの応答を TLS で守る（5.1.1） | — | — | 測らない（部品は Implicit を持たない：`OTR-REQ-OAUTH21-9-1`） | `OTR-REQ-OAUTH21-9-1` |
 | OTR-THR-RFC6819-4.4.2.2-1 | 利用者 | Implicit：アクセス トークンが、ブラウザの履歴に残る（4.4.2.2） | 短い期限・狭い範囲・キャッシュさせない（5.1.5.3・5.1.5.1） | — | — | 測らない（4.4.2.1 と同じ） | `OTR-REQ-OAUTH21-9-1` |
 | OTR-THR-RFC6819-4.4.2.3-1 | 利用者 | Implicit：悪いクライアントが、認可を得る（4.4.2.3） | 4.4.1.4 と同じ（クライアントの認証を除く） | — | — | 測らない（4.4.2.1 と同じ。認可サーバの役） | — |
 | OTR-THR-RFC6819-4.4.2.4-1 | クライアント | Implicit：スクリプトを書き換える（4.4.2.4） | スクリプトのサーバを確かめる・送る途中で守る（5.1.2・5.1.1） | — | — | 測らない（4.4.2.1 と同じ。部品はブラウザのスクリプトを持たない） | — |
-| OTR-THR-RFC6819-4.4.2.5-1 | 利用者 | Implicit：リダイレクト URI への CSRF（4.4.2.5） | 推測できない `state` を要求に結び付ける（原典に 5 節の参照は無い） | — | — | 測らない（4.4.2.1 と同じ。**使う側**） | `OTR-THR-RFC9700-4.7-1` |
+| OTR-THR-RFC6819-4.4.2.5-1 | 利用者 | Implicit：リダイレクト URI への CSRF（4.4.2.5） | 推測できない `state` を要求に結び付ける・利用者に、信頼できない URL を踏まないよう教える（原典に 5 節の参照は無い） | — | — | 測らない（4.4.2.1 と同じ。**使う側**） | `OTR-THR-RFC9700-4.7-1` |
 | OTR-THR-RFC6819-4.4.2.6-1 | クライアント | Implicit：トークンの差し替え（OAuth をログインに使う）（4.4.2.6） | ログインには OpenID・SAML を使う（宛先の限定） | `IdToken.Verify` | `JwtTokenTests.IdToken_Verify` | 測らない（4.4.2.1 と同じ。ログインに使う ID トークンの `aud` は、部品が確かめる：`OTR-REQ-OIDC-CORE-3.1.3.7-3`） | `OTR-THR-OIDC-16.11-1` |
 | OTR-THR-RFC6819-4.4.3.1-1 | 利用者 | ROPC：クライアントで、パスワードが漏れる（ログなど）（4.4.3.1） | パスワードに頼らない流れを使う・ログで隠す（原典に 5 節の参照は無い） | `ResourceOwnerPasswordCredentialsGrantAsync` | — | 測らない（**使う側**が ROPC を選ぶ。4.0 で外す：#892） | `OTR-REQ-OAUTH21-9-2` |
 | OTR-THR-RFC6819-4.4.3.2-1 | 利用者 | ROPC：利用者の認可なしに、クライアントが範囲を得る（4.4.3.2） | ほかの流れ・範囲を絞る・利用者に知らせる（5.1.5.1・5.1.3） | — | — | 測らない（認可サーバの役。MPAS の役） | `OTR-REQ-OAUTH21-9-2` |
@@ -345,19 +345,19 @@ ID は `OTR-THR-RFC6819-<節>-1`（脅威の節は 1 つの脅威を持つ）。
 | OTR-THR-RFC6819-4.5.2-1 | AS | 認可サーバのデータベースから、リフレッシュ トークンを盗む（4.5.2） | 保管の慣行・`client_id` への縛り（5.1.4.1・5.1.5.8） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
 | OTR-THR-RFC6819-4.5.3-1 | AS | リフレッシュ トークンを、オンラインで推測する（4.5.3） | エントロピー・署名・`client_id` への縛り・クライアントの認証（5.1.4.2.2・5.1.5.9・5.1.5.8・5.2.3.4） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
 | OTR-THR-RFC6819-4.5.4-1 | クライアント | 偽の認可サーバに、リフレッシュ トークンを釣られる（4.5.4） | サーバを確かめる（5.1.2） | `UpdateAccessTokenByRefreshTokenAsync`（`HttpClient`） | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 一部（4.2.1 と同じ。`https` だけに送り、証明書の確かめは .NET の既定。辿ったリダイレクトの先の応答を使わない：`OTR-REQ-RFC6750-5.3-2`） | `OTR-THR-OIDC-16.17-1` |
-| OTR-THR-RFC6819-4.6.1-1 | クライアント・RS | アクセス トークンを、資源サーバへ送る途中で盗み聞く（4.6.1） | TLS・短い期限・クライアントに縛り、持つことを示させる（5.1.1・5.1.5.3・5.4.2） | 各要求の口・`DPoPProof` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`DPoPProofTests.VerifyForResource` | 測る（`https` だけに送る。DPoP で縛ったトークンの確かめは `OTR-REQ-RFC9449-7.1-3`。縛るかは使う側） | `OTR-THR-RFC9700-4.9-1` |
+| OTR-THR-RFC6819-4.6.1-1 | クライアント・RS | アクセス トークンを、資源サーバへ送る途中で盗み聞く（4.6.1） | TLS・短い期限・クライアントに縛り、持つことを示させる（5.1.1・5.1.5.3・5.4.2） | 各要求の口・`DPoPProof` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`DPoPProofTests.VerifyForResource` | 一部（`https` だけに送ることと、DPoP で縛ったトークンの確かめ（`OTR-REQ-RFC9449-7.1-3`）は測る。短い期限と、縛るかは使う側と認可サーバ） | `OTR-THR-RFC9700-4.9-1` |
 | OTR-THR-RFC6819-4.6.2-1 | RS | 資源サーバへの、認められた要求を再び送る（4.6.2） | TLS・nonce と時刻を持つ署名した要求（5.1.1・5.4.3） | `DPoPProof.Verify`・`VerifyForResource` | `DPoPProofTests.Verify_Rejects` | 一部（DPoP の証明の `iat` の窓は測る：`OTR-THR-RFC9449-11.1-1`。`jti` の台帳と、要求そのものの署名は使う側） | `OTR-THR-RFC9449-11.1-1`・`-11.1-2` |
 | OTR-THR-RFC6819-4.6.3-1 | AS・RS | アクセス トークンを推測する（4.6.3） | エントロピー・自己完結のトークンに署名する・短い期限（5.1.4.2.2・5.1.5.9・5.1.5.2・5.1.5.3） | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify` | 測る（資源サーバの側で、署名と `exp` を確かめる：`OTR-THR-OIDC-16.3-1`。値を作るのは認可サーバ） | `OTR-THR-OIDC-16.3-1` |
 | OTR-THR-RFC6819-4.6.4-1 | クライアント | 偽の資源サーバに、アクセス トークンを釣られる（4.6.4） | 知らない資源サーバに送らない・宛先を限る・資源サーバを確かめる・クライアントに縛る（5.1.2・5.4.2・5.1.5.1・5.1.5.5） | `DPoPProof.Create`・`SendWithDPoPAsync` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`DPoPProofTests.CreateAndVerify` | 一部（`OTR-THR-RFC9700-4.9-1` と同じ。どの資源サーバに送るかは使う側） | `OTR-THR-RFC9700-4.9-1` |
 | OTR-THR-RFC6819-4.6.5-1 | RS・クライアント | 正しい資源サーバ・クライアントが、トークンを悪用する（別の資源に使う）（4.6.5） | トークンを特定の資源サーバに限る（5.1.5.5） | `AccessToken.Verify`（期待する `aud`） | `AccessTokenVerifyResultTests.Reason_InvalidAudience` | 一部（`OTR-THR-RFC9700-4.10-2` と同じ） | `OTR-THR-RFC9700-4.10-2` |
-| OTR-THR-RFC6819-4.6.6-1 | クライアント・RS | HTTP のプロキシに、秘密のデータが残る（4.6.6） | `Authorization` ヘッダを使う・キャッシュさせない（5.4.1・5.1.5.1・5.1.5.3） | `GetUserInfoAsync`・`SendWithDPoPAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 測る（トークンは `Authorization` ヘッダにだけ載せる：`OTR-THR-RFC9700-4.3-1`。応答のキャッシュの指定は資源サーバの使う側） | `OTR-THR-RFC9700-4.3-1` |
+| OTR-THR-RFC6819-4.6.6-1 | クライアント・RS | HTTP のプロキシに、秘密のデータが残る（4.6.6） | `Authorization` ヘッダを使う・キャッシュさせない（5.4.1・5.1.5.1・5.1.5.3） | `GetUserInfoAsync`・`SendWithDPoPAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 一部（トークンを `Authorization` ヘッダにだけ載せることは測る：`OTR-THR-RFC9700-4.3-1`。応答をキャッシュさせない指定と、範囲・期限を絞るのは使う側と認可サーバ） | `OTR-THR-RFC9700-4.3-1` |
 | OTR-THR-RFC6819-4.6.7-1 | クライアント・RS | ログ・`Referer` から、トークンが漏れる（4.6.7） | URI でなく `Authorization` ヘッダか本文で送る・ログを守る（5.4.1・5.1.4.1.1・5.4.2） | `GetUserInfoAsync`・各要求の口 | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 一部（トークンを URI に入れないことは測る：`OTR-THR-RFC9700-4.3-1`。ログの設定と守りは使う側） | `OTR-THR-RFC9700-4.3-1` |
 
 ### 6.1 集計（2027-01-02）
 
 | 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| RFC 6819 §4 | 50 | 7 | 10 | 0 | 0 | 0 | 33 |
+| RFC 6819 §4 | 50 | 5 | 12 | 0 | 0 | 0 | 33 |
 
 - 不適合は無い。**測らないの多くは、認可サーバの役（保管・推測への備え・同意の画面）と、使う側（秘密の保管・画面・`state`）である**。部品が受け持つのは、資格情報とトークンを `https` でだけ、ヘッダで送ること、秘密を持つクライアントの認証、資源サーバの側の署名・`aud`・DPoP の確かめである
 - Implicit の 6 行（4.4.2）は、部品が Implicit を持たないので測らない。ROPC の 6 行（4.4.3）のうち、送る途中のパスワードは `https` で測り、ほかは使う側と認可サーバ（ROPC の口は 4.0 で外す：#892）
@@ -465,6 +465,7 @@ ID は `OTR-THR-FA-<分析>-<節>-1`。汎用認証サイト（MPAS）の脅威�
 ID は `OTR-THR-NIST63C-<節>-<番号>`。§6 は参考（informative）で、小節に番号が無いので、表 3 の行の順を番号にした。
 **表 4 と §3.15 の相互参照は、前の版の節の番号（3.12.x など）のままである**（原典の誤り）。本書は、いまの見出しの番号で書いた。
 汎用認証サイト（MPAS）の脅威の一覧に、NIST SP 800-63C の節は無い。FAL の段階（FAL1〜3）を選ぶのは使う側で、本書は段階ごとに分けない。
+§3.16（Bound Authenticators）・§3.17（RP の側の holder-of-key と結び付けた認証器の処理）は、部品が持たないので節の行にせず、§6 の利用者による否認（`OTR-THR-NIST63C-6-4`）の行で扱う。
 
 ### 9.1 指針の節ごとの行
 
@@ -490,7 +491,7 @@ ID は `OTR-THR-NIST63C-<節>-<番号>`。§6 は参考（informative）で、�
 | OTR-THR-NIST63C-6-1 | RP | アサーションの偽造・改ざん（§6 の表 3：Assertion Manufacture or Modification） | IdP が署名し、RP が確かめる。IdP を認証した守られた経路で受ける。推測できない識別子 | `IdToken.Verify`・`SAML2Client.VerifyResponseWithReason`・`SignedXml2.Verify` | `JwtTokenTests.IdToken_Verify`・`JwtThreatTests.NestedJwt_InnerSignatureTampered_Rejected` | 測る（9 節の `OTR-THR-NIST63C-3.13.2-1` と同じ） | `OTR-THR-OIDC-16.3-1` |
 | OTR-THR-NIST63C-6-2 | RP | アサーションが第三者に見える（表 3：Assertion Disclosure） | RP を認証した守られた経路で渡す・RP 宛てに暗号化する | 各要求・取得の口（`https` だけ）・`CmnJwtToken.Verify`（`jwe`） | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`JwtTokenTests.CmnJwtToken_Verify_NestedJwt` | 一部（`OTR-THR-NIST63C-3.13.3-1` と同じ。フロント チャネルの経路は配備） | `OTR-THR-OIDC-16.5-1` |
 | OTR-THR-NIST63C-6-3 | RP | IdP が、アサーションに署名したことを否認する（表 3：Assertion Repudiation by the IdP） | 否認できない鍵で署名し、RP が確かめる | `IdToken.Verify`・`ResponseObject.Verify`・`SignedXml2.Verify` | `JwtTokenTests.IdToken_Verify`・`ResponseObject_Verify` | 測る（`OTR-THR-OIDC-16.6-1` と同じ。受けたアサーションを残すのは使う側） | `OTR-THR-OIDC-16.6-1` |
-| OTR-THR-NIST63C-6-4 | RP | 利用者が、取引に加わったことを否認する（表 3：Assertion Repudiation by the Subscriber） | holder-of-key のアサーション・結び付けた認証器 | — | — | 測らない（`OTR-THR-NIST63C-3.15-1` と同じ。部品は holder-of-key を持たない） | — |
+| OTR-THR-NIST63C-6-4 | RP | 利用者が、取引に加わったことを否認する（表 3：Assertion Repudiation by the Subscriber） | holder-of-key のアサーション・結び付けた認証器 | — | — | 測らない（`OTR-THR-NIST63C-3.15-1` と同じ。部品は holder-of-key のアサーションも、結び付けた認証器（§3.16）も持たない） | — |
 | OTR-THR-NIST63C-6-5 | RP | アサーションを、意図しない文脈（別の RP）で使う（表 3：Assertion Redirect） | 署名した中身に RP の識別子を入れ、RP が確かめる | `IdToken.Verify`（`aud`）・`SAML2Client.VerifyResponseWithReason`（Audience・`Recipient`・`Destination`） | `JwtTokenTests.IdToken_Verify`・`IdPSideTests.Response_MultipleAudiences` | 測る（`OTR-THR-NIST63C-3.13.4-1` と同じ。SAML の送り直しは `OTR-THR-SAMLSEC-6.4.2-1`） | `OTR-THR-SAMLSEC-6.4.2-1` |
 | OTR-THR-NIST63C-6-6 | RP | 同じ RP で、アサーションを 2 回以上使う（表 3：Assertion Reuse） | 発行の時刻と短い有効期間を RP が確かめる。使ったアサーションを、期間の中で覚える | `CmnJwtToken.VerifyExpClaim`・`SAML2Client.VerifyResponseWithReason`（`NotYetValid`・`Expired`） | `JwtTokenTests.CmnJwtToken_VerifyExpNbfClaim` | 一部（期限は測る：`OTR-THR-OIDC-16.9-1`・`OTR-THR-SAMLSEC-6.4.1-2`。使ったものを覚えるのは使う側：`OTR-THR-SAMLSEC-6.4.4-1`・`OTR-THR-XMLDSIG-BP-17`） | `OTR-THR-OIDC-16.9-1` |
 | OTR-THR-NIST63C-6-7 | RP | ほかの利用者宛てのアサーションに差し替える（表 3：Assertion Substitution） | RP が結び付けた `nonce`・要求の参照。要求と同じ認証した経路（バックチャネル）で受ける | `SAML2Client.VerifyResponseWithReason`（`InResponseTo`）・`IdToken.Verify`（`nonce`・`c_hash`） | `JwtTokenTests.IdToken_Verify_RequiredHashes` | 一部（`OTR-THR-NIST63C-3.11.1-1` と同じ） | `OTR-THR-OIDC-16.11-1` |
