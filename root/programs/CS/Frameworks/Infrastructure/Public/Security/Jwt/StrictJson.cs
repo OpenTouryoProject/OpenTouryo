@@ -24,6 +24,7 @@
 //*  日時        更新者            内容
 //*  ----------  ----------------  -------------------------------------------------
 //*  2027/01/02  玄人 幸道         新規作成（JOSE のヘッダ・JWK・JWT のクレームを、JSON の文法に合うときだけ読む。RFC 7515 10.12。#890）
+//*  2027/01/02  玄人 幸道         ThrowIfInvalid を public にした（Framework の JwtAssertion の JWK の読み込みから使う。#890）
 //**********************************************************************************
 
 using System.Collections.Generic;
@@ -68,8 +69,9 @@ namespace Touryo.Infrastructure.Public.Security.Jwt
         /// 部品の口は、JSON として読めない入力に Newtonsoft.Json の例外（JsonReaderException）を投げてきた。
         /// 文法に合わない入力も、同じ例外で断る（今まで読めていた寛容な入力だけが、新たに断られる。#890）。
         /// **null と、空白（空白・タブ・LF・CR）だけの文字列は、確かめずに通す**（Newtonsoft.Json の扱い（例外か null）を変えない）。
+        /// Framework の口（JwtAssertion の JWK）からも使う。
         /// </remarks>
-        internal static void ThrowIfInvalid(string json)
+        public static void ThrowIfInvalid(string json)
         {
             if (json == null || StrictJson.IsOnlyWhitespace(json))
             {

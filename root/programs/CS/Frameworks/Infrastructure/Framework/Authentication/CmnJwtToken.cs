@@ -67,6 +67,7 @@
 //*  2026/12/15  玄人 幸道         Verify（jwe を渡さない版）が受ける JWE の alg を、DecryptionAlg（既定 RSA-OAEP）の 1 つにした（RFC 8725 3.1・3.2。#819）
 //*  2026/12/19  玄人 幸道         署名を確かめた JWS（JWE なら復号した中の JWS）も返す、内部の Verify を足した（AccessToken の typ の確かめ。#825）
 //*  2026/12/29  玄人 幸道         jws を渡さないときの検証鍵の選び方を、呼び出し側が渡せる Verify（internal）を足した（AccessToken の組の一覧を受ける版。#855）
+//*  2027/01/02  玄人 幸道         TryReadPayloadString で、ペイロードが JSON の文法に合わなければ断るようにした（Verify・ReadPayloadObject・JwtAssertion が通る。StrictJson。RFC 7519 7.2 の 10。#890）
 //**********************************************************************************
 
 using System;
@@ -967,14 +968,16 @@ namespace Touryo.Infrastructure.Framework.Authentication
         /// <summary>壊れたバイト列で例外を投げる UTF-8（置き換え文字にしない）</summary>
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
-        /// <summary>JWS のペイロードを、UTF-8 として正しいときだけ文字列にする（署名を確かめた後に呼ぶ）</summary>
+        /// <summary>JWS のペイロードを、UTF-8 の JSON として正しいときだけ文字列にする（署名を確かめた後に呼ぶ）</summary>
         /// <param name="jws">JWS</param>
         /// <param name="jwtPayload">ペイロードの文字列（正しくなければ null）</param>
-        /// <returns>UTF-8 として正しければ true</returns>
+        /// <returns>UTF-8 として正しく、JSON の文法に合えば true</returns>
         /// <remarks>
         /// RFC 7519 7.2 の 10（クレームは UTF-8 の JSON）、RFC 8725 3.7（UTF-8 だけを使い、ほかの符号化を認めない）。
         /// CustomEncode.ByteToString（Encoding.UTF8）は、正しくないバイト列を置き換え文字（U+FFFD）にして読むので使わない（#820）。
         /// Public の JWS.TryDecodeUtf8 と同じ読み方（アセンブリが違うので、ここにも置く）。
+        /// **JSON の文法（RFC 8259）に合わないペイロード（一重引用符・引用符の無い名前・末尾のカンマ・コメント）も false**
+        /// （RFC 7519 7.2 の 10：完全に有効な JSON のオブジェクト。Newtonsoft.Json は受けるので、StrictJson で確かめる。#890）。
         /// </remarks>
         internal static bool TryReadPayloadString(string jws, out string jwtPayload)
         {
@@ -982,6 +985,14 @@ namespace Touryo.Infrastructure.Framework.Authentication
             {
                 jwtPayload = CmnJwtToken.StrictUtf8.GetString(
                     CustomEncode.FromBase64UrlString(jws.Split('.')[1]));
+
+                // JSON の文法に合わなければ断る（RFC 7519 7.2 の 10・RFC 7515 10.12。#890）
+                if (!StrictJson.IsValid(jwtPayload))
+                {
+                    jwtPayload = null;
+                    return false;
+                }
+
                 return true;
             }
             catch (DecoderFallbackException)

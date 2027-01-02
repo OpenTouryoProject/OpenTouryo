@@ -26,6 +26,7 @@
 //*  2026/12/14  玄人 幸道         新規作成（#756）
 //*  2026/12/15  玄人 幸道         ペイロードが UTF-8 として正しくない JWT・アサーションを断ることのテストを足した（#820）
 //*  2027/01/02  玄人 幸道         JSON の形・引用符・波括弧で包んだ JWT を断ることのテストを足した（#873）
+//*  2027/01/02  玄人 幸道         クレームが JSON の文法に合わない JWT を断ることのテスト（CmnJwtToken_Verify_ClaimsNotJsonGrammar_Rejected）を足した（#890）
 //**********************************************************************************
 
 using System;
@@ -129,6 +130,50 @@ namespace TestFramework.Authentication
                 Assert.DoesNotThrow(() => result = CmnJwtToken.Verify(c[0], signer, jwe, out payload), c[1]);
                 Assert.That(result, Is.False, c[1]);
                 Assert.That(payload, Is.Empty, c[1]);
+            }
+        }
+
+        /// <summary>
+        /// CmnJwtToken.Verify は、クレーム（ペイロード）が JSON の文法に合わない JWS・Nested JWT（JWE）を、
+        /// 署名が正しくても、例外にせず false と空のペイロードで断る（Newtonsoft.Json が受ける寛容な形でも）。正しい JSON なら通る（対照）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7519 7.2 の 10（クレームは、UTF-8 の、完全に有効な JSON のオブジェクトである。手順のどれかに失敗した JWT は断る）")]
+        [Basis("RFC 7515 10.12（JSON の文法に合わない入力は、丸ごと断らなければならない）")]
+        [Basis("OTR-REQ-RFC7519-7.2-1")]
+        public void CmnJwtToken_Verify_ClaimsNotJsonGrammar_Rejected()
+        {
+            JWS signer = new JWS_ES256_Param();
+            JWE jwe = new JWE_RsaOaepAesGcm_Param(EnumASymmetricAlgorithm.RsaCng);
+            string payload;
+
+            Assert.That(CmnJwtToken.Verify(signer.Create("{\"sub\":\"user01\"}"), signer, null, out payload), Is.True, "対照（JWS）");
+            Assert.That(CmnJwtToken.Verify(jwe.Create(signer.Create("{\"sub\":\"user01\"}")), signer, jwe, out payload), Is.True, "対照（Nested JWT）");
+
+            string[][] lenient =
+            {
+                new[] { "{'sub':'user01'}", "一重引用符" },
+                new[] { "{sub:\"user01\"}", "引用符の無い名前" },
+                new[] { "{\"sub\":\"user01\",}", "末尾のカンマ" },
+                new[] { "{\"sub\":\"user01\"/*c*/}", "コメント" },
+                new[] { "\uFEFF{\"sub\":\"user01\"}", "BOM" }
+            };
+
+            foreach (string[] c in lenient)
+            {
+                string jws = signer.Create(c[0]);
+                bool result = true;
+                payload = "x";
+                Assert.DoesNotThrow(() => result = CmnJwtToken.Verify(jws, signer, null, out payload), c[1]);
+                Assert.That(result, Is.False, c[1]);
+                Assert.That(payload, Is.Empty, c[1]);
+
+                string nested = jwe.Create(jws);
+                result = true;
+                payload = "x";
+                Assert.DoesNotThrow(() => result = CmnJwtToken.Verify(nested, signer, jwe, out payload), "Nested JWT：" + c[1]);
+                Assert.That(result, Is.False, "Nested JWT：" + c[1]);
+                Assert.That(payload, Is.Empty, "Nested JWT：" + c[1]);
             }
         }
 

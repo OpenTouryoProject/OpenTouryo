@@ -38,6 +38,7 @@
 //*  2026/12/20  玄人 幸道         Create が、署名器のヘッダを作る間だけ書き換え、元に戻すことのテストを足した（#840。#837 のテストを取り下げ、従来の形に合わせた）
 //*  2026/12/31  玄人 幸道         ROCA の弱い RSA 鍵の jwk を断るテスト（Verify_RejectsRocaKey）を追加（#885）
 //*  2027/01/02  玄人 幸道         JSON の形・引用符・波括弧で包んだ証明を断るテスト（Verify_FormatConfusion_Rejected）を追加（#873）
+//*  2027/01/02  玄人 幸道         クレームが JSON の文法に合わない証明を断るテスト（Verify_ClaimsNotJsonGrammar_Rejected）を追加（#890）
 //**********************************************************************************
 
 using System;
@@ -389,6 +390,54 @@ namespace TestFramework.Authentication
             {
                 bool result = true;
                 Assert.DoesNotThrow(() => result = DPoPProof.Verify(c[0], "POST", TokenEndpoint, out jkt, out payload, out err), c[1]);
+                Assert.That(result, Is.False, c[1]);
+            }
+        }
+
+        /// <summary>
+        /// Verify：クレーム（ペイロード）が JSON の文法に合わない証明は、署名が正しくても断る（Newtonsoft.Json が受ける寛容な形でも）。
+        /// 正しい JSON なら通る（対照）。ペイロードは署名の前に JwtReader で読むので、JwtReader が JSON の文法で確かめる。
+        /// </summary>
+        [Test]
+        [Basis("RFC 9449 4.3 の 2（証明は、形の正しい JWT である）")]
+        [Basis("RFC 7519 7.2 の 10（クレームは、完全に有効な JSON のオブジェクトである）")]
+        [Basis("OTR-REQ-RFC7519-7.2-1")]
+        public void Verify_ClaimsNotJsonGrammar_Rejected()
+        {
+            Key key = CreateKey("ES256");
+            string claims = JsonConvert.SerializeObject(Payload(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+            string jkt, err;
+            JObject payload;
+
+            Func<string, string> sign = body =>
+            {
+                key.Signer.JWSHeader.typ = JwtConst.DPOP_JWT;
+                key.Signer.JWSHeader.jwk = key.Public;
+                try
+                {
+                    return key.Signer.Create(body);
+                }
+                finally
+                {
+                    key.Signer.JWSHeader.typ = JwtConst.JWT;
+                    key.Signer.JWSHeader.jwk = null;
+                }
+            };
+
+            Assert.That(DPoPProof.Verify(sign(claims), "POST", TokenEndpoint, out jkt, out payload, out err), Is.True, "対照：" + err);
+
+            string[][] lenient =
+            {
+                new[] { claims.Replace("\"htm\"", "'htm'"), "一重引用符" },
+                new[] { claims.Replace("\"htm\"", "htm"), "引用符の無い名前" },
+                new[] { claims.Substring(0, claims.Length - 1) + ",}", "末尾のカンマ" },
+                new[] { claims.Substring(0, claims.Length - 1) + "/*c*/}", "コメント" }
+            };
+            foreach (string[] c in lenient)
+            {
+                bool result = true;
+                string proof = sign(c[0]);
+                Assert.DoesNotThrow(() => result = DPoPProof.Verify(proof, "POST", TokenEndpoint, out jkt, out payload, out err), c[1]);
                 Assert.That(result, Is.False, c[1]);
             }
         }

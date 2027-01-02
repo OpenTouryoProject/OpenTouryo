@@ -37,6 +37,7 @@
 //*  2026/12/07  玄人 幸道         2048 ビットより短い RSA の鍵を断ることのテストを足し、Rsa_ExpAsNumericDate の鍵を 2048 ビットにした（#754）
 //*  2026/12/15  玄人 幸道         短い鍵の JWS を、部品の署名器ではなく ShortRsaKeyJws で作るようにした（署名器が短い鍵を断るようになった。#816）
 //*  2026/12/15  玄人 幸道         ヘッダに crit の在るアサーションを断ることのテストを足した（#813）
+//*  2027/01/02  玄人 幸道         JSON の文法に合わないクレーム・JWK を断ることのテスト（Rsa_NotJsonGrammar_Rejected）を足した（#890）
 //**********************************************************************************
 
 using System;
@@ -213,6 +214,58 @@ namespace TestFramework.Authentication
                 string iss, aud, scopes; JObject jobj;
                 Assert.That(JwtAssertion.Verify(jwt, out iss, out aud, out scopes, out jobj, publicJwk), Is.True);
                 Assert.That(iss, Is.EqualTo(Iss));
+            }
+        }
+
+        /// <summary>
+        /// JSON の文法に合わないクレーム（Newtonsoft.Json が受ける寛容な形）のアサーションは、署名が正しくても通らない。
+        /// JSON の文法に合わない JWK は、Create・Verify とも JsonReaderException で断る。どちらも、正しい JSON なら通る（対照）。
+        /// </summary>
+        [Test]
+        [Basis("RFC 7519 7.2 の 10（クレームは、完全に有効な JSON のオブジェクトである）")]
+        [Basis("RFC 7515 10.12（JSON の文法に合わない入力は、丸ごと断らなければならない）")]
+        [Basis("OTR-REQ-RFC7519-7.2-1")]
+        [Basis("OTR-THR-RFC7515-10.12-2")]
+        public void Rsa_NotJsonGrammar_Rejected()
+        {
+            using (RSA rsa = RSA.Create(2048))
+            {
+                JWS_RS256_Param signer = new JWS_RS256_Param(rsa.ExportParameters(true));
+                string claims = new JObject
+                {
+                    [OAuth2AndOIDCConst.iss] = Iss,
+                    [OAuth2AndOIDCConst.aud] = Aud,
+                    [OAuth2AndOIDCConst.scope] = Scopes,
+                    [OAuth2AndOIDCConst.exp] = DateTimeOffset.Now.ToUnixTimeSeconds() + 300
+                }.ToString(Newtonsoft.Json.Formatting.None);
+
+                string iss, aud, scopes; JObject jobj;
+                Assert.That(JwtAssertion.VerifyByRsa(signer.Create(claims), out iss, out aud, out scopes, out jobj, rsa.ExportParameters(false)), Is.True, "対照");
+
+                string[][] lenient =
+                {
+                    new[] { claims.Replace("\"iss\"", "'iss'"), "一重引用符" },
+                    new[] { claims.Replace("\"iss\"", "iss"), "引用符の無い名前" },
+                    new[] { claims.Substring(0, claims.Length - 1) + ",}", "末尾のカンマ" },
+                    new[] { claims.Substring(0, claims.Length - 1) + "/*c*/}", "コメント" }
+                };
+                foreach (string[] c in lenient)
+                {
+                    Assert.That(JwtAssertion.VerifyByRsa(signer.Create(c[0]), out iss, out aud, out scopes, out jobj, rsa.ExportParameters(false)), Is.False, c[1]);
+                }
+
+                string privateJwk = new RsaPrivateKeyConverter().ParamToJwk(rsa.ExportParameters(true));
+                string publicJwk = new RsaPublicKeyConverter().ParamToJwk(rsa.ExportParameters(false));
+                string jwt = JwtAssertion.Create(Iss, Aud, TimeSpan.FromMinutes(5), Scopes, privateJwk);
+                string sub;
+                Assert.That(JwtAssertion.Verify(jwt, Iss, new[] { Aud }, out sub, out scopes, out jobj, publicJwk), Is.True, "対照（JWK）");
+
+                Assert.Throws<Newtonsoft.Json.JsonReaderException>(
+                    () => JwtAssertion.Create(Iss, Aud, TimeSpan.FromMinutes(5), Scopes, privateJwk.Replace("\"kty\"", "'kty'")), "Create：一重引用符の JWK");
+                Assert.Throws<Newtonsoft.Json.JsonReaderException>(
+                    () => JwtAssertion.Verify(jwt, out iss, out aud, out scopes, out jobj, publicJwk.Substring(0, publicJwk.Length - 1) + ",}"), "Verify：末尾のカンマの JWK");
+                Assert.Throws<Newtonsoft.Json.JsonReaderException>(
+                    () => JwtAssertion.Verify(jwt, Iss, new[] { Aud }, out sub, out scopes, out jobj, publicJwk.Replace("\"kty\"", "kty")), "Verify（iss・aud の版）：引用符の無い名前の JWK");
             }
         }
 

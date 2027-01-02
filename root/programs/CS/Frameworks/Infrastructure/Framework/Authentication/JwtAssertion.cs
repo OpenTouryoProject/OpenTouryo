@@ -51,6 +51,7 @@
 //*                                jti を CreateJtiClaim で作るようにした（#786）
 //*  2026/12/15  玄人 幸道         Verify（jws を受ける版）の XML コメントに、短い client_secret では JWS_HS* が ArgumentException になることを書いた（#816）
 //*  2026/12/15  玄人 幸道         VerifyByRsa・VerifyByECDsa（iss・aud を返す版）：ペイロードが UTF-8 として正しくなければ false（RFC 7519 7.2 の 10・RFC 8725 3.7。#820）
+//*  2027/01/02  玄人 幸道         Create（JWK の秘密鍵の版）・Verify（JWK の公開鍵の版）で、JWK が JSON の文法に合わなければ JsonReaderException にした（StrictJson。RFC 7515 10.12。#890）
 //**********************************************************************************
 
 using System;
@@ -84,6 +85,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
         public static string Create(
             string iss, string aud, TimeSpan forExp, string scopes, string jwkPrivateKey)
         {
+            // JSON の文法に合わない JWK は断る（JsonReaderException。RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(jwkPrivateKey);
             JObject temp = JsonConvert.DeserializeObject<JObject>(jwkPrivateKey);
             if (temp.ContainsKey("kty"))
             {
@@ -273,6 +276,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
             scopes = "";
             jobj = null;
 
+            // JSON の文法に合わない JWK は断る（JsonReaderException。RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(jwkPublicKey);
             JObject temp = JsonConvert.DeserializeObject<JObject>(jwkPublicKey);
             if (temp.ContainsKey("kty"))
             {
@@ -443,6 +448,8 @@ namespace Touryo.Infrastructure.Framework.Authentication
             scopes = "";
             jobj = null;
 
+            // JSON の文法に合わない JWK は断る（JsonReaderException。RFC 7515 10.12。#890）
+            StrictJson.ThrowIfInvalid(jwkPublicKey);
             JObject temp = JsonConvert.DeserializeObject<JObject>(jwkPublicKey);
             if (temp.ContainsKey("kty"))
             {
