@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.requirement.md — 仕様の要求の一覧と、受け持つテスト（Framework.Authentication）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節。#888・#889 で、HttpClient が辿ったリダイレクトの行を足した。#872 で、節の無かった仕様の節（7 節 RFC 8705・8 節 FAPI 2.0 Security Profile）を足した）
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 で RFC 9068 の結果を返す `VerifyForResource`（#851 で `Verify` に戻した）。SAML 2.0 の節・JWT の検証の節・OAuth 2.0 のクライアントの節・DPoP・CIBA・デバイス グラントの節・動的登録・メタデータと鍵の取得の節。#888・#889 で、HttpClient が辿ったリダイレクトの行を足した。#872 で、節の無かった仕様の節（7 節 RFC 8705・8 節 FAPI 2.0 Security Profile・9 節 OAuth 2.1）を足した）
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md)（8 節 認証） / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 
@@ -771,3 +771,59 @@ FAPI の `shall` は MUST と同じに扱う。
 
 - 不適合は無い。FAPI 2.0 の個々の仕組み（DPoP・PAR・PKCE・`iss`・鍵の長さ・鍵の選び方）は、3〜7 節と JOSE の一覧の行が測っている
 - **FAPI 2.0 に合わせて組むのは使う側**である（グラント・PAR・縛り方・alg の選び方）。部品に「FAPI の profile」を持たせて、選ぶ要件を部品で強制するかは、この Issue では扱わない
+
+---
+
+## 9. OAuth 2.1（草案）で MUST に変わったものと、廃止したもの
+
+原典：IETF の draft-ietf-oauth-v2-1-18（The OAuth 2.1 Authorization Framework。2026-12-11。Internet-Draft）<https://www.ietf.org/archive/id/draft-ietf-oauth-v2-1-18.txt>。
+ID の `<仕様>` は `OAUTH21`。#872 で足した（元の行は `ANALYSIS.practice.md` の `PRC-OAUTH21`）。
+**草案なので、RFC として出たら版を確かめて行を直す**（節の番号が変わりうる）。
+
+**範囲**：10 節（Differences from OAuth 2.0）の項目と、その項目から出る、クライアント・資源サーバの役の MUST。
+RFC 6749・RFC 6750・RFC 7636・RFC 9207 から変わらない MUST は、3 節の行が持つ（ここには括弧で書く）。認可サーバの役の MUST は、MPAS の一覧が持つ。
+**部品の立ち位置**：部品は RFC 6749 の口を持ち続けている（OAuth 2.1 で外されたグラントを含む）。どのグラントを使うかを選ぶのは使う側なので、廃止したものの行は「測らない（使う側）」にし、部品の口を括弧に書く。
+
+### 9.1 廃止したもの（10 節・9 節）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-OAUTH21-9-1 | Implicit のグラント（`response_type=token`）を使わない（1.8・9・10.1。RFC 9700 2.1.2 も同じ） | — | — | 測らない（部品は認可要求の URL を作らないので、Implicit の要求を作らない。`OAuth2AndOIDCConst.ImplicitResponseType` などの定数はメタデータの値として残る） |
+| OTR-REQ-OAUTH21-9-2 | パスワードのグラント（ROPC）を使わない（1.8・9。RFC 9700 2.4 の MUST NOT も同じ） | `OAuth2AndOIDCClient.ResourceOwnerPasswordCredentialsGrantAsync` | — | 測らない（**使う側**が選ぶ。部品は RFC 6749 4.3 の口を持つ。4.0 で外す：#892） |
+| OTR-REQ-OAUTH21-4.1.1-1 | PKCE の `plain` を使わない。`code_verifier` を認可要求で見せない方式を使う | `OAuth2AndOIDCClient.PKCE_S256_CodeChallengeMethod` | `IdPSideTests.VerifyPkce` | 測る（部品は `S256` だけを作る：`OTR-REQ-RFC7636-4.2-1`） |
+| OTR-REQ-OAUTH21-5.1-1 | アクセス トークンを URI のクエリで送らない。1 つの要求で、2 つ以上の方法で送らない | `GetUserInfoAsync`・`SendWithDPoPAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 測る（`OTR-REQ-RFC6750-2-1`・`OTR-THR-RFC9700-4.3-1`。部品はトークンを `Authorization` ヘッダにだけ載せる） |
+| OTR-REQ-OAUTH21-5.1-2 | 資源サーバは、URI のクエリのアクセス トークンを無視する | — | — | 測らない（部品はクエリからトークンを読む口を持たない。`OTR-REQ-FAPI2-SP-5.3.4-2` と同じ） |
+
+### 9.2 MUST に変わったもの（10 節）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-OAUTH21-4.1.1-2 | 認可コードのグラントでは、クライアントは `code_challenge` と `code_verifier` を使う（PKCE の必須化。7.5.1.1 も同じ） | `GetAccessTokenByCodeWithPkceAsync` ほか（`code_verifier` を受ける版） | `OAuth2AndOIDCClientRequestsTests.Code_Pkce`・`Code_Pkce_PublicClient` | 測らない（**使う側**が PKCE の版を選ぶ。部品は `code_verifier` を受けない版も、RFC 6749 のとおり残す。PKCE の版の送り方は `OTR-REQ-RFC7636-4.5-1` が測る） |
+| OTR-REQ-OAUTH21-7.5.1.1-1 | `code_challenge`（か OIDC の `nonce`）は取引ごとの値で、クライアントに結び付ける。エラーになったら作り直す | — | — | 測らない（**使う側**が `code_verifier` を作る：`OTR-REQ-RFC7636-4.1-1`） |
+| OTR-REQ-OAUTH21-7.10-1 | クライアントは、使う `code_challenge_method` を認可サーバが扱えることを確かめる | — | — | 測らない（**使う側**。メタデータの `code_challenge_methods_supported` を読むのは呼び出し側） |
+| OTR-REQ-OAUTH21-2.3-1 | リダイレクト URI は、絶対 URI で、フラグメントを含まず、クエリに認可応答のパラメタを含まない（登録と完全な文字列の一致で比べる：10 節） | `GetAccessTokenByCodeAsync`（受けた値をそのまま送る） | — | 測らない（**使う側**が登録して渡す。照合は認可サーバ：`OTR-THR-RFC9700-4.1-1`） |
+| OTR-REQ-OAUTH21-4.1.3-1 | 認可コードのトークン要求から `redirect_uri` を外した（10 節）。認可サーバは、送られた `redirect_uri` を受けなければならない（10.2） | `GetAccessTokenByCodeAsync` | `OAuth2AndOIDCClientRequestsTests.Code_RedirectUriAsIs` | 測らない（部品は RFC 6749 4.1.3 のとおり送る：`OTR-REQ-RFC6749-4.1.3-1`。OAuth 2.1 の認可サーバは受けるので、送っても相互運用は崩れない） |
+| OTR-REQ-OAUTH21-4.3.2-1 | 新しいリフレッシュ トークンが返れば、古いものを捨てて差し替える | — | — | 測らない（**使う側**：`OTR-REQ-RFC6749-6-1`・`OTR-REQ-FAPI2-SP-5.3.3.1-6`） |
+| OTR-REQ-OAUTH21-2.4-1 | 1 つの要求で、2 つ以上のクライアント認証の方式を使わない | `SetClientAuthentication` | `OAuth2AndOIDCClientTests.AnyAuth_PrivateKeyJwt`・`AnyAuth_TlsClientAuth`・`AnyAuth_ClientSecret` | 測る（`OTR-REQ-RFC6749-2.3-1`） |
+| OTR-REQ-OAUTH21-2.4-2 | クライアントの assertion の `aud` は、RFC 10070 のとおりにする | `JwtAssertion.Create*` | — | 測らない（**使う側**が `aud` を渡す：`OTR-REQ-RFC10070-4-2`） |
+| OTR-REQ-OAUTH21-2.3.4-1 | mix-up を防ぐ。要求ごとに送った issuer を覚え、認可応答がその issuer から来たかを確かめ（RFC 9207）、違えば止める。トークン要求も同じ issuer に送る（7.15） | — | — | 測らない（**使う側**。部品は認可応答を受けない：`OTR-REQ-RFC9207-2.4-1`・`OTR-REQ-FAPI2-SP-5.3.3.2-5`） |
+| OTR-REQ-OAUTH21-2.3.3-1 | CSRF を防ぐ。PKCE を使えない認可サーバなら、利用者のエージェントに結び付けた 1 回限りの `state` を使う | — | — | 測らない（**使う側**：`OTR-REQ-RFC6749-10.12-1`） |
+| OTR-REQ-OAUTH21-1.5-1 | OAuth の URL に `http` を使わない。`https` では、TLS の証明書を確かめる | 各要求・取得の口 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 一部（部品から送る・取る口は `https` だけ（ループバックの `http` は通す。#806・#811）。証明書の確かめは .NET の既定：`OTR-REQ-FAPI2-SP-5.2.1-5`） |
+| OTR-REQ-OAUTH21-5.1.1-1 | 資源サーバは、`Authorization` ヘッダの Bearer を扱う | `AuthenticationHeader.GetAccessToken` | `AuthenticationHeaderTests.GetAccessToken` | 測る（`OTR-REQ-FAPI2-SP-5.3.4-1`） |
+
+### 9.3 認可サーバを助ける関数（参考）
+
+| ID | 要求 | 部品 | テスト | 判定 |
+|---|---|---|---|---|
+| OTR-REQ-OAUTH21-4.1.1-3 | 認可サーバは PKCE を強制し、`plain` を受けない | `OAuth2AndOIDCSpec.VerifyPkce` | `IdPSideTests.VerifyPkce` | 一部（`allowPlain` を受ける版は、`false` で `plain` を断る。**設定を読む版は、`RequirePkceS256` が無ければ `plain` も受ける**（RFC 7636 の既定に合わせた 3.x の振る舞い）。OAuth 2.1・FAPI に合わせるには `RequirePkceS256` を `true` にする。PKCE の強制は使う側） |
+
+### 9.4 集計（2027-01-02）
+
+| 節 | 要求 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 廃止したもの | 5 | 2 | 0 | 0 | 0 | 0 | 3 |
+| MUST に変わったもの | 12 | 2 | 1 | 0 | 0 | 0 | 9 |
+| 認可サーバを助ける関数 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+
+- 不適合は無い。**OAuth 2.1 は、RFC 6749 の口を絞る改訂**で、部品は RFC 6749 の口（PKCE を使わない認可コード・ROPC）を残している。どれを使うかは使う側が選ぶ
+- ROPC の口は、RFC 9700 2.4 でも使わないとされているので、4.0 で外す（#892）。PKCE を使わない認可コードの版と、`RequirePkceS256` の既定は、OAuth 2.1 が RFC になってから扱いを決める
