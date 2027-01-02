@@ -1,6 +1,6 @@
 ﻿# ANALYSIS.threat.md — 脅威の一覧と、測るテスト（Framework.Authentication の OAuth 2.0・OIDC・SAML 2.0）
 
-対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 でリソース サーバの側のトークンの種類（#851 で設定から選ぶ形）。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式、#863 で Redirect の展開の上限。#854 でクレームの組み立て（`ToClaims`）。#875 で XML 署名の仕様と Best Practices・署名の付け替えの型・読み手の差（4.2.1〜4.2.4））
+対象: `Touryo.Infrastructure.Framework.Authentication`（`Framework/Authentication/`） / 最終更新: 2027-01-02（#756 で作成。#825 でリソース サーバの側のトークンの種類（#851 で設定から選ぶ形）。RFC 9700・OIDC Core 16・RFC 9449 11・SAML 2.0、定数時間の比べ方と乱数の節。#828 で XML 署名の鍵の長さ、#822 で POST の署名の方式、#863 で Redirect の展開の上限。#854 でクレームの組み立て（`ToClaims`）。#875 で XML 署名の仕様と Best Practices・署名の付け替えの型・読み手の差（4.2.1〜4.2.4）。#874 で RFC 6819 §4（6 節））
 
 上位: [`Framework/ANALYSIS.md`](../ANALYSIS.md) / 品質の羅針盤: [`QUALITY.md`](../../../../../../../QUALITY.md) 1 節（リスク「高」）
 要求の一覧: [`ANALYSIS.requirement.md`](ANALYSIS.requirement.md) / 対になる脅威の一覧: [`Public/Security/ANALYSIS.threat.md`](../../Public/Security/ANALYSIS.threat.md)（JOSE と JWT の確かめ。RFC 8725）
@@ -289,3 +289,75 @@ MAC・署名・パスワードのハッシュの比べ方と、鍵・CEK・IV �
 | 定数時間の比べ方と乱数 | 4 | 2 | 0 | 0 | 0 | 0 | 2 |
 
 - 不適合は無い（#799（SAML の ID の乱数の長さ）は 2026/12/16 に直した）
+
+---
+
+## 6. RFC 6819（OAuth 2.0 Threat Model and Security Considerations）§4
+
+原典：RFC 6819 OAuth 2.0 Threat Model and Security Considerations（2013-01。Informational）<https://www.rfc-editor.org/rfc/rfc6819>。
+#874 で足した（元の行は `ANALYSIS.practice.md` の `PRC-RFC6819`）。
+**§4 の脅威ごとに 1 行を書き、§5 の対策の節を、期待する対策の列に番号で書く。** RFC 9700（1 節）が更新した攻撃は、1 節の行を関連に書く。
+ID は `OTR-THR-RFC6819-<節>-1`（脅威の節は 1 つの脅威を持つ）。役は、原典が脅威の主な的とする相手から書いた（原典は役を書かない）。4.4.4（client credentials）は見出しだけで脅威を持たないので、行にしない。
+汎用認証サイト（MPAS）の脅威の一覧に、RFC 6819 の節は無い。
+
+| ID | 役 | 脅威 | 期待する対策 | 部品 | テスト | 判定 | 関連 |
+|---|---|---|---|---|---|---|---|
+| OTR-THR-RFC6819-4.1.1-1 | クライアント | クライアントの秘密（`client_secret`）を、配布物・サーバから盗む（4.1.1） | 公開クライアントに秘密を出さない・配備ごとの秘密・秘密の取り消し・保管の保護（5.2.3.1・5.2.3.4・5.2.3.6・5.3.1〜5.3.3） | — | — | 測らない（**使う側**。秘密の置き場所は設定・配備で決まる。部品は受けた値を送るだけ） | — |
+| OTR-THR-RFC6819-4.1.2-1 | クライアント | クライアントに置いたリフレッシュ トークンを盗む（端末の盗難・複製を含む）（4.1.2） | 更新で `client_id` を確かめる・入れ替え・取り消し・保管の保護（5.2.2.2〜5.2.2.5・5.3.2〜5.3.4） | `UpdateAccessTokenByRefreshTokenAsync` | `OAuth2AndOIDCClientRequestsTests.ConfidentialClient_RefreshAndRevoke_Authenticated` | 一部（秘密を持つクライアントは更新で認証する：`OTR-THR-RFC9700-4.14-1`。保管・入れ替え・取り消しは使う側と認可サーバ） | `OTR-THR-RFC9700-4.14-1` |
+| OTR-THR-RFC6819-4.1.3-1 | クライアント | クライアントに置いたアクセス トークンを盗む（4.1.3） | 一時的なメモリに置く・範囲を絞る・期限を短くする（5.1.6・5.1.5.1・5.1.5.3） | — | — | 測らない（**使う側**の保管。範囲と期限は認可サーバ） | — |
+| OTR-THR-RFC6819-4.1.4-1 | 利用者 | 侵された・埋め込みのブラウザで、利用者の資格情報を釣る（4.1.4） | クライアントがパスワードを見ない流れ・外部のブラウザでログインする（原典に 5 節の参照は無い） | — | — | 測らない（**使う側**。部品は画面もブラウザも持たない） | `OTR-REQ-OAUTH21-9-2`（ROPC） |
+| OTR-THR-RFC6819-4.1.5-1 | クライアント | クライアントのオープン リダイレクタ（4.1.5） | リダイレクト URI を完全な形で登録させる（5.2.3.5） | — | — | 測らない（**使う側**の画面） | `OTR-THR-RFC9700-4.11-1` |
+| OTR-THR-RFC6819-4.2.1-1 | 利用者 | 偽の認可サーバで、パスワードを釣る（4.2.1） | TLS でサーバを確かめる（5.1.2） | 各要求・取得の口（`HttpClient`） | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 一部（部品から送る・取る口は `https` だけ（#806・#811）。サーバの証明書の確かめは .NET の既定：`OTR-THR-OIDC-16.17-1`。利用者が画面で気付けるかは使う側） | `OTR-THR-OIDC-16.17-1` |
+| OTR-THR-RFC6819-4.2.2-1 | 利用者 | 利用者が、意図せず広い範囲を認める（4.2.2） | 範囲を分かりやすく示す・クライアントごとに絞る（5.2.4.2・5.1.5.1） | — | — | 測らない（**使う側**と認可サーバの同意の画面） | — |
+| OTR-THR-RFC6819-4.2.3-1 | 利用者 | 悪いクライアントが、既にある認可を騙し取る（4.2.3） | 登録したリダイレクト URI で確かめないクライアントに、黙って再び認可しない（5.2.3.5・5.1.5.1） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.2.4-1 | AS | 認可サーバのオープン リダイレクタ（4.2.4） | リダイレクト URI を完全な形で登録させ、確かめられなければ送らない（5.2.3.5） | — | — | 測らない（認可サーバの役。MPAS の役） | `OTR-THR-RFC9700-4.1-1`・`-4.11-1` |
+| OTR-THR-RFC6819-4.3.1-1 | クライアント | アクセス トークンを、送る途中で盗み聞く（4.3.1） | TLS（5.1.1）。守れないなら範囲と期限を絞る（5.1.5.1・5.1.5.3） | 各要求の口 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（部品はトークンを `https` でだけ送る（ループバックの `http` は通す）：`OTR-REQ-RFC6750-5.3-1`） | `OTR-REQ-RFC6750-5.3-1` |
+| OTR-THR-RFC6819-4.3.2-1 | AS | 認可サーバのデータベースから、アクセス トークンを盗む（4.3.2） | システムの守り・SQL インジェクションの対策・ハッシュで持つ（5.1.4.1.1〜5.1.4.1.3） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.3.3-1 | クライアント | クライアントの資格情報を、送る途中で漏らす（4.3.3） | TLS（5.1.1）。平文の資格情報を送らない方式（HMAC など） | `SetClientAuthentication`・各トークン要求 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（資格情報を送る口は `https` だけ：#806。平文の秘密を送らない方式として、`private_key_jwt`・`tls_client_auth` を持つ） | `OTR-REQ-RFC6750-5.3-1` |
+| OTR-THR-RFC6819-4.3.4-1 | AS | 認可サーバのデータベースから、クライアントの秘密を盗む（4.3.4） | 資格情報の保管の慣行（5.1.4.1） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.3.5-1 | AS | クライアントの秘密を、オンラインで推測する（4.3.5） | エントロピーの高い秘密・アカウントの凍結・強いクライアント認証（5.1.4.2.2・5.1.4.2.3・5.2.3.7） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.4.1.1-1 | クライアント | 認可コードを、盗み聞く・漏らす（4.4.1.1） | TLS・`client_id` への縛り・短い期限・1 回限り・二度目の引き換えで派生したトークンを取り消す（5.1.1・5.2.4.4・5.1.5.3・5.1.5.4・5.2.1.1） | 各トークン要求 | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 一部（部品はコードを `https` でだけ送る。縛り・期限・1 回限りは認可サーバ：`OTR-THR-RFC9700-4.2-2`。PKCE の版を使うかは使う側） | `OTR-THR-RFC9700-4.2-2` |
+| OTR-THR-RFC6819-4.4.1.2-1 | AS | 認可サーバのデータベースから、認可コードを盗む（4.4.1.2） | 保管の慣行・ハッシュで持つ（5.1.4.1） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.4.1.3-1 | AS | 認可コードを、オンラインで推測する（4.4.1.3） | エントロピーの高いコード・クライアントの認証・`redirect_uri` への縛り・短い期限（5.1.4.2.2・5.2.3.4・5.2.4.5・5.1.5.3） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.4.1.4-1 | AS | 悪いクライアントが、認可を得る（4.4.1.4） | クライアントの認証・リダイレクト URI の確かめ・利用者による確かめ（5.2.3.4・5.2.3.5・5.2.4.1・5.2.4.3） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.4.1.5-1 | クライアント | 認可コードを釣る（偽のリダイレクト先）（4.4.1.5） | `https` のリダイレクト URI でサーバを確かめる・秘密を持つクライアントにする（5.1.2・5.2.4.4） | 各トークン要求 | `OAuth2AndOIDCClientRequestsTests.Code_Pkce_ClientSecretBasic` | 一部（秘密を持つクライアントは、PKCE を併用しても引き換えで認証する：`OTR-REQ-RFC6749-3.2.1-1`。リダイレクト URI を `https` にするのは使う側） | `OTR-REQ-RFC6749-3.2.1-1` |
+| OTR-THR-RFC6819-4.4.1.6-1 | クライアント | 利用者のセッションを乗っ取る（リダイレクト先の応答を盗み聞く）（4.4.1.6） | `https` のリダイレクト URI でサーバを確かめる（5.1.2） | — | — | 測らない（**使う側**。リダイレクト URI を受けるのは画面） | — |
+| OTR-THR-RFC6819-4.4.1.7-1 | 利用者 | 偽のクライアントに、認可コードが漏れる（4.4.1.7） | 引き換えで `redirect_uri` を確かめる・登録したリダイレクト URI・配備ごとの秘密（5.2.4.5・5.2.3.5・5.2.3.4） | — | — | 測らない（認可サーバの役。PKCE の確かめは `OTR-THR-RFC9700-4.5-2`） | `OTR-THR-RFC9700-4.5-2` |
+| OTR-THR-RFC6819-4.4.1.8-1 | 利用者 | リダイレクト URI への CSRF（4.4.1.8） | `state` を利用者のエージェントのセッションに結び付ける（5.3.5） | — | — | 測らない（**使う側**。`state` を作って照合するのは画面） | `OTR-THR-RFC9700-4.7-1` |
+| OTR-THR-RFC6819-4.4.1.9-1 | 利用者 | 認可の画面のクリックジャッキング（4.4.1.9） | `X-Frame-Options`（5.2.2.6） | — | — | 測らない（**使う側**の画面） | `OTR-THR-RFC9700-4.16-1` |
+| OTR-THR-RFC6819-4.4.1.10-1 | AS | 利用者になりすまして、認可を与える（4.4.1.10） | 操作を求める・利用者に知らせる（原典に 5 節の参照は無い） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.4.1.11-1 | AS | 資源を使い尽くす DoS（4.4.1.11） | 利用者ごとの発行数を限る・コードのエントロピー（原典に 5 節の参照は無い） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.4.1.12-1 | AS | 作った認可コードを大量に送る DoS（4.4.1.12） | クライアントが `state` を確かめてから送る・無効な要求の多いクライアントを絞る（原典に 5 節の参照は無い） | — | — | 測らない（認可サーバの役と、**使う側**の `state` の照合） | — |
+| OTR-THR-RFC6819-4.4.1.13-1 | クライアント | コードの差し替え（OAuth をログインに使う）（4.4.1.13） | 引き換えのたびに `client_id` を送り、そのクライアントのコードかを確かめる。ログインには OpenID・SAML を使う（原典に 5 節の参照は無い） | 各トークン要求・`IdToken.Verify` | `OAuth2AndOIDCClientRequestsTests.Code_Pkce`・`JwtTokenTests.IdToken_Verify` | 一部（部品は引き換えで `client_id` を送るか認証する。ID トークンの `aud` を確かめる：`OTR-REQ-OIDC-CORE-3.1.3.7-3`。確かめるのは認可サーバ） | `OTR-THR-OIDC-16.11-1` |
+| OTR-THR-RFC6819-4.4.2.1-1 | クライアント | Implicit：アクセス トークンが、送る途中・エンドポイントで漏れる（4.4.2.1） | 認可サーバからクライアントへの応答を TLS で守る（5.1.1） | — | — | 測らない（部品は Implicit を持たない：`OTR-REQ-OAUTH21-9-1`） | `OTR-REQ-OAUTH21-9-1` |
+| OTR-THR-RFC6819-4.4.2.2-1 | 利用者 | Implicit：アクセス トークンが、ブラウザの履歴に残る（4.4.2.2） | 短い期限・狭い範囲・キャッシュさせない（5.1.5.3・5.1.5.1） | — | — | 測らない（4.4.2.1 と同じ） | `OTR-REQ-OAUTH21-9-1` |
+| OTR-THR-RFC6819-4.4.2.3-1 | 利用者 | Implicit：悪いクライアントが、認可を得る（4.4.2.3） | 4.4.1.4 と同じ（クライアントの認証を除く） | — | — | 測らない（4.4.2.1 と同じ。認可サーバの役） | — |
+| OTR-THR-RFC6819-4.4.2.4-1 | クライアント | Implicit：スクリプトを書き換える（4.4.2.4） | スクリプトのサーバを確かめる・送る途中で守る（5.1.2・5.1.1） | — | — | 測らない（4.4.2.1 と同じ。部品はブラウザのスクリプトを持たない） | — |
+| OTR-THR-RFC6819-4.4.2.5-1 | 利用者 | Implicit：リダイレクト URI への CSRF（4.4.2.5） | 推測できない `state` を要求に結び付ける（原典に 5 節の参照は無い） | — | — | 測らない（4.4.2.1 と同じ。**使う側**） | `OTR-THR-RFC9700-4.7-1` |
+| OTR-THR-RFC6819-4.4.2.6-1 | クライアント | Implicit：トークンの差し替え（OAuth をログインに使う）（4.4.2.6） | ログインには OpenID・SAML を使う（宛先の限定） | `IdToken.Verify` | `JwtTokenTests.IdToken_Verify` | 測らない（4.4.2.1 と同じ。ログインに使う ID トークンの `aud` は、部品が確かめる：`OTR-REQ-OIDC-CORE-3.1.3.7-3`） | `OTR-THR-OIDC-16.11-1` |
+| OTR-THR-RFC6819-4.4.3.1-1 | 利用者 | ROPC：クライアントで、パスワードが漏れる（ログなど）（4.4.3.1） | パスワードに頼らない流れを使う・ログで隠す（原典に 5 節の参照は無い） | `ResourceOwnerPasswordCredentialsGrantAsync` | — | 測らない（**使う側**が ROPC を選ぶ。4.0 で外す：#892） | `OTR-REQ-OAUTH21-9-2` |
+| OTR-THR-RFC6819-4.4.3.2-1 | 利用者 | ROPC：利用者の認可なしに、クライアントが範囲を得る（4.4.3.2） | ほかの流れ・範囲を絞る・利用者に知らせる（5.1.5.1・5.1.3） | — | — | 測らない（認可サーバの役。MPAS の役） | `OTR-REQ-OAUTH21-9-2` |
+| OTR-THR-RFC6819-4.4.3.3-1 | 利用者 | ROPC：自動の認可で、リフレッシュ トークンを得る（4.4.3.3） | この流れではリフレッシュ トークンを出さない・利用者に知らせる（5.2.2.1・5.1.3） | — | — | 測らない（認可サーバの役。MPAS の役） | `OTR-REQ-OAUTH21-9-2` |
+| OTR-THR-RFC6819-4.4.3.4-1 | 利用者 | ROPC：利用者のパスワードを、送る途中で盗む（4.4.3.4） | TLS（5.1.1） | `ResourceOwnerPasswordCredentialsGrantAsync` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（ROPC の口も `https` でだけ送る：#806） | `OTR-REQ-OAUTH21-9-2` |
+| OTR-THR-RFC6819-4.4.3.5-1 | AS | ROPC：認可サーバのデータベースから、パスワードを盗む（4.4.3.5） | 資格情報の保管の慣行（5.1.4.1） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.4.3.6-1 | AS | ROPC：パスワードを、オンラインで推測する（4.4.3.6） | パスワードの方針・凍結・遅延・CAPTCHA・クライアント認証を重ねる（5.1.4.2.1・5.1.4.2.3〜5.1.4.2.5・5.2.3） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.5.1-1 | クライアント | リフレッシュ トークンを、認可サーバとの間で盗み聞く（4.5.1） | TLS（5.1.1）。守れないなら範囲と期限を絞る | `UpdateAccessTokenByRefreshTokenAsync` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 測る（更新の要求も `https` でだけ送る：#806） | `OTR-REQ-RFC6750-5.3-1` |
+| OTR-THR-RFC6819-4.5.2-1 | AS | 認可サーバのデータベースから、リフレッシュ トークンを盗む（4.5.2） | 保管の慣行・`client_id` への縛り（5.1.4.1・5.1.5.8） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.5.3-1 | AS | リフレッシュ トークンを、オンラインで推測する（4.5.3） | エントロピー・署名・`client_id` への縛り・クライアントの認証（5.1.4.2.2・5.1.5.9・5.1.5.8・5.2.3.4） | — | — | 測らない（認可サーバの役。MPAS の役） | — |
+| OTR-THR-RFC6819-4.5.4-1 | クライアント | 偽の認可サーバに、リフレッシュ トークンを釣られる（4.5.4） | サーバを確かめる（5.1.2） | `UpdateAccessTokenByRefreshTokenAsync`（`HttpClient`） | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback` | 一部（4.2.1 と同じ。`https` だけに送り、証明書の確かめは .NET の既定。辿ったリダイレクトの先の応答を使わない：`OTR-REQ-RFC6750-5.3-2`） | `OTR-THR-OIDC-16.17-1` |
+| OTR-THR-RFC6819-4.6.1-1 | クライアント・RS | アクセス トークンを、資源サーバへ送る途中で盗み聞く（4.6.1） | TLS・短い期限・クライアントに縛り、持つことを示させる（5.1.1・5.1.5.3・5.4.2） | 各要求の口・`DPoPProof` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`DPoPProofTests.VerifyForResource` | 測る（`https` だけに送る。DPoP で縛ったトークンの確かめは `OTR-REQ-RFC9449-7.1-3`。縛るかは使う側） | `OTR-THR-RFC9700-4.9-1` |
+| OTR-THR-RFC6819-4.6.2-1 | RS | 資源サーバへの、認められた要求を再び送る（4.6.2） | TLS・nonce と時刻を持つ署名した要求（5.1.1・5.4.3） | `DPoPProof.Verify`・`VerifyForResource` | `DPoPProofTests.Verify_Rejects` | 一部（DPoP の証明の `iat` の窓は測る：`OTR-THR-RFC9449-11.1-1`。`jti` の台帳と、要求そのものの署名は使う側） | `OTR-THR-RFC9449-11.1-1`・`-11.1-2` |
+| OTR-THR-RFC6819-4.6.3-1 | AS・RS | アクセス トークンを推測する（4.6.3） | エントロピー・自己完結のトークンに署名する・短い期限（5.1.4.2.2・5.1.5.9・5.1.5.2・5.1.5.3） | `AccessToken.Verify` | `JwtTokenTests.AccessToken_Verify` | 測る（資源サーバの側で、署名と `exp` を確かめる：`OTR-THR-OIDC-16.3-1`。値を作るのは認可サーバ） | `OTR-THR-OIDC-16.3-1` |
+| OTR-THR-RFC6819-4.6.4-1 | クライアント | 偽の資源サーバに、アクセス トークンを釣られる（4.6.4） | 知らない資源サーバに送らない・宛先を限る・資源サーバを確かめる・クライアントに縛る（5.1.2・5.4.2・5.1.5.1・5.1.5.5） | `DPoPProof.Create`・`SendWithDPoPAsync` | `OAuth2AndOIDCClientHttpClientTests.RequiresHttps`・`AllowsHttpsAndLoopback`・`DPoPProofTests.CreateAndVerify` | 一部（`OTR-THR-RFC9700-4.9-1` と同じ。どの資源サーバに送るかは使う側） | `OTR-THR-RFC9700-4.9-1` |
+| OTR-THR-RFC6819-4.6.5-1 | RS・クライアント | 正しい資源サーバ・クライアントが、トークンを悪用する（別の資源に使う）（4.6.5） | トークンを特定の資源サーバに限る（5.1.5.5） | `AccessToken.Verify`（期待する `aud`） | `AccessTokenVerifyResultTests.Reason_InvalidAudience` | 一部（`OTR-THR-RFC9700-4.10-2` と同じ） | `OTR-THR-RFC9700-4.10-2` |
+| OTR-THR-RFC6819-4.6.6-1 | クライアント・RS | HTTP のプロキシに、秘密のデータが残る（4.6.6） | `Authorization` ヘッダを使う・キャッシュさせない（5.4.1・5.1.5.1・5.1.5.3） | `GetUserInfoAsync`・`SendWithDPoPAsync` | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 測る（トークンは `Authorization` ヘッダにだけ載せる：`OTR-THR-RFC9700-4.3-1`。応答のキャッシュの指定は資源サーバの使う側） | `OTR-THR-RFC9700-4.3-1` |
+| OTR-THR-RFC6819-4.6.7-1 | クライアント・RS | ログ・`Referer` から、トークンが漏れる（4.6.7） | URI でなく `Authorization` ヘッダか本文で送る・ログを守る（5.4.1・5.1.4.1.1・5.4.2） | `GetUserInfoAsync`・各要求の口 | `OAuth2AndOIDCClientRequestsTests.GetUserInfo` | 一部（トークンを URI に入れないことは測る：`OTR-THR-RFC9700-4.3-1`。ログの設定と守りは使う側） | `OTR-THR-RFC9700-4.3-1` |
+
+### 6.1 集計（2027-01-02）
+
+| 節 | 脅威 | 測る | 一部 | 要確認 | 無い | 不適合 | 測らない |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| RFC 6819 §4 | 50 | 7 | 10 | 0 | 0 | 0 | 33 |
+
+- 不適合は無い。**測らないの多くは、認可サーバの役（保管・推測への備え・同意の画面）と、使う側（秘密の保管・画面・`state`）である**。部品が受け持つのは、資格情報とトークンを `https` でだけ、ヘッダで送ること、秘密を持つクライアントの認証、資源サーバの側の署名・`aud`・DPoP の確かめである
+- Implicit の 6 行（4.4.2）は、部品が Implicit を持たないので測らない。ROPC の 6 行（4.4.3）のうち、送る途中のパスワードは `https` で測り、ほかは使う側と認可サーバ（ROPC の口は 4.0 で外す：#892）
